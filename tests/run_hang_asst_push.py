@@ -63,7 +63,7 @@ SPEED_CPU (4) times slower (Emulation.setCPUThrottlingRate) for the timed steps:
      large part (the ledger map, read over many slices: torn each time), a removal in a small one, an allocation moved
      from one part to another half way: the change and both removals reach the server within PASSES_MAX (default 4)
      passes (a part torn TEARS passes running is read alone in one go; a removal goes when the item was missing too when
-     the read began, parts.$was), never removed from one part before it is added to the other; at 1x no task of the pass
+     the read was done, parts.$end), never removed from one part before it is added to the other; at 1x no task of the pass
      over TASK_MS; the record then what a full pass gives;
   15. "FinCom was updated" only for a run of failures of the same file lasting 30 s with the line up: two failures 1 s
      apart say nothing, a success or a failure with the line down starts the run again, another file's failures are its
@@ -71,6 +71,10 @@ SPEED_CPU (4) times slower (Emulation.setCPUThrottlingRate) for the timed steps:
      loadPart, no service worker or caches cleared);
   16. a part of the books gone since the clean pass (its text no longer kept in s.clean): the pass with nothing changed
      takes the fast way again (nothing parsed, cut or hashed).
+  (review of 787c89663)
+  17. an item moved out of ledInfo before a pass and back in during it (into a part read already), or moved twice (on
+     the server under a third part): never removed from the server while it is in the books (parts.$end, the keys once
+     the read is done; no removal in a pass where an item there at the end was neither read nor on the server).
 Made-up data only. ASST_PUSH_PORT (8347), SPEED_CPU (4), TASK_MS (200), BEAT_MS (300), AUDIT_MS (2000), PAGE_MS (300),
 BUSY_MS (TASK_MS), PASSES_N (2), PASSES_MAX (4).
 Runs on the React build: TDSDESK_SITE=../app/dist-test python3 run_hang_asst_push.py
@@ -336,13 +340,16 @@ try:
         ok(r["push2"] == "ok" and not r["wait2"] and [x for x in r["sent2"] if x == ["alloc", ".zz-b|TDS"]], "6. once loaded, the blob is brought over and sent (%s)" % r)
 
         # 7. (review) leaving the page: the last pass is not given the browser's turn between slices (as before slicing)
+        # (the client's queue idle first: a pass left from 6 could send the change before this one)
+        pg.evaluate(settle)
         r = pg.evaluate("""async () => { const b = S.books, cid = b.cid, st = BookItems.st[cid], p0 = Books.pause, z0 = Books.SLICE; let n = 0;
           b.alloc = Object.assign({}, b.alloc, {'zz-u|TDS': 'zz-ch-u'}); await saveBooks();
           Books.SLICE = 0; Books.pause = function(){ n++; return p0.apply(this, arguments); };
+          const timer = !!st.timer, pn = BookItems.pushNow; let passes = 0, ret = []; BookItems.pushNow = function(){ passes++; return pn.apply(this, arguments).then((v) => { ret.push(v); return v; }, (e) => { ret.push(String(e)); throw e; }); };
           window.__sent = []; window.dispatchEvent(new Event('beforeunload')); const during = Books.SLICE;
-          await st.chain; Books.pause = p0; const sent = window.__sent.map(x => [x.k, x.i]);
+          await st.chain; BookItems.pushNow = pn; Books.pause = p0; const sent = window.__sent.map(x => [x.k, x.i]);
           await new Promise((r) => setTimeout(r, 1200)); const after = Books.SLICE; Books.SLICE = z0;
-          return {n, during, after, sent}; }""")
+          return {n, during, after, sent, timer, passes, ret}; }""")
         ok(r["n"] == 0 and r["during"] >= 1e9 and r["after"] == 0 and ["alloc", ".zz-u|TDS"] in r["sent"], "7. leaving the page: the last pass runs without a turn between slices, the change sent, slicing back after a second (%s)" % r)
 
         # 8. (re-review) the blob file not loaded, then another computer saves this client's items: the pass goes through
@@ -446,7 +453,8 @@ try:
         # ever); a second failure says "FinCom was updated — reload to continue" once, with Reload, and is told to Sentry
         r = pg.evaluate("""async () => { const keep = {pushOld: BookSync.pushOld, pullOld: BookSync.pullOld, merge: BookSync.merge}, lp = window.loadPart, st0 = window.setTimeout, rep = window.__fincomReport, off0 = BookItems.off;
           delete BookSync.pushOld; delete BookSync.pullOld; delete BookSync.merge; BookSync.pf = {}; partGone.said = 0; document.querySelectorAll('[data-part-gone]').forEach((d) => d.remove());
-          const told = [], waits = [], cid = 'zz-gone', dn = Date.now; let T = dn(), saidAt = 0;
+          const told = [], waits = [], cid = 'zz-gone', dn = Date.now, fe0 = window.fetch; let T = dn(), saidAt = 0;
+          window.fetch = function(u){ return /build\.json/.test(String(u)) ? Promise.resolve(new Response('{"build":"zz-newer"}')) : fe0.apply(this, arguments); };
           window.__fincomReport = (e, g) => told.push([String(e && e.message).slice(0, 80), g]);
           window.loadPart = (k, q) => k === 'blob' ? Promise.reject(new TypeError('Failed to fetch dynamically imported module: ' + location.origin + '/site/assets/96-books-blob-zzgone.js')) : lp(k, q);
           const out = {};
@@ -455,15 +463,15 @@ try:
             // (next-fix-asst-hang3) the clock moved on by each wait: the run of failures lasts 1.5, 4.5, 10.5, 22.5, 46.5 s...
             Date.now = () => T;
             window.setTimeout = function(f, ms){ if (ms >= 1000){ waits.push(ms); T += ms; } return st0(() => {}, 1e9); };
-            for (let i = 0; i < 10; i++){ await BookSync.blob(cid, 1); if (!saidAt && document.querySelector('[data-part-gone]')) saidAt = i + 1; }
-            window.setTimeout = st0; Date.now = dn; out.saidAt = saidAt;
+            for (let i = 0; i < 10; i++){ await BookSync.blob(cid, 1); if (!saidAt && told.length) saidAt = i + 1; }
+            window.setTimeout = st0; Date.now = dn; out.saidAt = saidAt; await new Promise((r) => st0(r, 500));
             out.timer = BookSync.of(cid).timer; out.tries = BookSync.of(cid).tries; out.error = BookSync.of(cid).error;
             const d = document.querySelector('[data-part-gone]');
             out.say = d ? d.innerText : ''; out.count = document.querySelectorAll('[data-part-gone]').length; out.button = !!(d && d.querySelector('button'));
             // Reload asked for and the file comes this time: the message goes
             window.loadPart = lp; if (d) d.querySelector('button').click(); await new Promise((r) => st0(r, 1500));
             out.after = document.querySelectorAll('[data-part-gone]').length;
-          } finally { window.setTimeout = st0; Date.now = dn; Object.assign(BookSync, keep); window.loadPart = lp; window.__fincomReport = rep; BookItems.off = off0; delete BookSync.st[cid]; }
+          } finally { window.setTimeout = st0; Date.now = dn; window.fetch = fe0; Object.assign(BookSync, keep); window.loadPart = lp; window.__fincomReport = rep; BookItems.off = off0; delete BookSync.st[cid]; }
           out.told = told; out.waits = waits; return out; }""")
         ok(r["saidAt"] == 6, "12. said at the failure the run of failures reached 30 s (the 6th, 46.5 s on; not the 2nd, 1.5 s on): %s" % r["saidAt"])
         ok(r["waits"] == [1500, 3000, 6000, 12000, 24000, 48000, 60000, 60000] and r["tries"] == 10 and not r["timer"], "12. a push of the older path tried again after 1.5, 3, 6, 12, 24, 48, 60, 60 s, then not by itself (waits %s, tries %s)" % (r["waits"], r["tries"]))
@@ -475,14 +483,15 @@ try:
         # 13. (next-fix-asst-hang2) the books' slice reader (lib/jsonSlices.js) not loaded: tried again once, then said with a
         # reload and told to Sentry (it was import(...).catch(() => {}): the whole books read in one task again, silently)
         # (next-fix-asst-hang3) tried again twice, 16 s apart (a fake clock, the 16 s waits run at once): said at the third
-        r = pg.evaluate("""async () => { const lp = window.loadPart, rep = window.__fincomReport, told = [], asked = [], st0 = window.setTimeout, dn = Date.now; let T = dn();
+        r = pg.evaluate("""async () => { const lp = window.loadPart, rep = window.__fincomReport, told = [], asked = [], st0 = window.setTimeout, dn = Date.now, fe0 = window.fetch; let T = dn();
+          window.fetch = function(u){ return /build\.json/.test(String(u)) ? Promise.resolve(new Response('{"build":"zz-newer"}')) : fe0.apply(this, arguments); };
           BookSync.pf = {}; partGone.said = 0; document.querySelectorAll('[data-part-gone]').forEach((d) => d.remove());
           window.__fincomReport = (e, g) => told.push([String(e && e.message).slice(0, 80), g]);
-          window.loadPart = (k, q) => { asked.push([k, !!q, document.querySelectorAll('[data-part-gone]').length, T]); return k === 'slices' ? Promise.reject(new TypeError('Failed to fetch dynamically imported module: zz/jsonSlices-zz.js')) : Promise.resolve(); };
+          window.loadPart = (k, q) => { asked.push([k, !!q, told.length, T]); return k === 'slices' ? Promise.reject(new TypeError('Failed to fetch dynamically imported module: zz/jsonSlices-zz.js')) : Promise.resolve(); };
           const waits = []; Date.now = () => T;
           window.setTimeout = function(f, ms, ...a){ if (ms === 16e3){ waits.push(ms); return st0(() => { T += ms; f(...a); }, 50); } return st0.apply(this, arguments); };
           try { BookSync.lazy(); await new Promise((r) => st0(r, 1500)); }
-          finally { window.loadPart = lp; window.__fincomReport = rep; window.setTimeout = st0; Date.now = dn; }
+          finally { window.loadPart = lp; window.__fincomReport = rep; window.setTimeout = st0; Date.now = dn; window.fetch = fe0; }
           const d = document.querySelector('[data-part-gone="slices"]'), say = d ? d.innerText : ''; document.querySelectorAll('[data-part-gone]').forEach((x) => x.remove()); partGone.said = 0; BookSync.pf = {};
           const sl = asked.filter(a => a[0] === 'slices'); return {asked: sl.map(a => [a[1], a[2], a[3] - sl[0][3]]), waits, say, told}; }""")
         ok([a[2] for a in r["asked"]] == [0, 16000, 32000] and all(a[0] for a in r["asked"]) and [a[1] for a in r["asked"]] == [0, 0, 0], "13. the slice reader not loaded: tried again twice, 16 s apart, quietly until then (%s)" % r["asked"])
@@ -547,9 +556,11 @@ try:
         # lasts 30 s with the line up (a fake clock); Reload with the line down says so and does nothing else
         r = pg.evaluate("""async () => { const lp = window.loadPart, rep = window.__fincomReport, dn = Date.now, told = [], out = {}; let T = dn(), fail = new Set(), off = false, asked = 0;
           const on0 = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine'); Object.defineProperty(navigator, 'onLine', {configurable: true, get: () => !off});
-          const reset = () => { BookSync.pf = {}; partGone.said = 0; document.querySelectorAll('[data-part-gone]').forEach((d) => d.remove()); };
-          const said = () => document.querySelectorAll('[data-part-gone]').length;
-          const at = async (s, k) => { T = t0 + s * 1000; await BookSync.part(k).catch(() => {}); return said(); };
+          const reset = () => { BookSync.pf = {}; partGone.said = 0; told.length = 0; document.querySelectorAll('[data-part-gone]').forEach((d) => d.remove()); };
+          // (said: told to Sentry, at once; the page's words come once build.json is read)
+          const said = () => told.length, fe0 = window.fetch; let bj = 'newer';
+          window.fetch = function(u){ return /build\.json/.test(String(u)) ? (bj === 'fail' ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(new Response(JSON.stringify({build: bj === 'same' ? window.__fincomBuild : 'zz-newer'})))) : fe0.apply(this, arguments); };
+          const at = async (s, k) => { T = t0 + s * 1000; await BookSync.part(k).catch(() => {}); const n = said(); await new Promise((r) => setTimeout(r, 60)); return n; };
           window.__fincomReport = (e, g) => told.push(g); Date.now = () => T;
           window.loadPart = (k, q) => { asked++; return fail.has(k) ? Promise.reject(new TypeError('Failed to fetch dynamically imported module: zz/' + k + '-zz.js')) : Promise.resolve(); };
           const t0 = dn();
@@ -559,7 +570,16 @@ try:
             reset(); out.success = [await at(0, 'blob'), await at(25, 'blob')]; fail.clear(); out.success.push(await at(26, 'blob')); fail.add('blob');
             out.success.push(await at(40, 'blob'), await at(60, 'blob'), await at(75, 'blob'));
             reset(); fail = new Set(['blob', 'slices']); out.files = [await at(0, 'blob'), await at(35, 'slices'), await at(50, 'slices'), await at(66, 'slices')];
-            reset(); fail = new Set(['blob']); out.offline = [await at(0, 'blob')]; off = true; out.offline.push(await at(40, 'blob')); off = false; out.offline.push(await at(50, 'blob'), await at(79, 'blob'), await at(81, 'blob'));
+            // (review of 787c89663) a laptop asleep between two failures: two failures, hours apart, are not a run
+            reset(); fail = new Set(['blob']); out.sleep = [await at(0, 'blob'), await at(3600, 'blob')];
+            // build.json names this page's build, or cannot be read: "couldn't load part of itself", Try again (quietly)
+            const words = async (how) => { reset(); bj = how; await at(0, 'blob'); await at(16, 'blob'); await at(32, 'blob'); await new Promise((r) => setTimeout(r, 400));
+              const d = document.querySelector('[data-part-gone]'); return {say: d ? d.innerText : '', net: !!(d && d.hasAttribute('data-part-net'))}; };
+            out.same = await words('same'); out.failed = await words('fail');
+            { const d = document.querySelector('[data-part-gone]'), b = d && d.querySelector('button'); asked = 0; let cl = 0; const ck = window.caches && caches.keys; if (ck) caches.keys = function(){ cl++; return ck.apply(this, arguments); };
+              if (b) b.click(); await new Promise((r) => setTimeout(r, 600)); out.tryAgain = {asked, cleared: cl, still: document.querySelectorAll('[data-part-gone]').length}; if (ck) caches.keys = ck; }
+            bj = 'newer';
+            reset(); fail = new Set(['blob']); out.offline = [await at(0, 'blob')]; off = true; out.offline.push(await at(40, 'blob')); off = false; out.offline.push(await at(50, 'blob'), await at(79, 'blob'), await at(81, 'blob')); await new Promise((r) => setTimeout(r, 400));
             // Reload with the line down: said, nothing else
             const d = document.querySelector('[data-part-gone]'), b = d && d.querySelector('button');
             let cleared = 0; const gr = navigator.serviceWorker && navigator.serviceWorker.getRegistrations, ck = window.caches && caches.keys;
@@ -568,16 +588,19 @@ try:
             off = true; asked = 0; if (b) b.click(); await new Promise((r) => setTimeout(r, 800));
             out.offlineSay = d ? d.innerText : ''; out.offlineAsked = asked; out.cleared = cleared; out.still = said();
             off = false; fail.clear(); if (b) b.click(); await new Promise((r) => setTimeout(r, 800));
-            out.onlineAsked = asked; out.after = said();
+            out.onlineAsked = asked; out.after = document.querySelectorAll('[data-part-gone]').length; out.all = [...document.querySelectorAll('[data-part-gone]')].map((x) => x.innerText);
             if (gr) navigator.serviceWorker.getRegistrations = gr; if (ck) caches.keys = ck;
-          } finally { window.loadPart = lp; window.__fincomReport = rep; Date.now = dn; delete navigator.onLine; reset(); }
+          } finally { window.loadPart = lp; window.__fincomReport = rep; Date.now = dn; window.fetch = fe0; delete navigator.onLine; reset(); }
           out.told = told.length; out.onLine = navigator.onLine; return out; }""")
         ok(r["blips"] == [0, 0, 0], "15. failures 0, 1 and 20 s on: nothing said (it said FinCom was updated at the second) %s" % r["blips"])
         ok(r["success"] == [0, 0, 0, 0, 0, 1], "15. a success at 26 s starts the run again: said at 75 s, not at 40 or 60 s %s" % r["success"])
         ok(r["files"] == [0, 0, 0, 1], "15. another file's failures are its own run (blob at 0 s, slices at 35-66 s: said at 66 s) %s" % r["files"])
+        ok(r["sleep"] == [0, 0], "15. a failure, then one an hour on (a laptop asleep between): not a run, nothing said %s" % r["sleep"])
+        ok(r["same"]["net"] and r["failed"]["net"] and "FinCom was updated" not in r["same"]["say"] and "couldn’t load part of itself — check the connection" in r["same"]["say"] and "couldn’t load part of itself" in r["failed"]["say"] and "updated" not in r["failed"]["say"], "15. updated only when build.json names another build: the same build %s, build.json not read %s" % (r["same"], r["failed"]))
+        ok(r["tryAgain"]["asked"] == 1 and r["tryAgain"]["cleared"] == 0 and r["tryAgain"]["still"] == 1, "15. Try again: the file asked for quietly, no service worker or caches touched (%s)" % r["tryAgain"])
         ok(r["offline"] == [0, 0, 0, 0, 1], "15. a failure with the line down starts the run again (said at 81 s, 31 s after 50 s) %s" % r["offline"])
         ok("offline" in r["offlineSay"] and "reload when you’re back online" in r["offlineSay"] and r["offlineAsked"] == 0 and r["cleared"] == 0 and r["still"] == 1, "15. Reload with the line down: says so, nothing loaded, no service worker or caches touched (%s)" % {k: r[k] for k in ("offlineSay", "offlineAsked", "cleared", "still")})
-        ok(r["onlineAsked"] == 1 and r["after"] == 0 and r["onLine"] is True, "15. Reload with the line back: the file asked for, the message gone (%s)" % {k: r[k] for k in ("onlineAsked", "after")})
+        ok(r["onlineAsked"] == 1 and r["after"] == 0 and r["onLine"] is True, "15. Reload with the line back: the file asked for, the message gone (%s)" % {k: r[k] for k in ("onlineAsked", "after", "all")})
 
         # 16. (next-fix-asst-hang3) a part gone from the books since the clean pass: its text not kept in s.clean, so the
         # pass with nothing changed takes the fast way again (nothing parsed, cut or hashed)
@@ -589,12 +612,36 @@ try:
           const kept = !!(st.clean && st.clean.parts && k in st.clean.parts), stale = st.clean ? Object.keys(st.clean.parts).filter((x) => b[x] === undefined) : ['no clean'];
           let splits = 0; BookItems.split = function(){ splits++; return sp.apply(this, arguments); };
           window.__sent = []; try { await BookItems.push(cid); } finally { BookItems.split = sp; } stop();
-          // (parts.$was: every item's key, one step; timed on these books, 51,758 made-up entries)
+          // (parts.$end: every item's key, one step, taken when a save landed during the read; timed on these books)
           const w = {}; BookSync.keys().forEach((x) => { if (b[x] !== undefined) w[x] = b[x]; }); let ms = []; for (let i = 0; i < 5; i++){ const t = performance.now(); new Set(sp.call(BookItems, w).keys()); ms.push(Math.round(performance.now() - t)); }
           return {k, had, kept, stale, splits, ms, sent: window.__sent.length}; }""")
-        print("     16. parts.$was taken in %s ms at 1x" % r["ms"], flush=True)
+        print("     16. parts.$end taken in %s ms at 1x" % r["ms"], flush=True)
         ok(r["had"] and not r["kept"] and not r["stale"], "16. the part %s gone from the books: its text dropped from s.clean (stale keys %s)" % (r["k"], r["stale"]))
-        ok(r["splits"] == 1 and r["sent"] == 0, "16. then nothing changed: the fast way (the books cut once, for parts.$was, not again for the pass: %d), nothing sent" % r["splits"])
+        ok(r["splits"] == 0 and r["sent"] == 0, "16. then nothing changed: the fast way (nothing cut into items: %d), nothing sent" % r["splits"])
+        # 17. (review of 787c89663) $was taken at the start alone removed an item still in the books. (a) the reviewer's repro:
+        # an item of ledInfo moved to audit and saved, then a pass; half way (ledInfo read, audit not yet) moved back to
+        # ledInfo and saved: ledInfo's copy was sent as removed and audit's never sent, the server had it in neither.
+        # (b) moved twice: on the server under A; moved to audit before the pass, then to ledInfo (read already) during it
+        for case in ("back", "twice"):
+            pg.evaluate(settle)
+            r = pg.evaluate("""async (how) => { const b = S.books, cid = b.cid, st = BookItems.st[cid], stop = () => clearTimeout(st.timer), X = 'zz-moving ' + how, P1 = 'ledInfo', P2 = 'audit';
+              const A = how === 'back' ? P1 : BookSync.keys().filter((k) => b[k] === undefined)[1], ik = (k) => BookItems.ik(k, '.' + X), v = {zz: 'moving ' + how};
+              b[A] = Object.assign({}, b[A] || {}, {[X]: v}); await saveBooks(); stop(); await BookItems.push(cid); stop();
+              const on0 = st.base[ik(A)];
+              const m1 = Object.assign({}, b[A]); delete m1[X]; b[A] = m1; b[P2] = Object.assign({}, b[P2], {[X]: v}); await saveBooks(); stop();
+              // during the pass: when audit is first read (ledInfo read already: after the start's keys), moved to ledInfo and saved
+              let cur = b[P2], acc = 0, armed = false, fired = false;
+              Object.defineProperty(b, P2, {configurable: true, enumerable: true, get(){ if (armed && ++acc === 1 && !fired){ fired = true; const a = Object.assign({}, cur); delete a[X]; cur = a; b[P1] = Object.assign({}, b[P1], {[X]: v}); saveBooks(); } return cur; }, set(x){ cur = x; }});
+              const ow = BookSync.openWorkParts; BookSync.openWorkParts = async function(){ armed = true; try { return await ow.apply(this, arguments); } finally { armed = false; } };
+              window.__sent = []; try { await BookItems.pushNow(cid); } finally { BookSync.openWorkParts = ow; const c = cur; delete b[P2]; b[P2] = c; } stop();
+              const srv = (k) => st.base[ik(k)] && st.base[ik(k)] !== 'gone';
+              const sent1 = window.__sent.filter((x) => x.i === '.' + X).map((x) => [x.k, !!x.del]), after1 = [...new Set([A, P1, P2])].filter(srv);
+              window.__sent = []; await BookItems.push(cid); stop(); await BookItems.push(cid); stop();
+              const ks = [...new Set([A, P1, P2])], after2 = ks.filter(srv), local = ks.filter((k) => b[k] && X in b[k]);
+              const m3 = Object.assign({}, b[P1]); delete m3[X]; b[P1] = m3; if (A !== P1) delete b[A]; await saveBooks(); stop(); await BookItems.push(cid); stop();
+              return {A, on0: !!on0, fired, sent1, after1, after2, local}; }""", case)
+            ok(r["on0"] and r["fired"] and len(r["after1"]) >= 1, "17%s. moved %s during a pass: the server holds it in a part after that pass (%s)" % ("a" if case == "back" else "b", case, r))
+            ok(r["local"] == ["ledInfo"] and r["after2"] == ["ledInfo"], "17%s. then the server holds it where the books do, ledInfo, alone (%s)" % ("a" if case == "back" else "b", r))
         br.close()
 finally:
     srv.shutdown(); shutil.rmtree(root, ignore_errors=True)

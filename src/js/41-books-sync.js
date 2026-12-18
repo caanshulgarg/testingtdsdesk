@@ -248,11 +248,14 @@ const BookSync = {
   // next-fix-asst-hang3 (review of 4b95372c4: failures counted for the page's life, gated only by navigator.onLine, said
   // "FinCom was updated" after two blips hours apart): pf[k] is when the file's run of failures began, with the line up;
   // the file loaded, or a failure with the line down, ends the run. Gone for good only when it has failed on for 30 s
+  // (review of 787c89663) and 3 times at least ([began, failures]): a laptop woken from sleep has one failure from before
+  // and one after, hours apart, and is not taken as gone; it takes the retries, 16 s apart (lazy), or the push's own
   async part(k){
     const f = this.pf || (this.pf = {}), t = Date.now();
     try { await loadPart(k, true); f[k] = 0; }
     catch (e){
-      if ((f[k] = navigator.onLine !== false && (f[k] || t)) && t - f[k] >= 3e4) partGone(e, k);
+      const r = f[k] = navigator.onLine !== false && (f[k] || [t, 0]);
+      if (r && ++r[1] > 2 && t - r[0] >= 3e4) partGone(e, k);
       throw e;
     }
   },
@@ -285,14 +288,18 @@ function partGone(e, k){
   if (partGone.said) return;
   partGone.said = 1;
   try { const x = new Error("FinCom part not loaded (" + k + "): " + ((e && e.message) || e)), r = window.__fincomReport; if (r) r(x, "part"); else (window.__fincomEarly || []).push(x); } catch (x){}
-  try {
-    const d = document.createElement("div");
-    d.innerHTML = '<div class="stale-reload" role="alert" data-part-gone="' + k + '">FinCom was updated — reload to continue. <button class="linkbtn">Reload FinCom</button></div>';
+  // (review of 787c89663) "updated" only when FinCom's build.json (not kept: no-store) names another build than this
+  // page's (window.__fincomBuild, main.jsx); not read, or the same build: "couldn't load part of itself — check the
+  // connection", with Try again (loadPart quietly: never the stale-file way, the service worker and kept files stay)
+  const show = (up) => { try {
+    const d = document.createElement("div"), gone = () => { d.remove(); partGone.said = 0; };
+    d.innerHTML = '<div class="stale-reload" role="alert" data-part-gone="' + k + '"' + (up ? "" : ' data-part-net=""') + ">" + (up ? "FinCom was updated — reload to continue. " : "FinCom couldn’t load part of itself — check the connection. ") + '<button class="linkbtn">' + (up ? "Reload FinCom" : "Try again") + "</button></div>";
     // (next-fix-asst-hang3) Reload with the line down: said, nothing else (the stale-file way clears FinCom's service
     // worker and kept files, and a reload offline would leave no page at all)
-    d.querySelector("button").onclick = () => navigator.onLine === false ? d.firstChild.firstChild.data = "You’re offline — reload when you’re back online. " : loadPart(k).then(() => { d.remove(); partGone.said = 0; }, () => { if (!window.__fincomStaleReload) location.reload(); });
+    d.querySelector("button").onclick = () => !up ? loadPart(k, true).then(gone, () => {}) : navigator.onLine === false ? d.firstChild.firstChild.data = "You’re offline — reload when you’re back online. " : loadPart(k).then(gone, () => { if (!window.__fincomStaleReload) location.reload(); });
     document.body.appendChild(d);
-  } catch (x){}
+  } catch (x){} };
+  try { fetch("build.json?t=" + Date.now(), {cache: "no-store"}).then(r => r.json()).then(j => !!(j && j.build && j.build !== window.__fincomBuild), () => false).then(show); } catch (x){ show(false); }
 }
 if (typeof window === "object") window.addEventListener("beforeunload", () => {
   // (next-fix-asst-hang, review) the last pass not given the browser's turn between its slices (as before slicing): back after

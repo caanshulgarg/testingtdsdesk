@@ -90,6 +90,8 @@ window.loadPcs = () => import("./lib/pcLabels.js");
 // src/js/82): GSTR-9 and 9C (with the 9C screen, for its PDF), the MIS pack, Post to Tally's settling (postPart, src/js/59),
 // the printed sales invoice
 // (q: quietly, for a job behind the page, MIS.runSoon: a failed fetch is said to it, the page not reloaded)
+// (next-fix-asst-hang3) this page's build, for a part of the program that cannot come (partGone, src/js/41: build.json's)
+window.__fincomBuild = __BUILD_ID__;
 window.loadPart = (k, q) => (k === "gst9" ? import("./screens/gst/Annual.jsx") : k === "mis" ? import("../../src/js/18-mis-pack.js") : k === "post" ? import("../../src/js/59-post-owner.js") : k === "notintally" ? import("../../src/js/96-not-in-tally.js") : k === "bankdecide" ? import("../../src/js/96-bank-decide.js") : k === "blob" ? import("../../src/js/96-books-blob.js") : k === "slices" ? import("./lib/jsonSlices.js") : import("../../src/js/26-sales-invoice.js")).catch((e) => { if (!q) staleReload(e, true); throw e; });
 // (review 5) FinCom's posting decisions (src/js/96-bank-decide.js), out of legacy.js: fetched quietly once the page is up
 // (every caller still waits for it: loadPart("bankdecide"))

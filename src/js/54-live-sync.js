@@ -317,6 +317,7 @@ Object.assign(BookItems, {
     // missing here (storage cleared, not loaded yet) is never sent as removed, and neither is most of a part at once
     // (review of 02-Oct-2026: never infer a removal from absence)
     const out = {}, had = {};
+    let end = null, endOk = cut;
     let held = !!(s.lay && s.lay.size);
     // (fix round 9) a salary row this copy holds in its one list (with its id) is not missing here: not looked at as removed
     const sw = mine.get(this.ik("salary", "")), inList = new Set(sw && Array.isArray(sw.d) ? sw.d.map(r => r && r.id).filter(Boolean).map(id => this.ik("salary", "#" + id)) : []);
@@ -327,10 +328,15 @@ Object.assign(BookItems, {
       // (check round 7) the salary's rows superseded by one list sent whole: not kept on the server (sending the list
       // marker again later brought them back, with months the person had removed)
       const whole = k === "salary" && mine.has(this.ik(k, "")) && !this.marker(mine.get(this.ik(k, "")).d);
-      // (next-fix-asst-hang3) not read at one save: an item missing here and missing too when the read began
-      // (parts.$was, jsonSlices.js) is removed; one there then is held for the next pass (it may have moved to a part read
-      // before the move): removals go on under saves at every turn
-      if (!cut){ const n = keys.length; keys = keys.filter(x => !parts.$was.has(x)); if (keys.length < n) hk.add(k), more = true; }
+      // (next-fix-asst-hang3) not read at one save: an item missing here and missing too once the read was done is
+      // removed; one there then is held for the next pass (it moved to a part read before it came): removals go on under
+      // saves at every turn
+      // (review of 787c89663) parts.$end(): the items' keys now, every part read (taken once a pass, for the first removal
+      // weighed); endOk: every one of them read here or already on the server, else no removal this pass (jsonSlices.js)
+      if (!cut){
+        if (!end){ end = parts.$end(); endOk = [...end].every(x => mine.has(x) || (s.base[x] && s.base[x] !== "gone")); }
+        const n = keys.length; keys = endOk ? keys.filter(x => !end.has(x)) : []; if (keys.length < n) hk.add(k), more = true;
+      }
       if (!whole && keys.length > 3 && keys.length > had[k] * 0.25 && !(this.allowMass && this.allowMass[cid + "|" + k])){
         s.held = Object.assign({}, s.held, {[k]: {n: keys.length, of: had[k], at: new Date().toISOString()}});
         hk.add(k);
