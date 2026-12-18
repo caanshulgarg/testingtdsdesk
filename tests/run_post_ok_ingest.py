@@ -637,7 +637,17 @@ try:
        and ((j3.get("timing") or {}).get("handedOver") or {}).get("refused", {}).get("bridge") == ME["id"] and ((j3.get("timing") or {}).get("handoverMiss") or {}).get(ME["id"]),
        "(re-review 1) a start refused there: held from that bridge, never back to the first computer, nothing stored failed (%s %s; %s)" % (c, r, j3.get("timing")))
     c, r = take()
-    ok(not (r.get("job") or {}).get("id") == "ph3" and r.get("held") == "ph3" and row("ph3")["status"] == "waiting", "and not handed to that bridge meanwhile (no taken/waiting loop) (%s)" % r)
+    ok(not (r.get("job") or {}).get("id") == "ph3" and row("ph3")["status"] == "waiting", "and not handed to that bridge meanwhile (no taken/waiting loop) (%s)" % r)
+    # (third review, item 1) only that posting is skipped: the bridge's other posting goes through meanwhile
+    F.T["tally_post_jobs"].append(job("pk1", "waiting", created_at="2026-12-31T00:00:00Z"))
+    c, r = take()
+    ok((r.get("job") or {}).get("id") == "pk1" and row("ph3")["status"] == "waiting", "(third review 1) one posting held from the bridge: its other posting still handed out (%s)" % (r.get("job") or {}).get("id"))
+    row("pk1")["status"] = "done"
+    F.NO_TAKE_SKIP[0] = True
+    F.T["tally_post_jobs"].append(job("pk2", "waiting", created_at="2026-12-31T00:00:01Z"))
+    c, r = take()
+    ok(not r.get("job") and r.get("held") == "ph3" and row("pk2")["status"] == "waiting", "(third review 1) a cloud without 242: none of its postings this time, as before (%s)" % r)
+    F.NO_TAKE_SKIP[0] = False; row("pk2")["status"] = "done"
     c, r = as_orig({"kind": "posts_take", "version": "2.5.21", "bridge": OB})
     ok(not (r.get("job") or {}).get("id") == "ph3", "nor to the first computer (%s)" % r)
     # a posting moved once before with nothing to prove: never moved again without the proof
@@ -817,7 +827,11 @@ try:
        "(review item 3) taken again after a lost answer: still the take-over (handover send), never an ordinary posting (%s)" % r.get("job", {}).get("handover"))
     j2["status"] = "waiting"
     c, r = take(dict(ME, version="2.5.32"), h=False)
-    ok(not r.get("job") and r.get("held") == "pa2" and row("pa2")["status"] == "waiting", "(review item 3, re-review minor) a bridge that cannot read a take-over: left waiting, not offered (no loop) (%s)" % r)
+    ok(not (r.get("job") or {}).get("id") == "pa2" and row("pa2")["status"] == "waiting", "(review item 3, re-review minor) a bridge that cannot read a take-over: left waiting, not offered (no loop) (%s)" % r)
+    F.T["tally_post_jobs"].append(job("pk3", "waiting", created_at="2026-12-31T00:00:02Z"))
+    c, r = take(dict(ME, version="2.5.32"), h=False)
+    ok((r.get("job") or {}).get("id") == "pk3" and row("pa2")["status"] == "waiting", "(third review 1) that bridge's other posting still goes (%s)" % (r.get("job") or {}).get("id"))
+    row("pk3")["status"] = "done"
     c, r = take()
     c, r = call({"kind": "posts_update", "version": "2.5.33", "bridge": ME33, "id": "pa2", "status": "running", "done": 0, "seq": 1, "message": "Posting", "results": [], "items": [{"id": "h1", "state": "waiting"}]})
     row("pa2")["status"] = "waiting"
@@ -851,6 +865,18 @@ try:
     h4 = (row("pa4").get("timing") or {}).get("handedOver") or {}
     ok(r.get("held") is True and not h4.get("started") and h4.get("refused", {}).get("bridge") == ME["id"], "(re-review 1) a plain holder's own record: held, never handed plainly (%s %s)" % (r, h4))
     row("pa4")["status"] = "done"
+    # (third review, item 2) a take-over moved to a bridge that cannot read it (its beat says before 2.5.33) and never
+    # started: 30 minutes after the move any other computer may take it over (looking first), even while that bridge has the
+    # company open; before that, not
+    F.PLACE[("d-2515", ME["id"])] = UNC
+    F.T["tally_post_jobs"].append(hjob("pi1", seq=None, timing={"handedOver": {"at": ago(10), "bridge": ORIG, "plain": [], "taken": True, "from": {"device": "d-x", "bridge": "go-eeee000001"}}}))
+    first_beat(40); dorig["info"]["bridges"][ORIG].update({"tally": True, "tallyState": "open", "open": ["ZZ HERON CO"]}); F.SERVES[("d-orig", ORIG)] = True
+    c, r = take()
+    ok(not (r.get("handover") or {}).get("id") == "pi1" and not (r.get("job") or {}).get("id") == "pi1", "(third review 2) 10 minutes after the move: its bridge keeps it (%s)" % r)
+    row("pi1")["timing"]["handedOver"]["at"] = ago(40)
+    c, r = take()
+    ok((r.get("handover") or {}).get("id") == "pi1" or (r.get("job") or {}).get("id") == "pi1", "(third review 2) 30 minutes on, that bridge unable to read it: another computer may take it over (%s)" % r)
+    F.SERVES.pop(("d-orig", ORIG)); row("pi1")["status"] = "done"
     # item 6: twelve older postings refused to this bridge do not hide a newer one
     F.PLACE[("d-2515", ME["id"])] = UNC
     for i in range(12):

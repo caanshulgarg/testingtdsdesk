@@ -1369,7 +1369,7 @@ const HANDOVER_BEAT_MS = Math.max(1000, Number(Deno.env.get("TALLY_HANDOVER_BEAT
 const handoverBeatAt = new Map<string, number>();
 const HANDOVER_UNABLE_MS = 10 * 60000;   // Tally not looked at for every date: asked again after 10 minutes
 const handoverOn = (version: unknown, me: string) => /^go-[0-9a-f]{6,32}$/.test(me) && atLeast(version, "2.5.33");
-const HANDOVER_COLS = "id, firm_id, client_id, company, company_guid, device_id, taken_by, target_bridge, status, checking, stop_reason, row_version, results, items, resend_only, first_taken_at, taken_at, updated_at, timing, message";
+const HANDOVER_COLS = "id, firm_id, client_id, company, company_guid, device_id, taken_by, target_bridge, status, checking, stop_reason, row_version, results, items, resend_only, first_taken_at, taken_at, updated_at, timing, message, seq";
 // next-any-computer (the owner, 18-Dec-2026: "Anyone opening Tally and FinCom can post that entry"): a posting once taken
 // and waiting is a candidate at once (no 30 minutes unchanged first): the first computer's bridge serving the company
 // still keeps it (handoverGate's "served"), every other computer of the firm with the same company open may take it
@@ -1444,16 +1444,23 @@ async function handoverGate(firm: string, dev: any, me: string, j: any): Promise
   if (String(lg.data || "").trim().toLowerCase() !== g) return no("relinked");   // the client linked to another company since: never
   // (re-review 1) the bridge holding it took it over and could not start it (handedOver.refused, still running): it cannot
   // post it, so it neither keeps it by serving the company nor needs to be clear: any other computer may take it over
-  const hov: any = timingOf(j).handedOver, holderRefused = !!(hov && hov.refused && hov.refused.bridge === j.taken_by && Date.parse(String(hov.refused.until || "")) > Date.now());
+  const hov: any = timingOf(j).handedOver;
   // a bridge with the posting's own ordinary record (handedOver.plain) never takes it over: its record never looks in Tally
   if (hov && Array.isArray(hov.plain) && hov.plain.map(String).includes(me)) return no("plain");
-  const sv = holderRefused ? { data: false, error: null } : await db.rpc("tally_bridge_serves", { p_device: j.device_id, p_bridge: j.taken_by, p_company: j.company, p_guid: g });
-  if (sv.error) return no("error");
-  if (sv.data === true) return no("served");   // the computer that took it has the company open: it posts it
   // (both computers' last beats as stored now: this request's device row may be an earlier read)
   const { data: ds, error: de } = await db.from("tally_devices").select("id, info, version").in("id", [j.device_id, dev.id]);
   if (de) return no("error");
   const rowOf = (x: string) => ((ds || []) as any[]).find((d) => d && d.id === x) || {};
+  // (third review, item 2) a take-over its bridge cannot read (that bridge's own beat, at most 3 minutes old, says before
+  // 2.5.33) and never started, 30 minutes after the move: that bridge is never handed it (posts_take skips it), so it is
+  // as one that refused: any other computer may take it over (looking in Tally first)
+  const hb: any = (() => { const r0: any = rowOf(j.device_id); return r0.info && r0.info.bridges && typeof r0.info.bridges === "object" ? r0.info.bridges[j.taken_by] : null; })();
+  const incapExpired = !!(hov && hov.bridge === j.taken_by && !hov.started && (j.seq === null || j.seq === undefined) && Date.now() - (Date.parse(String(hov.at || "")) || Date.now()) > HANDOVER_IDLE_MS
+    && hb && Date.now() - (Date.parse(String(hb.at || "")) || 0) <= 180000 && !verAtLeast(hb.version, "2.5.33"));
+  const holderRefused = incapExpired || !!(hov && hov.refused && hov.refused.bridge === j.taken_by && Date.parse(String(hov.refused.until || "")) > Date.now());
+  const sv = holderRefused ? { data: false, error: null } : await db.rpc("tally_bridge_serves", { p_device: j.device_id, p_bridge: j.taken_by, p_company: j.company, p_guid: g });
+  if (sv.error) return no("error");
+  if (sv.data === true) return no("served");   // the computer that took it has the company open: it posts it
   // next-any-computer (the owner, 18-Dec-2026): no 30 minutes of watching the first bridge and no owner's click for a silent
   // one. The first bridge serving the company (above) keeps it; any other state (off, Tally closed, the company not open,
   // not heard from) lets this bridge take it at once. Safe because this bridge (2.5.33 or later) looks in its own Tally
@@ -6126,22 +6133,24 @@ Deno.serve(sentry.wrap(async (req) => {
         // migration 54: only a posting naming this bridge, or naming none when it is the key's main bridge (#7: on a key
         // shared with another Windows user whose bridge is the main one, this bridge takes only its own); an older cloud: as before
         const main = isMain(dev, meT);
-        // (re-review 1, minor) a posting moved to this bridge that it may not be handed now is left waiting, not offered (no
-        // taken -> waiting loop): held from it after a refusal (handedOver.refused), or a take-over this bridge cannot read
-        // (before 2.5.33, or not asking with handover) that it never started
+        // (re-review 1, minor; third review, speed) a posting moved to this bridge that it may not be handed now is left
+        // waiting and skipped, that one only (migration 242's p_skip): held from it after a refusal (handedOver.refused), or
+        // a take-over this bridge cannot read (before 2.5.33, or not asking with handover) that it never started. Its other
+        // postings, and the take-over asks, go on as ever. A cloud without 242: none of its postings this time (as before)
+        const capable = body?.handover === true && handoverOn(body?.version || (meB.entry as any).version, meT);
+        let skip: string[] = [];
         {
-          const capable = body?.handover === true && handoverOn(body?.version || (meB.entry as any).version, meT);
-          const { data: hw, error: hwe } = await db.from("tally_post_jobs").select("id, timing, seq").eq("device_id", dev.id).eq("status", "waiting").eq("target_bridge", meT).limit(50);
+          const { data: hw, error: hwe } = await db.from("tally_post_jobs").select("id, timing, seq").eq("device_id", dev.id).eq("status", "waiting").eq("target_bridge", meT).limit(200);
           const nowH = Date.now();
-          const held = !hwe && ((hw || []) as any[]).find((x) => {
+          if (!hwe) skip = ((hw || []) as any[]).filter((x) => {
             const h: any = x && x.timing && typeof x.timing === "object" ? x.timing.handedOver : null;
             if (!h || h.bridge !== meT) return false;
             if (h.refused && h.refused.bridge === meT && Date.parse(String(h.refused.until || "")) > nowH) return true;
             return !capable && !h.started && (x.seq === null || x.seq === undefined);
-          });
-          if (held) return reply(200, { ok: true, job: null, held: held.id });
+          }).map((x) => String(x.id)).slice(0, 100);
         }
-        let { data, error } = await db.rpc("tally_post_take_for", { p_device: dev.id, p_bridge: meT, p_main: main });
+        let { data, error } = skip.length ? await db.rpc("tally_post_take_for", { p_device: dev.id, p_bridge: meT, p_main: main, p_skip: skip }) : await db.rpc("tally_post_take_for", { p_device: dev.id, p_bridge: meT, p_main: main });
+        if (skip.length && error && (error.code === "PGRST202" || missingFn(String(error.message || "")))) return reply(200, { ok: true, job: null, held: skip[0] });
         if (error && (error.code === "PGRST202" || missingFn(String(error.message || "")))) ({ data, error } = main ? await db.rpc("tally_post_take", { p_device: dev.id }) : { data: [], error: null });
         if (error) throw new Error(error.message);
         const j = (data || [])[0];

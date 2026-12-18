@@ -62,6 +62,7 @@ BLOCKED = {}
 # tally_link_place_check per (device, bridge) (none: true, as 110 for a place not known)
 PLACE = {}
 PLACE_CHECK = {}
+NO_TAKE_SKIP = [False]    # True: tally_post_take_for has no p_skip overload (a cloud without migration 242)
 # migration 174's BEFORE UPDATE trigger (row_version moved on by every update), for the tables named here (none by default)
 BUMP_VERSION = set()
 # next-db-load-2: migration 216's tally_held_light (its SQL: run_migration216.py). Off by default (a cloud without it: the
@@ -222,9 +223,11 @@ def rpc(fn, a):
         d = next((x for x in T["tally_devices"] if x["id"] == hit["device_id"]), {}); e = ((d.get("info") or {}).get("bridges") or {}).get(a["p_bridge"]) or {}
         return {"own": False, "words": "This computer key cannot use bridge %s: it belongs to %s. Ask the firm's owner." % (a["p_bridge"], " · ".join(x for x in (e.get("computer"), e.get("user")) if x) or d.get("name", ""))}
     if fn == "tally_post_take_for":     # migration 54: the oldest waiting posting of the computer for this bridge (or none named, when main)
+        if "p_skip" in a and NO_TAKE_SKIP[0]: raise LookupError("tally_post_take_for(p_skip)")   # (a cloud without migration 242)
         if any(p.get("device_id") == a["p_device"] and p.get("bridge_id") == a["p_bridge"] and p.get("changes_only") for p in T.get("tally_bridge_prefs", [])): return []
         if not any(a["p_bridge"] in ((d.get("info") or {}).get("bridges") or {}) for d in T["tally_devices"] if d["id"] == a["p_device"]): return []
         for j in sorted(T["tally_post_jobs"], key=lambda j: j.get("created_at") or ""):
+            if j["id"] in (a.get("p_skip") or []): continue   # migration 242: the postings named in p_skip are left as they are
             if j["device_id"] == a["p_device"] and j["status"] == "waiting" and (j.get("target_bridge") == a["p_bridge"] or (j.get("target_bridge") is None and a.get("p_main"))):
                 j["status"] = "taken"
                 if "tally_post_jobs" in BUMP_VERSION:   # (migration 54/203's hand-out: taken now; 174's trigger)
