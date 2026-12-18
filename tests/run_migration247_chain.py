@@ -11,8 +11,13 @@ throwaway PostgreSQL.
   - (H-1 b) the RPCs a person calls say so: release, copy_resend, person_resend refuse a closed duplicate in words;
     copy_resend_many skips it, says so, and decides the others;
   - (M-2) 202's recheck never takes a closed record, nor one FinCom reopened (wait_person); an open one as before;
+  - 201's enqueue_core as written again by 247: only lines marked (247), the same grants, SECURITY DEFINER, search_path;
+  - (the 243 hole) 1 of 3 entries of a failed posting closed by a person, then a whole Retry: resend_only the other 2, and
+    the posting tally_post_take_for hands out, through the bridge's own newPostJob (bridge-go/r247take_test.go, go
+    test), sends only those 2 (a computer with no record of it, and the one that ran it); all 3 closed: refused in words;
+    none closed: as before (resend_only null, the whole posting);
   - (L-1) a person's Reopen clears the twin columns."""
-import sys, os, re, json, difflib
+import sys, os, re, json, difflib, subprocess
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import post_queue_stand as PS
 from post_queue_stand import q, F, CO, OWNER, STAFF, DA, BA
@@ -75,7 +80,20 @@ try:
         d = [l for l in difflib.unified_diff(a.splitlines(), b.splitlines(), lineterm="", n=0) if l[:1] in "+-" and not l.startswith(("+++", "---"))]
         rem, add = [l for l in d if l.startswith("-")], [l for l in d if l.startswith("+")]
         diffs[name] = {"removed": len(rem), "added": len(add), "only247": all(("closed" in l or "wait_person" in l or "(247)" in l or l.strip() == "+end if;" or re.match(r"^\+\s*end if;$", l)) for l in add), "grants": ga == gb}
-    ok(all(v["only247"] and v["removed"] <= 1 and v["grants"] for v in diffs.values()), "200/202/219/223/229 written again: only the (247) change differs from the original, the same grants (%s)" % diffs)
+    # 201's tally_post_enqueue_core (its grants follow "end $function$;" on the same line in 201): only lines marked (247)
+    s201 = open(M("201")).read(); a0 = s201.index("create or replace function public.tally_post_enqueue_core("); a1 = s201.index("end $function$;", a0) + 15
+    a201 = s201[a0:a1]; g201 = s201[a1:].split("\n")[:2]
+    b0 = t247.index("create or replace function public.tally_post_enqueue_core("); b1 = t247.index("end $function$;", b0) + 15
+    b247 = t247[b0:b1]; g247 = t247[b1 + 1:].split("\n")[:2]
+    d = [l for l in difflib.unified_diff(a201.splitlines(), b247.splitlines(), lineterm="", n=0) if l[:1] in "+-" and not l.startswith(("+++", "---"))]
+    rem, add = [l for l in d if l.startswith("-")], [l for l in d if l.startswith("+")]
+    diffs["tally_post_enqueue_core"] = {"removed": len(rem), "added": len(add), "only247": all("(247)" in l for l in add), "grants": g201 == g247}
+    import hashlib
+    md = db.one("select md5(prosrc) from pg_proc where oid = 'public.tally_post_enqueue_core(uuid, text, jsonb, uuid, text)'::regprocedure")
+    cfg_ = db.one("select prosecdef::text || ' ' || array_to_string(proconfig, ',') from pg_proc where oid = 'public.tally_post_enqueue_core(uuid, text, jsonb, uuid, text)'::regprocedure")
+    ok(md == hashlib.md5(b247[b247.index("$function$") + 10:b247.rindex("$function$")].encode()).hexdigest() and hashlib.md5(a201[a201.index("$function$") + 10:a201.rindex("$function$")].encode()).hexdigest() == "86c94cbc72a34ac2315139a17bce7a07"
+       and cfg_ == "true search_path=public, pg_temp", "201's enqueue_core (md5 86c94cbc, staging's live one) written again by 247: md5 %s, SECURITY DEFINER and search_path kept (%s)" % (md, cfg_))
+    ok(all(v["only247"] and v["removed"] <= (2 if k == "tally_post_enqueue_core" else 1) and v["grants"] for k, v in diffs.items()), "200/201/202/219/223/229 written again: only the (247) change differs from the original, the same grants (%s)" % diffs)
     st.grants()
     st.setbeat(DA, st.beat("made-up-a", BA, [CO])); db.sql("update tally_devices set last_seen = now()")
     def vx(x, amt="1250.00"):
@@ -129,15 +147,55 @@ try:
     db.sql("set role service_role; select tally_post_recheck_enroll()")
     rc_ = {x["fincom_id"]: x["state"] for x in db.rows("select fincom_id, state from tally_post_rechecks where job_id = %s" % q(J(11)))}
     ok(ks[1] == "needs_review" and "k1" not in rc_ and "k3" not in rc_ and rc_.get("k2") == "open", "(M-2) 202's recheck takes the open one, never the closed one nor the one FinCom reopened (%s; %s)" % (rc_, ks))
-    # ---- (check F1, asked: does 243 have the hole?) a person's own close (243) of a refused entry in a FAILED posting, then
-    # the person's whole Retry of that posting (tally_post_enqueue -> 201's enqueue_core, resend_only null): reported, not fixed
-    enq(J(12), ["m1", "m2"]); finish(12, ["m1", "m2"], "failed")
+    # ---- (the 243 hole, closed by 247) a person's whole Retry of a failed posting (tally_post_enqueue -> 247's copy of 201's
+    # enqueue_core) leaves out its entries closed as a duplicate: resend_only names the others. Proved where it counts: the
+    # posting tally_post_take_for hands the bridge, as tally-ingest answers it, through the bridge's own newPostJob
+    # (bridge-go/r247take_test.go): the payload items its worker sends
+    GODIR = os.path.join(HERE, "..", "bridge-go")
+    def retry(n):
+        payload = db.one("select payload::text from tally_post_jobs where id = %s" % q(J(n)))
+        return st.rpc(STAFF, "select tally_post_enqueue(%s::uuid, 'c1', %s::jsonb)::text" % (q(J(n)), q(payload)))
+    def ro(n): return db.one("select status || '|' || coalesce(resend_only::text, 'null') from tally_post_jobs where id = %s" % q(J(n)))
+    def bridge_gets(n):
+        # only this posting waits (the others of this stand cancelled), then taken as the bridge takes it
+        db.sql("set role service_role; update tally_post_jobs set status = 'cancelled' where status = 'waiting' and id <> %s" % q(J(n)))
+        j = db.one("set role service_role; select row_to_json(t)::text from tally_post_take_for(%s::uuid, %s, true) t" % (q(DA), q(BA)))
+        j = json.loads(j) if j else {}
+        # tally-ingest's take answer (index.ts): {id, company, payload, released, resendOnly only when a non-empty list}
+        ro_ = [x for x in (j.get("resend_only") or []) if isinstance(x, str) and x] if isinstance(j.get("resend_only"), list) else []
+        ans = dict({"id": j.get("id"), "company": j.get("company"), "payload": j.get("payload"), "released": []}, **({"resendOnly": ro_} if ro_ else {}))
+        d = os.path.join(os.environ.get("TMPDIR", "/tmp"), "r247go-%d-%d" % (os.getpid(), n)); os.makedirs(d, exist_ok=True)
+        fj, fo = os.path.join(d, "job.json"), os.path.join(d, "out.json")
+        json.dump(ans, open(fj, "w"))
+        r = subprocess.run(["go", "test", "-count=1", "-run", "TestR247TakenJobSendsOnlyResendOnly", "."], cwd=GODIR, capture_output=True, text=True,
+                           env=dict(os.environ, FINCOM_R247_JOB=fj, FINCOM_R247_OUT=fo))
+        out = json.load(open(fo)) if r.returncode == 0 and os.path.exists(fo) else {"error": (r.stdout + r.stderr)[-300:]}
+        for f_ in (fj, fo):
+            if os.path.exists(f_): os.remove(f_)
+        os.rmdir(d)
+        return j.get("id"), out
+    # 1 of 3 closed by a person (243), then a whole Retry: only the 2 are sent
+    enq(J(12), ["m1", "m2", "m3"]); finish(12, ["m1", "m2", "m3"], "failed")
     c243 = st.rpc(OWNER, "select tally_post_register_close(array['m1'], 'duplicate', 'made-up: a person''s close', false)::text")
-    payload = db.one("select payload::text from tally_post_jobs where id = %s" % q(J(12)))
-    rt = st.rpc(STAFF, "select tally_post_enqueue(%s::uuid, 'c1', %s::jsonb)::text" % (q(J(12)), q(payload)))
-    hole = db.one("select status || '|' || coalesce(resend_only::text, 'null') || '|' || (payload::text like '%%TDSDesk:m1%%')::text from tally_post_jobs where id = %s" % q(J(12)))
-    print("  (243 hole) close:", c243, "| retry:", rt, "| posting:", hole, "| m1:", reg("m1"))
-    ok(True, "(F1, reported) a person's 243 close then a whole Retry of its failed posting: posting %s, m1 %s" % (hole, reg("m1")))
+    rt = retry(12); ro12 = ro(12)
+    took, got = bridge_gets(12)
+    ok(isinstance(rt, dict) and rt.get("ok") is True and rt.get("leftOut") == ["m1"] and rt.get("words") == "1 entry closed as a duplicate was left out" and ro12 == 'waiting|["m2", "m3"]',
+       "(243 hole) 1 of 3 closed by a person, whole Retry: waiting, resend_only the other 2, the return says which was left out (%s; %s; close %s)" % (ro12, rt, c243))
+    ok(took == J(12) and got.get("fresh") == ["m2", "m3"] and got.get("record") == ["m2", "m3"] and got.get("kept") == ["m1"],
+       "(243 hole) the posting tally_post_take_for hands out, through the bridge's newPostJob: only m2, m3 sent (no record: %s; the computer that ran it: sent %s, m1 kept %s)" % (got.get("fresh"), got.get("record"), got.get("kept") or got))
+    ok(reg("m1") == "refused closed:duplicate", "(243 hole) m1 stays closed (%s)" % reg("m1"))
+    # every entry closed (one by FinCom, two by a person): refused in words, the posting left failed
+    enq(J(13), ["n1", "n2", "n3"]); finish(13, ["n1", "n2", "n3"], "failed")
+    close_dup("n1"); st.rpc(OWNER, "select tally_post_register_close(array['n2', 'n3'], 'duplicate', 'made-up: a person''s close', false)::text")
+    rt = retry(13)
+    ok(isinstance(rt, dict) and rt.get("ok") is False and rt.get("error") == "Every entry of this posting was closed as a duplicate — nothing to send." and ro(13) == "failed|null",
+       "(243 hole) all 3 closed: whole Retry refused in words, the posting left failed (%s; %s)" % (ro(13), rt))
+    # none closed: as before, a whole Retry (resend_only null), the bridge sends the whole posting
+    enq(J(14), ["p1", "p2", "p3"]); finish(14, ["p1", "p2", "p3"], "failed")
+    rt = retry(14); ro14 = ro(14)
+    took, got = bridge_gets(14)
+    ok(isinstance(rt, dict) and {k: v for k, v in rt.items() if k not in ("target", "company")} == {"ok": True, "id": J(14), "retry": True} and ro14 == "waiting|null" and took == J(14) and got.get("fresh") == ["p1", "p2", "p3"],
+       "(243 hole) none closed: as before, a whole Retry (%s; %s; the bridge sends %s)" % (ro14, rt, got.get("fresh") or got))
     # ---- (L-1) a person's Reopen clears the twin columns
     st.rpc(OWNER, "select tally_post_register_close(array['a1'], null, 'not a duplicate after all (made-up)', true)::text")
     ok(db.one("select coalesce(closed_twin_guid, '-') || ' ' || coalesce(closed_twin_book::text, '-') from tally_post_register where fincom_id = 'a1'") == "- -", "(L-1) a person's Reopen clears the twin columns")

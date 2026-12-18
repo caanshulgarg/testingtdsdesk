@@ -72,6 +72,9 @@ try:
     # (111's Not in Tally: 247 writes it again, the same with a duplicate's close refused; a stand-in here before 247)
     db.sql("create function public.tally_post_register_release(p_fincom_id text, p_why text) returns jsonb language sql as $$ select '{}'::jsonb $$;")
     db.sql(open(M243).read()); db.sql(open(M244).read())
+    # (201's tally_post_enqueue_core as written there: 247's guard takes only that one, or its own; its chain in the chain test)
+    s201 = open(MIG("migration-201-post-register-async.sql")).read(); i201 = s201.index("create or replace function public.tally_post_enqueue_core(")
+    db.sql("set check_function_bodies = off;\ncreate function tally_fincom_id(v jsonb) returns text language sql as $$ select v->>'id' $$;\n" + s201[i201:s201.index("end $function$;", i201) + 15])
     NOCHK = "set check_function_bodies = off;\n"   # (200's and 202's tables that 247's copies of them read are not on this stand)
     db.sql(NOCHK + open(M247).read()); db.sql(NOCHK + open(M247).read())
     ok(True, "243, 244, then 247 twice (idempotent)")
@@ -240,6 +243,10 @@ try:
     db.sql("drop function tally_post_register_resolve(text); create function tally_post_register_resolve(a text, b text) returns jsonb language sql as $$ select '{}'::jsonb $$;")
     try: db.sql(NOCHK + open(M247).read()); ok(False, "the signature guard stops 247")
     except Exception as e: ok("another function named tally_post_register_resolve exists" in str(e), "another tally_post_register_resolve signature: 247 stops, nothing changed")
+    # (the 243 hole) 247 writes 201's tally_post_enqueue_core again only over 201's own (or its own): a later change to it stops 247
+    db.sql("create or replace function public.tally_post_enqueue_core(p_id uuid, p_client text, p_payload jsonb, p_device uuid, p_target text) returns jsonb language plpgsql as $f$ begin return '{}'::jsonb; end $f$;")
+    try: db.sql(NOCHK + open(M247).read()); ok(False, "the enqueue_core guard stops 247")
+    except Exception as e: ok("tally_post_enqueue_core is not migration 201's" in str(e), "a later change to tally_post_enqueue_core: 247 stops, nothing changed")
 finally:
     db.stop()
 print("FAILED %d" % len(fails) if fails else "all passed")

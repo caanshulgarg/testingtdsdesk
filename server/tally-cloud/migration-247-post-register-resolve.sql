@@ -36,6 +36,11 @@
 --      evidence (the twin's row deleted, cancelled or optional, the Day Book copy of its date read after the close), and
 --      never closes that record again; a bank line whose earlier send went to another bank ledger ("re-addressed") is
 --      never proven, only "possible", both ledgers named.
+--   6. (the 243 hole) a person's whole Retry of a failed or cancelled posting (201's tally_post_enqueue_core, written again
+--      with only lines marked (247) changed) leaves out the entries closed as a duplicate: resend_only names the others
+--      (the bridge sends those alone) and the return says which were left out ("N entries closed as duplicates were left
+--      out"); every entry closed: refused, "Every entry of this posting was closed as a duplicate — nothing to send.".
+--      No entry closed: as before (resend_only null). Run only over 201's own function (the guard checks its md5).
 -- Idempotent: columns and an index if missing, functions created or replaced, the trigger dropped and made again, the cron
 -- job scheduled the house way. One transaction, lock_timeout 5 s (and in each function); SECURITY DEFINER with search_path
 -- public, pg_temp; grants explicit.
@@ -60,6 +65,12 @@ begin
   if to_regprocedure('public.tally_post_copy_resend(uuid, text)') is null then bad := bad || 'migration 219 is not run (tally_post_copy_resend)'::text; end if;
   if to_regprocedure('public.tally_post_copy_resend_many(uuid, text[])') is null then bad := bad || 'migration 223 is not run (tally_post_copy_resend_many)'::text; end if;
   if to_regprocedure('public.tally_post_person_resend(uuid, text, boolean)') is null then bad := bad || 'migration 229 is not run (tally_post_person_resend)'::text; end if;
+  if to_regprocedure('public.tally_fincom_id(jsonb)') is null then bad := bad || 'function public.tally_fincom_id(jsonb) is missing'::text; end if;
+  -- the 243 hole: 247 writes 201's tally_post_enqueue_core again; only over 201's own (or 247's, run a second time)
+  if to_regprocedure('public.tally_post_enqueue_core(uuid, text, jsonb, uuid, text)') is null then bad := bad || 'migration 201 is not run (tally_post_enqueue_core)'::text;
+  elsif (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.tally_post_enqueue_core(uuid, text, jsonb, uuid, text)'))
+        not in ('86c94cbc72a34ac2315139a17bce7a07', '87c2a0fa14863e5b8d14c676e89480f9') then
+    bad := bad || 'tally_post_enqueue_core is not migration 201''s (a later change to it: 247 would undo it)'::text; end if;
   if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'tally_post_register' and column_name = 'closed_at') then
     bad := bad || 'migration 243 is not run (closed_at is missing)'::text; end if;
   if exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'tally_post_register_resolve'
@@ -761,6 +772,135 @@ end $function$;
 comment on function public.tally_post_copy_resend_many(uuid, text[]) is 'tally post copy resend many (migration 223)';
 revoke all on function public.tally_post_copy_resend_many(uuid, text[]) from public, anon, authenticated;
 grant execute on function public.tally_post_copy_resend_many(uuid, text[]) to authenticated;
+
+-- ---------------------------------------------------------------- 201: a whole Retry leaves out the closed duplicates
+-- (the 243 hole) a person's whole Retry of a failed or cancelled posting put it back to waiting with resend_only null,
+-- so its entries closed as a duplicate (by a person, 243, or by FinCom, 247) were sent to Tally again. 201's
+-- tally_post_enqueue_core again, the same signature, SECURITY DEFINER, search_path and grants, with only the lines
+-- marked (247) changed: such a Retry names the posting's other entries in resend_only (the bridge sends those alone,
+-- every other entry kept as it was); every entry closed: refused in words. No entry closed: exactly as before
+-- (resend_only null). The guard above refuses this migration while the live function is not 201's (or this one).
+-- (as migration 201, the lines marked (247) changed)
+create or replace function public.tally_post_enqueue_core(p_id uuid, p_client text, p_payload jsonb, p_device uuid, p_target text)
+returns jsonb language plpgsql security definer set search_path to 'public', 'pg_temp' as $function$
+declare f uuid := my_firm(); c record; n int; dup text; allowed text; cname text; j record; dev uuid; rr jsonb;
+        vs jsonb; dupes jsonb;   -- 184: the entries queued now, and those an earlier posting holds
+        unr boolean := false;    -- 185: queued for no computer
+        shut jsonb; rest jsonb;  -- (247) a whole Retry: the entries closed as a duplicate in FinCom (left out), and the others
+begin
+  if f is null then raise exception 'not allowed'; end if;
+  if not can_write() then raise exception 'Only the firm''s owner or staff can post to Tally.' using errcode = '42501'; end if;
+  -- 184: one posting of a client is queued at a time (two pages posting overlapping entries at the same moment: the second
+  -- waits here, then sees the first one's posting); held to the end of the transaction
+  perform pg_advisory_xact_lock(hashtext('tally_post_enqueue'), hashtext(f::text || ':' || coalesce(p_client, '')));
+  select t.company, t.device_id into c from tally_companies t
+   where t.firm_id = f and t.client_id = p_client and t.device_id is not null
+     and not exists (select 1 from tally_split_links x where x.firm_id = f and x.book_id = t.book_id and x.client_id = p_client and x.state = 'linked')
+   order by t.last_seen desc nulls last limit 1;
+  -- 185: no computer keeps the company now (its key removed): the company of the client's link record
+  if c.company is null then c.company := tally_link_post_to(f, p_client, null); end if;
+  if c.company is null then return jsonb_build_object('ok', false, 'error', 'No Tally computer keeps this client''s company yet.'); end if;
+  -- the one Tally company this client may post to: its link record's (migration 110), never clients.data postTo
+  select tally_link_post_to(f, p_client, c.company), cl.name into allowed, cname from clients cl where cl.firm_id = f and cl.id = p_client;
+  if allowed is null then return jsonb_build_object('ok', false, 'notAllowed', true, 'company', c.company,
+      'error', case when exists (select 1 from tally_links l where l.firm_id = f and l.client_id = p_client and l.state = 'linked')
+        then 'Posting into Tally is stopped for ' || coalesce(cname, 'this client') || ': allow it on the Tally page (the company''s ⋯ Post entries here). Nothing was posted.'
+        else 'Link ' || coalesce(cname, 'this client') || ' to its company in Tally first (the Tally page). Its books in FinCom''s cloud come from ' || c.company || '.' end); end if;
+  if lower(tally_nm(allowed)) <> lower(tally_nm(c.company)) then return jsonb_build_object('ok', false, 'notAllowed', true, 'company', c.company,
+      'error', coalesce(cname, 'This client') || ' may post only to ' || allowed || ', but its books in FinCom''s cloud come from ' || c.company || '. Nothing was posted.'); end if;
+  -- the same posting again (Retry, by its id alone): a failed or cancelled one waits again, under the same id (and on the
+  -- same computer as before: never moved to another computer key, review M2; its bridge no longer able to post: that
+  -- computer's bridge that may post, else refused in plain words, review M-B)
+  select * into j from tally_post_jobs where id = p_id;
+  if found then
+    if j.firm_id <> f or j.client_id <> p_client then raise exception 'not allowed'; end if;
+    if j.status in ('failed', 'cancelled') then
+      select coalesce(i.entry_id, i.fincom_id) into dup from tally_post_ids i
+       where i.job_id = p_id and exists (select 1 from tally_post_ids o where o.firm_id = i.firm_id and o.fincom_id = i.fincom_id and o.job_id <> p_id and o.live) limit 1;
+      -- (never twice) or one an earlier posting proved not in Tally and is still to send again by itself (201)
+      if dup is null then
+        select coalesce(i.entry_id, i.fincom_id) into dup from tally_post_resend_reserved(f) rv join tally_post_ids i on i.job_id = p_id and i.fincom_id = rv.fincom_id
+         where rv.job_id <> p_id limit 1;
+      end if;
+      if dup is not null then return jsonb_build_object('ok', false, 'error', 'Not queued again: the entry ' || dup || ' is being posted in another posting; wait for that one to finish (or cancel it).'); end if;
+      -- (247) a whole Retry leaves out the entries closed as a duplicate in FinCom (by a person or by FinCom): the others go
+      -- (247) as the posting's resend_only (the bridge sends those alone); every entry closed: refused in words
+      select coalesce(jsonb_agg(v->>'id' order by v->>'id') filter (where cr.id is not null), '[]'::jsonb),   -- (247)
+             coalesce(jsonb_agg(v->>'id' order by v->>'id') filter (where cr.id is null), '[]'::jsonb)   -- (247)
+        into shut, rest   -- (247)
+        from jsonb_array_elements(case when jsonb_typeof(j.payload->'vouchers') = 'array' then j.payload->'vouchers' else '[]'::jsonb end) v   -- (247)
+        left join lateral (select r.id from tally_post_register r where r.firm_id = f and r.fincom_id = tally_fincom_id(v)   -- (247)
+                             and r.closed_at is not null and r.closed_as = 'duplicate' limit 1) cr on true   -- (247)
+       where coalesce(v->>'id', '') <> '';   -- (247)
+      if jsonb_array_length(shut) > 0 and jsonb_array_length(rest) = 0 then   -- (247)
+        return jsonb_build_object('ok', false, 'company', j.company, 'leftOut', shut, 'error', 'Every entry of this posting was closed as a duplicate — nothing to send.');   -- (247)
+      end if;   -- (247)
+      rr := tally_post_reroute(p_id, false);
+      if rr ->> 'state' = 'stranded' then return jsonb_build_object('ok', false, 'company', j.company, 'error', 'Not queued again for ' || j.company || ': ' || (rr ->> 'words')); end if;
+      update tally_post_jobs set status = 'waiting', message = case when rr ->> 'state' = 'unrouted' then tally_post_unrouted_words(f, p_client, j.company) else 'Retry: waiting for the Tally computer' end, taken_at = null, updated_at = now(),
+             attempts = coalesce(attempts, 0) + 1, resend_only = case when jsonb_array_length(shut) > 0 then rest end where id = p_id;     -- final review M1: a person's Retry is a whole Retry; (247) less those closed
+      return jsonb_build_object('ok', true, 'id', p_id, 'company', j.company, 'retry', true)   -- (247) and the entries left out, in words
+             || case when jsonb_array_length(shut) > 0 then jsonb_build_object('leftOut', shut, 'words', jsonb_array_length(shut) ||   -- (247)
+                  case when jsonb_array_length(shut) = 1 then ' entry closed as a duplicate was left out' else ' entries closed as duplicates were left out' end) else '{}'::jsonb end;   -- (247)
+    end if;
+    -- still waiting for a bridge that can no longer post: moved, or failed in plain words (review M-B)
+    if j.status = 'waiting' then
+      rr := tally_post_reroute(p_id, true);
+      if rr ->> 'state' = 'stranded' then return jsonb_build_object('ok', false, 'company', j.company, 'error', 'Not posted into ' || j.company || ': ' || (rr ->> 'words')); end if;
+    end if;
+    return jsonb_build_object('ok', true, 'id', p_id, 'company', j.company, 'again', true);
+  end if;
+  if octet_length(p_payload::text) > 8 * 1024 * 1024 then return jsonb_build_object('ok', false, 'error', 'Too many entries in one go; post fewer at a time.'); end if;
+  n := coalesce(jsonb_array_length(p_payload->'vouchers'), 0) + coalesce(jsonb_array_length(p_payload->'masters'), 0);
+  if n = 0 then return jsonb_build_object('ok', false, 'error', 'Nothing to post.'); end if;
+  -- 184: an entry an earlier posting holds is left out of this one, not a reason to refuse the rest: one in a posting
+  -- still waiting, taken or running (by its entry id, as before), or one whose FinCom id is live in another posting
+  -- (tally_post_ids: sent and not settled, or in Tally; before 184 the insert below raised on it and refused them all).
+  -- Each is answered with the posting that holds it (dupes: [{id, job, status}]); the page follows that posting
+  -- (the review of 19-Nov-2026, never twice) and one an earlier posting proved not in Tally and is still to send again by
+  -- itself (tally_post_resend_reserved: released, so neither of the above): held by that posting, answered as one waiting
+  -- to be posted there ('resend'); read in the same statement as the postings waiting, so the hand-back is seen either way
+  with lv as materialized (select v->>'id' as id, j2.id as job, j2.status, j2.created_at
+                from tally_post_jobs j2, jsonb_array_elements(case when jsonb_typeof(j2.payload->'vouchers') = 'array' then j2.payload->'vouchers' else '[]'::jsonb end) v
+               where j2.firm_id = f and j2.client_id = p_client and j2.status in ('waiting', 'taken', 'running')),
+       rv as materialized (select distinct on (r.fincom_id) r.fincom_id, r.job_id from tally_post_resend_reserved(f) r where r.job_id <> p_id order by r.fincom_id, r.job_id),
+       x as (select t.v, t.o, coalesce(a.job, b.job, rz.job_id) as job, coalesce(a.status, b.status, case when rz.job_id is not null then 'done' end) as status,
+                    (a.job is null and b.job is null and rz.job_id is not null) as resend
+               from jsonb_array_elements(case when jsonb_typeof(p_payload->'vouchers') = 'array' then p_payload->'vouchers' else '[]'::jsonb end) with ordinality t(v, o)
+               cross join lateral (select tally_fincom_id(t.v) as fid) z
+               left join (select distinct on (lv.id) lv.id, lv.job, lv.status from lv order by lv.id, lv.created_at) a on a.id = t.v->>'id'
+               left join lateral (select i.job_id as job, j3.status from tally_post_ids i join tally_post_jobs j3 on j3.id = i.job_id
+                                   where i.firm_id = f and i.live and i.fincom_id = z.fid and i.job_id <> p_id limit 1) b on true
+               left join rv rz on rz.fincom_id = z.fid)   -- (not c: a variable of this function)
+  select coalesce(jsonb_agg(x.v order by x.o) filter (where x.job is null), '[]'::jsonb),
+         coalesce(jsonb_agg(jsonb_build_object('id', x.v->>'id', 'job', x.job, 'status', x.status) || case when x.resend then jsonb_build_object('resend', true) else '{}'::jsonb end order by x.o) filter (where x.job is not null), '[]'::jsonb)
+    into vs, dupes from x;
+  -- every entry is in an earlier posting: nothing is queued (ok false with the words an older page shows; none: the page
+  -- of this branch follows the posting named instead)
+  if jsonb_array_length(dupes) > 0 and jsonb_array_length(vs) = 0 then
+    return jsonb_build_object('ok', false, 'none', true, 'company', c.company, 'dupes', dupes,
+      'error', case when exists (select 1 from jsonb_array_elements(dupes) d where d->>'status' in ('waiting', 'taken', 'running') or d->>'resend' = 'true')
+        then 'These entries are already waiting to be posted in an earlier posting, which goes on by itself. Nothing was queued again.'
+        else 'These entries are held by an earlier posting (sent to Tally, or waiting to be settled there); they are not sent twice. Nothing was queued again.' end);
+  end if;
+  n := jsonb_array_length(vs) + coalesce(jsonb_array_length(p_payload->'masters'), 0);
+  -- review M4: the computer: the target's; else the newest that may post and has the company open
+  -- 185: no computer named and none has the company open (or tally_post_enqueue_to asks for none: p_target '*'): queued
+  -- all the same, for no computer (device_id null), when the link can prove the company to a bridge (its GUID and data
+  -- location); else refused in the words as before
+  dev := case when p_device is null and p_target = '*' then null else coalesce(p_device, tally_post_device_for(f, c.company, c.device_id)) end;
+  if dev is null and not tally_post_unrouted_can(f, p_client, c.company) then return jsonb_build_object('ok', false, 'company', c.company, 'error', tally_post_nobody_words(f, c.company)); end if;
+  unr := dev is null;
+  insert into tally_post_jobs (id, firm_id, client_id, company, device_id, payload, n, target_bridge)
+    values (p_id, f, p_client, c.company, dev, jsonb_build_object('masters', coalesce(p_payload->'masters', '[]'::jsonb), 'vouchers', vs, 'ledger', coalesce(p_payload->>'ledger', '')), n,
+            case when p_device is null then null else p_target end);
+  if unr then
+    update tally_post_jobs set message = tally_post_unrouted_words(f, p_client, c.company) where id = p_id and status = 'waiting' and device_id is null;
+  end if;
+  return jsonb_build_object('ok', true, 'id', p_id, 'company', c.company) || case when unr then jsonb_build_object('unrouted', true, 'note', tally_post_unrouted_words(f, p_client, c.company)) else '{}'::jsonb end || case when jsonb_array_length(dupes) > 0 then jsonb_build_object('dupes', dupes) else '{}'::jsonb end;
+end $function$;
+revoke all on function public.tally_post_enqueue_core(uuid, text, jsonb, uuid, text) from public, anon, authenticated;
+grant execute on function public.tally_post_enqueue_core(uuid, text, jsonb, uuid, text) to service_role;
 
 -- every 10 minutes (the house way: pg_cron's own functions; a job of that name with another command stops it)
 do $cron$
