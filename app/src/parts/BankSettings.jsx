@@ -14,6 +14,7 @@ import { useRef, useState, useEffect } from "react";
 import { useDismiss } from "./dismiss.js";
 import { newLook } from "../newlook/flag.js";
 import { listLayouts, removeLayout, storedWhere, canWrite as mayKeep } from "../lib/bankLayout.js";
+import { isSuspense } from "../lib/learnLoop.js";
 import "./bank/layoutAsk.css";
 
 const Btn = ({ act, className = "btn small", children, disabled }) => <button className={className} disabled={disabled} onClick={() => bankAct(act)}>{children}</button>;
@@ -139,19 +140,35 @@ function forgetLearned(r) {
   b.rules = (b.rules || []).filter((x) => x !== r);
   saveBank({ rules: true }); toast("Forgotten: " + (r.label || r.key) + " → " + (r.ledger || "") + ". New lines from it are no longer filled by this."); render();
 }
+// the ML plan's phase 0 (backtest of 18-Dec-2026: 240 of one client's 270 learned rules, 1,189 of 1,552 across eight, sent
+// lines to Suspense): FinCom no longer learns Suspense (lib/learnLoop.js); the ones learned before are marked, never make a
+// line ready by themselves, and go all at once here (asked first)
+async function forgetSuspense() {
+  const b = B(); if (!b) return;
+  const list = (b.rules || []).filter((x) => x && isSuspense(x.ledger));
+  if (!list.length) { toast("There are no Suspense rules."); return; }
+  const ans = await askConfirm({ title: "Delete all " + list.length + " Suspense rules?", danger: true, ok: "Delete Suspense rules",
+    body: "These rules send a party's lines to Suspense. Lines already filled keep their ledgers; new lines of these parties will be suggested afresh. Your other learned rules stay." });
+  if (!ans) return;
+  const gone = new Set(list);
+  b.rules = (b.rules || []).filter((x) => !gone.has(x));
+  saveBank({ rules: true }); toast(list.length + " Suspense rule" + (list.length === 1 ? "" : "s") + " deleted."); render();
+}
 const dirWords = (d) => (d === "out" ? "going out" : d === "in" ? "coming in" : "either way");
 function LearnedRules({ b }) {
   const list = learnedRules(b), [q, setQ] = useState("");
   if (!list.length) return null;
+  const nSusp = list.filter((r) => isSuspense(r.ledger)).length;
   const t = q.trim().toLowerCase(), shown = t ? list.filter((r) => (String(r.label || "") + " " + String(r.key || "") + " " + String(r.ledger || "")).toLowerCase().includes(t)) : list;
   return <details className="bk-learned" data-bank-learned={list.length} style={{ marginTop: 12 }}>
-    <summary><b>{"Learned from your choices (" + list.length + ")"}</b>{" — each time a line is booked to a ledger, FinCom remembers the party for the next statement. A rule above wins over these; these come before FinCom’s other guesses."}</summary>
+    <summary><b>{"Learned from your choices (" + list.length + ")"}</b>{" — each time a line is booked to a ledger, FinCom remembers the party for the next statement (never for a Suspense ledger: that is parking, not an answer). A rule above wins over these; these come before FinCom’s other guesses."}</summary>
     <div className="row" style={{ gap: 8, margin: "8px 0", flexWrap: "wrap", alignItems: "center" }}>
       <input type="search" className="input" placeholder="Find a party or ledger" aria-label="Find a learned rule" value={q} onChange={(ev) => setQ(ev.target.value)} style={{ maxWidth: 280 }} />
-      <Btn act="bankClearRules">Forget all learned</Btn></div>
+      <Btn act="bankClearRules">Forget all learned</Btn>
+      {nSusp > 0 && <button type="button" className="btn small danger" data-learned-del-susp={nSusp} onClick={forgetSuspense}>{"Delete all Suspense rules (" + nSusp + ")"}</button>}</div>
     <div className="tblwrap"><table className="data" data-statement=""><thead><tr><th>When the party is</th><th>Money</th><th>Use this ledger</th><th>Learned</th><th></th></tr></thead><tbody>
       {shown.slice(0, 500).map((r, i) => <tr key={(r.key || "") + "|" + (r.dir || "") + "|" + i} data-learned={r.key}><td><b>{r.label || r.key}</b>{r.label && r.key && r.label !== r.key && <div className="nr">{r.key}</div>}</td>
-        <td>{dirWords(r.dir)}</td><td>{r.ledger || "—"}{r.emp && <div className="nr">{"employee: " + r.emp}</div>}</td><td className="nr">{r.at ? fmtDate(String(r.at).slice(0, 10)) : ""}</td>
+        <td>{dirWords(r.dir)}</td><td>{r.ledger || "—"}{r.emp && <div className="nr">{"employee: " + r.emp}</div>}{isSuspense(r.ledger) && <div className="nr" data-learned-susp="">Suspense: offered only, never fills a line by itself</div>}</td><td className="nr">{r.at ? fmtDate(String(r.at).slice(0, 10)) : ""}</td>
         <td><button type="button" className="linkbtn" data-learned-forget={r.key} onClick={() => forgetLearned(r)}>Forget</button></td></tr>)}
       {shown.length > 500 && <tr><td colSpan={5} className="nr">{"and " + (shown.length - 500) + " more: find one above"}</td></tr>}
     </tbody></table></div></details>;

@@ -5,3 +5,6 @@
 import "../../../src/js/96-bank-overlap.js";
 import "../../../src/js/96-bank-sent-heal.js";
 import "../../../src/js/96-bank-card.js";
+// what FinCom learns, and from whom (the ML plan's phase 0: never Suspense, never its own guesses; Tally's own entries as
+// history; every decision kept as a labelled example): lib/learnLoop.js, on the same names, after the parts above
+import "./learnLoop.js";

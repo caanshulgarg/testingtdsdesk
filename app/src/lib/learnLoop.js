@@ -1,0 +1,395 @@
+// FinCom learns only from people and from Tally (the ML plan's phase 0, 18-Dec-2026; backtest on staging, SELECT only).
+// Loaded with the bank engine (lib/bankCard.js: the Bank screen, Purchase › Credit cards, an upload, every posting of bank
+// lines) and by the Rules panel; kept out of legacy.js (its size budget) and out of the React app's first file. It puts
+// its rules on the names the bank code calls, as lib/autopostBoot.js and src/js/96-bank-card.js do:
+//  1. Suspense is parking, not an answer: a ledger under Suspense A/c, or named Suspense, is never learned (no party rule,
+//     no remembered decision, nothing in the firm's cross-client book). The rules learned before this build stay listed
+//     (the Rules panel deletes them all at once) and may still be offered, but never make a line ready by themselves.
+//  2. Learned only from what a person set or confirmed (userSet), a line found in Tally as entered there (not FinCom's own
+//     posting), and Tally's own entries. A line FinCom made ready by itself and posted untouched taught FinCom its own
+//     guesses (learnRows(posted, "sent"): 2,500+ lines on staging): no longer learned, and such entries remembered before
+//     (marked by lib/autopostBoot.js: guess-posted, auto, rule-written) no longer count.
+//  3. Tally's own Payment and Receipt entries, entered by hand (not posted by FinCom), from FinCom's copy of Tally the app
+//     already holds (S.books, from tally_vouchers / tally_lines), count as history for suggestions, recent months more
+//     (half the weight every 6 months). Tally's word alone suggests; it never makes a line ready by itself.
+//  4. Every confirm, correction, undo, set-aside and "not this" on a bank line is one labelled example (ml_examples,
+//     migration 246): kept here and sent in one write a little after the press's own save, never per key, never in the
+//     way of posting; a cloud without the table (the migration not run yet) is skipped quietly.
+/* global S, Cloud, Ledgers */
+const W = window;
+// (S, Cloud and Ledgers are legacy.js's top-level consts: reached by name, they are not on window)
+const gS = () => (typeof S === "object" ? S : null), gCloud = () => (typeof Cloud === "object" ? Cloud : null), gLed = () => (typeof Ledgers === "object" ? Ledgers : null);
+const SUSP = /suspense/i;
+const BANK_G = /bank accounts|bank od|cash-in-hand/i;
+const OLD_GUESS = { "guess-posted": 1, auto: 1, "rule-written": 1 };
+const HALF_LIFE = 6, MIN_W = 0.3;
+
+function info(name) {
+  try { const k = W.knownLedgers && W.knownLedgers(); return (k && k.get(String(name || "").trim().toLowerCase())) || (W.ledgerInfo && W.ledgerInfo(name)) || null; } catch (e) { return null; }
+}
+// a suspense ledger: its group is Suspense A/c (or under it), or its name says Suspense
+export function isSuspense(name) {
+  if (!name) return false;
+  if (SUSP.test(String(name))) return true;
+  const l = info(name);
+  return !!(l && SUSP.test(String(l.group || "") + " " + String(l.parent || "")));
+}
+// what may be learned from a line booked to this ledger: a person's choice, or a line found in Tally as entered there
+export function learnOk(r, ledger) {
+  if (!r || !ledger || isSuspense(ledger)) return false;
+  if (r.userSet) return true;
+  // (found in Tally by a reconciling: the entry was made there; every way FinCom marks its own posting says "FinCom")
+  return r.state === "intally" && !!r.tallyHow && !/FinCom/i.test(String(r.tallyHow));
+}
+function wrap(obj, name, make, tag) {
+  const f = obj && obj[name], t = "__ml" + (tag || "");
+  if (typeof f !== "function" || f[t]) return false;
+  const g = make(f); g[t] = true; if (f.__ml) g.__ml = true;
+  try { obj[name] = g; } catch (e) { return false; }
+  return true;
+}
+
+/* ---------- 1-2. what is learned ---------- */
+function installLearn() {
+  // a decision that may not be learned is marked (x) as it is made, so it never counts (also the one Tally's reconciling
+  // writes straight into the history, src/js/22 matchTallyBook)
+  wrap(W, "histEntry", (f) => function (r, ledger) { const h = f.apply(this, arguments); if (h && !learnOk(r, ledger)) h.x = 1; return h; });
+  // learnRows keeps the line's earlier entry where nothing may be learned now; a person's Suspense forgets it (the line is
+  // parked, its old answer no longer holds). Undo (its return) still puts back what was there before
+  wrap(W, "learnRows", (f) => function (rows) {
+    const prev = f.apply(this, arguments), b = W.B && W.B();
+    if (!b || !b.hist || !prev) return prev;
+    let n = 0;
+    (rows || []).forEach((r) => {
+      const e = r && r.fp && b.hist.rows[r.fp];
+      if (!e || !e.x) return;
+      if (prev[r.fp] && !(r.userSet && isSuspense(r.ledger)) && !prev[r.fp].x) b.hist.rows[r.fp] = prev[r.fp]; else delete b.hist.rows[r.fp];
+      n++;
+    });
+    if (n) { b.histVer++; try { W.saveBank({ hist: true }); } catch (e) { /* saved with the next change */ } }
+    return prev;
+  });
+  wrap(W, "learnAcrossClients", (f) => function (rows) { return f.call(this, (rows || []).filter((r) => learnOk(r, r && r.ledger))); });
+  // a ledger set to Suspense keeps no party rule: the rule it would have replaced stays
+  wrap(W, "setLedgerFor", (f) => function (rows, ledger) {
+    const b = W.B && W.B();
+    if (!b || !isSuspense(ledger)) return f.apply(this, arguments);
+    const before = (b.rules || []).slice(), had = new Set(before), out = f.apply(this, arguments);
+    const made = (b.rules || []).filter((x) => !had.has(x) && isSuspense(x.ledger));
+    if (made.length) {
+      const keys = new Set(made.map((x) => x.key));
+      b.rules = b.rules.filter((x) => !made.includes(x)).concat(before.filter((x) => keys.has(x.key) && !b.rules.includes(x) && !isSuspense(x.ledger)));
+      try { W.saveBank({ rules: true }); } catch (e) { /* */ }
+    }
+    return out;
+  });
+  // a Suspense rule (or a history of Suspense) may be offered, never makes a line ready by itself. Tally's word: with
+  // people's decisions it weighs in (suggestRow's own history); alone, it is offered only where nothing better is (no
+  // suggestion, another client's, or a name only near a ledger), and never makes a line ready by itself
+  wrap(W, "suggestRow", (f) => function (row) {
+    let s;
+    softOn = false;
+    try { s = f.apply(this, arguments); } finally { softOn = true; }
+    if (s && s.source === "history") {
+      const h = lastH.get(row), x = h && h.ranked.find((y) => W.exactLedger(y.l) === s.ledger);
+      if (x && !x.hn) { s.label = "Tally entries (" + Math.round(x.tn) + ")"; if (s.level === "auto") s.level = "suggest"; }
+    }
+    if (s && (s.level === "none" || s.source === "firm" || (s.source === "ledger" && s.level !== "auto"))) {
+      const h = historyFor(row), top = h && h.soft && h.ranked.map((x) => ({ x, l: W.exactLedger(x.l) })).find((y) => y.l);
+      if (top) s = { ledger: top.l, level: "suggest", why: tallyWhy(h), label: "Tally entries (" + Math.round(top.x.tn) + ")", source: "history" };
+    }
+    if (s && s.level === "auto" && s.ledger && isSuspense(s.ledger)) { s.level = "suggest"; s.why = (s.why || "") + " (Suspense is never filled in by itself: please check)"; }
+    return s;
+  });
+  wrap(W, "historyFor", () => historyFor);
+  wrap(W, "historyWhy", (f) => function (h) { return h && h.tally ? tallyWhy(h) : f.apply(this, arguments); });
+}
+
+/* ---------- 3. history: people's decisions, then Tally's own entries ---------- */
+let HI = { k: null, idx: null }, TI = { k: null, idx: null, cid: null }, softOn = true;
+const lastH = new WeakMap();
+function bump(map, key, l, dir, w, day) {
+  if (!key) return;
+  let m = map.get(key); if (!m) { m = new Map(); map.set(key, m); }
+  let v = m.get(l); if (!v) { v = { n: 0, c: 0, out: 0, inn: 0, last: "" }; m.set(l, v); }
+  v.n += w; v.c++; if (dir === "out") v.out += w; else v.inn += w;
+  if (day > v.last) v.last = day;
+}
+function index(add) {
+  const byKey = new Map(), bySig = new Map(), tokIdx = new Map();
+  let size = 0;
+  add((keys, sig, l, dir, w, day) => {
+    size++;
+    keys.forEach((k) => bump(byKey, k, l, dir, w, day));
+    if (sig) { bump(bySig, sig, l, dir, w, day); sig.split(" ").forEach((t) => { let s = tokIdx.get(t); if (!s) { s = new Set(); tokIdx.set(t, s); } s.add(sig); }); }
+  });
+  return { byKey, bySig, tokIdx, size };
+}
+// the decisions remembered for this client: not Suspense, not a guess FinCom posted by itself, not one that may not be learned
+export function humanIndex(b) {
+  b = b || (W.B && W.B());
+  if (!b || !b.hist) return { byKey: new Map(), bySig: new Map(), tokIdx: new Map(), byFp: new Map(), size: 0 };
+  if (HI.b === b && HI.v === b.histVer && HI.cid === b.cid) return HI.idx;
+  const k = b.cid + "|" + b.histVer;
+  const byFp = new Map();
+  const idx = index((put) => Object.entries(b.hist.rows || {}).forEach(([fp, e]) => {
+    if (!e || !e.l || e.x || OLD_GUESS[e.h] || isSuspense(e.l)) return;
+    byFp.set(fp, e);
+    put(e.p && e.p !== e.k ? [e.k, e.p] : [e.k], e.t, e.l, e.d, 1, e.dt || "");
+  }));
+  idx.byFp = byFp;
+  HI = { k, b, v: b.histVer, cid: b.cid, idx };
+  return idx;
+}
+const mon = (d) => { const s = String(d || "").replace(/-/g, ""); return +s.slice(0, 4) * 12 + +s.slice(4, 6); };
+const iso = (d) => { const s = String(d || "").replace(/-/g, ""); return s.length >= 8 ? s.slice(0, 4) + "-" + s.slice(4, 6) + "-" + s.slice(6, 8) : ""; };
+// Tally's own Payment and Receipt entries of this client (entered in Tally, not posted by FinCom), each to the ledger
+// on the other side of the bank, weighted by age: 1 this month, half 6 months back, a quarter a year back; the last 24
+// months only (older ones weigh under a sixteenth). A large book is read behind the page, in slices (never one long
+// wait while a statement is suggested); meanwhile the last index of the client serves, and once it is in, the lines
+// left with nothing better are suggested again
+const EMPTY = { byKey: new Map(), bySig: new Map(), tokIdx: new Map(), size: 0 };
+const SYNC_MAX = 300, SLICE_MS = 12, KEEP_MONTHS = 24;
+const keyCache = new Map(), stats = {};
+let building = null, readyWait = [];
+function tallyPlan(b) {
+  const books = gS() && gS().books, vs = books && b && books.cid === b.cid ? books.vouchers || [] : [];
+  return { b, vs, k: [b && b.cid, vs.length, gLed() ? gLed().ver : ""].join("|") };
+}
+function* tallyBuild(plan) {
+  const { b, vs } = plan, co = W.CO ? W.CO(b.cid) : null, cname = (co && co.name) || "";
+  const own = new Set(((co && co.bankAccounts) || []).map((a) => String(a.ledger || "").toLowerCase()).filter(Boolean));
+  const bankish = new Map(), isBank = (l) => { let x = bankish.get(l); if (x === undefined) { const i = info(l); x = own.has(l.toLowerCase()) || BANK_G.test(String((i && i.group) || "")) || /^(cash|petty cash)$/i.test(l); bankish.set(l, x); } return x; };
+  const susp = new Map(), isS = (l) => { let x = susp.get(l); if (x === undefined) { x = isSuspense(l); susp.set(l, x); } return x; };
+  const picked = [];
+  let top = 0;
+  for (let i = 0; i < vs.length; i++) {
+    const v = vs[i];
+    if (!(i & 1023)) yield;
+    if (!v || v.cancel || v.opt || v.fid || !v.ent || !v.ent.length) continue;
+    const dir = /payment|pymt/i.test(v.type || "") ? "out" : /receipt|rcpt/i.test(v.type || "") ? "in" : "";
+    const narr = String(v.narr || "");
+    if (!dir || narr.replace(/[^A-Za-z]/g, "").length < 4 || /TDSDESK:/i.test(narr)) continue;
+    let best = null;
+    for (const e of v.ent) if (e && e.l && !isBank(e.l) && (!best || Math.abs(e.a) > Math.abs(best.a))) best = e;
+    if (!best || isS(best.l)) continue;
+    const m = mon(v.date);
+    if (m > top) top = m;
+    picked.push([narr, best.l, dir, m, v.date]);
+  }
+  const byKey = new Map(), bySig = new Map(), tokIdx = new Map();
+  let size = 0, n = 0;
+  for (const [narr, l, dir, m, d] of picked) {
+    if (!(++n & 255)) yield;
+    if (top - m > KEEP_MONTHS) continue;
+    const w = Math.pow(0.5, Math.max(0, top - m) / HALF_LIFE);
+    let ks = keyCache.get(narr);
+    if (!ks) {
+      let keys = [], sig = "";
+      try { const dd = W.decodeNarr(narr, cname); keys = Array.from(new Set([dd.key, W.partyKey(dd)].filter(Boolean))); } catch (e) { keys = []; }
+      try { sig = W.narrTokens({ narr }).join(" "); } catch (e) { sig = ""; }
+      ks = [keys, sig];
+      if (keyCache.size > 60000) keyCache.clear();
+      keyCache.set(narr, ks);
+    }
+    size++;
+    ks[0].forEach((k) => bump(byKey, k, l, dir, w, iso(d)));
+    if (ks[1]) { bump(bySig, ks[1], l, dir, w, iso(d)); ks[1].split(" ").forEach((t) => { let x = tokIdx.get(t); if (!x) { x = new Set(); tokIdx.set(t, x); } x.add(ks[1]); }); }
+  }
+  return { byKey, bySig, tokIdx, size };
+}
+function tallyDone(plan, idx, quiet) {
+  TI = { k: plan.k, vs: plan.vs, n: plan.vs.length, ver: gLed() ? gLed().ver : "", cid: plan.b.cid, idx };
+  const w = readyWait; readyWait = [];
+  w.forEach((f) => { try { f(idx); } catch (e) { /* */ } });
+  if (!quiet && idx.size) setTimeout(() => again(plan.b), 0);
+}
+// the lines with nothing better (no suggestion, another client's, a name only near a ledger), suggested again with Tally's
+// entries in, in parts (suggestAll's go: never one long run); a line a person decided, or that is ready, is left as it is
+function again(b) {
+  try {
+    if (!W.B || W.B() !== b || !b.rows || typeof W.suggestAll !== "function") return;
+    const rows = b.rows.filter((r) => !r.userSet && (r.state === "attention" || r.state === "suggested") && (r.level === "none" || r.source === "firm" || (r.source === "ledger" && r.level !== "auto") || !r.ledger));
+    if (!rows.length) return;
+    const was = rows.map((r) => r.ledger + "|" + r.state), all = b.rows, t = performance.now();
+    const go = () => W.B && W.B() === b && b.rows === all;
+    Promise.resolve(W.suggestAll(rows, true, go)).then((done) => {
+      stats.again = { n: rows.length, ms: Math.round(performance.now() - t), done: !!done };
+      // kept, and shown with the page's next drawing (no drawing of its own: a statement's drawing is the page's longest task)
+      if (done && go() && rows.some((r, i) => r.ledger + "|" + r.state !== was[i])) W.saveBank({ rows: true });
+    }).catch(() => {});
+  } catch (e) { /* never in the way */ }
+}
+export function tallyIndex(b) {
+  b = b || (W.B && W.B());
+  if (!b) return EMPTY;
+  // (each line asks: the same books, the same ledger list, the same answer, at the cost of three comparisons)
+  const bs = gS() && gS().books, ver = gLed() ? gLed().ver : "";
+  if (TI.vs && bs && bs.cid === b.cid && TI.vs === bs.vouchers && TI.n === TI.vs.length && TI.ver === ver) return TI.idx;
+  if (!bs || bs.cid !== b.cid || !(bs.vouchers || []).length) return EMPTY;
+  const plan = tallyPlan(b);
+  if (TI.k === plan.k && TI.vs === plan.vs) return TI.idx;
+  if (plan.vs.length <= SYNC_MAX) { const g = tallyBuild(plan); let r; do { r = g.next(); } while (!r.done); tallyDone(plan, r.value, true); return r.value; }
+  if (!building || building.k !== plan.k || building.vs !== plan.vs) {
+    const g = tallyBuild(plan), me = building = { k: plan.k, vs: plan.vs };
+    const step = () => {
+      if (building !== me) return;
+      const t = performance.now();
+      let r;
+      do { r = g.next(); } while (!r.done && performance.now() - t < SLICE_MS);
+      stats.slice = Math.max(stats.slice || 0, Math.round(performance.now() - t));
+      if (r.done) { building = null; tallyDone(plan, r.value); } else setTimeout(step, 0);
+    };
+    setTimeout(step, 0);
+  }
+  return TI.cid === b.cid ? TI.idx : EMPTY;
+}
+// (tests) resolves once this client's Tally entries are read
+export function tallyReady() { const b = W.B && W.B(); tallyIndex(b); return !building ? Promise.resolve(TI.idx) : new Promise((r) => readyWait.push(r)); }
+function merged(map, keys) {
+  const out = new Map();
+  keys.forEach((k) => { const m = map.get(k); if (m) m.forEach((v, l) => { const x = out.get(l); if (!x || v.n > x.n) out.set(l, { n: v.n, c: v.c, out: v.out, inn: v.inn, last: x && x.last > v.last ? x.last : v.last }); }); });
+  return out;
+}
+const dw = (v, dir) => (dir === "out" ? v.out + v.inn * 0.5 : v.inn + v.out * 0.5);
+// people's count (hn; n as suggestRow reads it: people's count, or Tally's for a ledger only Tally knows, which then never
+// stands alone with people's, so never makes a line ready) and Tally's count and weight (tn, tw), ranked by both
+function rank(hm, tm, dir) {
+  const all = new Map();
+  hm.forEach((v, l) => all.set(l, { l, n: v.n, hn: v.n, w: dw(v, dir), last: v.last, tn: 0, tw: 0 }));
+  // a ledger only Tally knows joins people's when it weighs at least half their top one (an odd old entry does not
+  // unsettle a party booked the same way every time); alone, from MIN_W
+  let hTop = 0; all.forEach((x) => { if (x.w > hTop) hTop = x.w; });
+  tm.forEach((v, l) => {
+    const w = dw(v, dir), x = all.get(l);
+    if (x) { x.w += w; x.tn = v.c; x.tw = w; if (v.last > x.last) x.last = v.last; }
+    else if (w >= MIN_W && w >= hTop * 0.5) all.set(l, { l, n: v.c, hn: 0, w, last: v.last, tn: v.c, tw: w });
+  });
+  return Array.from(all.values()).sort((a, c) => c.w - a.w || c.last.localeCompare(a.last));
+}
+function similar(I, toks) {
+  const cands = new Set();
+  toks.forEach((w) => { const set = I.tokIdx.get(w); if (set && set.size < 400) set.forEach((sig) => cands.add(sig)); });
+  let best = null;
+  cands.forEach((sig) => {
+    const st = sig.split(" "), inter = st.filter((w) => toks.includes(w)).length, jac = inter / (st.length + toks.length - inter);
+    if (jac >= 0.6 && (!best || jac > best.jac)) best = { sig, jac };
+  });
+  return best;
+}
+// what the history says about one line (src/js/21 historyFor, read by suggestRow): the same shape
+export function historyFor(r) {
+  const out = historyFor1(r);
+  if (out && r) lastH.set(r, out);
+  return out;
+}
+function historyFor1(r) {
+  if (!r || !r.dec) return null;
+  const H = humanIndex(), T = tallyIndex();
+  if (!H.size && !T.size) return null;
+  const dir = r.debit ? "out" : "in", own = r.fp && H.byFp.get(r.fp);
+  const keys = Array.from(new Set([r.dec.key, W.partyKey(r.dec)].filter(Boolean)));
+  const hm = merged(H.byKey, keys), tm = merged(T.byKey, keys);
+  if (hm.size) { const ranked = rank(hm, tm, dir); return { kind: own ? "same" : "party", ranked, own, tally: ranked.some((x) => x.tn) }; }
+  if (own) return { kind: "same", ranked: [{ l: own.l, n: 1, hn: 1, w: 1, last: own.dt, tn: 0, tw: 0 }], own };
+  if (softOn && tm.size) { const ranked = rank(new Map(), tm, dir); if (ranked.length) return { kind: "party", ranked, tally: true, soft: true }; }
+  const toks = W.narrTokens(r);
+  if (toks.length < 2) return null;
+  const hs = H.size && similar(H, toks);
+  if (hs) return { kind: "similar", ranked: rank(H.bySig.get(hs.sig), new Map(), dir), jac: hs.jac };
+  const ts = softOn && T.size && similar(T, toks);
+  if (ts) { const ranked = rank(new Map(), T.bySig.get(ts.sig), dir); if (ranked.length) return { kind: "similar", ranked, jac: ts.jac, tally: true, soft: true }; }
+  return null;
+}
+const times = (n) => n + " time" + (n === 1 ? "" : "s");
+function tallyWhy(h) {
+  const top = h.ranked[0], when = top.last ? " (last " + W.fmtDate(top.last) + ")" : "";
+  const tn = Math.round(top.tn || 0);
+  const base = top.hn ? (h.kind === "similar" ? "narration like one you booked to " + top.l : "booked to " + top.l + " " + times(Math.round(top.hn)) + " before for this party") + (tn ? ", and " + tn + " like it in Tally" : "") + when
+    : (h.kind === "similar" ? "In Tally, an entry with a narration like this went to " + top.l : "In Tally, " + tn + " entr" + (tn === 1 ? "y" : "ies") + " for this party went to " + top.l) + when;
+  const others = h.ranked.slice(1, 3).map((x) => x.l + " " + (x.hn ? Math.round(x.hn) + "\u00d7" : Math.round(x.tn) + "\u00d7 in Tally")).join(", ");
+  return base + (others ? "; also used: " + others : "");
+}
+
+/* ---------- 4. labelled examples ---------- */
+const Q = [];
+let flushT = null, sending = false, gone = false;
+const MAX_Q = 1000;
+const MISSING = /ml_examples|schema cache|does not exist|Could not find|PGRST20[25]|42P01|42883|Cloud error 404/i;
+function snap(b) { return new Map((b.rows || []).map((r) => [r.id, { ledger: r.ledger || "", state: r.state, userSet: !!r.userSet, source: r.source || "", level: r.level || "" }])); }
+function feats(r) {
+  const d = r.dec || {};
+  return { narr: String(r.narr || "").slice(0, 160), amt: Number(r.debit || r.credit) || 0, dir: r.debit ? "out" : "in", date: r.date || "", mode: d.mode || "", key: d.key || "", upi: d.upi || "", name: d.name || "" };
+}
+function example(b, r, was, event) {
+  const label = event === "undo" || event === "ignore" || event === "reject" ? was.ledger : r.ledger;
+  return { client_id: String(b.cid), task: "bank_ledger", item_ref: String(r.fp || r.id), event, label: label || null, label_key: label && W.ledgerKey ? W.ledgerKey(label) : null,
+    suggested: was.userSet ? null : was.ledger || null, suggested_by: was.userSet ? "you" : was.source || "none", suggested_p: null, features: feats(r), is_human: true, decided_at: new Date().toISOString() };
+}
+// the lines a press changed, as examples: confirm (the suggestion kept), correct (another ledger), ignore (set aside),
+// reject (made not ready again), undo (the press before taken back)
+function diff(b, before, undo) {
+  const out = [];
+  (b.rows || []).forEach((r) => {
+    const was = before.get(r.id);
+    if (!was || (was.ledger === (r.ledger || "") && was.state === r.state && was.userSet === !!r.userSet)) return;
+    let ev = "";
+    if (undo) ev = "undo";
+    else if (r.state === "ignored" && was.state !== "ignored") ev = "ignore";
+    else if (r.userSet && r.ledger && r.state === "ready") ev = was.ledger !== r.ledger ? "correct" : !was.userSet ? "confirm" : "";
+    else if (was.userSet && !r.userSet && was.state === "ready") ev = "reject";
+    if (ev) out.push(example(b, r, was, ev));
+  });
+  return out;
+}
+let depth = 0;
+function observe(obj, name, undo) {
+  wrap(obj, name, (f) => function () {
+    const b = W.B && W.B();
+    if (depth || gone || !b || !b.rows) return f.apply(this, arguments);
+    const before = snap(b), cid = b.cid;
+    depth++;
+    let out;
+    try { out = f.apply(this, arguments); } catch (e) { depth--; throw e; }
+    const done = () => { try { const nb = W.B && W.B(); if (nb && nb.cid === cid) record(diff(nb, before, undo)); } catch (e) { /* never in the way */ } };
+    if (out && typeof out.then === "function") { out.then(done, () => {}).finally(() => { depth--; }); }
+    else { depth--; done(); }
+    return out;
+  }, "x");
+}
+export function record(list) {
+  if (gone || !list || !list.length) return;
+  Q.push(...list);
+  if (Q.length > MAX_Q) Q.splice(0, Q.length - MAX_Q);
+  if (!flushT) flushT = setTimeout(flush, 1500);
+}
+// one write for everything kept since the last one; the cloud without the table or function: nothing kept, nothing said
+export async function flush() {
+  flushT = null;
+  if (sending || gone || !Q.length) return 0;
+  const C = gCloud();
+  if (!C || typeof C.api !== "function" || (typeof C.on === "function" && !C.on()) || (C.sess && !C.sess())) return 0;
+  const batch = Q.splice(0, 500);
+  sending = true;
+  try { await C.api("rpc/ml_examples_add", { method: "POST", body: { p_rows: batch } }); return batch.length; }
+  catch (e) {
+    if (MISSING.test(String((e && e.message) || e))) { gone = true; Q.length = 0; }
+    else Q.unshift(...batch.slice(0, MAX_Q - Q.length));
+    return 0;
+  } finally { sending = false; if (Q.length && !gone && !flushT) flushT = setTimeout(flush, 30000); }
+}
+function installExamples() {
+  ["setLedgerFor", "setRowLedger", "bankRowAct", "bulkAction", "bankAcceptRows", "applyToVisible"].forEach((n) => observe(W, n, false));
+  observe(W, "undoBank", true);
+  if (W.NewLed) observe(W.NewLed, "use", false);
+}
+export function mlState() { return { queued: Q.length, gone, sending }; }
+
+export function installLearnLoop() {
+  if (W.__learnLoop) { if (W.NewLed) observe(W.NewLed, "use", false); return; }
+  if (typeof W.learnRows !== "function" || typeof W.suggestRow !== "function") return;
+  installLearn();
+  installExamples();
+  W.__learnLoop = { isSuspense, learnOk, humanIndex, tallyIndex, tallyReady, flush, mlState, record, stats };
+}
+installLearnLoop();
