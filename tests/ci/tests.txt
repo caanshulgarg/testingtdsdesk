@@ -731,6 +731,7 @@ post_stuck_test.mjs                   60
 # Ready to post with their grey line; Delete (one, many) and the same file uploaded again; the suggestions
 not_through_test.mjs                  60
 run_not_through_tabs.py               300  TDSDESK_SITE=../app/dist-test
+run_migration244.py                   180
 run_post_wait_ui.py                   240  TDSDESK_SITE=../app/dist-test
 run_post_retry_words.py               240  TDSDESK_SITE=../app/dist-test
 run_post_wait_words_ingest.py         300

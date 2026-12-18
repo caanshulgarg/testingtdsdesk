@@ -99,14 +99,17 @@ export async function claimAll(b, lines) {
   const lost = [];
   for (const r of lines) {
     const g = G.postRegAfreshFor(r);
-    if (!g || g.claimed_by) continue;
+    if (!g || String(g.claimed_by || "") === String(r.id)) continue;
+    // (the line that held it is gone, by the account's index: the cloud takes it over only after its own check)
+    const force = !!g.claimed_by && typeof G.postRegHolderGone === "function" && G.postRegHolderGone(b, g.claimed_by);
     try {
-      const x = await TCloud.rpc("tally_post_register_claim", { p_fincom_id: String(g.fincom_id), p_entry_id: String(r.id) });
-      if (x && x.ok === false && x.claimed_by && String(x.claimed_by) !== String(r.id)) lost.push(String(r.id));
-      else if (x && x.ok !== false) g.claimed_by = String(r.id);
+      const x = await TCloud.rpc("tally_post_register_claim", Object.assign({ p_fincom_id: String(g.fincom_id), p_entry_id: String(r.id) }, force ? { p_force_if_gone: true } : {}));
+      // (any "not ok" is never sent: another copy holds it, or it was just sent from another copy and is no longer closed)
+      if (!x || x.ok === false) lost.push(String(r.id));
+      else g.claimed_by = String(r.id);
     } catch (e) { if (!/42883|PGRST202|tally_post_register_claim|does not exist|schema cache/i.test(String((e && e.message) || e))) lost.push(String(r.id)); }
   }
-  if (lost.length && typeof G.toast === "function") G.toast(lost.length + (lost.length === 1 ? " line was" : " lines were") + " not sent: the entry deleted from FinCom's list was uploaded again as another line, which posts it (never twice).");
+  if (lost.length && typeof G.toast === "function") G.toast((lost.length === 1 ? "This entry was" : lost.length + " entries were") + " just sent from another copy uploaded again, so " + (lost.length === 1 ? "this one was" : "these were") + " not sent (never twice).");
   if (G.PostReg && b) { try { await G.PostReg.load(b.cid, true); } catch (e) { /* the next read */ } }
   return lost;
 }

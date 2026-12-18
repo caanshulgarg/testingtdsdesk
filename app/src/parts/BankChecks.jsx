@@ -8,6 +8,7 @@ import "../../../src/js/99-screen-parts.js";
 import { useEffect } from "react";
 import "../lib/vendorRecon.js";
 import Button from "./Button.jsx";
+import { sumCheck, gapLines, sumHeal, sumDismissed } from "../lib/bankSum.js";
 
 const Btn = ({ act, className = "btn small", children, disabled, title, ...rest }) => <button className={className} disabled={disabled} title={title} onClick={() => bankAct(act)} {...rest}>{children}</button>;
 const inr = (v) => money(v || 0), abs = (v) => money(Math.abs(v || 0));
@@ -169,19 +170,44 @@ export function BankFocus() {
 // the statement against its running balance, said where it is seen at every width (next-bank-amount-checked: the header's
 // own words were 0 px wide): the lines held until checked (read those pages again), the lines a person checked, a file
 // holding only some of the bank's lines, and totals that do not agree; nothing when every line agrees
+// next-fix-cloudcopy (the owner, 18-Dec-2026): whether the opening and closing agree is worked out from the lines as they
+// are now (lib/bankSum.js), not the figures kept from the first reading; a statement whose lines agree has its figures put
+// right and says nothing. One that does not: the gap in rupees, the lines that would explain it (Show), and Dismiss (×),
+// kept with the statement (st.sumOff, its bank_stmt record) and shown again only if the gap changes
+let healing = "";
+function sumWords(st, s) {
+  return "The statement’s opening and closing do not agree with its lines: " + inr(st.opening) + " − withdrawals " + inr(s.dr) + " + deposits " + inr(s.cr) + " = " + inr(s.want) +
+    ", but it closes at " + inr(st.closing) + " (a gap of " + abs(s.gap) + ").";
+}
+function SumWhy({ s, rows }) {
+  const g = gapLines(rows, s.gap);
+  if (g.same.length) return <>{" " + (g.same.length === 1 ? "One line" : g.same.length + " lines") + " of exactly " + abs(s.gap) + ": left out, or in twice? "}<FocusBtn title={"of " + abs(s.gap) + ", the gap"} ids={g.same} /></>;
+  if (g.half.length) return <>{" " + (g.half.length === 1 ? "One line" : g.half.length + " lines") + " of " + abs(s.gap / 2) + ": read on the wrong side (a withdrawal as a deposit, or the other way)? "}<FocusBtn title={"of " + abs(s.gap / 2) + ", half the gap"} ids={g.half} /></>;
+  return " No single line explains it: a line may be missing from the file, or the opening or closing misread.";
+}
+export function sumDismiss(st, s) { st.sumOff = s.gap; saveBank({ stmts: true }); render(); }
 export function FixBanner() {
   const b = B(), st = curStmt();
   if (!b || !st) return null;
   const bad = breakRows().filter((r) => r.state !== "ignored");
   const okN = b.rows.filter((r) => r.amtOk && r.state !== "ignored" && typeof bankAmtOkValid === "function" && bankAmtOkValid(r)).length;
-  const sum = st.summaryOk === false ? "The statement’s opening and closing do not agree with its lines." : "";
+  // the lines are this statement's own (b.rowsOf), all of them read in
+  const mine = b.rowsOf === undefined || b.rowsOf === st.id, s = mine && b.rows.length ? sumCheck(st, b.rows, typeof bankAside === "function" ? bankAside : null) : null;
+  if (s && s.ok && st.summaryOk !== true && healing !== st.id) {
+    healing = st.id;
+    setTimeout(() => { healing = ""; const c = curStmt(); if (c === st && sumHeal(st, s)) { saveBank({ stmts: true }); render(); } }, 0);
+  }
+  const off = s ? s.ok || sumDismissed(st, s) : st.summaryOk !== false;
+  const sum = off ? "" : s ? sumWords(st, s) : "The statement’s opening and closing do not agree with its lines.";
+  const why = sum && s ? <SumWhy s={s} rows={b.rows} /> : null;
+  const x = sum && s ? <button type="button" className="linkbtn bk-sum-x" data-bank-sum-dismiss="" title="Dismiss: the lines are right as they are" aria-label="Dismiss this warning for this statement" onClick={() => sumDismiss(st, s)}>{"× Dismiss"}</button> : null;
   const okWords = okN ? okN + (okN === 1 ? " entry was" : " entries were") + " checked by a person against the bank’s statement and " + (okN === 1 ? "does" : "do") + " not follow the running balance." : "";
   if (bad.length){
     const pages = pagesToFix(bad);
-    return <div className="bk-alert bad" data-bank-held=""><b>{bad.length + (bad.length === 1 ? " entry does" : " entries do") + " not follow the running balance \u2014 " + (bad.length === 1 ? "it is" : "they are") + " held until checked."}</b>{" " + (pages.length ? "Something printed on page" + (pages.length === 1 ? " " : "s ") + pages.join(", ") + " was missed or misread. " : "") + [okWords, sum].filter(Boolean).join(" ")}
+    return <div className="bk-alert bad" data-bank-held=""><b>{bad.length + (bad.length === 1 ? " entry does" : " entries do") + " not follow the running balance \u2014 " + (bad.length === 1 ? "it is" : "they are") + " held until checked."}</b>{" " + (pages.length ? "Something printed on page" + (pages.length === 1 ? " " : "s ") + pages.join(", ") + " was missed or misread. " : "") + [okWords, sum].filter(Boolean).join(" ")}{why}{x && <>{" "}{x}</>}
       <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: "wrap" }}><span className="note">Read those pages again:</span><Btn act="fixFree">Free</Btn><Btn act="fixGoogle" disabled={!googleReady()}>Google OCR</Btn><Btn act="fixClaude" className="btn small primary" disabled={!claudeReady()}>Claude</Btn></div></div>;
   }
-  if (okN || sum) return <div className="bk-alert" data-bank-checked-banner=""><b>{[okWords, sum].filter(Boolean).join(" ")}</b></div>;
+  if (okN || sum) return <div className="bk-alert" data-bank-checked-banner="" data-bank-sum={sum ? String(s ? s.gap : "") : undefined}><b>{[okWords, sum].filter(Boolean).join(" ")}</b>{why}{x && <>{" "}{x}</>}</div>;
   if (st.gapRows) return <div className="note" data-bank-gaps="">This file holds only some of the bank’s lines; each is read from its own columns.</div>;
   return null;
 }
