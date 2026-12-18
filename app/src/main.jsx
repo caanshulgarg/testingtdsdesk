@@ -88,12 +88,18 @@ window.loadPcs = () => import("./lib/pcLabels.js");
 // src/js/82): GSTR-9 and 9C (with the 9C screen, for its PDF), the MIS pack, Post to Tally's settling (postPart, src/js/59),
 // the printed sales invoice
 // (q: quietly, for a job behind the page, MIS.runSoon: a failed fetch is said to it, the page not reloaded)
-window.loadPart = (k, q) => (k === "gst9" ? import("./screens/gst/Annual.jsx") : k === "mis" ? import("../../src/js/18-mis-pack.js") : k === "post" ? import("../../src/js/59-post-owner.js") : k === "notintally" ? import("../../src/js/96-not-in-tally.js") : k === "bankdecide" ? import("../../src/js/96-bank-decide.js") : import("../../src/js/26-sales-invoice.js")).catch((e) => { if (!q) staleReload(e, true); throw e; });
+window.loadPart = (k, q) => (k === "gst9" ? import("./screens/gst/Annual.jsx") : k === "mis" ? import("../../src/js/18-mis-pack.js") : k === "post" ? import("../../src/js/59-post-owner.js") : k === "notintally" ? import("../../src/js/96-not-in-tally.js") : k === "bankdecide" ? import("../../src/js/96-bank-decide.js") : k === "blob" ? import("../../src/js/96-books-blob.js") : import("../../src/js/26-sales-invoice.js")).catch((e) => { if (!q) staleReload(e, true); throw e; });
 // (review 5) FinCom's posting decisions (src/js/96-bank-decide.js), out of legacy.js: fetched quietly once the page is up
 // (every caller still waits for it: loadPart("bankdecide"))
 setTimeout(() => { try { window.loadPart("bankdecide", true).catch(() => {}); } catch (e) { /* asked for again when needed */ } }, 0);
+// next-fix-asst-hang: the older way of sending a client's books (one blob, src/js/96-books-blob.js), out of legacy.js the
+// same way (BookSync.push / pull wait for it: BookSync.blob)
+setTimeout(() => { try { window.loadPart("blob", true).catch(() => {}); } catch (e) { /* asked for again when needed */ } }, 0);
 // next-fix-auto-masters: the client's ledger list asked of the bridge again by itself (lib/autoMasters.js), once the page is up
 setTimeout(() => { import("./lib/autoMasters.js").catch(() => {}); }, 0);
+// next-fix-asst-hang: the books read as text a slice at a time for the pass that sends a client's changes (lib/jsonSlices.js:
+// its BookSync.openWorkParts in place of src/js/41's), out of legacy.js; once the page is up
+setTimeout(() => { import("./lib/jsonSlices.js").catch(() => {}); }, 0);
 window.loadRegisters = () => import("./lib/registers.js").catch((e) => { staleReload(e, true); throw e; });
 // "Show FinCom the columns" (lib/bankLayout.js): loaded when a PDF statement is uploaded (readStatement, src/js/21)
 window.loadBankLayout = () => import("./lib/bankLayout.js").then((m) => m.BankLayout).catch((e) => { staleReload(e, true); throw e; });

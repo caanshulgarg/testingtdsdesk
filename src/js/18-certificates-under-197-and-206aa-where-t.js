@@ -264,6 +264,7 @@ async function saveBooks(opts, bb){
   const b = bb || S.books; if (!b || !b.cid) return;
   if (booksPlaceholder(b)){ try { if (!(opts && opts.fromCloud)) toast(BOOKS_OPENING); } catch (e){} return {ok: false, why: BOOKS_OPENING}; }
   if (typeof BOOKS_REV === "number") BOOKS_REV++;      // the figures held for the top bar's redraws are worked out again (memoKeep, src/js/01)
+  b.saveN = (b.saveN || 0) + 1;      // these books' own saves (BookItems.pass: a save during its read, next-fix-asst-hang)
   if (typeof Drafts === "object" && Drafts.hold("books:" + b.cid)) return;     // a settings section not saved yet (src/js/60)
   // (next-fix-books-opening, round 5) books of a client not open here (the prefetch, a Tally read finished after another
   // client was opened): its wiped-copy check is made before its copy is written (BookSync.ready)
