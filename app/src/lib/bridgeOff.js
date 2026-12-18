@@ -80,7 +80,10 @@ export function offFailedLines(list) {
 }
 export function offFailedNow() { try { return typeof CloudJobs === "object" ? offFailedLines(CloudJobs.list) : []; } catch (e) { return []; } }
 if (typeof globalThis === "object") Object.assign(globalThis, { FCOffFailed: offFailed });
-if (typeof globalThis === "object") Object.assign(globalThis, { FCOffAsk: offAsk, FCBridgeOff: bridgeOffFor, FCTallyLacks: { ledgersLacking, groupGuess, lacksAsk, lacksWords } });
+// next-no-exceptions: every posting's masters checked before it goes (lib/preSendGlue.js, loaded on the first posting);
+// the check not there or failing: the posting goes as it was
+const preSendRun = async (payload, co, refused) => { try { return await (await import("./preSendGlue.js")).run(payload, co, refused); } catch (e) { return payload; } };
+if (typeof globalThis === "object") Object.assign(globalThis, { FCPreSend: preSendRun, FCOffAsk: offAsk, FCBridgeOff: bridgeOffFor, FCTallyLacks: { ledgersLacking, groupGuess, lacksAsk, lacksWords } });
 
 // ---------- Home: postings waiting for Tally for more than an hour
 export const WAIT_MS = 60 * 60000;

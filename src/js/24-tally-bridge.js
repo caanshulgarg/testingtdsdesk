@@ -320,6 +320,8 @@ const Bridge = {
       return !why;
     });
     payload = Object.assign({}, payload, {masters: keep(payload.masters), vouchers: keep(payload.vouchers)});
+    // (next-no-exceptions) each master an entry names, in FinCom's copy: Tally's exact name, a missing ledger created first
+    if (!viaZoho && typeof FCPreSend == "function") payload = await FCPreSend(payload, coP, refused);
     if (!payload.masters.length && !payload.vouchers.length) return {ok: true, company: payload.company, results: refused};
     // review of 02-Oct-2026 (B9): a ledger Tally already has is never sent as a master; a new one is asked about first,
     // and nothing is sent until it is confirmed

@@ -863,3 +863,12 @@ run_old_post_ask.py                   120  TDSDESK_SITE=../app/dist-test
 # "Not in Tally? Post again" when FinCom's copy says there / none / unsure: 229 asked, "FinCom's copy of Tally still shows
 # this posted on 05-Dec. Posting it again." (made-up data, the cloud stubbed)
 run_post_again_always.py              120  TDSDESK_SITE=../app/dist-test
+# next-no-exceptions (18-Dec-2026): why an entry did not go in (Refused / Held in Import Exceptions / Stuck waiting, the
+# cause's code, the fix) for every reason the register held; the check before anything goes to Tally (Tally's exact
+# names, a missing ledger created first, never a near-duplicate, its speed); a sales number Tally has on another entry;
+# the register's sub_code (migration-238 on pg_stand)
+run_post_reasons.mjs                   60
+run_presend.mjs                        60
+run_sales_number_taken.mjs             60
+run_presend_ui.py                     120  TDSDESK_SITE=../app/dist-test
+run_post_sub_sql.py                   180
