@@ -9,6 +9,7 @@
 // settings, the Excel) is under More. The classic look is unchanged (Gst.jsx).
 // Nothing here works out a figure: the statuses are gstStatus.js's (the year grid's), the due dates GSTF.due, GSTR-1's
 // figures GSTR.one and 3B's GSTR.threeBShown, as the return pages show them.
+import { purchGo } from "../../parts/cards/PurchaseTabs.jsx";
 import { useEffect } from "react";
 import { autoAccept } from "../../lib/ledAuto.js";
 import More from "../../parts/More.jsx";
@@ -147,12 +148,14 @@ export function monthState(cards) {
 const DOT_WORDS = { filed: "Filed", bad: "Differs from your books", check: "To check", ready: "Ready to file", none: "Not started" };
 
 // the plain names of the GST page's parts, for More (the exact form names kept)
-const PLAIN = { qtr: "This quarter", r1: "GSTR-1", r3b: "GSTR-3B", inreg: "Purchases with GST (input register)", r2b: "2B matching, bill by bill", itcfinal: "Credit to claim in GSTR-3B",
+const PLAIN = { qtr: "This quarter", r1: "GSTR-1", r3b: "GSTR-3B", inreg: "Purchase › Purchase register", r2b: "Purchase › Reconciliation (2B, bill by bill)", itcfinal: "Purchase › Final ITC (credit to claim in GSTR-3B)",
   adv: "Advances received", rev: "Credit reversals", amend: "Amendments to filed GSTR-1", g9: "GSTR-9 (the year)", g9c: "GSTR-9C (the year)", filedcmp: "Filed returns against FinCom",
   recon: "Filed returns against the books", vault: "Returns filed (portal copies)", notices: "Notices", cmp08: "CMP-08", gstr4: "GSTR-4" };
 // More: everything of the GST page that is not the month's two cards
 export function GstMore({ parts, noBooks, label = "More" }) {
-  const items = parts.map(([id, l]) => [PLAIN[id] || l, () => gstPartGo(id), { "data-more-part": id }])
+  // the purchase side (the owner, 18-Dec-2026): the input register, 2B and the final credit open Purchase's own tabs
+  const PURCH = { inreg: ["register"], r2b: ["reco", "bill"], itcfinal: ["itc"] };
+  const items = parts.map(([id, l]) => [PLAIN[id] || l, () => (PURCH[id] ? purchGo(PURCH[id][0], PURCH[id][1]) : gstPartGo(id)), { "data-more-part": id }])
     .concat(noBooks ? [] : [["Whole year, every month", () => { S.gstWhole = true; gstViewGo("year"); }, { "data-more-part": "year" }],
       ["Ledger setup", () => TaxLed.go("gst"), { "data-more-part": "ledgers" }]])
     .concat([["GST settings", () => goGstSettings(), { "data-more-part": "settings" }]])
@@ -213,7 +216,7 @@ function Card({ k, ym, reg, inB }) {
     : k.st === "differs" ? ["See the differences", () => open("filedcmp")]
     : k.errors ? ["Fix " + plural(k.errors, "thing"), () => open(k.part, "fix")]
     : ledN ? ["Confirm " + ledN.replace(" to confirm", ""), () => TaxLed.go("gst")]
-    : no2b ? ["Get 2B", () => open("r2b")]
+    : no2b ? ["Get 2B", () => purchGo("2b", null, ym, reg)]
     : ["File " + name, () => open(k.part, "file")];
   return <section className={"gm-card st-" + k.st} data-month-card={k.part} data-card-state={k.st}>
     <div className="gm-card-head"><h3>{name}{k.optional && <small> optional</small>}{k.sub && <small>{" " + k.sub}</small>}</h3>
@@ -228,8 +231,8 @@ function Card({ k, ym, reg, inB }) {
       {k.comp && k.st !== "none" && k.st !== "filed" && <button className="linkbtn" data-card-open="" onClick={k.open}>{"Open " + name}</button>}
       {!k.comp && inB(ym) && <button className="linkbtn" data-card-open="" onClick={() => open(k.part, "summary")}>{"Open " + name}</button>}
       {inB(ym) && k.part === "r1" && <button className="linkbtn" data-card-link="details" onClick={() => open("r1", "details")}>Bills</button>}
-      {inB(ym) && k.part === "r3b" && <button className="linkbtn" data-card-link="diff" onClick={() => open("r3b", "diff")}>2B match</button>}
-      {inB(ym) && k.part === "r3b" && <button className="linkbtn" data-card-link="r2b" onClick={() => open("r2b")}>2B bill by bill</button>}
+      {inB(ym) && k.part === "r3b" && <button className="linkbtn" data-card-link="diff" onClick={() => purchGo("reco", "supplier", ym, reg)}>2B match</button>}
+      {inB(ym) && k.part === "r3b" && <button className="linkbtn" data-card-link="r2b" onClick={() => purchGo("reco", "bill", ym, reg)}>2B bill by bill</button>}
     </div>
   </section>;
 }

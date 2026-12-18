@@ -10,6 +10,7 @@
 import { BusyCard } from "../parts/Reading.jsx";
 import Tds from "./TdsPage.jsx";
 import Gst from "./Gst.jsx";
+import PurchaseGst from "./gst/PurchaseGst.jsx";
 import FromTally, { needDays } from "./books/FromTally.jsx";
 import MisTab from "./books/Mis.jsx";
 import { ServerMis, ServerTds, ServerGst } from "./books/ServerReports.jsx";
@@ -155,6 +156,8 @@ function BooksPage() {
   let body;
   const foOld = fo && (!fo.fy || (tab === "tds" && (S.tdsView === "years" || (S.tdsFy && S.tdsFy !== fo.fy))) || (tab === "gst" && S.gstYm && fyOfYm(S.gstYm) !== fo.fy));
   if (tab === "import") body = <FromTally b={b} />;
+  // Purchase › Purchase register · GSTR-2B · Reconciliation · Final ITC (the owner, 18-Dec-2026): gst/PurchaseGst.jsx
+  else if (/^purch-/.test(tab)) body = <PurchaseGst b={b} />;
   else if (foOld && (tab === "tds" || tab === "gst")) body = <>{tab === "tds" ? <ServerTds b={b} /> : <ServerGst b={b} />}<FirstOpenWait fo={fo} what={tab === "tds" ? "The TDS of " + (S.tdsView === "years" ? "every year" : S.tdsFy) : "GST for " + (S.gstYm ? GSTR.label(S.gstYm) : "this month")} /></>;
   else if (fo && tab !== "tds" && tab !== "gst") body = <FirstOpenWait fo={fo} what="This page" />;
   else if (srv && tab === "gst") body = <><ServerGst b={b} />{n ? <Gst /> : null}</>;

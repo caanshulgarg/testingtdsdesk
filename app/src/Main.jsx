@@ -22,7 +22,7 @@ const DailyCheck = lazy(() => import("./screens/daily/DailyCheck.jsx"));
 // the new look's pages (newlook/flag.js): Bank with its Statements tab, the one Tally page, the row of a menu item's pages
 import { newLook } from "./newlook/flag.js";
 const NLBank = lazy(() => import("./newlook/Bank.jsx"));
-// Purchase › Bills · Credit cards (the owner, 17-Dec-2026): the row of Purchase's pages, and Credit cards, the bank
+// Purchase › Bills · Purchase register · GSTR-2B · Reconciliation · Final ITC · Credit cards (the owner, 17/18-Dec-2026): the row of Purchase's pages, and Credit cards, the bank
 // statements' page for the client's credit cards (S.cardTab; parts/cards/*.jsx)
 // (the row in the first file: fetched apart, it came after the page and moved it down)
 import PurchaseTabs from "./parts/cards/PurchaseTabs.jsx";
@@ -94,7 +94,7 @@ export default function Main({ v }) {
         client's pages here any more (the sidebar lists them); its Tally chip is on the title line (TopBar.jsx ClientHeader) */}
     {FirmGate.why() && <Suspense fallback={null}><GateBanner /></Suspense>}
     {company && newLook() && <Guard name="the pages of this item" v={v} quiet><Suspense fallback={null}><NLTabs /></Suspense></Guard>}
-    {company && (uploadKind() === "bills" || (S.tab === "bank" && S.cardTab)) && <Guard name="Purchase's pages" v={v} quiet><PurchaseTabs /></Guard>}
+    {company && (uploadKind() === "bills" || (S.tab === "bank" && S.cardTab) || (S.tab === "books" && /^purch-/.test(booksTab()))) && <Guard name="Purchase's pages" v={v} quiet><PurchaseTabs /></Guard>}
     {company && <Guard name="the status tabs" v={v} quiet><StatusTabs /></Guard>}
     {company && <Guard name="the upload line" v={v} quiet><UploadLine /></Guard>}
     {company && <Guard name="the reading cards" v={v} quiet><Working /></Guard>}

@@ -35,7 +35,7 @@ const NLTop = lazy(() => import("./newlook/Shell.jsx").then((m) => ({ default: m
 const HOME_TITLES = { clients: "Clients", today: "Today", compliance: "Compliance", inbox: "Inbox", tally: "Tally", integrations: "Integrations", rules: "Settings", help: "Help", meetings: "Meetings", daily: "Daily Check" };
 // one name for one thing (spec K1; clean-up batch 1): each page is called what the sidebar calls it. From Tally keeps
 // the Tally ledgers as its tab, and Audit the tie-out with Tally
-const BOOKS_TITLES = { tds: "TDS", gst: "GST", import: "From Tally", ledgers: "From Tally", tieout: "Audit", reports: "Reports", lookup: "Look up",
+const BOOKS_TITLES = { purch: "Purchase", tds: "TDS", gst: "GST", import: "From Tally", ledgers: "From Tally", tieout: "Audit", reports: "Reports", lookup: "Look up",
   letters: "Letters", mis: "MIS", mymis: "My MIS", fs: "Financial statements", audit: "Audit", recon: "Reconciliations", corp: "Corporate", fb: "FinCom Books", itr: "Income tax return", "itr-sch": "Income tax return", "itr-comp": "Income tax return", "itr-checks": "Income tax return", "itr-json": "Income tax return", payroll: "Payroll" };
 const DOC_NAMES = { bills: "Purchase", bank: "Bank", sales: "Sales" };
 

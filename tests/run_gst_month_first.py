@@ -162,15 +162,20 @@ def main():
                 elif pid == "settings": ok(E("S.tab") == "gstset", "GST settings: More")
                 elif pid == "excel":
                     ok(E("window.__acts") == ["gstExcel"], "the month's Excel: More (%s)" % E("window.__acts")); E("() => { window.doAct = window.__da; }")
+                elif pid in ("inreg", "r2b", "itcfinal"):
+                    # the purchase side opens Purchase's own tabs (the owner, 18-Dec-2026; tests/run_purchase_tabs_ui.py)
+                    to = {"inreg": "purch-register", "r2b": "purch-reco", "itcfinal": "purch-itc"}[pid]
+                    ok(E("booksTab()") == to and n("#app [data-purchase-tabs]") == 1, "%s: More › Purchase › %s" % (pid, to))
+                    if pid == "r2b": shot("part-2b-laptop")
                 else:
                     ok(E("S.gstPart") == pid and E("S.gstView") == "return", "%s: More › %s" % (pid, pid))
-                    if pid == "r2b":
+                    if pid == "amend":
                         ok(n("#app [data-gst-more]") == 1 and n("#app [data-back-month]") == 1, "a part open: More, and the way back to the month")
-                        shot("part-2b-laptop")
-                E("() => { S.tab = 'books'; }")
+                E("() => { S.tab = 'books'; S.booksTab = 'gst'; }")
             month("202607")
             pg.click("#app [data-month-card='r3b'] [data-card-link='diff']"); W(1200)
-            ok(E("S.gstPart") == "r3b" and E("S.gstSub") == "diff", "3B's 2B match: from the 3B card")
+            ok(E("booksTab()") == "purch-reco" and E("S.purchView") == "supplier" and E("S.gstYm") == "202607", "3B's 2B match: from the 3B card, Purchase › Reconciliation by supplier")
+            E("() => { S.booksTab = 'gst'; }")
             month("202607")
         tryit("5", s5)
 

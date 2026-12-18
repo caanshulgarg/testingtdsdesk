@@ -89,7 +89,7 @@ function Letters({ reg, rows, onClose }) {
 // what differs in a matched pair without mattering (the rules' notes: server/_shared/match2b.js m2bNotes)
 const notesOf = (r) => { try { return r.kind === "pair" && r.p && typeof m2bNotes === "function" ? m2bNotes(m2bRow2b(r.p), r.docs.map(m2bRowBk)) : []; } catch (e) { return []; } };
 
-export default function ItcReco({ reg }) {
+export default function ItcReco({ reg, noExcel }) {
   // the automatic matching runs by itself (M2B, src/js/85): its AI pairs come back as GST2B.run's pairs; nothing else shows
   if (typeof M2B === "object") { try { M2B.view(reg); } catch (e) { /* the rules' own matching stands */ } }
   const M = S.gstYm || "", mo = ITCF.month(reg, M), f = S.icF || {}, qq = String(f.q || "").toLowerCase(), sel = S.icSel || {};
@@ -123,7 +123,7 @@ export default function ItcReco({ reg }) {
       <div className="tg-tabside">
         <input type="search" className="rc-find" aria-label="Find a supplier, GSTIN, invoice or voucher" data-fk="icFq" value={f.q || ""} placeholder="Find supplier, invoice" onChange={(ev) => setF("q", ev.target.value, true)} />
         <button type="button" className="btn small" data-ic-letters="" onClick={() => setLetters(true)}>Write to suppliers{nLet ? " (" + nLet + ")" : ""}</button>
-        <ExcelBar reg={reg} M={M} />
+        {!noExcel && <ExcelBar reg={reg} M={M} />}
       </div>
     </div>
     {picked.length > 0 && <div className="ic-bulk" data-ic-bulk="">
@@ -168,7 +168,7 @@ export default function ItcReco({ reg }) {
           <td><CommitBox aria-label="Note" data-fk={"icnote-" + r.key} value={(r.s && r.s.note) || ""} placeholder="note" style={{ width: "100%", minWidth: 90 }} onCommit={(v) => { ITCDec.note(reg, r.key, v, r.s); render(); }} /></td>
         </tr>; })}
         {rows.length > list.length && <tr className="lt-more"><td colSpan={9} style={{ textAlign: "center" }}><span className="note">{list.length} of {rows.length} lines shown · </span>
-          <button type="button" className="linkbtn" onClick={() => { S.icMore = rows.length; render(); }}>Show all {rows.length}</button></td></tr>}
+          <button type="button" className="linkbtn" data-ic-more="" onClick={() => { S.icMore = Math.min(rows.length, more + 500); render(); }}>{rows.length - more > 500 ? "Show 500 more (" + (rows.length - more) + " left)" : "Show all " + rows.length}</button></td></tr>}
         {!rows.length && <tr><td colSpan={9}><p className="note" data-list-empty="" style={{ textAlign: "center" }}>No line {all.length ? "matches these filters" : "for " + GSTR.label(M)}.{Object.values(f).some(Boolean) && <> <button type="button" className="linkbtn" onClick={() => clearFilter("icF")}>Clear filters</button></>}</p></td></tr>}
       </tbody>
       <tfoot><tr className="tg-tot" data-ic-foot=""><td colSpan={3}><b data-ic-count="">{rows.length} line{rows.length === 1 ? "" : "s"}</b>{rows.length !== all.length && <span className="note"> · of {all.length}</span>}</td>
