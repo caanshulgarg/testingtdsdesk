@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // two Tallys on the server: anshul's (session 1, this bridge's) and ravi's (session 2)
@@ -17,10 +18,13 @@ func twoUsersServer(t *testing.T) (mine, theirs *standTally) {
 	dir := t.TempDir()
 	_ = os.MkdirAll(filepath.Join(dir, "anshul"), 0o755)
 	_ = os.WriteFile(filepath.Join(dir, "anshul", "tally.ini"), []byte("[Tally]\r\nClient Server = Both\r\nServer Port = 9000\r\nData = D:\\TallyData\\Anshul\r\n"), 0o644)
+	// 2.5.35: the ini saved before this Tally started (datafolder2535.go: otherwise the beat says "Data:")
+	old := time.Now().Add(-2 * time.Hour)
+	_ = os.Chtimes(filepath.Join(dir, "anshul", "tally.ini"), old, old)
 	fake := filepath.Join(dir, "fake.json")
 	_ = os.WriteFile(fake, []byte(fmt.Sprintf(`{"mySession": 1, "users": {"1": "anshul", "2": "ravi"},
-		"processes": [{"pid": 10, "name": "tally", "session": 1, "path": %q}, {"pid": 20, "name": "tally", "session": 2, "path": "C:\\Tally\\tally.exe"}],
-		"listeners": [{"port": %d, "pid": 10}, {"port": %d, "pid": 20}]}`, filepath.ToSlash(filepath.Join(dir, "anshul", "tally.exe")), mine.port, theirs.port)), 0o644)
+		"processes": [{"pid": 10, "name": "tally", "session": 1, "path": %q, "started": %q}, {"pid": 20, "name": "tally", "session": 2, "path": "C:\\Tally\\tally.exe"}],
+		"listeners": [{"port": %d, "pid": 10}, {"port": %d, "pid": 20}]}`, filepath.ToSlash(filepath.Join(dir, "anshul", "tally.exe")), time.Now().Add(-time.Hour).Format(time.RFC3339), mine.port, theirs.port)), 0o644)
 	t.Setenv("TDSBRIDGE_FAKE", fake)
 	setCfg("TallyPorts", "auto")
 	setCfg("OnlyMySession", true)

@@ -190,6 +190,63 @@ func TestR2535DataDirHere(t *testing.T) {
 	}
 }
 
+// the review's probe (d033cc112): \\?\ exe paths before the Program Files look, and either time not known
+func TestR2535LongPathAndTimes(t *testing.T) {
+	oldPF := programFilesFn
+	t.Cleanup(func() { programFilesFn = oldPF })
+	programFilesFn = func() []string { return []string{`C:\Program Files`, `C:\Program Files (x86)`} }
+	fakeDataDirs(t, `C:\Program Files (x86)\Tally\Data`, `C:\Program Files\Tally\Data`, `E:\Tally\Data`, `E:\TD`, `\\zzsrv\sh\Tally\Data`)
+	start := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	ini := func(data, kind string, mod time.Time) M {
+		return M{"found": true, "data": data, "load": "10000", "kind": kind, "modAt": mod}
+	}
+	vsYes := proc{Wow64: triYes, Elevated: triNo, Started: start}
+	with := func(p proc, path string) proc { p.Path = path; return p }
+	cases := []struct {
+		name string
+		ini  M
+		p    proc
+		want string
+	}{
+		{"Program Files, redirect", ini("Data:", "programFiles", start.Add(-time.Hour)), with(vsYes, `C:\Program Files (x86)\Tally\tally.exe`), "Data:"},
+		{"Program Files as long path, redirect", ini("Data:", "exeFolder", start.Add(-time.Hour)), with(vsYes, `\\?\C:\Program Files (x86)\Tally\tally.exe`), "Data:"},
+		{"Program Files as long path, 32-bit not known", ini("Data:", "exeFolder", start.Add(-time.Hour)), proc{Started: start, Path: `\\?\C:\Program Files\Tally\tally.exe`}, "Data:"},
+		{"absolute, start not known", ini(`D:\Books`, "exeFolder", start.Add(time.Hour)), proc{Path: `E:\Tally\tally.exe`}, "Data:"},
+		{"absolute, modAt not known", ini(`D:\Books`, "exeFolder", time.Time{}), proc{Started: start, Path: `E:\Tally\tally.exe`}, "Data:"},
+		{"absolute, ini after start", ini(`D:\Books`, "exeFolder", start.Add(time.Hour)), proc{Started: start, Path: `E:\Tally\tally.exe`}, "Data:"},
+		{"absolute, ini before start", ini(`D:\Books`, "exeFolder", start.Add(-time.Hour)), proc{Started: start, Path: `E:\Tally\tally.exe`}, `D:\Books`},
+		{"Data:, no Load line", M{"found": true, "data": "Data:", "load": "", "kind": "exeFolder", "modAt": start.Add(-time.Hour)}, proc{Started: start, Path: `E:\Tally\tally.exe`}, "Data:"},
+		{"Data:, VirtualStore ini", ini("Data:", "virtualStore", start.Add(-time.Hour)), proc{Started: start, Path: `E:\Tally\tally.exe`}, "Data:"},
+		{"relative", ini(`..\TD`, "exeFolder", start.Add(-time.Hour)), proc{Started: start, Path: `E:\Tally\tally.exe`}, `E:\TD`},
+		{"Data:, long-path UNC exe", ini("Data:", "exeFolder", start.Add(-time.Hour)), proc{Started: start, Path: `\\?\UNC\zzsrv\sh\Tally\tally.exe`}, `\\zzsrv\sh\Tally\Data`},
+	}
+	for _, c := range cases {
+		if g := dataFolderFor(c.ini, c.p); g != c.want {
+			t.Errorf("%s: %q, want %q", c.name, g, c.want)
+		}
+	}
+	if b, _ := underProgramFiles(`\\?\C:\Program Files\Tally\tally.exe`); b == "" {
+		t.Error("a long path under Program Files")
+	}
+	if plainLongPath(`\\?\UNC\zzsrv\sh\x`) != `\\zzsrv\sh\x` || plainLongPath(`C:\x`) != `C:\x` {
+		t.Error("plainLongPath")
+	}
+}
+
+// ownIniOf with a \\?\ exe path still finds this login's VirtualStore copy
+func TestR2535LongPathVirtualStore(t *testing.T) {
+	r254Bridge(t)
+	pf, vs := r2511Dirs(t)
+	dir := filepath.Join(pf, "TallyPrime")
+	exe := filepath.Join(dir, "tally.exe")
+	old := time.Now().Add(-48 * time.Hour)
+	r2511Ini(t, dir, "[Tally]\r\nClient Server = Both\r\nServer Port = 9114\r\n", old)
+	r2511Ini(t, filepath.Join(vs, "Program Files", "TallyPrime"), "[Tally]\r\nClient Server = Both\r\nServer Port = 9039\r\nData = Data:\r\n", old)
+	if i := ownIniOf(`\\?\`+exe, triYes); i["kind"] != "virtualStore" || toInt(i["port"]) != 9039 {
+		t.Fatalf("long-path exe: %v", i)
+	}
+}
+
 // the beat, end to end: this login's made-up Tally at a Windows-form path (made relative to a temp folder), its tally.ini
 // read at every beat (no stale folder after a change), "Data:" worked out from the Load company
 func TestR2535BeatDataFolder(t *testing.T) {

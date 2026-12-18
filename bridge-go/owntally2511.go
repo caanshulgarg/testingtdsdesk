@@ -105,12 +105,26 @@ func virtualStoreOf(path string) string {
 	return ""
 }
 
+// 2.5.35: Windows' long-path forms in their plain form: \\?\C:\... is C:\..., \\?\UNC\server\share\... is
+// \\server\share\... (either separator); anything else as it is
+func plainLongPath(p string) string {
+	q := strings.ReplaceAll(p, "/", `\`)
+	if !strings.HasPrefix(q, `\\?\`) {
+		return p
+	}
+	r := q[4:]
+	if len(r) >= 4 && strings.EqualFold(r[:4], `UNC\`) {
+		return `\\` + r[4:]
+	}
+	return r
+}
+
 // the Program Files folder a file is under and the rest of its path ("" when it is under none)
 func underProgramFiles(path string) (string, string) {
 	if path == "" {
 		return "", ""
 	}
-	p := winPath(path)
+	p := winPath(plainLongPath(path)) // 2.5.35: \\?\C:\Program Files\... is under Program Files too
 	for _, base := range programFilesFn() {
 		if base == "" {
 			continue
@@ -166,6 +180,7 @@ func vsRule(p proc) int {
 // fields, and kind ("programFiles" / "virtualStore" / "exeFolder" / "none"), iniFolder (the folder's name only), modAt,
 // and the port of the other copy (otherPort) when both are there
 func ownIniOf(exe string, vs int) M {
+	exe = plainLongPath(exe) // 2.5.35: a \\?\ path finds the same files (the VirtualStore copy included)
 	main := tallyIni(exe)
 	main["kind"], main["iniFolder"] = "none", ""
 	var at time.Time

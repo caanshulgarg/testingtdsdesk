@@ -17,9 +17,9 @@ package main
 //     the same tally.ini's Load line names company numbers and every one of them is a folder there. No Load line: not
 //     resolved (FinCom is not certain of the name of Tally's company data file, so a digits-only folder alone is no proof).
 //     Not resolved either when the ini is this login's VirtualStore copy, or tally.exe is under Program Files and Windows
-//     may redirect its files (vsRule not triNo), or Tally's start time is not known.
-//   - tally.ini changed after this Tally started (its modAt after the program's start): Tally works from what it read at
-//     its start, so nothing is resolved, an absolute path included: "Data:".
+//     may redirect its files (vsRule not triNo; a \\?\ path unwrapped first).
+//   - tally.ini changed after this Tally started (its modAt after the program's start), or either time not known: Tally
+//     works from what it read at its start, so nothing is resolved, an absolute path included: "Data:".
 //   - anything else (blank, %VARIABLE%, a drive without a path "D:", a path from the root of no named drive "\Data",
 //     \\.\..., another word with a colon): not resolved.
 // Not resolved: the value as tally.ini writes it ("Data:" stays "Data:": unconfirmed, which is safe), or "" when that
@@ -62,10 +62,12 @@ func dataFolderFor(ini M, p proc) string {
 	}
 	at, _ := ini["modAt"].(time.Time)
 	o := dfOpts{loads: iniLoads(str(ini["load"]))}
-	o.stale = !at.IsZero() && !p.Started.IsZero() && at.After(p.Started)
-	b, _ := underProgramFiles(p.Path)
-	o.relOK = str(ini["kind"]) != "virtualStore" && !p.Started.IsZero() && (b == "" || vsRule(p) == triNo)
-	return resolveDataFolderWith(raw, p.Path, o)
+	// not known when Tally started or when its tally.ini was saved: which folder Tally works from is not certain
+	o.stale = at.IsZero() || p.Started.IsZero() || at.After(p.Started)
+	exe := plainLongPath(p.Path)
+	b, _ := underProgramFiles(exe)
+	o.relOK = str(ini["kind"]) != "virtualStore" && (b == "" || vsRule(p) == triNo)
+	return resolveDataFolderWith(raw, exe, o)
 }
 
 // the company numbers of tally.ini's Load line(s) (digits only; anything else left out)
