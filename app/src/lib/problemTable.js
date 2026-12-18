@@ -6,11 +6,11 @@
 //   SUB         a short phrase for each register sub_code (Sub problem column); Tally's own words go under Details
 //   shortFix    the first sentence of a fix (What to do column)
 //   tally       counts by Problem, the filter, the search and the sort; the count is always the rows the filter shows
-//   PostDup     what FinCom's cloud proved of a client's records (migration 245, tally_post_register_resolve): proven
+//   PostDup     what FinCom's cloud proved of a client's records (migration 247, tally_post_register_resolve): proven
 //               duplicates are closed there (they move to Closed, with Reopen), records Tally has are marked In Tally;
 //               the rest come back as "possible" (a duplicate FinCom cannot prove) or "deleted" (posted, then deleted
 //               in Tally). Nothing is ever sent to Tally from here; a deleted one waits for a person's Post again.
-//   regTwins    without migration 245: the register's own records alike (same kind, type, date and amount, in Tally):
+//   regTwins    without migration 247: the register's own records alike (same kind, type, date and amount, in Tally):
 //               a possible duplicate only, never closed by itself
 //   moduleOf    the page an entry of Post to Tally belongs to (Purchase lists only its own)
 /* global TCloud, S, render */
@@ -37,8 +37,8 @@ export const SUB = {
   gst_details: "GST details not accepted", ignored: "Tally ignored it", exception_no_reason: "Tally gave no reason", not_finished: "Not finished",
   tally_said: "Tally's own words", bridge_off: "FinCom Bridge was off", tally_closed: "Tally was closed", company_not_open: "Company not open in Tally",
   posting_off: "Posting switched off", still_waiting: "No computer had Tally open", not_sent_yet: "Not sent yet", being_sent: "Being sent",
-  // FinCom's own, from its read of Tally (migration 245) and its copy of the client's Tally
-  possible: "Possible duplicate", deleted: "Deleted in Tally after posting", stale: "A later part of this month is in Tally",
+  // FinCom's own, from its read of Tally (migration 247) and its copy of the client's Tally
+  possible: "Possible duplicate", other_ledger: "Possible duplicate (other bank ledger)", deleted: "Deleted in Tally after posting", stale: "A later part of this month is in Tally",
   by_hand: "Possible duplicate (entered by hand)", many: "Several alike in Tally", made: "Tally most likely made it"
 };
 export const subWords = (code, fallback) => SUB[code] || String(fallback || code || "").replace(/_/g, " ");
@@ -79,7 +79,7 @@ export function viewOf(items, o) {
   return out;
 }
 
-// ---- what FinCom's cloud proved (migration 245): one call a client, at most once a minute; a cloud without it: off
+// ---- what FinCom's cloud proved (migration 247): one call a client, at most once a minute; a cloud without it: off
 export const PostDup = {
   by: {}, busy: {}, off: false, MIN_MS: 60000,
   of(cid, fid) { const s = this.by[cid]; return s && fid != null ? s.m.get(String(fid)) || null : null; },
@@ -106,7 +106,7 @@ export const PostDup = {
   }
 };
 
-// ---- without migration 245: the register's own records alike, in Tally (a possible duplicate, never closed by itself)
+// ---- without migration 247: the register's own records alike, in Tally (a possible duplicate, never closed by itself)
 const same = (a, b) => String(a == null ? "" : a).trim().toLowerCase() === String(b == null ? "" : b).trim().toLowerCase();
 const amt = (v) => Math.round((Number(v) || 0) * 100);
 export function regTwins(rows, g) {

@@ -1,17 +1,20 @@
--- migration-245 (next-problem-table, 18-Dec-2026). Written, NOT run: the owner reads it and runs it after his own review.
+-- migration-247 (next-problem-table, 18-Dec-2026; written as 245, renumbered: 245 and 246 are taken). Written, NOT run: the owner reads it and runs it after his own review.
 -- Why: entries under "Didn't go through" that FinCom can prove by itself sat waiting for a person. Seen on staging: 19 bank
 -- Receipts posted once, deleted in Tally, the same bank lines uploaded again under new ids and posted (live in Tally now);
 -- the old copies, sent again, were refused by the bridge's guard ("already sent from this computer"). They are duplicates of
 -- entries already in Tally.
--- What 245 does (add-only; every writer of the register, 243's close and 244's claim are untouched):
+-- What 247 does (add-only; every writer of the register, 243's close and 244's claim are untouched):
 --   1. tally_post_register_dup_verdicts(firm, client): one SELECT, never writes. For each open record (refused or in
 --      review, not closed) whose own voucher is NOT live in Tally:
 --        'duplicate'  exactly ONE other record of the same client is in_tally with the same kind, voucher type, Tally book,
---                     date and amount, its voucher live in tally_vouchers, the same bank line (the narration after the
---                     FinCom tag, bank entries) or the same party and number (other entries) where both are known, and no
---                     other open record points at that same voucher;
---        'possible'   anything less sure: two or more such records, one voucher claimed by two open records, or, with
---                     no exact one, a near match (the same amount within 3 days, or the same date within Rs 1);
+--                     date and amount, its voucher live in tally_vouchers, and no other open record points at that same
+--                     voucher; a bank or card entry also needs the same bank line (the narration after the FinCom tag)
+--                     and the SAME bank / card ledger (the voucher's party in Tally), both vouchers known; another entry
+--                     the same party and number where both are known;
+--        'possible'   anything less sure: two or more such records, one voucher claimed by two open records, a bank
+--                     twin in ANOTHER bank / card ledger (a different ledger may be a different real transaction: closing
+--                     it could hide an entry missing from Tally; the page names both ledgers), or, with no exact one, a
+--                     near match (the same amount within 3 days, or the same date within Rs 1);
 --        'deleted'    no such record, and the record's own voucher is in tally_vouchers only as deleted (posted, then
 --                     deleted in Tally): shown "Deleted in Tally after posting"; NEVER posted again by FinCom;
 --        'in_tally'   the record's own voucher (by its FinCom id) is live in Tally.
@@ -42,7 +45,7 @@ begin
   if exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'tally_post_register_resolve'
                and pg_get_function_identity_arguments(p.oid) <> 'p_client text') then
     bad := bad || 'another function named tally_post_register_resolve exists'::text; end if;
-  if array_length(bad, 1) > 0 then raise exception 'migration 245: %. Nothing was changed.', array_to_string(bad, '; '); end if;
+  if array_length(bad, 1) > 0 then raise exception 'migration 247: %. Nothing was changed.', array_to_string(bad, '; '); end if;
 end $guard$;
 
 create index if not exists tally_post_register_dupkey on public.tally_post_register (firm_id, client_id, vch_date, amount) where state = 'in_tally';
@@ -56,7 +59,7 @@ revoke all on function public.tally_post_register_line_text(text) from public, a
 -- what FinCom can prove of each open record of a client (internal; never writes)
 create or replace function public.tally_post_register_dup_verdicts(p_firm uuid, p_client text)
 returns table (register_id bigint, fincom_id text, verdict text, n integer, match_fincom_id text, vch_type text, vch_no text, vch_date date, guid text,
-               deleted_vno text, deleted_at timestamptz)
+               deleted_vno text, deleted_at timestamptz, own_ledger text, twin_ledger text)
 language sql stable security definer set search_path = public, pg_temp as $fn$
   with g as (
     select r.*, coalesce(r.book_id, tally_post_register_book(r.firm_id, r.company)) as bk
@@ -72,7 +75,9 @@ language sql stable security definer set search_path = public, pg_temp as $fn$
   ), cand as (
     -- every other record of the client in Tally, alike, with its live voucher: exact (same date and amount) or near
     select g.id as gid, c.fincom_id as cfid, cv.guid as cguid, coalesce(nullif(cv.vno, ''), c.vch_no) as cno, c.vch_type as ctype, c.vch_date as cdate,
-           (c.vch_date = g.vch_date and c.amount = g.amount) as exact
+           (c.vch_date = g.vch_date and c.amount = g.amount) as exact, nullif(btrim(cv.party), '') as cledger,
+           -- a bank or card entry: the same bank / card ledger, both known (else never proven); others: as the party rule below
+           (g.kind is distinct from 'bank' or (nullif(btrim(own.party), '') is not null and lower(btrim(own.party)) = lower(btrim(cv.party)))) as same_ledger
       from g join own on own.id = g.id
       join tally_post_register c on c.firm_id = g.firm_id and c.client_id = g.client_id and c.state = 'in_tally' and c.closed_at is null and c.id <> g.id
                                 and c.kind is not distinct from g.kind and lower(btrim(c.vch_type)) = lower(btrim(g.vch_type))
@@ -87,7 +92,8 @@ language sql stable security definer set search_path = public, pg_temp as $fn$
        and (g.kind = 'bank' or own.party is null or nullif(btrim(cv.party), '') is null or lower(btrim(own.party)) = lower(btrim(cv.party)))
        and (g.kind = 'bank' or nullif(btrim(g.vch_no), '') is null or nullif(btrim(c.vch_no), '') is null or lower(btrim(g.vch_no)) = lower(btrim(c.vch_no)))
   ), agg as (
-    select gid, count(*) filter (where exact) as n_exact, count(*) as n_all,
+    select gid, count(*) filter (where exact) as n_exact, count(*) as n_all, bool_and(same_ledger) filter (where exact) as same_ledger,
+           (array_agg(cledger order by cfid) filter (where exact))[1] as cledger,
            (array_agg(cfid order by cfid) filter (where exact))[1] as cfid, (array_agg(cguid order by cfid) filter (where exact))[1] as cguid,
            (array_agg(cno order by cfid) filter (where exact))[1] as cno, (array_agg(ctype order by cfid) filter (where exact))[1] as ctype,
            (array_agg(cdate order by cfid) filter (where exact))[1] as cdate,
@@ -99,7 +105,7 @@ language sql stable security definer set search_path = public, pg_temp as $fn$
   )
   select g.id as register_id, g.fincom_id,
          case when coalesce(own.live, false) then 'in_tally'
-              when a.n_exact = 1 and coalesce(s.k, 0) = 1 then 'duplicate'
+              when a.n_exact = 1 and coalesce(s.k, 0) = 1 and a.same_ledger then 'duplicate'
               when a.gid is not null then 'possible'
               when own.guid is not null and own.deleted_at is not null then 'deleted' end as verdict,
          coalesce(a.n_all, 0)::int as n,
@@ -109,7 +115,8 @@ language sql stable security definer set search_path = public, pg_temp as $fn$
          case when coalesce(own.live, false) then g.vch_date else coalesce(a.cdate, a.any_date) end as vch_date,
          case when coalesce(own.live, false) then own.guid else a.cguid end as guid,
          case when not coalesce(own.live, false) and own.deleted_at is not null then own.vno end as deleted_vno,
-         case when not coalesce(own.live, false) then own.deleted_at end as deleted_at
+         case when not coalesce(own.live, false) then own.deleted_at end as deleted_at,
+         nullif(btrim(own.party), '') as own_ledger, a.cledger as twin_ledger
     from g join own on own.id = g.id left join agg a on a.gid = g.id left join shared s on s.cguid = a.cguid
    where coalesce(own.live, false) or a.gid is not null or (own.guid is not null and own.deleted_at is not null)
 $fn$;
@@ -127,7 +134,7 @@ begin
     end if;
     if v.verdict in ('possible', 'deleted') then
       items := items || jsonb_build_array(jsonb_build_object('fincom_id', v.fincom_id, 'verdict', v.verdict, 'n', v.n, 'vch_type', v.vch_type, 'vch_no', v.vch_no,
-                 'vch_date', v.vch_date, 'deleted_vno', v.deleted_vno, 'deleted_at', v.deleted_at));
+                 'vch_date', v.vch_date, 'deleted_vno', v.deleted_vno, 'deleted_at', v.deleted_at, 'own_ledger', v.own_ledger, 'twin_ledger', v.twin_ledger));
       continue;
     end if;
     -- under the row's lock, still open and still as it was judged (a person or a posting may have changed it since)
@@ -163,7 +170,7 @@ begin
   if coalesce(btrim(p_client), '') = '' then raise exception 'give the client'; end if;
   return tally_post_register_resolve_for(f, p_client, auth.uid());
 end $fn$;
-comment on function public.tally_post_register_resolve(text) is 'tally post register: close proven duplicates, settle what Tally has (migration 245)';
+comment on function public.tally_post_register_resolve(text) is 'tally post register: close proven duplicates, settle what Tally has (migration 247)';
 revoke all on function public.tally_post_register_resolve(text) from public, anon;
 grant execute on function public.tally_post_register_resolve(text) to authenticated;
 

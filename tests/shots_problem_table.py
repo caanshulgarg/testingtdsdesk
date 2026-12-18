@@ -1,6 +1,6 @@
 """python3 shots_problem_table.py <dir> - screenshots of the problem table (next-problem-table) at deviceScaleFactor 2, laptop
 (1366 x 768) and phone (390 x 844) widths, on the React build (TDSDESK_SITE=../app/dist-test). Made-up data only (the setup
-of run_not_through_tabs.py), with FinCom's proof (migration 245) answered so that every Problem shows: Duplicate (a possible
+of run_not_through_tabs.py), with FinCom's proof (migration 247) answered so that every Problem shows: Duplicate (a possible
 duplicate, entered by hand, two alike), Refused, Held in Tally's Import Exceptions, Stuck, and Deleted in Tally after posting."""
 import os, re, sys, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")

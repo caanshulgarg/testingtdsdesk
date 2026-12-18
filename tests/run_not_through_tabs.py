@@ -7,7 +7,7 @@ Per page (Bank, Purchase › Credit cards, Sales, Purchase bills with a journal,
   - the table (next-problem-table): Date | Voucher type | Party / narration | Bill or voucher no. | Amount | Problem | Sub problem |
     What to do | Action (one button, the rest in a small menu), Tally's words, the posting and the computer under Details;
     the counts by Problem equal the rows (each a filter), the search, the sort; phone width: no page scroll sideways;
-  - FinCom's own proof (migration 245, tally_post_register_resolve): closures read the register again; a possible duplicate
+  - FinCom's own proof (migration 247, tally_post_register_resolve): closures read the register again; a possible duplicate
     is closed with one press; "Deleted in Tally after posting" offers Post again and is never sent by itself;
   - Purchase › Problem lists only Purchase's own entries (no bank line, sales invoice or payroll voucher), its count = its rows;
   - closed entries hidden; Closed (n) lists them with Reopen (owner);
@@ -219,20 +219,24 @@ with sync_playwright() as p:
     det = txt(pg, '#app [data-pt-details-row="bank:s1-1"]')
     ok("Tally's reply: created 0 of 1, exceptions 1: Ledger 'Demo Office Rent' does not exist!" in det and "jq" in det and not re.search("SECRET|asha|PC-", det), "Details: Tally's words and the posting, never a Windows name (%s)" % det[:200])
     shot(pg, "bank-problem-table-details.png")
-    # FinCom's proof (migration 245): one call; what it closed is read again; possible: Close with one press; deleted: Post
+    # FinCom's proof (migration 247): one call; what it closed is read again; possible: Close with one press; deleted: Post
     # again, never sent by itself
     pf = E("""async () => { const tag = (i) => String(fpHash(S.bank.rows.find(r => r.id === i).fp)), rpc0 = TCloud.rpc, sent = []; window.__res = 0;
       const pb0 = window.postBankToTally; window.postBankToTally = function () { sent.push([].slice.call(arguments)); return Promise.resolve(); };
       TCloud.rpc = async (fn, a) => { if (fn === 'tally_post_register_resolve') { window.__res++; const g = window.__reg.find(x => x.entry_id === 's1-2'); return {ok: true, closed: 0, settled: 0,
-          items: [{fincom_id: tag('s1-0'), verdict: 'possible', n: 1, vch_type: 'Receipt', vch_no: '3501', vch_date: '2026-12-05'}, {fincom_id: tag('s1-1'), verdict: 'deleted', deleted_vno: '4201', deleted_at: '2026-12-12T05:54:00Z'}]}; }
+          items: [{fincom_id: tag('s1-0'), verdict: 'possible', n: 1, vch_type: 'Receipt', vch_no: '3501', vch_date: '2026-12-05'}, {fincom_id: tag('s1-1'), verdict: 'deleted', deleted_vno: '4201', deleted_at: '2026-12-12T05:54:00Z'},
+          {fincom_id: tag('s1-8'), verdict: 'possible', n: 1, vch_type: 'Receipt', vch_no: '3602', vch_date: '2026-12-09', own_ledger: 'Demo Bank A', twin_ledger: 'Demo Bank B'}]}; }
         if (/^tally_post_(register_(release|claim)|settle_ask|job_retry)|queue/.test(fn)) sent.push(fn); return rpc0(fn, a); };
       FCNotThrough.proofAgain(); await PostReg.load(S.coId, true); render(); await new Promise(r => setTimeout(r, 900));
       const row = (i) => document.querySelector('#app [data-nt-row="' + i + '"]');
       const out = {asked: window.__res, s0: row('s1-0').getAttribute('data-nt-main') + '|' + row('s1-0').querySelector('[data-pt-sub]').textContent + '|' + ((row('s1-0').querySelector('[data-nt-sug-close]') || {}).textContent || ''),
+        s8: row('s1-8').querySelector('[data-pt-sub]').textContent + '|' + row('s1-8').querySelector('[data-nt-fix]').textContent + '|' + ((row('s1-8').querySelector('[data-nt-sug-close]') || {}).textContent || ''),
         s1: row('s1-1').querySelector('[data-pt-sub]').textContent + '|' + ((row('s1-1').querySelector('.pt-primary') || {}).textContent || '') + '|' + row('s1-1').querySelector('[data-nt-fix]').textContent, sent: sent.slice()};
       window.__pf = {rpc0, pb0, sent}; return out; }""")
     ok(pf["asked"] >= 1 and pf["s0"] == "duplicate|Possible duplicate|Close as duplicate", "FinCom's proof: a possible duplicate, with Close as duplicate (%s)" % pf)
     ok(pf["s1"].startswith("Deleted in Tally after posting|Post again|Posted as") and "4201" in pf["s1"] and pf["sent"] == [], "deleted in Tally after posting: Post again offered, nothing sent by itself (%s)" % pf)
+    ok(pf["s8"].startswith("Possible duplicate (other bank ledger)|Possible duplicate — the same entry is in Tally under Demo Bank B, not Demo Bank A") and pf["s8"].endswith("|Close as duplicate"),
+       "the same entry in Tally under another bank ledger: possible, both ledgers named, Close for the owner (%s)" % pf["s8"])
     shot(pg, "bank-problem-table-proof.png")
     n0 = len([1 for f, a in E("window.__rpc") if f == "tally_post_register_close"])
     pg.click('#app [data-nt-row="s1-0"] [data-nt-sug-close]'); pg.wait_for_timeout(800)

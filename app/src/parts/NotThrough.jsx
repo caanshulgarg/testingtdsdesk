@@ -339,7 +339,7 @@ async function reopen(it) {
 const vchWords = (t) => [t.type, t.no].filter(Boolean).join(" ") + (t.date ? " of " + day(t.date) : "") + (t.party ? " (" + t.party + ")" : "");
 export function seenInTally(it) { return it && it.sug && it.sug.kind === "one" ? it.sug.t : null; }
 
-// ---- what FinCom proved of the client's records (migration 245): asked once a register read (and at most every 10 minutes);
+// ---- what FinCom proved of the client's records (migration 247): asked once a register read (and at most every 10 minutes);
 // proven duplicates are closed by the cloud and records Tally has marked In Tally, then the register is read again
 const ASKED = {};
 function askProof(cid) {
@@ -349,7 +349,7 @@ function askProof(cid) {
   ASKED[cid] = { key, at: Date.now() };
   setTimeout(() => PostDup.load(cid, true, async () => { await PostReg.load(cid, true); if (G.render) render(); }), 0);
 }
-// a record alike in Tally, when FinCom's cloud cannot say (migration 245 not run): never closed by itself
+// a record alike in Tally, when FinCom's cloud cannot say (migration 247 not run): never closed by itself
 function twinOf(it) {
   const g = it.p.reg, s = G.PostReg && PostReg.by[S.coId];
   const t = s ? regTwins(s.rows, g) : [];
@@ -392,8 +392,12 @@ function rowOf(it, page, own) {
     const t = v ? { type: v.vch_type, no: v.vch_no, date: v.vch_date, n: v.n || 1 } : tw || { type: it.sug.t.type, no: it.sug.t.no, date: it.sug.t.date, n: 1, party: it.sug.t.party };
     sub = it.sug && !v && !tw ? "by_hand" : "possible";
     const w = vchWords(t);
-    dupNote = "Already in Tally as " + w + (it.sug && !v && !tw ? ", entered by hand" : "");
-    todo = t.n > 1 ? t.n + " entries in Tally look like it (" + w + " …): check which one, then close it." : "Looks like " + w + " in Tally: close it if it is the same.";
+    // (migration 247) the same entry in Tally under ANOTHER bank / card ledger: never closed by FinCom; the person decides
+    const other = v && v.own_ledger && v.twin_ledger && String(v.own_ledger).trim().toLowerCase() !== String(v.twin_ledger).trim().toLowerCase();
+    dupNote = "Already in Tally as " + w + (other ? " under " + v.twin_ledger + ", not " + v.own_ledger : "") + (it.sug && !v && !tw ? ", entered by hand" : "");
+    todo = other ? "Possible duplicate — the same entry is in Tally under " + v.twin_ledger + ", not " + v.own_ledger + " (" + w + "). Close it if that was a correction."
+      : t.n > 1 ? t.n + " entries in Tally look like it (" + w + " …): check which one, then close it." : "Looks like " + w + " in Tally: close it if it is the same.";
+    if (other) sub = "other_ledger";
     if (can) primary = { label: "Close as duplicate", run: () => quickClose(it, dupNote), attr: { "data-nt-sug-close": it.id } };
   } else if (it.sug && it.sug.kind === "many") {
     main = "duplicate"; sub = "many"; todo = it.sug.n + " possible matches in Tally; check which one it is before you close or post it.";
