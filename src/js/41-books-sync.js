@@ -235,13 +235,17 @@ const BookSync = {
   },
   // next-fix-asst-hang (legacy.js's size budget): the older path (one blob a client, client_books) and its merge are in
   // src/js/96-books-blob.js, loaded soon after the page opens (app/src/main.jsx loadPart("blob")); waited for here
-  async blob(){ if (!this.pushOld) await loadPart("blob", true); },
-  async push(cid){ if (this.on()){ await this.blob(); return this.pushOld(cid); } },
+  // (review) not loaded (offline, its file not kept): said on the client (s.error) and, for a push, tried again on its timer
+  async blob(cid, again){
+    if (!this.pushOld) try { await loadPart("blob", true); } catch (e){ if (cid){ const s = this.of(cid); s.error = String((e && e.message) || e); if (again){ clearTimeout(s.timer); s.timer = setTimeout(() => this.push(cid), this.wait); } } return false; }
+    return true;
+  },
+  async push(cid){ if (this.on() && await this.blob(cid, 1)) return this.pushOld(cid); },
   /* ---------- receiving ---------- */
   async pull(cid, o){
     if (!this.on() || !cid || !(await this.ready(cid))) return;
     if (typeof BookItems === "object" && BookItems.on()){ try { if (await BookItems.pull(cid, o) !== "off") return; } catch (e){ this.of(cid).error = e.message; return; } }
-    await this.blob(); return this.pullOld(cid, o);
+    if (await this.blob(cid)) return this.pullOld(cid, o);
   },
   // called with every firm sync: send what is waiting, bring in what others saved for the client that is open
   async tick(){
@@ -255,4 +259,8 @@ const BookSync = {
   // information on the From Tally tab only; warnings (look-only, not saved) on every tab
 
 };
-if (typeof window === "object") window.addEventListener("beforeunload", () => { try { if (typeof BookItems === "object") Object.keys(BookItems.st).forEach(cid => { if (BookItems.st[cid].timer){ clearTimeout(BookItems.st[cid].timer); BookItems.push(cid); } }); } catch (e){} try { Object.keys(BookSync.st).forEach(cid => { if (BookSync.st[cid].timer){ clearTimeout(BookSync.st[cid].timer); BookSync.push(cid); } }); } catch (e){} });
+if (typeof window === "object") window.addEventListener("beforeunload", () => {
+  // (next-fix-asst-hang, review) the last pass not given the browser's turn between its slices (as before slicing): back after
+  // a second if the page stays
+  try { const z = Books.SLICE; if (z < 1e9){ Books.SLICE = 1e9; setTimeout(() => { Books.SLICE = z; }, 1000); } } catch (e){}
+  try { if (typeof BookItems === "object") Object.keys(BookItems.st).forEach(cid => { if (BookItems.st[cid].timer){ clearTimeout(BookItems.st[cid].timer); BookItems.push(cid); } }); } catch (e){} try { Object.keys(BookSync.st).forEach(cid => { if (BookSync.st[cid].timer){ clearTimeout(BookSync.st[cid].timer); BookSync.push(cid); } }); } catch (e){} });

@@ -29,7 +29,18 @@ SPEED_CPU (4) times slower (Emulation.setCPUThrottlingRate) for the timed steps:
      nothing hashed), each pass's longest task within TASK_MS; and the audit run changed: its changed items sent, the longest
      task within AUDIT_MS (default 2000; it was 4,551 at 4x): the run's list is ONE item of 10 MB, parsed and hashed in one
      piece (about 1.5 s at 4x; an item is the smallest thing the server keeps, so this is what remains);
-  3. the pass with nothing changed and no change come: within TASK_MS, nothing hashed.
+  3. the pass with nothing changed and no change come: within TASK_MS, nothing hashed;
+  (review of d0d110e40: slicing let other work in between)
+  4. a change from another computer taken in the middle of a pass (as TDSReg.fresh did, outside the client's queue; it
+     now reads through it): that pass sends neither an old version of the item that came nor an item just added as
+     removed: it sends nothing and goes again (s.bv, s.base and BOOKS_REV seen before and after the read and the cut);
+  5. an edit here between the parts' slices, an allocation moved from one part to another after the first was read (a
+     state that never was): nothing sent from that read; then the move sent whole;
+  6. the older one-blob path's file (src/js/96-books-blob.js) not loaded: push and pull say so on the client and do not
+     throw, a push is tried again on its timer, tick goes on; a client whose blob is not brought over is not sent as
+     items over an empty record (s.blobWait) until it is, then it is;
+  7. leaving the page (beforeunload): the last pass not given the browser's turn between its slices, the change sent;
+     slicing back after a second if the page stays.
 Made-up data only. ASST_PUSH_PORT (8347), SPEED_CPU (4), TASK_MS (200), BEAT_MS (300), AUDIT_MS (2000), PAGE_MS (300).
 Runs on the React build: TDSDESK_SITE=../app/dist-test python3 run_hang_asst_push.py
 BIG_DIR=a folder with Master.xml and DayBook.xml from mis_big_books.py (made in a temporary folder when not given)."""
@@ -196,8 +207,11 @@ try:
             pg.evaluate(REMOTE, remote); pg.evaluate(settle); pg.wait_for_timeout(2500)
             pg.evaluate(js); want = pg.evaluate(EXPECT)
             cpu(CPU); pg.evaluate("() => { window.__lf = []; window.__push = []; window.__sent = []; }")
+            # (a save here while the pass runs, the cloud copy's own read among them: that pass sends nothing and goes again,
+            # 300 ms on: what the passes sent together, once the client's queue is idle)
             pg.evaluate("async () => { await BookItems.push(S.books.cid); }"); pg.wait_for_timeout(300)
             r = pg.evaluate("() => ({lf: window.__lf.slice(), push: window.__push.slice()})"); cpu(1)
+            pg.evaluate(settle); pg.wait_for_timeout(300)
             got = pg.evaluate(SENT); lg = max([x["ms"] for x in r["lf"]] or [0])
             ok(got == want and lg <= max_ms, "2. %s: sent %s, a full pass sends %s; the longest task %d ms at %gx (at most %d), %s %s" % (name, got[:4], want[:4], lg, CPU, max_ms, r["push"], [x for x in r["lf"] if x["ms"] > 150]))
             return got
@@ -220,6 +234,81 @@ try:
         r = pg.evaluate("() => ({lf: window.__lf.slice(), push: window.__push.slice(), sent: window.__sent.length})"); cpu(1)
         lg = max([x["ms"] for x in r["lf"]] or [0])
         ok(r["sent"] == 0 and r["push"][0]["hashed"] == 0 and lg <= TASK_MS, "3. nothing changed: nothing sent, nothing hashed, the longest task %d ms at %gx (%s)" % (lg, CPU, r["push"]))
+
+        # 4. (review) a change from another computer taken in the middle of a pass (as TDSReg.fresh did, outside the queue):
+        # the pass sends neither the old version of the item that came (Y) nor the item just added (Z) as removed
+        r = pg.evaluate("""async () => { const b = S.books, cid = b.cid, st = BookItems.st[cid], stop = () => clearTimeout(st.timer);
+          b.alloc = Object.assign({}, b.alloc, {'zz-y|TDS': 'zz-ch-y0'}); await saveBooks(); stop(); await BookItems.push(cid);
+          b.alloc = Object.assign({}, b.alloc, {'zz-w|TDS': 'zz-ch-w'}); await saveBooks(); stop();
+          const row = (item, data, n) => ({client_id: cid, key: 'alloc', item, ord: null, data, deleted: false, seq: 910000 + n, updated_at: new Date(Date.now() - 60000).toISOString(), updated_by: 'zz-colleague'});
+          const z0 = Books.SLICE, p0 = Books.pause; let armed = true; Books.SLICE = 0;
+          Books.pause = async function(){ if (armed){ armed = false; await BookItems.take(cid, [row('.zz-y|TDS', 'zz-ch-y1', 1), row('.zz-z|TDS', 'zz-ch-z', 2)], {first: false, cursor: false}); stop(); } return p0.apply(this, arguments); };
+          window.__sent = [];
+          try { await BookItems.pushNow(cid); } finally { Books.SLICE = z0; Books.pause = p0; }
+          const first = window.__sent.map(x => [x.k, x.i, x.del ? 'gone' : x.d]); stop();
+          window.__sent = []; await BookItems.push(cid); stop();
+          return {took: !armed, first, then: window.__sent.map(x => [x.k, x.i, x.del ? 'gone' : x.d]), y: b.alloc['zz-y|TDS'], z: b.alloc['zz-z|TDS']}; }""")
+        bad = [x for x in r["first"] if (x[1] == ".zz-y|TDS" and x[2] != "zz-ch-y1") or (x[1] == ".zz-z|TDS" and x[2] == "gone")]
+        ok(r["took"] and not bad and r["y"] == "zz-ch-y1" and r["z"] == "zz-ch-z", "4. a take in the middle of a pass: nothing old nor removed sent (%s; the pass sent %s, then %s)" % (bad, r["first"], r["then"]))
+        ok(r["first"] == [] and r["then"] == [["alloc", ".zz-w|TDS", "zz-ch-w"]], "4. that pass sends nothing and goes again: the change here alone sent (%s)" % r["then"])
+        ok("BookItems.pull(b.cid)" in open(os.path.join(HERE, "..", "src", "js", "79-challan-register.js")).read() and "BookItems.pullNow(b.cid)" not in open(os.path.join(HERE, "..", "src", "js", "79-challan-register.js")).read(), "4. TDSReg.fresh reads through the client's queue (BookItems.pull)")
+
+        # 5. (review) an edit here between the parts' slices, across two parts (an allocation moved from allocFrom to alloc
+        # after alloc was read): the pass would see it in neither and send it as removed; it sends nothing and goes again
+        r = pg.evaluate("""async () => { const b = S.books, cid = b.cid, st = BookItems.st[cid], stop = () => clearTimeout(st.timer), K = 'zz-k|TDS';
+          b.allocFrom = Object.assign({}, b.allocFrom || {}, {[K]: 'zz-from'}); await saveBooks(); stop(); await BookItems.push(cid); stop();
+          const ow = BookSync.openWorkParts, k0 = BookSync.keys; let hit = false;
+          BookSync.openWorkParts = function(){ BookSync.openWorkParts = ow;
+            BookSync.keys = function(){ BookSync.keys = k0; const ks = k0.call(this); return {[Symbol.iterator]: function* (){ for (const k of ks){ if (k === 'allocFrom' && !hit){ hit = true;
+              const f = Object.assign({}, b.allocFrom); delete f[K]; b.allocFrom = f; b.alloc = Object.assign({}, b.alloc, {[K]: 'zz-from'}); saveBooks(); } yield k; } }}; };
+            return ow.apply(this, arguments); };
+          window.__sent = []; await BookItems.pushNow(cid); stop();
+          const first = window.__sent.map(x => [x.k, x.i, x.del ? 'gone' : x.d]);
+          window.__sent = []; await BookItems.push(cid); stop();
+          return {hit, first, then: window.__sent.map(x => [x.k, x.i, x.del ? 'gone' : x.d]).sort()}; }""")
+        ok(r["hit"] and r["first"] == [], "5. an edit across two parts half way through the read: nothing sent from that read (%s)" % r["first"])
+        ok(r["then"] == [["alloc", ".zz-k|TDS", "zz-from"], ["allocFrom", ".zz-k|TDS", "gone"]], "5. then the move sent whole: added to alloc, taken out of allocFrom (%s)" % r["then"])
+        f3 = pg.evaluate(FULL)
+        ok(not f3["nbad"] and not f3["extra"], "4-5. the record holds, item for item, what a full pass gives (%s)" % f3)
+
+        # 6. (review) the older path's file (src/js/96-books-blob.js) cannot be loaded: push and pull say so on the client and
+        # do not throw, a push is tried again on its timer, tick goes on; a client whose blob is not brought over is not sent
+        # as items over an empty record (s.blobWait) until it is
+        r = pg.evaluate("""async () => { const keep = {pushOld: BookSync.pushOld, pullOld: BookSync.pullOld, merge: BookSync.merge}, lp = window.loadPart, f0 = BookSync.fetch, off0 = BookItems.off;
+          delete BookSync.pushOld; delete BookSync.pullOld; delete BookSync.merge;
+          window.loadPart = (k, q) => k === 'blob' ? Promise.reject(new Error('zz offline')) : lp(k, q);
+          const out = {};
+          try {
+            BookItems.off = true; let threw = '';
+            try { await BookSync.push('zz-blob'); } catch (e){ threw += 'push '; }
+            out.push = {error: BookSync.of('zz-blob').error, timer: !!BookSync.of('zz-blob').timer};
+            try { await BookSync.pull(S.books.cid); } catch (e){ threw += 'pull '; }
+            try { await BookSync.tick(); out.tick = true; } catch (e){ threw += 'tick '; }
+            out.threw = threw; clearTimeout(BookSync.of('zz-blob').timer); BookSync.of('zz-blob').timer = null; delete BookSync.st['zz-blob'];
+            BookItems.off = off0;
+            BookSync.fetch = async (c) => c === 'zz-blob2' ? {rev: 3, data: {alloc: {'zz-b|TDS': 'zz-ch-b'}}, updated_by: 'zz-colleague'} : f0.call(BookSync, c);
+            window.__sent = [];
+            out.pull1 = await BookItems.pull('zz-blob2').then(() => 'ok', (e) => String(e.message || e));
+            out.push1 = await BookItems.push('zz-blob2').then(() => 'ok', (e) => String(e.message || e));
+            out.sent1 = window.__sent.length; out.wait1 = BookItems.st['zz-blob2'].blobWait;
+          } finally { Object.assign(BookSync, keep); window.loadPart = lp; BookItems.off = off0; }
+          window.__sent = [];
+          out.push2 = await BookItems.push('zz-blob2').then(() => 'ok', (e) => String(e.message || e));
+          out.wait2 = BookItems.st['zz-blob2'].blobWait; out.sent2 = window.__sent.map(x => [x.k, x.i]);
+          BookSync.fetch = f0; return out; }""")
+        ok(not r["threw"] and r["push"]["error"] and r["push"]["timer"] and r.get("tick"), "6. the older path's file not loaded: push and pull do not throw, the error said, the push's timer kept, tick goes on (%s)" % r)
+        ok(r["wait1"] == 1 and r["sent1"] == 0 and r["pull1"] != "ok", "6. its blob not brought over: nothing sent as items (%s)" % r)
+        ok(r["push2"] == "ok" and not r["wait2"] and [x for x in r["sent2"] if x == ["alloc", ".zz-b|TDS"]], "6. once loaded, the blob is brought over and sent (%s)" % r)
+
+        # 7. (review) leaving the page: the last pass is not given the browser's turn between slices (as before slicing)
+        r = pg.evaluate("""async () => { const b = S.books, cid = b.cid, st = BookItems.st[cid], p0 = Books.pause, z0 = Books.SLICE; let n = 0;
+          b.alloc = Object.assign({}, b.alloc, {'zz-u|TDS': 'zz-ch-u'}); await saveBooks();
+          Books.SLICE = 0; Books.pause = function(){ n++; return p0.apply(this, arguments); };
+          window.__sent = []; window.dispatchEvent(new Event('beforeunload')); const during = Books.SLICE;
+          await st.chain; Books.pause = p0; const sent = window.__sent.map(x => [x.k, x.i]);
+          await new Promise((r) => setTimeout(r, 1200)); const after = Books.SLICE; Books.SLICE = z0;
+          return {n, during, after, sent}; }""")
+        ok(r["n"] == 0 and r["during"] >= 1e9 and r["after"] == 0 and ["alloc", ".zz-u|TDS"] in r["sent"], "7. leaving the page: the last pass runs without a turn between slices, the change sent, slicing back after a second (%s)" % r)
         br.close()
 finally:
     srv.shutdown(); shutil.rmtree(root, ignore_errors=True)
