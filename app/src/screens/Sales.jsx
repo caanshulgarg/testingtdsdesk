@@ -428,7 +428,8 @@ function SalesVt({ s }) {
   return c.vtFrom === "books" ? <p className="note" data-sales-vt="">Voucher type: {c.voucherType} (from your Tally)</p> : null;
 }
 function SalesRefused({ s }) {
-  const waiting = s.list.filter((v) => v.refused && !v.refused.single && v.status === "review"), done = s.oneByOne;
+  // (next-problem-tabs) never one deleted from the list, closed, or under Didn't go through: those are not tried again here
+  const waiting = s.list.filter((v) => v.refused && !v.refused.single && v.status === "review" && !v.ntDel && !(typeof postRegHeld === "function" && postRegHeld(s.cid, v))), done = s.oneByOne;
   if (!waiting.length && !(done && done.rows && done.rows.length)) return null;
   return <div className="bk-alert" data-sales-refused="">
     {waiting.length > 0 && <div><b>Refused by Tally:</b> {waiting.length} invoice{waiting.length === 1 ? "" : "s"}. {waiting[0].refused.hint}{" "}

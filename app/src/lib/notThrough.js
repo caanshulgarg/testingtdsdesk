@@ -93,6 +93,28 @@ export const SEND_NOW = new Map();
 export function sendNow(ids) { const t = Date.now(); [].concat(ids || []).forEach((i) => SEND_NOW.set(String(i), t)); }
 export function sendingNow(id) { const t = SEND_NOW.get(String(id)); if (!t) return false; if (Date.now() - t > 60000) { SEND_NOW.delete(String(id)); return false; } return true; }
 
+// the lines a Post on the Bank page sends: without the ones under Didn't go through (but for their own Send again) and the
+// closed ones; null when none is left out (the press as it was)
+export function bankPostIds(b, ids) {
+  if (!b || !b.rows || typeof G.postRegTab !== "function") return null;
+  const held = (r) => { const t = G.postRegTab(r); return t === "closed" || (t === "gone" && !sendingNow(r.id)); };
+  const by = new Map(b.rows.map((r) => [String(r.id), r]));
+  const want = ids ? ids : b.rows.filter((r) => r.state === "ready").map((r) => r.id);
+  const keep = want.filter((id) => { const r = by.get(String(id)); return !r || r.state !== "ready" || !held(r); });
+  return keep.length !== want.length ? keep : null;
+}
+// the version of the FinCom Bridge that took a record's posting ("" when not known)
+export function bridgeOf(g, jobs, devs) {
+  try {
+    const list = jobs || (typeof CloudJobs === "object" && CloudJobs.list) || [];
+    const job = g && g.job_id ? list.find((j) => j && j.id === g.job_id) : null, id = job && (job.taken_by || job.target_bridge);
+    if (!id) return "";
+    for (const d of devs || tallyDevs()) { const b = (((d && d.info) || {}).bridges || {})[id]; if (b) return String(b.version || ""); }
+  } catch (e) { /* not known */ }
+  return "";
+}
+export const verLess = (a, b) => { const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; };
+
 // the plain words of an action's button (where FinCom has a function for it; the others are words only)
 export const ACT_WORDS = { create_ledger: "Create the ledger", create_employee: "Create the employee", open_company: "Open the Tally page", resend: "Send again", retake: "Check Tally and send again",
   accept_in_tally: "It is in Tally: mark posted", edit_entry: "Open the entry", install_bridge: "Get FinCom Bridge", move_posting: "Decide on Post to Tally", send_anyway: "Send anyway" };
@@ -144,7 +166,8 @@ export function installHolds() {
         [].concat(list || []).forEach((x) => {
           if (!x || have.has(String(x.id)) || !x.fp || typeof G.postRegTag !== "function" || !G.PostReg || !G.PostReg.by[cid]) return;
           const g = G.PostReg.by[cid].m.get(String(G.postRegTag(x)));
-          if (g && g.closed_at && String(g.entry_id || "") !== String(x.id)) out.push({ id: x.id, at: String(g.closed_at), by: "", why: "Deleted from FinCom's list (" + String(g.closed_note || "closed").slice(0, 200) + "); uploaded again" });
+          // only a record DELETED from the list (never one closed as a duplicate: Tally has it), for another line than its own
+          if (g && String(g.entry_id || "") !== String(x.id) && typeof G.postRegAfresh === "function" && G.postRegAfresh(g, typeof G.B === "function" ? G.B() : null)) out.push({ id: x.id, at: String(g.closed_at), by: "", why: "Deleted from FinCom's list (" + String(g.closed_note || "closed").slice(0, 200) + "); uploaded again" });
         });
       } catch (e) { /* as before */ }
       return out;
@@ -166,7 +189,20 @@ export function installHolds() {
     };
     f.ntHold = true;
   }
-  HOLDS.done = !!(G.bankSendWhy && G.bankSendWhy.ntHold && G.salesCounts && G.salesCounts.ntHold && G.postTabRows && G.postTabRows.ntHold);
+  // Post on the Bank page: a line under Didn't go through, or closed, is left out quietly (it is there on purpose), never a
+  // "Not ready to post" of each press; its own Send again lets it through (sendNow)
+  const pb = G.postBankToTally;
+  if (typeof pb === "function" && !pb.ntHold) {
+    const f = G.postBankToTally = function (ids) {
+      try {
+        const b = typeof G.B === "function" ? G.B() : null, k = bankPostIds(b, ids);
+        if (k) { const a = Array.prototype.slice.call(arguments); a[0] = k; return pb.apply(this, a); }
+      } catch (e) { /* as before */ }
+      return pb.apply(this, arguments);
+    };
+    f.ntHold = true;
+  }
+  HOLDS.done = !!(G.postBankToTally && G.postBankToTally.ntHold && G.bankSendWhy && G.bankSendWhy.ntHold && G.salesCounts && G.salesCounts.ntHold && G.postTabRows && G.postTabRows.ntHold);
 }
 // a row of Post to Tally (postEntryRows, src/js/62) that is under Purchase's Didn't go through: a bill, or an entry that is
 // neither a bank line, a sales invoice nor a payroll voucher (the journals), whose record did not go through or is closed
@@ -187,7 +223,8 @@ export function billGone(x, cid) {
   return tabOf(x.reg, cid);
 }
 // the rows of Post to Tally with their own lists, as they were (for Purchase's Didn't go through)
-export function postRowsAll(cid, tab) { const f = G.postTabRows; return f ? (f.orig || f)(cid, tab) : null; }
+// every row of Post to Tally as worked out once a drawing (postEntryRows, src/js/62), for Purchase's Didn't go through
+export function postRowsAll(cid) { return typeof G.postEntryRows === "function" ? G.postEntryRows(cid) : null; }
 
-G.FCGone = { problem, isGone, tabOf, waitLine, sendingNow, sendNow, PROBLEM, installHolds };
+G.FCGone = { problem, isGone, tabOf, waitLine, sendingNow, sendNow, PROBLEM, installHolds, bankPostIds, bridgeOf };
 installHolds();

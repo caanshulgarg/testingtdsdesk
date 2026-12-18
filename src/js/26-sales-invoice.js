@@ -223,7 +223,7 @@ function salesPostOneByOne(ids){
 }
 function* salesOneByOneRun(ids){
   const s = SL(), co = CO(s.cid);
-  let list = s.list.filter(v => v.status === "review" && (ids ? ids.includes(v.id) && (v.refused || v.needsCheck) : v.refused && !v.refused.single));
+  let list = s.list.filter(v => v.status === "review" && !(window.postRegHeld && postRegHeld(s.cid, v)) && (ids ? ids.includes(v.id) && (v.refused || v.needsCheck) : v.refused && !v.refused.single));
   if (!list.length){ toast(ids ? "This invoice is not waiting to be tried again." : "No invoice refused in a batch is waiting."); return; }
   if (!(yield ensureTallyCompany(co))) return;
   const tn = tallyCoName(co), out = [];

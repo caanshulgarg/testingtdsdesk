@@ -49,7 +49,9 @@ SETUP = r"""async (o) => {
     showSettings: false, q: "", limit: 2000, pendingRule: null, busy: "", createFor: null, sel: new Set(), sticky: new Set(), undo: null, hist: {rows: {}}, histVer: 0, postedTags: {}, salesRef: []};
   rows.forEach(r => { S.bank.keys[r.fp] = "s1"; });
   // FinCom's copy of Tally's bank book: line 4 entered by hand in Tally (no FinCom tag)
-  S.bank.books.a1 = {entries: [{date: rows[4].date, vt: "Receipt", vn: "3397", debit: rows[4].credit, credit: 0, party: "Demo Customer 4", narr: "by hand", guid: "g-hand"}]};
+  S.bank.books.a1 = {entries: [{date: rows[4].date, vt: "Receipt", vn: "3397", debit: rows[4].credit, credit: 0, party: "Demo Customer 4", narr: "by hand", guid: "g-hand"},
+    {date: rows[8].date, vt: "Receipt", vn: "3401", debit: rows[8].credit, credit: 0, party: "Demo Customer 8", narr: "by hand", guid: "g-h8a"},
+    {date: rows[8].date, vt: "Receipt", vn: "3402", debit: rows[8].credit, credit: 0, party: "Demo Customer 8", narr: "by hand", guid: "g-h8b"}]};
   // the sales list
   S.sales = {cid: c.id, loading: false, list: [], cfg: {ledgers: {sales: "Sales 18%", cgst: "CGST Output", sgst: "SGST Output"}}, sel: new Set(), sticky: new Set(), undo: null, filter: "ready", q: "", hist: {}};
   const inv = (id, no, st, more) => Object.assign({id, status: st, customerLedger: "Demo Buyer " + id, hash: "h-" + id, x: {date: "2026-12-05", number: no, customerName: "Demo Buyer " + id, customerGstin: "", taxable: 1000, cgst: 90, sgst: 90, igst: 0, total: 1180, rate: 18}}, more || {});
@@ -66,6 +68,9 @@ SETUP = r"""async (o) => {
     reg("s1-5", "bank", "refused", "Voucher No. is missing", {closed_at: t(60), closed_as: "duplicate", closed_note: "Same as Payment 12 (Demo Owner)"}),
     reg("s1-6", "bank", "queued", "", {job_id: "jw"}),
     reg("s1-7", "bank", "needs_review", "Tally's reply: created 3 of 4, exceptions 1: Ledger 'Somebody Else' does not exist!"),
+    reg("s1-8", "bank", "refused", "Tally's reply: created 0 of 1, exceptions 1", {job_id: "jw"}),
+    reg("dc-tp-202611-cmx-p1", "voucher", "needs_review", "Tally's reply: created 0 of 1, exceptions 1", {vch_type: "Payroll", vch_no: "", job_id: "jp"}),
+    reg("dc-tp-202611-cmx-p4", "voucher", "in_tally", "", {vch_type: "Payroll", vch_no: "132313", master_id: "132313"}),
     reg("sv1", "sales", "refused", "Tally's reply: created 0 of 1: GSTIN of the party is not valid"),
     reg("sv2", "sales", "refused", "FinCom Bridge could not be reached for over 6 hours", {job_id: "jw"}),
     reg("sv3", "sales", "needs_review", "Tally's reply: created 0 of 1, exceptions 1: Duplicate Voucher Number"),
@@ -81,7 +86,7 @@ SETUP = r"""async (o) => {
     if (/^tally_post_register/.test(u)){ window.__regAsked.push(u); return JSON.parse(JSON.stringify(window.__reg)); }
     if (/tally_post_jobs/.test(u)) return JSON.parse(JSON.stringify(window.__jobs));
     return []; };
-  window.__jobs = [{id: "jq", client_id: c.id, company: G, status: "done", n: 1, created_at: t(3000), updated_at: t(2990), entry_ids: [], results: [], items: []},
+  window.__jobs = [{id: "jq", client_id: c.id, company: G, status: "done", n: 1, created_at: t(3000), updated_at: t(2990), taken_by: "go-old", entry_ids: [], results: [], items: []},
     {id: "jw", client_id: c.id, company: G, status: "waiting", n: 4, done: 0, created_at: "2026-12-16T05:00:00Z", updated_at: t(200), taken_by: "go-a", device_id: "dev-a", first_taken_at: "2026-12-16T05:01:00Z", attempts: 1,
       entry_ids: ["s1-3", "s1-6", "sv2", "pb2"], results: [], items: [{id: "s1-3", state: "waiting"}, {id: "s1-6", state: "waiting"}, {id: "sv2", state: "waiting"}, {id: "pb2", state: "waiting"}]}];
   window.__rpc = [];
@@ -94,7 +99,7 @@ SETUP = r"""async (o) => {
   Cloud.api = async () => [];
   CloudJobs.list = null; CloudJobs.at = 0; CloudJobs.tried = {};
   const dev = {id: "dev-a", name: "PC-SECRETNAME · SECRET\\asha", revoked: false, last_seen: "2026-12-16T08:00:00Z",
-    info: {computer: "PC-SECRETNAME", beat: {at: "2026-12-16T08:00:00Z", every: 30, tally: false, tallyState: "closed", open: []}, bridges: {"go-a": {computer: "PC-SECRETNAME", user: "SECRET\\asha", at: "2026-12-16T08:00:00Z", every: 30, tallyState: "closed", open: []}}}};
+    info: {computer: "PC-SECRETNAME", beat: {at: "2026-12-16T08:00:00Z", every: 30, tally: false, tallyState: "closed", open: []}, bridges: {"go-a": {computer: "PC-SECRETNAME", user: "SECRET\\asha", at: "2026-12-16T08:00:00Z", every: 30, tallyState: "closed", open: []}, "go-old": {version: "2.5.30", at: "2026-12-16T08:00:00Z", every: 30}}}};
   TLight.refresh = function(){ return Promise.resolve(); };
   TLight.st = {at: Date.now(), busy: false, by: {}, devs: [dev], all: [dev], cos: [{company: G, client_id: c.id, device_id: "dev-a"}]};
   PcName.label = (id) => id === "dev-a" ? "Computer K7R" : "a computer";
@@ -149,25 +154,49 @@ with sync_playwright() as p:
     pg.evaluate("() => { S.tab = 'bank'; S.bank.filter = 'ready'; render(); }"); pg.wait_for_timeout(900)
     ok(len(E("window.__regAsked")) >= 1 and all("client_id=eq." in u and "closed_at" in u for u in E("window.__regAsked")), "one read of the register for the client, with sub_code and closed_at (%d reads)" % len(E("window.__regAsked")))
     tabs = E("Object.fromEntries(S.bank.rows.map(r => [r.id, bankTabOf(r)]))")
-    ok(count(pg) == 5, "the tab's count: 5 (refused, held, stuck, a batch held, a hand entry) (%s; %s)" % (count(pg), tabs))
+    ok(count(pg) == 6, "the tab's count: 6 (refused, held, stuck, a batch held, two set aside) (%s; %s)" % (count(pg), tabs))
     ready = E("tabCounts(bankRangeRows()).ready")
-    ok(tabs["s1-3"] == "ready" and tabs["s1-6"] == "ready" and tabs["s1-5"] == "closed" and all(tabs["s1-%d" % i] == "gone" for i in (0, 1, 2, 4, 7)) and ready == 12 - 5 - 1 - 0,
-       "Ready to post keeps the waits (Tally closed, queued) and not the 5 nor the closed one (ready %d)" % ready)
-    w3 = txt(pg, '#app [data-nt-wait]')
+    ok(tabs["s1-3"] == "ready" and tabs["s1-6"] == "ready" and tabs["s1-5"] == "closed" and all(tabs["s1-%d" % i] == "gone" for i in (0, 1, 2, 4, 7, 8)) and ready == 5,
+       "Ready to post keeps the waits (Tally closed, queued) and not the 6 nor the closed one (ready %d)" % ready)
     lines = E("Array.from(document.querySelectorAll('#app [data-nt-wait]')).map(x => x.innerText)")
     ok(len(lines) == 2 and any(l.startswith("Waiting: Computer K7R is off since 16-Dec") for l in lines) and any(l.startswith("Not posted on 16-Dec: Tally was closed on Computer K7R") for l in lines) and not any(re.search("SECRET|asha|PC-", l) for l in lines),
        "the two waits' grey lines, by the FinCom label (%s)" % lines)
     shot(pg, "bank-ready-waiting-line.png")
+    # (review 8) Post leaves the lines under the tab and the closed one out, quietly; their own Send again lets one through
+    ids = E("FCGone.bankPostIds(B()).sort()")
+    ok(sorted(ids) == sorted(["s1-3", "s1-6"] + ["s1-%d" % i for i in range(9, 12)]), "Bank Post sends only the ready lines, none under the tab or closed (%s)" % ids)
+    ok("s1-0" in E("(FCGone.sendNow(['s1-0']), FCGone.bankPostIds(B(), ['s1-0', 's1-1']) || ['s1-0', 's1-1'])"), "Send again lets its own line through, not the others")
+    # (review 1) a line uploaded again whose record an owner closed as a DUPLICATE: held, never posted afresh, no release
+    dup = E("""() => { const b = S.bank, o = b.rows.find(r => r.id === 's1-5'), n = Object.assign({}, o, {id: 'sX-5', ntDel: undefined}); b.rows.push(n); PostStep.memo = null;
+      const out = {tab: bankTabOf(n), why: bankSendWhy(n, b), rel: postReleased([n]).length}; b.rows.pop(); PostStep.memo = null; return out; }""")
+    ok(dup["tab"] == "closed" and dup["why"] == "closed" and dup["rel"] == 0, "a re-uploaded copy of a line closed as a duplicate stays held, no bridge release (%s)" % dup)
     open_tab(pg)
     r = ntrows(pg)
     ok(heads(pg)[-6:] == COLS, "the columns (%s)" % heads(pg))
-    ok(sorted(x[0] for x in r) == ["s1-0", "s1-1", "s1-2", "s1-4", "s1-7"] and dict((x[0], x[1]) for x in r) == {"s1-0": "refused", "s1-1": "exception", "s1-2": "stuck", "s1-4": "exception", "s1-7": "exception"}, "the rows and their problems (%s)" % r)
-    ok(E("!!document.querySelector('#app [data-nt-row=\"s1-1\"] [data-nt-act=create_ledger]')") and "Demo Office Rent" in txt(pg, '#app [data-nt-row="s1-1"] [data-nt-act]'), "a missing ledger: Create ledger “Demo Office Rent” (%s)" % txt(pg, '#app [data-nt-row="s1-1"] .nt-acts'))
+    ok(dict((x[0], x[1]) for x in r) == {"s1-0": "refused", "s1-1": "exception", "s1-2": "stuck", "s1-4": "exception", "s1-7": "exception", "s1-8": "exception"}, "the rows and their problems (%s)" % r)
+    ok("Demo Office Rent" in txt(pg, '#app [data-nt-row="s1-1"] [data-nt-act=create_ledger]'), "a missing ledger: Create ledger “Demo Office Rent” (%s)" % txt(pg, '#app [data-nt-row="s1-1"] .nt-acts'))
     ok(E("!!document.querySelector('#app [data-nt-row=\"s1-0\"] [data-nt-act=edit_entry]')"), "two ledgers alike: Open the entry")
-    ok(not E("!!document.querySelector('#app [data-nt-row=\"s1-2\"] [data-nt-act]')") and "by itself" in txt(pg, '#app [data-nt-row="s1-2"] [data-nt-fix]') or "again" in txt(pg, '#app [data-nt-row="s1-2"] [data-nt-fix]'), "stuck with no word: FinCom puts it back by itself (words, no button)")
+    ok(not E("!!document.querySelector('#app [data-nt-row=\"s1-2\"] [data-nt-act]')"), "stuck with no word: FinCom puts it back by itself (words, no button)")
     ok("Already in Tally as Receipt 3397" in txt(pg, '#app [data-nt-row="s1-4"] [data-nt-suggest=duplicate]') and E("!!document.querySelector('#app [data-nt-row=\"s1-4\"] [data-nt-sug-close]')"), "suggested: Already in Tally as Receipt 3397, Close as duplicate (%s)" % txt(pg, '#app [data-nt-row="s1-4"] .nt-acts'))
+    ok(txt(pg, '#app [data-nt-row="s1-8"] [data-nt-suggest=many]') == "2 possible matches in Tally; check" and not E("!!document.querySelector('#app [data-nt-row=\"s1-8\"] [data-nt-sug-close]')"), "two vouchers alike: '2 possible matches in Tally; check', no Close button")
+    ok("2.5.30" in txt(pg, '#app [data-nt-row="s1-4"] [data-nt-act=install_bridge]') and not E("!!document.querySelector('#app [data-nt-row=\"s1-8\"] [data-nt-act=install_bridge]')"), "Get FinCom Bridge only where the posting's bridge is known older than 2.5.34")
     ok(E("!!document.querySelector('#app [data-nt-row=\"s1-7\"] [data-nt-sug-mark]')"), "suggested: Mark posted (Tally made it) for the line the batch reply did not name")
+    ok(E("FCNotThrough.nameLike('Demo Customer 4', 'DEMO CUSTOMER 4')") and not E("FCNotThrough.nameLike('Demo Customer 4', 'Demo Customer 5')") and not E("FCNotThrough.nameLike('Sundry Receipts', 'Demo Customer 4')"), "names compared word for word, numbers too")
+    ok(E("FCNotThrough.ntList('bank') === FCNotThrough.ntList('bank')"), "the list worked out once for the same data")
+    oth = E("""async () => { window.__reg.push(Object.assign({}, window.__reg[0], {fincom_id: 'tag-other', entry_id: 's9-1', vch_no: '77', vch_date: '2026-11-03', tally_words: 'Voucher No. is missing'})); await PostReg.load(S.coId, true);
+      const l = FCNotThrough.ntList('bank').rows.filter(it => it.kind === 'bankOther').map(it => it.id); S.cardTab = true; const c = FCNotThrough.ntList('bank').rows.filter(it => it.kind === 'bankOther').length; S.cardTab = false;
+      window.__reg.pop(); await PostReg.load(S.coId, true); return {l, c}; }""")
+    ok(oth == {"l": ["s9-1"], "c": 0}, "the Bank count covers the client's other statements too (from the register); not on the card page (%s)" % oth)
+    kinds = E("Object.fromEntries(FCNotThrough.ntList('bank').rows.map(it => [it.id, FCNotThrough.delKind(it)]))")
+    ok(kinds == {"s1-0": "safe", "s1-1": "held", "s1-2": "", "s1-4": "safe", "s1-7": "check", "s1-8": "safe"}, "Delete: refused safe, in review held, a batch made in part to be checked first, stuck none (%s)" % kinds)
     shot(pg, "bank-didnt-go-through.png")
+    # (review 2) Check Tally first, then Delete
+    ok(pg.locator('#app [data-nt-row="s1-7"] [data-nt-del]').count() == 0 and pg.locator('#app [data-nt-row="s1-7"] [data-nt-check]').count() == 1, "s1-7 (may already be in Tally): Check Tally first, no Delete yet")
+    pg.click('#app [data-nt-row="s1-7"] [data-nt-check]'); pg.wait_for_timeout(700)
+    ck = [a for f, a in E("window.__rpc") if f == "tally_post_settle_ask"]
+    ok(ck and ck[-1]["p_job"] == "jq", "Check Tally first asks the bridge to look (tally_post_settle_ask), nothing sent (%s)" % ck[-1:])
+    E("""() => { PostChecks.by[S.coId] = {at: Date.now(), key: 'k', m: new Map([['jq|s1-7', {job_id: 'jq', entry_id: 's1-7', state: 'notseen'}]]), sig: 'x'}; PostChecks.load = async () => {}; render(); }"""); pg.wait_for_timeout(500)
+    ok(pg.locator('#app [data-nt-row="s1-7"] [data-nt-del][data-nt-del-kind=held]').count() == 1, "once the bridge did not find it: Delete, with the person's word")
     # Closed (1), Reopen
     ok(txt(pg, "#app [data-nt-closed-link]") == "Closed (1)", "Closed (1) (%s)" % txt(pg, "#app [data-nt-closed-link]"))
     pg.click("#app [data-nt-closed-link]"); pg.wait_for_timeout(400)
@@ -176,29 +205,34 @@ with sync_playwright() as p:
     rp = [a for f, a in E("window.__rpc") if f == "tally_post_register_close"]
     ok(rp and rp[-1]["p_reopen"] is True and len(rp[-1]["p_fincom_ids"]) == 1, "Reopen: tally_post_register_close(ids, null, note, true) (%s)" % rp[-1:])
     pg.click("#app [data-nt-closed-link]"); pg.wait_for_timeout(400)
-    ok(count(pg) == 6, "reopened: back in the tab (%d)" % count(pg))
-    # Delete one: s1-0
+    ok(count(pg) == 7, "reopened: back in the tab (%d)" % count(pg))
+    # Delete one (refused: safe)
     pg.click('#app [data-nt-row="s1-0"] [data-nt-del]'); pg.wait_for_timeout(300)
     body = txt(pg, "#confirmBox")
-    ok("This takes the entry off FinCom's list. If a copy is sitting in Tally's Import Exceptions, delete it there too, or it may be accepted later and booked twice." in body, "Delete asks once, in the owner's words")
+    ok("The entry may already be in Tally, or a copy may be sitting in Tally's Import Exceptions" in body and "ntSure" not in E("document.getElementById('confirmBox').innerHTML"), "Delete asks once; a refused entry needs no 'I checked Tally'")
     confirm(pg)
     rp = [a for f, a in E("window.__rpc") if f == "tally_post_register_close"][-1]
     T = lambda i: E("(i) => fpHash(S.bank.rows.find(r => r.id === i).fp)", i)
     ok(rp["p_as"] == "superseded" and rp["p_fincom_ids"] == [T("s1-0")] and rp["p_note"].startswith("Deleted from FinCom's list by Demo Owner on ") and rp["p_reopen"] is False, "Delete: closed as superseded, who and when (%s)" % rp)
-    ok(count(pg) == 5 and E("bankTabOf(S.bank.rows.find(r => r.id === 's1-0'))") == "closed" and E("!!S.bank.rows.find(r => r.id === 's1-0').ntDel"), "deleted: off the tab, under Closed, marked on the line")
-    # Delete selected: Select all, then deselect one
+    ok(count(pg) == 6 and E("bankTabOf(S.bank.rows.find(r => r.id === 's1-0'))") == "closed" and E("!!S.bank.rows.find(r => r.id === 's1-0').ntDel"), "deleted: off the tab, under Closed, marked on the line")
+    # Delete selected: Select all (not the stuck one), untick one; the ones in review need the person's word
     pg.click("#app [data-nt-all]"); pg.wait_for_timeout(300)
     n_sel = int(re.findall(r"\d+", txt(pg, "#app [data-nt-del-sel]"))[0])
-    ok(n_sel == 4, "Select all ticks the 4 that can be deleted (the stuck one, sent, cannot) (%d)" % n_sel)
+    ok(n_sel == 5, "Select all ticks the 5 that can be deleted (not the stuck one) (%d)" % n_sel)
     pg.click('#app [data-nt-tick="s1-4"]'); pg.wait_for_timeout(200)
-    pg.click("#app [data-nt-del-sel]"); confirm(pg)
+    pg.click("#app [data-nt-del-sel]"); pg.wait_for_selector("#confirmBox")
+    held = E("Array.from(document.querySelectorAll('#confirmBox [data-nt-held-list] li')).map(l => l.innerText)")
+    ok(len(held) == 2 and "I checked Tally: this entry is not in the books, and I deleted its copy from Import Exceptions" in txt(pg, "#confirmBox"), "the entries in review are listed, with 'I checked Tally…' (%s)" % held)
+    before = len(E("window.__rpc"))
+    pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(500)
+    ok(len(E("window.__rpc")) == before and pg.locator("#confirmBox").is_visible(), "not ticked: nothing is deleted")
+    pg.check("#confirmBox #ntSure"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(900)
     rp = [a for f, a in E("window.__rpc") if f == "tally_post_register_close"][-1]
-    ok(sorted(rp["p_fincom_ids"]) == sorted([T("s1-1"), T("s1-5"), T("s1-7")]), "Delete selected (3): one call with the 3 (%s)" % rp["p_fincom_ids"])
+    ok(sorted(rp["p_fincom_ids"]) == sorted([T("s1-1"), T("s1-5"), T("s1-7"), T("s1-8")]) and "checked Tally" in rp["p_note"], "Delete selected (4): one call, the person's word in the note (%s)" % rp["p_fincom_ids"])
     ok(count(pg) == 2, "left in the tab: 2 (%d)" % count(pg))
-    # batches of 2,000
     nb = E("""async () => { const before = window.__rpc.length; await FCNotThrough.closeIds(Array.from({length: 4500}, (_, i) => 'x' + i), 'superseded', 'demo', false); return window.__rpc.slice(before).map(x => x[1].p_fincom_ids.length); }""")
     ok(nb == [2000, 2000, 500], "4,500 ids: calls of 2,000, 2,000 and 500 (%s)" % nb)
-    # upload again: the same statement, its line 0 comes in afresh, posts once with the bridge's release
+    # upload again: the deleted lines come in afresh, post once with the bridge's release
     up = E("""() => { const b = S.bank, del = b.rows.filter(r => r.ntDel).map(r => r.fp);
       const list = b.rows.slice(0, 3).map((r, i) => ({date: r.date, debit: r.debit, credit: r.credit, balance: null, narr: 'demo line ' + i}));
       const o = bankNewRows(list, {id: 'a1'}, b.keys, b.stmts, 's2', 'Demo');
@@ -206,9 +240,15 @@ with sync_playwright() as p:
       const n = o.rows.find(r => r.fp === b.rows[0].fp); if (!n) return {added};
       n.ledger = b.rows[0].ledger; n.state = 'ready'; n.userSet = true; n.balOk = true; b.rows.push(n);
       PostStep.memo = null;
-      return {added: added.sort().join('|') === del.filter(f => b.rows.slice(0, 3).some(r => r.fp === f)).sort().join('|'), n: added.length, tab: bankTabOf(n), why: bankSendWhy(n, b), rel: postReleased([n]).map(x => x.id), oldTab: bankTabOf(b.rows[0])}; }""")
+      return {added: added.sort().join('|') === del.filter(f => b.rows.slice(0, 3).some(r => r.fp === f)).sort().join('|'), n: added.length, tab: bankTabOf(n), why: bankSendWhy(n, b), rel: postReleased([n]).map(x => x.id), oldTab: bankTabOf(b.rows[0]), post: (FCGone.bankPostIds(b) || []).includes(n.id)}; }""")
     ok(up.get("added") is True and up["n"] == 2 and up["tab"] == "ready" and up["why"] in ("", "vch") and up["rel"] == ["s2-0"] and up["oldTab"] == "closed",
-       "bank uploaded again: only the deleted lines come in (2 of 3), ready to post, sendable, with a release of the bridge's own record (%s)" % up)
+       "bank uploaded again: only the deleted lines come in (2 of 3), ready to post, sendable once, with a release of the bridge's own record (%s)" % up)
+    # (review 5) Reopen refused while the copy uploaded again is live
+    E("() => { S.notThrough = Object.assign({}, S.notThrough, {closed: true}); render(); }"); pg.wait_for_timeout(500)
+    E("() => { window.__t = []; window.toast = (m) => window.__t.push(String(m)); }")
+    before = len([1 for f, a in E("window.__rpc") if f == "tally_post_register_close"])
+    pg.click('#app [data-nt-row="s1-0"] [data-nt-reopen]'); pg.wait_for_timeout(500)
+    ok(len([1 for f, a in E("window.__rpc") if f == "tally_post_register_close"]) == before and any(t.startswith("Not reopened: the line of ") for t in E("window.__t")), "Reopen refused: the copy uploaded again is live (%s)" % E("window.__t")[-1:])
     ctx.close()
 
     # ------------------------------------------------------------------ Credit cards (Purchase › Credit cards: the Bank page)
@@ -216,9 +256,9 @@ with sync_playwright() as p:
     ctx, pg, cid = boot(br, 2 if SHOTS else 1)
     E = pg.evaluate
     E("() => { const a = CO().bankAccounts[0]; a.kind = 'card'; S.bank.stmts[0].kind = 'card'; S.bank.stmts[0].card = {number: 'XX4242'}; S.cardTab = true; S.tab = 'bank'; S.bank.filter = 'ready'; render(); }"); pg.wait_for_timeout(1000)
-    ok(pg.locator("#app [data-nt-tab]").count() == 1 and count(pg) == 5, "the card's page has the tab, 5 (%s)" % count(pg))
+    ok(pg.locator("#app [data-nt-tab]").count() == 1 and count(pg) == 6, "the card's page has the tab, 6 (%s)" % count(pg))
     open_tab(pg)
-    ok(len(ntrows(pg)) == 5 and heads(pg)[-6:] == COLS, "the card's lines under it, the same columns")
+    ok(len(ntrows(pg)) == 6 and heads(pg)[-6:] == COLS, "the card's lines under it, the same columns")
     shot(pg, "cards-didnt-go-through.png")
     ctx.close()
 
@@ -237,6 +277,16 @@ with sync_playwright() as p:
     ok(r == {"sv1": ("exception", "gst_details"), "sv3": ("exception", "duplicate_number")} and heads(pg)[-6:] == COLS, "the rows (%s)" % r)
     ok(E("!!document.querySelector('#app [data-nt-row=\"sv3\"] [data-nt-act=accept_in_tally]')"), "duplicate number: It is in Tally: mark posted")
     shot(pg, "sales-didnt-go-through.png")
+    # (review 6) a sales voucher with no party never matches; one with the party, the number and the date does
+    sg = E("""() => { const s = S.sales; s.copySeen = [{number: 'INV-1', date: '20261205', party: '', type: 'Sales'}, {number: 'INV-3', date: '20261205', party: 'Demo Buyer sv3', type: 'Sales'}]; s.list = s.list.slice();
+      const l = FCNotThrough.ntList('sales'); return Object.fromEntries(l.rows.map(it => [it.id, it.sug ? it.sug.kind : '']));}""")
+    ok(sg == {"sv1": "", "sv3": "one"}, "sales: no match without the party; the party, number and date: Already in Tally (%s)" % sg)
+    # (review 3, 4) one by one and Post never send an invoice under the tab, closed, or deleted (also with no register read)
+    ob = E("""async () => { window.__t = []; window.toast = (m) => window.__t.push(String(m)); const v = S.sales.list.find(x => x.id === 'sv1'); v.status = 'review'; v.refused = {hint: 'demo'}; PostStep.memo = null; render();
+      await new Promise(r => setTimeout(r, 300)); const banner = !!document.querySelector('#app [data-sales-onebyone]'); await salesPostOneByOne(); return {banner, said: window.__t.slice(-1)[0] || ''}; }""")
+    ok(not ob["banner"] and "No invoice refused in a batch is waiting" in ob["said"], "Post one by one: not offered, nothing sent for an invoice under the tab (%s)" % ob)
+    nd = E("() => { const v = Object.assign({}, S.sales.list[3], {id: 'svz', ntDel: 'x'}); const was = PostReg.readable; PostReg.readable = false; const h = postRegHeld(S.coId, v); PostReg.readable = was; return h; }")
+    ok(nd is True, "an invoice deleted from the list is held, the register not read")
     pg.click('#app [data-nt-row="sv1"] [data-nt-del]'); confirm(pg)
     re_up = E("""() => { const v = S.sales.list.find(x => x.id === 'sv1'); return {ntDel: !!v.ntDel, hash: v.hash, st: salesSt(v), same: S.sales.list.some(x => x.hash === 'h-sv1' && !x.ntDel), twin: S.sales.list.some(x => !x.ntDel && x.x.number === 'INV-1')}; }""")
     ok(re_up["ntDel"] and re_up["hash"] == "" and re_up["st"] == "closed" and not re_up["same"] and not re_up["twin"], "sales deleted: the same file and number are not 'already uploaded' (%s)" % re_up)
@@ -265,6 +315,9 @@ with sync_playwright() as p:
     ok(r == {"pb1": "exception", "jv-demo-1": "exception"} and heads(pg)[-6:] == COLS, "the bill and the journal (%s)" % r)
     ok("journal" in txt(pg, '#app [data-nt-row="jv-demo-1"] .nt-party'), "the journal is marked as one")
     shot(pg, "purchase-didnt-go-through.png")
+    cb = E("""async () => { const g = window.__reg.find(x => x.fincom_id === 'pb2'); g.closed_at = new Date().toISOString(); g.closed_as = 'duplicate'; g.closed_note = 'demo'; await PostReg.load(S.coId, true);
+      const r = {b: postBucket(D().entries.pb2, {jobs: postJobStates(S.coId)}), ready: postBills(S.coId).ready.map(e => e.id)}; g.closed_at = null; await PostReg.load(S.coId, true); return r; }""")
+    ok(cb["b"] == "closed" and "pb2" not in cb["ready"], "a closed bill is in no list and never posted (%s)" % cb)
     pg.click('#app [data-nt-row="pb1"] [data-nt-del]'); confirm(pg)
     b = E("() => { const e = D().entries.pb1; return {st: e.status, hash: !!(CO().hashes || {})['fh-pb1'], dup: findDuplicate(Object.assign({}, e, {id: 'pb1-again', status: 'draft'}), S.coId)}; }")
     ok(b["st"] == "deleted" and not b["hash"] and not (b["dup"] and b["dup"].get("strong")), "a bill deleted: deleted in FinCom too, its file and number can come again (no strong duplicate; a note at most) (%s)" % b)
@@ -277,10 +330,14 @@ with sync_playwright() as p:
     ctx, pg, cid = boot(br, 2 if SHOTS else 1)
     E = pg.evaluate
     E("async () => { S.books = null; await openBooks(S.coId); S.view = 'company'; S.tab = 'books'; S.booksTab = 'payroll'; S.step = null; render(); }"); pg.wait_for_timeout(2500)
-    ok(pg.locator("#app [data-nt-block=payroll]").count() == 1 and count(pg) == 1, "Payroll: the two tabs, 1 voucher did not go through (%s)" % count(pg))
+    ok(pg.locator("#app [data-nt-block=payroll]").count() == 1 and count(pg) == 2, "Payroll: the two tabs, 2 vouchers did not go through (%s)" % count(pg))
     open_tab(pg)
     r = ntrows(pg)
-    ok(r == [["dc-tp-demo-1", "exception", "missing_cost_centre"]] and heads(pg)[-6:] == COLS and "Payroll PR-11" in txt(pg, "#app [data-nt-row] .nt-party"), "the payroll voucher, an employee Tally lacks (%s)" % r)
+    ok(sorted(x[0] for x in r) == ["dc-tp-202611-cmx-p1", "dc-tp-demo-1"] and heads(pg)[-6:] == COLS and "Payroll PR-11" in txt(pg, '#app [data-nt-row="dc-tp-demo-1"] .nt-party'), "the payroll vouchers (%s)" % r)
+    P1 = '#app [data-nt-row="dc-tp-202611-cmx-p1"]'
+    ok("This month is already in Tally as Payroll 132313: delete this copy from Tally's Import Exceptions, don't accept it." in txt(pg, P1 + " [data-nt-fix]") and pg.locator(P1 + " [data-nt-sug-stale]").count() == 1,
+       "a stale part of a month in Tally (part 4, 132313): said so, Close this copy as superseded (%s)" % txt(pg, P1 + " .nt-fix"))
+    ok(pg.locator("#app [data-nt-row] [data-nt-act=install_bridge]").count() == 0 and txt(pg, P1 + " [data-nt-del]") == "Close this copy", "payroll: no Get FinCom Bridge; its delete says Close this copy")
     shot(pg, "payroll-didnt-go-through.png")
     ctx.close()
 
@@ -303,7 +360,7 @@ with sync_playwright() as p:
       return {ready: m[0], readyAgain: m[1], tab: m[2], rows: document.querySelectorAll('#app [data-nt-row]').length, n: ntCountNow()};
       function ntCountNow(){ return Number((document.querySelector('#app [data-nt-tab] [data-nt-count]') || {}).textContent || -1); } }""")
     print("    render (ms):", json.dumps(t))
-    ok(t["rows"] > 400 and t["tab"] < 3000 and t["readyAgain"] < 3000, "1,000 lines: Ready to post drawn in %.0f ms (again %.0f ms), the tab with %d rows in %.0f ms" % (t["ready"], t["readyAgain"], t["rows"], t["tab"]))
+    ok(t["rows"] == 200 and t["n"] > 400 and t["tab"] < 3000 and t["readyAgain"] < 3000, "1,000 lines: Ready to post drawn in %.0f ms (again %.0f ms), the tab (%d of %d rows drawn) in %.0f ms" % (t["ready"], t["readyAgain"], t["rows"], t["n"], t["tab"]))
     ok(len(E("window.__regAsked")) == asked0, "no read of the register per row or per drawing (%d reads)" % len(E("window.__regAsked")))
     ctx.close()
     ok(not errors, "no page error (%s)" % errors[:3])

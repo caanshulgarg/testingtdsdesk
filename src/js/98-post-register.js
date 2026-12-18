@@ -137,6 +137,7 @@ function postRegStates(cid){
 function postRegBucket(e, js){
   const r = js.reg;
   if (js.other) return "review";   // (in another Tally company: under Errors with its words and Post it here)
+  if (e.ntDel || (r.closed_at && (r.state === "refused" || r.state === "needs_review"))) return "closed";   // (next-problem-tabs: never posted from a list)
   if (r.state === "in_tally") return "intally";
   if (r.state === "queued" || r.state === "sent") return "sending";
   if (r.state === "needs_review") return "review";
@@ -312,11 +313,19 @@ function postRegGet(cid, s, id){ return s.m.get(String(id)); }
 function postRegRow(cid, s, b, r, tag){
   const own = postRegGet(cid, s, r.id); if (own || !tag) return own;
   const g = postRegGet(cid, s, postRegTag(r)); if (!g) return undefined;
-  // (next-problem-tabs) a record an owner closed (deleted from FinCom's list) never speaks for ANOTHER line of the same
-  // fingerprint: the statement uploaded again after the delete is posted afresh
-  if (g.closed_at && String(g.entry_id || "") !== String(r.id)) return undefined;
+  // (next-problem-tabs) a record DELETED from FinCom's list (postRegAfresh) never speaks for ANOTHER line of the same
+  // fingerprint: the statement uploaded again after the delete is posted afresh. One closed as a duplicate still holds it
+  if (String(g.entry_id || "") !== String(r.id) && postRegAfresh(g, b)) return undefined;
   const ni = b && b.hist && b.hist.notIn && r.fp ? b.hist.notIn[r.fp] : "";
   return ni && !(String(g.changed_at || "") > String(ni)) ? undefined : g;
+}
+// (next-problem-tabs) a record a person deleted from FinCom's list (Didn't go through › Delete: closed as superseded, its
+// note "Deleted from FinCom…", its line here marked ntDel): the same line uploaded again is posted afresh; never a record
+// closed as a duplicate (Tally has the entry)
+function postRegAfresh(g, b){
+  if (!g || !g.closed_at || g.closed_as !== "superseded" || !/^Deleted from FinCom/.test(String(g.closed_note || ""))) return false;
+  const o = b && b.rows ? b.rows.find(x => String(x.id) === String(g.entry_id)) : null;
+  return !!(o && o.ntDel);
 }
 // made ready again on purpose: the register's "in Tally" is not laid on it
 function postRegKept(r){ return !!(r.goneFromTally || r.copyGone || r.release || r.notTally || (r.goneSent && r.goneSent.ok)); }
@@ -483,7 +492,14 @@ async function postRegReady(cid, b){
 }
 // an invoice the Post press leaves out: the register has it waiting, with the Tally computer, in Tally or in review
 // (next-problem-tabs) nor one under Didn't go through (sent only by its own Send again) or closed by an owner
-function postRegHeld(cid, v){ const g = postRegSales(cid, v); if (!g) return false; const t = g.other ? "" : postRegGone(g.reg, cid); if (t === "closed" || (t === "gone" && !FCGone.sendingNow(v.id))) return true; return g.k !== "refused"; }
+// (next-problem-tabs) nor one deleted from the list (ntDel: also when the register is not read), closed, or under Didn't go
+// through (sent only by its own Send again)
+function postRegHeld(cid, v){
+  if (v.ntDel) return true;
+  const t = v.status === "ready" || (v.status === "review" && v.refused) ? postRegSt(v) : "";
+  if (t === "closed" || (t === "gone" && !FCGone.sendingNow(v.id))) return true;
+  const g = postRegSales(cid, v); return !!g && g.k !== "refused";
+}
 // the same for an approved bill not yet marked posted (its own record, or the deleted bill's it was uploaded again from)
 function postRegBill(cid, e){
   if (!e || e.status !== "approved" || e.exportedAt) return null;
@@ -667,5 +683,5 @@ async function postRegStep(cid, o){
   }
   return n;
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {PostReg, postRegOn, postRegOf, postRegJob, postRegStates, postRegBucket, postRegResult, postRegMark, postRegLine, postRegStatus, postRegBank, postRegShow, postRegSales, postRegHeld, postRegExcHeld, postRegBill, postRegStep, postRegStepSoon, postRegTwins, postRegSalesTwins, postRegTab, postRegSt, postRegReady, postRegMine, postRegSending, postRegMemo, postRegNotThis, postRegOtherOk, PostStep, postRegGone, postRegWait, postRegTag});
+if (typeof globalThis === "object") Object.assign(globalThis, {PostReg, postRegOn, postRegOf, postRegJob, postRegStates, postRegBucket, postRegResult, postRegMark, postRegLine, postRegStatus, postRegBank, postRegShow, postRegSales, postRegHeld, postRegExcHeld, postRegBill, postRegStep, postRegStepSoon, postRegTwins, postRegSalesTwins, postRegTab, postRegSt, postRegReady, postRegMine, postRegSending, postRegMemo, postRegNotThis, postRegOtherOk, PostStep, postRegGone, postRegWait, postRegTag, postRegAfresh});
 /* @react-lazy: end */
