@@ -330,16 +330,16 @@ with sync_playwright() as p:
     pg.click('#app [data-nt-row="s1-0"] [data-nt-reopen]'); pg.wait_for_timeout(500)
     ok(len([1 for f, a in E("window.__rpc") if f == "tally_post_register_close"]) == before and any(t.startswith("Not reopened: the line of ") for t in E("window.__t")), "Reopen refused: the copy uploaded again is live (%s)" % E("window.__t")[-1:])
     # (review L5) a line FinCom closed as a duplicate from Tally's books, its twin line live beside it: Reopen is the person's word
-    E("""async () => { const b = S.bank, r = b.rows.find(x => x.id === 's1-8'), g = window.__reg.find(x => x.entry_id === 's1-8' || x.fincom_id === String(fpHash(r.fp)));
-      g.closed_at = new Date().toISOString(); g.closed_as = 'duplicate'; g.closed_note = 'Duplicate — already in Tally as Receipt 3403 dated 09-Dec-2026. Closed by FinCom: the same bank line, bank ledger, date and amount';
-      b.rows.push(Object.assign({}, r, {id: 'sT-8', ntDel: undefined})); PostStep.memo = null; await PostReg.load(S.coId, true); render(); }"""); pg.wait_for_timeout(600)
+    E("""async () => { const b = S.bank, r = b.rows.find(x => x.id === 's1-2'), g = window.__reg.find(x => x.entry_id === 's1-2' || x.fincom_id === String(fpHash(r.fp)));
+      g.closed_at = new Date().toISOString(); g.closed_as = 'duplicate'; g.closed_note = 'Duplicate — already in Tally as Receipt 3403 dated 03-Dec-2026. Closed by FinCom: the same bank line, bank ledger, date and amount';
+      b.rows.push(Object.assign({}, r, {id: 'sT-2', ntDel: undefined})); PostStep.memo = null; await PostReg.load(S.coId, true); render(); }"""); pg.wait_for_timeout(600)
     n1 = len([1 for f, a in E("window.__rpc") if f == "tally_post_register_close"])
-    pg.click('#app [data-nt-row="s1-8"] [data-nt-reopen]'); pg.wait_for_timeout(400)
+    pg.click('#app [data-nt-row="s1-2"] [data-nt-reopen]'); pg.wait_for_timeout(400)
     ok(pg.locator("#confirmBox").count() == 1, "(L5) Reopen of FinCom's own close of a bank line, its twin line live: asked, not refused (%s)" % E("window.__t")[-1:])
     confirm(pg, {"input#ntWhy": "not the same payment"})
     rp = [a for f, a in E("window.__rpc") if f == "tally_post_register_close"][n1:]
     ok(len(rp) == 1 and rp[0]["p_reopen"] is True, "(L5) reopened: tally_post_register_close(…, reopen) (%s)" % rp)
-    E("async () => { S.bank.rows = S.bank.rows.filter(x => x.id !== 'sT-8'); PostStep.memo = null; await PostReg.load(S.coId, true); render(); }"); pg.wait_for_timeout(300)
+    E("async () => { S.bank.rows = S.bank.rows.filter(x => x.id !== 'sT-2'); PostStep.memo = null; await PostReg.load(S.coId, true); render(); }"); pg.wait_for_timeout(300)
     if not E("!!(S.notThrough && S.notThrough.closed)"): pg.click("#app [data-nt-closed-link]"); pg.wait_for_timeout(300)
     # (re-review 1, 2) the usual case: the statement uploaded again as SEPARATE statements, opened alone. Line 0 was taken
     # by s2's copy already; s3 brings line 1 (deleted, free) and goes once with the release; s4 (overlapping) brings
