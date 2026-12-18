@@ -60,31 +60,35 @@ function bridgesFor(co, viaCloud) {
   if (!viaCloud) return { strict, current: typeof Bridge === "object" && Bridge.st && Bridge.st.version ? { id: "local", version: Bridge.st.version, label: "this computer" } : null, others: [] };
   try {
     const company = TCloud.companyOf(co.id), cur = TCloud.postThrough(co), owner = typeof postOwner === "function" && postOwner();
-    const at = linkPlace(co), others = TCloud.postTargets().map((r) => { const open = TCloud.hasOpen(r, company), same = open && sameBooks(r, at, company);
-      return { id: r.id, version: r.version, label: label(r), online: !!r.online, open: same, copy: open && !same, may: owner || TCloud.isOwn(r) }; });
-    return { strict, current: cur ? { id: cur.id, version: cur.version, label: label(cur) } : null, others };
+    const at = linkPlace(co, company), here = (r) => !!r && TCloud.hasOpen(r, company) && sameBooks(r, at, company);
+    const others = TCloud.postTargets().map((r) => ({ id: r.id, version: r.version, label: label(r), online: !!r.online, open: here(r), may: owner || TCloud.isOwn(r) }));
+    // (final review 3) the poster's own bridge too: counted as able only with the linked company open (by its GUID)
+    const row = cur ? all.find((r) => r.id === cur.id) || cur : null;
+    return { strict, place: !!(at && at.loc), current: cur ? { id: cur.id, version: here(row) ? cur.version : "", label: label(cur) } : null, others };
   } catch (e) { return { strict, current: null, others: [] }; }
 }
 
-// (third review, M2) the linked books: a computer is chosen only when its Tally has the linked company itself, by the link's
-// GUID (its beat's companies) and, when the link knows one, the link's data place (tally_link_places for that computer and
-// Windows user), as tally-ingest's take and 142's pick-up check them: never a separate copy of the company that shares
-// its GUID. Not known (no link record read, a beat without its companies): not chosen
+// (final review 3) the linked company: a computer is chosen only when its beat has the company of the link's GUID open
+// (the link record of THIS company, not the client's first). Its data place is not judged here: tally_link_places keeps
+// one row a place, its computer and Windows user the last reporter's, so the page cannot tell which computers read it;
+// FinCom's cloud checks it where the take happens (migration 248, as 142's pick-up), and moves a posting whose computer
+// reads another place to one that reads the linked one (tally-ingest needsTake). The words then say it waits for that.
+// Not known (no link record read, a beat without its companies): not chosen
 const eqi = (a, b) => lc(a) === lc(b) && lc(a) !== "";
-// (no link record for the client, the records read: by the company's name, as the cloud's own checks leave such a company)
-function linkPlace(co) {
+// (no link record for this company, the records read: by the company's name, as the cloud's own checks leave such a company)
+function linkPlace(co, company) {
   try {
     if (typeof LinkRec !== "object" || !LinkRec.forClient || !Array.isArray(LinkRec.st.rows)) return null;
-    const rec = LinkRec.forClient(co.id).find((r) => r && r.state === "linked" && r.company_guid) || null;
-    return rec ? { guid: lc(rec.company_guid), loc: rec.data_loc || "", book: rec.book_id, places: [].concat(LinkRec.st.places || []) } : { none: true };
+    const known = LinkRec.st.guid && company ? LinkRec.st.guid[typeof LinkRec.key === "function" ? LinkRec.key(company) : lc(company)] : "";
+    const rec = LinkRec.forClient(co.id).find((r) => r && r.state === "linked" && r.company_guid && (eqi(r.company_name, company) || (known && lc(r.company_guid) === lc(known)))) || null;
+    return rec ? { guid: lc(rec.company_guid), loc: rec.data_loc || "" } : { none: true };
   } catch (e) { return null; }
 }
 export function sameBooks(r, at, company) {
   if (!at || !r) return false;
   if (at.none) return true;
   const cs = ((((r.device || {}).info || {}).beat || {}).companies) || [];
-  if (!cs.some((c) => c && eqi(c.name, company) && lc(c.guid) === at.guid)) return false;
-  return !at.loc || at.places.some((p) => p && p.book_id === at.book && p.data_loc === at.loc && p.state !== "not_used" && eqi(p.computer, r.computer) && eqi(p.windows_user, r.user));
+  return cs.some((c) => c && eqi(c.name, company) && lc(c.guid) === at.guid);
 }
 // the client's own word on its voucher types (Client setup › Tally numbering): {type: "tally" | "manual" | "manual-unique"}
 export const methodsOf = (co) => { const m = new Map(); try { Object.entries((co && co.vchMethods) || {}).forEach(([k, v]) => { if (k && v) m.set(lc(k), String(v)); }); } catch (e) { /* none */ } return m; };
@@ -208,9 +212,7 @@ export async function run(payload, co, refused, viaCloud) {
   if (!r.needs.size) return out;
   const href = await setupLinkOf(), go = new Map();
   // (a computer whose Tally has only a separate copy of the company is never chosen, and the reason says so)
-  const copies = br.others.filter((r) => r.copy && r.online && r.may).map((r) => r.label);
-  const whyOf = (n) => n.why + (copies.length ? "; " + copies.join(", ") + " " + (copies.length === 1 ? "has" : "have") + " the company open from another data place than the linked one (a separate copy), so it is not used" : "");
-  r.needs.forEach((n, id) => go.set(id, Object.assign({ n }, route({ need: n, current: br.current, others: br.others, href, why: whyOf(n) }))));
+  r.needs.forEach((n, id) => go.set(id, Object.assign({ n }, route({ need: n, current: br.current, others: br.others, href, why: n.why }))));
   // an entry an earlier posting still waiting holds (the cloud follows that posting, never queues it twice) on a bridge
   // that does not number by hand: it waits, said (the cloud never hands it to that bridge either: tally-ingest posts_take)
   try {
@@ -238,7 +240,10 @@ export async function run(payload, co, refused, viaCloud) {
   away.forEach((id) => { const t = go.get(id).via; (_away[t] = _away[t] || []).push(id); });
   targets.forEach((t) => {
     const need = Array.from(away).map((id) => go.get(id)).filter((g) => g.via === t).reduce((m, g) => (!m || atLeast(g.n.version, m) ? g.n.version : m), "");
-    _awayWords[t] = "Sent on its own through FinCom Bridge " + need + " or later on " + labelOf(t) + ", which numbers voucher types Tally numbers by hand: it posts there by itself.";
+    // (final review 3) where the link knows the company's data place, FinCom's cloud checks it before that computer posts:
+    // the words say it waits for that, never that it is certain to post there
+    _awayWords[t] = "Sent on its own through FinCom Bridge " + need + " or later on " + labelOf(t) + ", which numbers voucher types Tally numbers by hand: " +
+      (br.place ? "it posts once a computer with that bridge has the company open from its linked data folder (FinCom checks it first)." : "it posts there by itself.");
     if (typeof toast === "function") toast(word(t));
   });
   return Object.assign({}, out, { _away, _awayWords });

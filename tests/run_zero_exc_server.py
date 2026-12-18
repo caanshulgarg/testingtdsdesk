@@ -34,7 +34,7 @@ NEEDY = {"vouchers": [{"id": "e1", "xml": "<VOUCHER/>", "needs": "2.5.31"}, {"id
 def job(i, dev, target, at, **kw): F.T["tally_post_jobs"].append(dict({"id": i, "firm_id": FIRM, "device_id": dev, "company": CO, "status": "waiting", "payload": NEEDY, "created_at": at, "target_bridge": target, "message": "Queued.", "taken_by": None, "taken_at": None, "attempts": 0}, **kw))
 job("j-down", "d-a", BA["id"], "2026-12-18T09:00:00Z")
 F.start()
-env = dict(os.environ, SUPABASE_URL="http://127.0.0.1:%d" % F.PORT, SUPABASE_SERVICE_ROLE_KEY=F.SERVICE, SUPABASE_ANON_KEY="anon-key", TALLY_HANDOVER_BEAT_MS="1000")
+env = dict(os.environ, SUPABASE_URL="http://127.0.0.1:%d" % F.PORT, SUPABASE_SERVICE_ROLE_KEY=F.SERVICE, SUPABASE_ANON_KEY="anon-key", TALLY_HANDOVER_BEAT_MS="1000", TALLY_WAIT_WORDS_MS="1000")
 fn = subprocess.Popen([DENO, "run", "--allow-net", "--allow-env", "--allow-read", os.path.join(HERE, "..", "server", "tally-cloud", "index.ts")], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 log = []
 threading.Thread(target=lambda: [log.append(l) for l in fn.stdout], daemon=True).start()
@@ -78,7 +78,7 @@ try:
     n0 = len(F.ARGS.get("tally_post_take_for", []))
     c, r = call(KA, take(BA))
     args = F.ARGS.get("tally_post_take_for", [])[n0:]
-    ok(r.get("job") is None and args and "j-other" in (args[-1].get("p_skip") or []), "4. another computer's posting that needs a newer bridge is in the older bridge's skip (%s)" % (args[-1].get("p_skip") if args else None))
+    ok(r.get("job") is None and args and J("j-other")["status"] == "waiting" and not J("j-other").get("taken_by"), "4. another computer's posting that needs a newer bridge: the older bridge is handed nothing (migration 248's take)")
     ok(J("j-other")["message"] == "Queued." and J("j-other")["status"] == "waiting", "4. (third review L2) a bridge that can is there with the linked books open: its words left as they are, never the Needs words (%r)" % J("j-other")["message"])
     # 5. a posting another computer took is never moved; 6. a capable bridge it was queued for keeps it
     job("j-taken", "d-a", BA["id"], "2026-12-18T09:06:00Z", taken_by=BA["id"], taken_at="2026-12-18T09:07:00Z")
@@ -97,7 +97,7 @@ try:
     F.PLACE[("d-b", BB["id"])] = {"loc": "D:\\Another copy\\10001", "folder": "10001"}
     F.SERVES[("d-a", "go-cccc000003")] = False
     job("j-l2", "d-b", BB["id"], "2026-12-18T10:00:00Z")
-    c, r = call(KA, take(BA))
+    time.sleep(1.2); c, r = call(KA, take(BA))
     ok(J("j-l2")["message"] == WORDS, "L2. no bridge that can with the linked books open: the posting says it needs one (%r)" % J("j-l2")["message"])
     # M2: the bridge it was sent to has the company open from another data place (a separate copy, same GUID): not handed it, said
     c, r = call(KB, take(BB))
@@ -118,34 +118,43 @@ try:
     ok(got == ["j-many-%02d" % k for k in range(30)], "L3. 30 postings stuck on a bridge that cannot take them: all taken, oldest first (%d, first %s)" % (len(got), got[:2]))
     # L4: a posting the downgraded bridge took and started: only an update there finishes it, said exactly
     job("j-l4", "d-a", BA["id"], "2026-12-18T12:00:00Z", taken_by=BA["id"], taken_at="2026-12-18T12:01:00Z", first_taken_at="2026-12-18T12:01:00Z", attempts=1)
-    c, r = call(KA, take(BA))
+    time.sleep(1.2); c, r = call(KA, take(BA))
     ok(r.get("job") is None and J("j-l4")["message"].startswith("Needs FinCom Bridge 2.5.31 or later \u2014 update FinCom Bridge on the computer that started this posting"), "L4. started on a bridge since downgraded: kept there, the words say update the bridge on that computer (%r)" % J("j-l4")["message"])
     c, r = call(KC, take(BC))
     ok(r.get("job") is None and J("j-l4")["device_id"] == "d-a", "L4. never moved to another computer (never posted twice)")
     J("j-l4")["status"] = "done"
-    # L1: a read that fails hands nothing out (fails closed), even a posting this bridge could take
+    # final review 2: a read of postings that need a newer bridge failing never stops ordinary postings (no fail-closed path:
+    # migration 248's take decides), and is logged
     job("j-plain", "d-a", BA["id"], "2026-12-18T13:00:00Z", payload={"vouchers": [{"id": "p1", "xml": "<VOUCHER/>"}]})
-    real_rpc = F.rpc
     F.FAIL_SELECT["tally_post_jobs"] = {"message": "made-up read failure", "code": "57014"}
     c, r = call(KA, take(BA))
     F.FAIL_SELECT.pop("tally_post_jobs", None)
-    ok(r.get("job") is None and J("j-plain")["status"] == "waiting", "L1. the read of postings that need a newer bridge failing: nothing handed out this time (%s)" % (r.get("job") or {}).get("id"))
-    # L1: a posting that needs a newer bridge queued after that read (just before the take): handed back at once, never sent
-    def racing(fname, a):
-        if fname == "tally_post_take_for" and a.get("p_bridge") == BA["id"] and not any(j["id"] == "j-race" for j in F.T["tally_post_jobs"]):
-            job("j-race", "d-a", BA["id"], "2026-12-18T08:00:00Z")
-        out = real_rpc(fname, a)
-        if fname == "tally_post_take_for":   # (as migration 54's text: the bridge that took it is kept, taken_by)
-            for j in out or []: j["taken_by"] = a.get("p_bridge"); j["taken_at"] = NOWS()
-        return out
-    F.rpc = racing
+    ok((r.get("job") or {}).get("id") == "j-plain", "final 2. a read that fails: the bridge's ordinary posting still goes (%s)" % (r.get("job") or {}).get("id"))
     J("j-plain")["status"] = "done"
+    # final review 1: a posting no bridge could ever take is gone: the older bridge's take stamps nothing on a posting it is
+    # not handed (taken_by, taken_at, first_taken_at stay empty), so a bridge that can takes it at once
+    job("j-race", "d-a", BA["id"], "2026-12-18T08:00:00Z")
     c, r = call(KA, take(BA))
-    F.rpc = real_rpc
     jr = J("j-race")
-    ok(r.get("job") is None and jr["status"] == "waiting" and (jr.get("timing") or {}).get("needsBack", {}).get("bridge") == BA["id"], "L1. queued while it asked: handed back before the bridge is told, marked so a bridge that can takes it (%s, %s)" % (jr["status"], jr.get("timing")))
+    ok(r.get("job") is None and jr["status"] == "waiting" and not jr.get("taken_by") and not jr.get("first_taken_at"), "final 1. the older bridge is handed nothing and nothing is stamped on the posting (%s)" % {k: jr.get(k) for k in ("status", "taken_by", "first_taken_at")})
     c, r = call(KC, take(BC))
-    ok((r.get("job") or {}).get("id") == "j-race", "L1. then a bridge that can takes it (%s)" % (r.get("job") or {}).get("id"))
+    ok((r.get("job") or {}).get("id") == "j-race" and J("j-race")["first_taken_at"], "final 1. a bridge that can takes it (moved, then handed out) (%s)" % (r.get("job") or {}).get("id"))
+    J("j-race")["status"] = "done"
+    # final review 4 (placeskip_words.py): the company simply not open on the bridge it was sent to: never "a separate copy"
+    F.T["tally_companies"].append({"firm_id": FIRM, "company": "ZZ OTHER CO", "book_id": "book-oth"})
+    F.SERVES[("d-c", BC["id"])] = False; F.PLACE[("d-c", BC["id"])] = {"loc": "D:\\Copy\\10001", "folder": "10001"}
+    job("j-notopen", "d-c", BC["id"], "2026-12-18T14:00:00Z", message="Waiting: ZZ MADE UP CO is not open in Tally on PCC.")
+    time.sleep(1.2)
+    c, r = call(KC, dict(beat(BC), open=["ZZ OTHER CO"])); c, r = call(KC, take(BC))
+    ok(r.get("job") is None and "separate copy" not in J("j-notopen")["message"], "final 4. the company not open there: its words never say a separate copy (%r)" % J("j-notopen")["message"])
+    F.SERVES[("d-c", BC["id"])] = True; F.PLACE[("d-c", BC["id"])] = {"loc": "D:\\Copy\\10001", "folder": "10001"}
+    J("j-notopen")["message"] = "Queued."
+    time.sleep(1.2)
+    c, r = call(KC, take(BC))
+    ok(r.get("job") is None and "separate copy" in J("j-notopen")["message"], "final 4. open there from another data folder (the same GUID): a separate copy, said (%r)" % J("j-notopen")["message"])
+    J("j-notopen")["status"] = "done"
+    # a cloud without migration 248: said loudly in the log (deploy 248 first)
+    ok(not any("migration 248 not run" in l for l in log), "with 248 there: no warning")
 finally:
     fn.terminate()
     try: fn.wait(10)

@@ -206,8 +206,11 @@ ok(/attributeBatch\(results\)[\s\S]{0,400}x\.sub = postSub\(x\)/.test(ing), "tal
 
 // 12. the cloud never hands an entry that needs a newer bridge to an older one
 ok(payloadNeeds({ vouchers: [{ id: "a" }, { id: "b", needs: "2.5.31" }, { id: "c", needs: "2.5.34" }] }) === "2.5.34" && payloadNeeds({ vouchers: [{ id: "a" }] }) === "" && payloadNeeds(null) === "", "a posting's need: the newest of its entries'");
-ok(/contains\("payload", \{ vouchers: \[\{ needs: nv \}\] \}\)/.test(ing) && /async function needsSkip\([\s\S]{0,300}if \(verAtLeast\(ver, nv\)\) continue;/.test(ing) && /if \(!\(await needsSkip\(firm, dev, myVer, skip\)\) \|\| !\(await placeSkip\(firm, dev, meT, myVer, skip\)\)\) return reply\(200, \{ ok: true, job: null \}\);/.test(ing),
-  "posts_take: a posting needing a newer bridge is skipped for an older one, its own computer's and another's (142's pick-up)");
+{ const m248 = readFileSync(new URL("../server/tally-cloud/migration-248-post-take-needs.sql", import.meta.url), "utf8");
+  ok((m248.match(/and tally_post_needs_ok\(j\.id, p_device, p_bridge\)   -- 248/g) || []).length === 3 && /create or replace function public\.tally_post_needs_ok/.test(m248),
+    "posts_take: migration 248 checks the version and the linked place in each of the take's three searches (run_migration248.py runs it)");
+  ok(!/needsSkip|needsBackOut|placeSkip/.test(ing) && /db\.rpc\("tally_post_take_for", \{ p_device: dev\.id, p_bridge: meT, p_main: main, p_skip: skip \}\)/.test(ing),
+    "  tally-ingest skips nothing before the take and hands nothing back after it: always the four-argument take (248's)"); }
 ok(/async function handoverAsk\([^)]*ver = ""\)[\s\S]{0,500}if \(!\(await needsMet\(j, ver\)\)\) continue;\n\s*const gate = await handoverGate/.test(ing) && /handoverAsk\(firm, dev, meT, myVer\)/.test(ing)
   && /async function handoverWaiting\([^)]*ver = ""\)[\s\S]{0,400}needsMet\(j, ver\)/.test(ing), "  a take-over is never offered to, nor taken at once by, an older bridge (before any ask or move)");
 ok(needsWords("2.5.34") === "Needs FinCom Bridge 2.5.34 or later \u2014 open Tally and FinCom on a computer that has it, or update the bridge on this computer." && glueNeedsWords("2.5.31") === needsWords("2.5.31") && NEEDS_RX.test(needsWords("2.5.31")),
@@ -250,7 +253,7 @@ ok(lacks().length >= 4, "the facts FinCom lacks are listed");
 // the glue on the page: facts as already read, nothing waited for (made-up client, bridges, computers)
 // (third review M2) every made-up computer's beat has the linked company by its GUID, and the link records are read
 const D = (id, guid) => ({ id, info: { beat: { companies: [{ name: "ZZ Co", guid: guid || "guid-zz-1" }] } } });
-globalThis.LinkRec = { st: { rows: [{ book_id: "bk1", client_id: "c1", state: "linked", company_guid: "guid-zz-1", data_loc: "" }], places: [] }, forClient(cid) { return this.st.rows.filter((r) => r.client_id === cid); } };
+globalThis.LinkRec = { st: { rows: [{ book_id: "bk1", client_id: "c1", state: "linked", company_name: "ZZ Co", company_guid: "guid-zz-1", data_loc: "" }], places: [] }, forClient(cid) { return this.st.rows.filter((r) => r.client_id === cid); } };
 {
   const dev = (id) => ({ id });
   const rows = [{ id: "go-old", version: "2.5.30", device: D("d1"), online: true, open: ["ZZ Co"], go: true }, { id: "go-new", version: "2.5.34", device: D("d2"), online: true, open: ["ZZ Co"], go: true }];
@@ -330,12 +333,20 @@ globalThis.LinkRec = { st: { rows: [{ book_id: "bk1", client_id: "c1", state: "l
   const go = async (rows, link, places) => { globalThis.TCloud.bridgesHeard = () => rows; globalThis.TCloud.postTargets = () => rows; globalThis.TCloud.postThrough = () => rows[0];
     globalThis.LinkRec.st.rows = link; globalThis.LinkRec.st.places = places; const refused = [];
     const p = await run({ company: "ZZ Co", masters: [], vouchers: [jv("m1", "Contra"), V("m2", { type: "Payment" })] }, co, refused, true); return { p, refused }; };
-  const link = [{ book_id: "bk1", client_id: "c1", state: "linked", company_guid: "guid-zz-1", data_loc: "\\\\srv\\data\\10001" }];
+  const link = [{ book_id: "bk1", client_id: "c1", state: "linked", company_name: "ZZ Co", company_guid: "guid-zz-1", data_loc: "\\\\srv\\data\\10001" }];
   let x = await go(mk(), link, [place("PCB", "PCB\\b", "\\\\srv\\data\\10001")]);
   ok(x.p._away && x.p._away["go-new"].join() === "m1" && !x.refused.length, "M2. the other computer has the linked books (GUID and data place): the entry goes through it");
-  x = await go(mk(), link, [place("PCB", "PCB\\b", "D:\\Copy\\10001")]);
-  ok(!x.p._away && x.refused.length === 1 && x.refused[0].id === "m1" && /separate copy/.test(x.refused[0].message) && /^Waiting: needs FinCom Bridge 2\.5\.34/.test(x.refused[0].message),
-    "M2. the same company open there from another data place (a separate copy): not chosen; the entry waits in Ready to post, saying so (" + (x.refused[0] || {}).message + ")");
+  // (final review 3, shared_place.mjs) two computers on one shared linked folder: tally_link_places keeps its last reporter only;
+  // the page never says "separate copy" from it, routes by the GUID, and its words say FinCom checks the place first
+  x = await go(mk(), link, [place("PCA", "PCA\\a", "\\\\srv\\data\\10001")]);
+  ok(x.p._away && x.p._away["go-new"].join() === "m1" && !x.refused.length && /once a computer with that bridge has the company open from its linked data folder \(FinCom checks it first\)\.$/.test(x.p._awayWords["go-new"]) && !/separate copy/.test(x.p._awayWords["go-new"]),
+    "final 3. a shared linked folder last reported by another computer: still chosen by its GUID; the words wait for the cloud's check of the place (" + (x.p._awayWords || {})["go-new"] + ")");
+  { const two = [{ book_id: "bk2", client_id: "c1", state: "linked", company_name: "ZZ Other", company_guid: "guid-other" }].concat(link);
+    x = await go(mk(), two, []);
+    ok(x.p._away && x.p._away["go-new"].join() === "m1", "final 3. the link of THIS company, not the client's first record"); }
+  { const rows = mk(); rows[0].version = "2.5.34"; rows[0].device = D("d1", "guid-another");
+    x = await go(rows, link, []);
+    ok(x.p._away && x.p._away["go-new"].join() === "m1", "final 3. the poster's own bridge (2.5.34) without the linked company (another GUID): not counted as able; the one with it is chosen"); }
   x = await go(mk("guid-another"), link, [place("PCB", "PCB\\b", "\\\\srv\\data\\10001")]);
   ok(!x.p._away && x.refused.length === 1, "M2. a company of the same name with another GUID: not chosen");
   const was = globalThis.LinkRec.st.rows; globalThis.LinkRec.st.rows = null;
@@ -354,8 +365,8 @@ globalThis.LinkRec = { st: { rows: [{ book_id: "bk1", client_id: "c1", state: "l
   ok(needsTakenWords("2.5.31").startsWith("Needs FinCom Bridge 2.5.31 or later \u2014 update FinCom Bridge on the computer that started this posting") && NEEDS_RX.test(needsTakenWords("2.5.31")), "L4. a posting started on a bridge since downgraded: update the bridge on that computer");
   const jj = (o) => Object.assign({ status: "waiting", target_bridge: "go-a", taken_by: null, taken_at: null, attempts: 0, payload: { vouchers: [{ id: "a", needs: "2.5.31" }] } }, o);
   ok(needsStuck(jj({}), { version: "2.5.34" }, "2.5.34", false) === "2.5.31", "M2. its bridge can but lacks the linked books (a separate copy, Tally closed): a bridge that has them may take it");
-  ok(needsStuck(jj({ taken_by: "go-a", taken_at: "x", attempts: 1, timing: { needsBack: { bridge: "go-a" } } }), { version: "2.5.30" }, "2.5.34") === "2.5.31" && !needsStuck(jj({ taken_by: "go-a", taken_at: "x", attempts: 1 }), { version: "2.5.30" }, "2.5.34"),
-    "L1. handed back at once from an older bridge: movable; one a bridge took and started: never moved");
+  ok(!needsStuck(jj({ taken_by: "go-a", taken_at: "x", attempts: 1 }), { version: "2.5.30" }, "2.5.34") && !needsStuck(jj({ first_taken_at: "x" }), { version: "2.5.30" }, "2.5.34"),
+    "final 1. a posting a bridge took before (first_taken_at) is never moved (228's take would never hand it to another)");
   ok(/^Not posted yet: ZZ Co is open on the computer it was sent to from another data folder than the linked one \(a separate copy\)/.test(copyWords("ZZ Co")), "M2. the words for a separate copy");
 }
 const glue = readFileSync(new URL("../app/src/lib/zeroExcGlue.js", import.meta.url), "utf8");

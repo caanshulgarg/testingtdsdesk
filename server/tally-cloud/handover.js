@@ -561,18 +561,15 @@ export const needsTakenWords = (v) => "Needs FinCom Bridge " + v + " or later \u
 // (third review, M2) the linked company is open on the computer it was sent to, but from another data place (a separate
 // copy sharing its GUID): never posted there
 export const copyWords = (company) => "Not posted yet: " + String(company || "the company") + " is open on the computer it was sent to from another data folder than the linked one (a separate copy). Open the linked company there, or on another computer of the firm with FinCom Bridge 2.5.31 or later.";
-// a posting handed back by tally-ingest the moment an older bridge took it (a posting queued while it asked: posts_take's
-// check after the take, third review L1): that bridge was never told of it, so it is as one never taken
-export const needsBack = (j) => { const t = j && j.timing && typeof j.timing === "object" ? j.timing.needsBack : null; return !!(t && j.taken_by && t.bridge === j.taken_by); };
 // a waiting posting queued for a bridge that cannot take it may be moved to a bridge that can (tally-ingest needsTake):
-// never taken (or handed back: needsBack), and its bridge older than it needs (after a downgrade, or gone from its
-// computer: heard), or without the linked books open (booksThere false: Tally closed, the company not open, or a separate
-// copy). The bridge it names never takes it, and while that bridge has a company of the same GUID open, 142's pick-up never
-// hands it to another. Returns the version it needs, else ""
+// never taken (taken_by, taken_at and first_taken_at empty: migration 228/248's take then hands it to the new bridge), and
+// its bridge older than it needs (after a downgrade, or gone from its computer: heard), or without the linked books open
+// (booksThere false: Tally closed, the company not open, or a separate copy). The bridge it names never takes it, and
+// while that bridge has a company of the same GUID open, 142's pick-up never hands it to another. Returns the version it
+// needs, else ""
 export function needsStuck(j, heard, mine, booksThere = true) {
-  const back = needsBack(j);
-  if (!j || j.status !== "waiting" || (!back && (j.taken_by || j.taken_at || Number(j.attempts || 0) > 0)) || j.resend_only != null || j.checking || !j.target_bridge) return "";
+  if (!j || j.status !== "waiting" || j.taken_by || j.taken_at || j.first_taken_at || Number(j.attempts || 0) > 0 || j.resend_only != null || j.checking || !j.target_bridge) return "";
   const nd = payloadNeeds(j.payload);
   if (!nd || !verAtLeast(mine, nd)) return "";
-  return heard && heard.version && verAtLeast(heard.version, nd) && booksThere && !back ? "" : nd;
+  return heard && heard.version && verAtLeast(heard.version, nd) && booksThere ? "" : nd;
 }
