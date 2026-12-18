@@ -38,27 +38,48 @@ export async function jsonSliced(v, sl, depth = 2) {
 //  - a part torn twice is left out ($torn: the pass neither sends nor removes any of its items; it is read next pass);
 //  - $cut: every part read at the same save, the books as they were at one moment; when not, the pass sends what changed
 //    but holds back every removal (an item moved from one part to another must never look gone from both)
-export const SMALL = 5e5;
+// next-fix-asst-hang3 (review of 4b95372c4: under a save at every turn, a large part stayed $torn and every removal was held
+// for as long as the saves went on). Progress whatever is saved, never with a whole-books task:
+//  - a large part read again in slices with a save during that read too is taken when its text is the first read's, char
+//    for char: a save tears a part only when it changed members on both sides of the reader, and the second read (all of
+//    it after the first) would then differ on one side. So saves of OTHER parts (the usual: an allocation, an upload)
+//    never hold a part back, and the audit run's 10 MB is never read in one task for them;
+//  - a part that really changed during both reads, TEARS passes in a row (counted per books: tears), is read the next
+//    time in one go, alone (one JSON.stringify of that part, never the whole books), so it is never left out more than
+//    TEARS passes running;
+//  - $was: the key of every item (BookItems.split) as the books were when the read began, taken in one step (keys only:
+//    no text). With $cut false an item missing here is removed when it was missing then too (BookItems.pushNow): an item
+//    moved from one part to another after that is in $was under its old part, so its removal waits for the next pass and
+//    it is never gone from both; a removal made before the pass began goes with it
+export const SMALL = 5e5, TEARS = 2;
+const tears = new WeakMap();
 export async function openWorkParts(cid) {
   // (S, Books, BookSync: legacy.js's globals, as the app's other modules read them)
   const b = S.books, o = {}, at = {}, sl = Books.slicer(), rv = () => b.saveN || 0;
   if (!b || b.cid !== cid || (b.loading && !b.cached)) return null;
+  const tn = tears.get(b) || {}, w = {};
+  tears.set(b, tn);
+  // (BOOKS_KEYS less FROM_TALLY: BookSync.keys(), not called here so a caller's own keys() is read once, by the loop below)
+  BOOKS_KEYS.forEach((k) => { if (BookSync.FROM_TALLY.indexOf(k) < 0 && b[k] !== undefined) w[k] = b[k]; });
+  const was = new Set(BookItems.split(w).keys());
   const one = async (k, whole) => {
-    const v = rv();
+    const v = rv(), t0 = o[k];
     if (b[k] === undefined) delete o[k];
     else { const t = whole ? JSON.stringify(b[k]) : await jsonSliced(b[k], sl); if (t === undefined) delete o[k]; else o[k] = t; }
-    at[k] = rv() === v ? v : -1;
+    at[k] = rv() === v || (t0 !== undefined && o[k] === t0) ? v : -1;
     if (sl.due()) await sl.give();
   };
-  for (const k of BookSync.keys()) await one(k);
+  for (const k of BookSync.keys()) await one(k, tn[k] >= TEARS);
   for (const k of Object.keys(at)) {
     const small = (o[k] || "").length < SMALL;
-    if (at[k] !== rv() && (small || at[k] < 0)) await one(k, small);
+    if (at[k] !== rv() && (small || at[k] < 0)) await one(k, small || tn[k] >= TEARS);
   }
   if (S.books !== b) return null;
   const now = rv(), torn = Object.keys(at).filter((k) => at[k] < 0);
+  Object.keys(at).forEach((k) => { if (at[k] < 0) tn[k] = (tn[k] || 0) + 1; else delete tn[k]; });
   torn.forEach((k) => { delete o[k]; });
   Object.defineProperty(o, "$torn", { value: torn });
+  Object.defineProperty(o, "$was", { value: was });
   Object.defineProperty(o, "$cut", { value: Object.keys(at).every((k) => at[k] === now) });
   return o;
 }

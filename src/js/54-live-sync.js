@@ -327,7 +327,10 @@ Object.assign(BookItems, {
       // (check round 7) the salary's rows superseded by one list sent whole: not kept on the server (sending the list
       // marker again later brought them back, with months the person had removed)
       const whole = k === "salary" && mine.has(this.ik(k, "")) && !this.marker(mine.get(this.ik(k, "")).d);
-      if (!cut){ hk.add(k); more = true; return; }
+      // (next-fix-asst-hang3) not read at one save: an item missing here and missing too when the read began
+      // (parts.$was, jsonSlices.js) is removed; one there then is held for the next pass (it may have moved to a part read
+      // before the move): removals go on under saves at every turn
+      if (!cut){ const n = keys.length; keys = keys.filter(x => !parts.$was.has(x)); if (keys.length < n) hk.add(k), more = true; }
       if (!whole && keys.length > 3 && keys.length > had[k] * 0.25 && !(this.allowMass && this.allowMass[cid + "|" + k])){
         s.held = Object.assign({}, s.held, {[k]: {n: keys.length, of: had[k], at: new Date().toISOString()}});
         hk.add(k);
@@ -382,7 +385,9 @@ Object.assign(BookItems, {
     const clean = () => {
       if (parts === null || held || s.base !== base0 || (s.bv || 0) !== bv0 + own) return;
       Object.keys(this.st).forEach(k => { if (k !== cid && this.st[k]) this.st[k].clean = null; });
-      const p = {}; if (valid) Object.keys(c.parts).forEach(k => { if (!s.tp.has(k)) p[k] = c.parts[k]; });
+      // (next-fix-asst-hang3) the clean pass's text kept only for a part held back or torn now: a part no longer in the books
+      // is dropped (its key left in s.clean, the pass with nothing changed never took the fast way again)
+      const p = {}; if (valid) hk.forEach(k => { const t = c.parts[k]; if (t && !s.tp.has(k)) p[k] = t; });
       Object.keys(parts).forEach(k => { if (!hk.has(k)) p[k] = parts[k]; });
       s.clean = {parts: p, base: s.base, mass: this.allowMass}; s.tp = new Set();
     };

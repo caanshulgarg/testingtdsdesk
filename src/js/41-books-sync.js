@@ -245,16 +245,19 @@ const BookSync = {
   // next-fix-asst-hang2: a lazy file of the program (loadPart k: "blob" src/js/96-books-blob.js, "slices" app/src/lib/jsonSlices.js),
   // each failure counted; failed again with the line up, it is taken as gone for good (a 404: FinCom updated since this tab
   // opened, its files renamed; lazy tries each again 3 s on): said once on the page, with a reload, and to Sentry (partGone)
+  // next-fix-asst-hang3 (review of 4b95372c4: failures counted for the page's life, gated only by navigator.onLine, said
+  // "FinCom was updated" after two blips hours apart): pf[k] is when the file's run of failures began, with the line up;
+  // the file loaded, or a failure with the line down, ends the run. Gone for good only when it has failed on for 30 s
   async part(k){
-    try { await loadPart(k, true); }
+    const f = this.pf || (this.pf = {}), t = Date.now();
+    try { await loadPart(k, true); f[k] = 0; }
     catch (e){
-      const f = this.pf || (this.pf = {});
-      if ((f[k] = (f[k] || 0) + 1) > 1 && navigator.onLine !== false) partGone(e, k);
+      if ((f[k] = navigator.onLine !== false && (f[k] || t)) && t - f[k] >= 3e4) partGone(e, k);
       throw e;
     }
   },
-  // once the page is up (app/src/main.jsx): both files fetched, each tried again once 3 s on
-  lazy(){ ["blob", "slices"].forEach(k => this.part(k).catch(() => setTimeout(() => this.part(k).catch(() => {}), 3e3))); },
+  // once the page is up (app/src/main.jsx): both files fetched, each tried again twice, 16 s apart (a run of 32 s)
+  lazy(){ ["blob", "slices"].forEach(k => { const t = n => this.part(k).catch(() => n && setTimeout(t, 16e3, n - 1)); t(2); }); },
   async push(cid){ if (this.on() && await this.blob(cid, 1)) return this.pushOld(cid); },
   /* ---------- receiving ---------- */
   async pull(cid, o){
@@ -285,7 +288,9 @@ function partGone(e, k){
   try {
     const d = document.createElement("div");
     d.innerHTML = '<div class="stale-reload" role="alert" data-part-gone="' + k + '">FinCom was updated — reload to continue. <button class="linkbtn">Reload FinCom</button></div>';
-    d.querySelector("button").onclick = () => loadPart(k).then(() => { d.remove(); partGone.said = 0; }, () => { if (!window.__fincomStaleReload) location.reload(); });
+    // (next-fix-asst-hang3) Reload with the line down: said, nothing else (the stale-file way clears FinCom's service
+    // worker and kept files, and a reload offline would leave no page at all)
+    d.querySelector("button").onclick = () => navigator.onLine === false ? d.firstChild.firstChild.data = "You’re offline — reload when you’re back online. " : loadPart(k).then(() => { d.remove(); partGone.said = 0; }, () => { if (!window.__fincomStaleReload) location.reload(); });
     document.body.appendChild(d);
   } catch (x){}
 }
