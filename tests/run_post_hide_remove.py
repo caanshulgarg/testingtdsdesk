@@ -19,6 +19,12 @@ os.environ["PORT"] = os.environ.get("HIDE_PORT", "8293")
 from playwright.sync_api import sync_playwright
 import run_post_rows_fix as rf
 fails, errors = [], []
+
+PG = None
+def mclick(sel):
+    # (next-problem-table) an action in a row's More menu: the menu opened first
+    PG.evaluate("(s) => { const e = document.querySelector(s); const d = e && e.closest('details'); if (d) d.open = true; }", sel); PG.wait_for_timeout(100); PG.click(sel)
+
 def ok(c, w):
     print(("  ok   " if c else "  FAIL ") + w)
     if not c: fails.append(w)
@@ -52,7 +58,7 @@ SERVER = r"""() => {
 }"""
 rf.serve(int(os.environ["PORT"]))
 with sync_playwright() as p:
-    br = p.chromium.launch(); pg = br.new_page(viewport={"width": 1440, "height": 950}); pg.on("pageerror", lambda e: errors.append(str(e)))
+    br = p.chromium.launch(); pg = br.new_page(viewport={"width": 1440, "height": 950}); pg.on("pageerror", lambda e: errors.append(str(e))); PG = pg
     pg.goto("http://localhost:%s/" % os.environ["PORT"]); pg.wait_for_timeout(2500); pg.evaluate("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"); pg.wait_for_timeout(800)
     # next-hide-posted-24h: Purchase lists a posting for 24 hours (POSTED_KEEP_MS, src/js/03); these postings, dated
     # Sep-Oct 2026, are what this test looks at, so the window is widened here (run_hide_posted_24h.py tests the 24 hours)
@@ -77,12 +83,12 @@ with sync_playwright() as p:
     before = snap()
     # Hide one
     E("() => { window.__rpc = []; }")
-    pg.click('#app [data-post-panel="posted"] [data-row-key="%s"] [data-row-hide]' % K3829); pg.wait_for_timeout(800)
+    mclick('#app [data-post-panel="posted"] [data-row-key="%s"] [data-row-hide]' % K3829); pg.wait_for_timeout(800)
     ok(rpc() == [["tally_post_row_hide", {"p_keys": [K3829], "p_on": True}]], "J. Hide: tally_post_row_hide([the row], true) and nothing else (%s)" % rpc())
     ok(K3829 not in keys("posted") and cnt("posted") == p0 - 1 and "Show hidden (1)" in txt('#app [data-post-panel="posted"] [data-show-hidden]'), "J. hidden: off the list, the tab count leaves it out (%d -> %d), 'Show hidden (1)'" % (p0, cnt("posted")))
     pg.click('#app [data-post-panel="posted"] [data-show-hidden]'); pg.wait_for_timeout(300)
     ok(keys("posted") == [K3829] and pg.locator('#app [data-post-panel="posted"] [data-row-unhide]').count() == 1, "J. Show hidden lists it, with Show again")
-    E("() => { window.__rpc = []; }"); pg.click('#app [data-post-panel="posted"] [data-row-unhide]'); pg.wait_for_timeout(800)
+    E("() => { window.__rpc = []; }"); mclick('#app [data-post-panel="posted"] [data-row-unhide]'); pg.wait_for_timeout(800)
     ok(rpc() == [["tally_post_row_hide", {"p_keys": [K3829], "p_on": False}]], "J. Show again: tally_post_row_hide([the row], false) (%s)" % rpc())
     pg.click('#app [data-post-panel="posted"] [data-show-hidden]') if pg.locator('#app [data-post-panel="posted"] [data-show-hidden]').count() else None; pg.wait_for_timeout(300)
     ok(K3829 in keys("posted") and cnt("posted") == p0, "J. back on the list, the count as before")
@@ -90,7 +96,7 @@ with sync_playwright() as p:
     # Remove one (a staff member may remove one row)
     E("() => { S.account = {me: {role: 'staff', user_id: '871ad9b4-dec0-47ab-a22f-9184aa7e5694', name: 'Ankit Garg'}, firm: {name: 'Firm'}}; Cloud.st.members.push({user_id: '871ad9b4-dec0-47ab-a22f-9184aa7e5694', name: 'Ankit Garg'}); render(); }"); pg.wait_for_timeout(400); tab("posted")
     ok(pg.locator('#app [data-post-panel="posted"] [data-remove-all]').count() == 0, "J. Remove all: owners only (a staff member does not see it)")
-    E("() => { window.__rpc = []; }"); pg.click('#app [data-post-panel="posted"] [data-row-key="%s"] [data-row-remove]' % K3829); pg.wait_for_timeout(400)
+    E("() => { window.__rpc = []; }"); mclick('#app [data-post-panel="posted"] [data-row-key="%s"] [data-row-remove]' % K3829); pg.wait_for_timeout(400)
     ask = txt("#confirmBox")
     ok("Remove this row from the list? The entry in Tally is not affected. You can restore it from Removed." in ask, "J. Remove asks once (%s)" % ask[:160])
     pg.fill("#confirmBox input#removeWhy", "seen in Tally, done"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(900)
@@ -105,7 +111,7 @@ with sync_playwright() as p:
     tab("posted"); pg.click('#app [data-post-panel="posted"] [data-show-removed]'); pg.wait_for_timeout(300)
     rm = txt('#app [data-post-panel="posted"] [data-row-key="%s"]' % K3829)
     ok("Removed by Ankit Garg on" in rm and " IST: seen in Tally, done" in rm and pg.locator('#app [data-post-panel="posted"] [data-row-key="%s"] [data-row-restore]' % K3829).count() == 1, "J. Removed: who and when, why, and Restore (%s)" % rm[-120:])
-    E("() => { window.__rpc = []; }"); pg.click('#app [data-post-panel="posted"] [data-row-key="%s"] [data-row-restore]' % K3829); pg.wait_for_timeout(900)
+    E("() => { window.__rpc = []; }"); mclick('#app [data-post-panel="posted"] [data-row-key="%s"] [data-row-restore]' % K3829); pg.wait_for_timeout(900)
     ok(rpc() == [["tally_post_row_restore", {"p_keys": [K3829]}]], "J. Restore: tally_post_row_restore([the row]) (%s)" % rpc())
     if pg.locator('#app [data-post-panel="posted"] [data-show-removed]').count(): pg.click('#app [data-post-panel="posted"] [data-show-removed]'); pg.wait_for_timeout(300)
     ok(K3829 in keys("posted") and cnt("posted") == p0, "J. restored: back on the list for everyone")
@@ -151,7 +157,7 @@ with sync_playwright() as p:
     E("(k) => PostFlags.restoreRows([k])", KC); pg.wait_for_timeout(800); tab("errors")
     E("() => { window.__rpc = []; }")
     ok(KC in keys("errors"), "M1. the cancelled posting's row is under Errors (restored from the Remove all above)")
-    pg.click('#app [data-post-panel="errors"] [data-row-key="%s"] [data-row-remove]' % KC); pg.wait_for_timeout(400); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(900)
+    mclick('#app [data-post-panel="errors"] [data-row-key="%s"] [data-row-remove]' % KC); pg.wait_for_timeout(400); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(900)
     ok(KC not in keys("errors") and E("PostFlags.removed.get('%s').attempts" % KC) == 0, "M1. removed: off Errors, the posting's attempts kept on the flag (0)")
     E("""(k) => { const j = window.__fx.jobs.find(x => x.id === k.split(':')[0]); j.status = 'waiting'; j.attempts = 1; j.message = 'Retry: waiting for the Tally computer'; j.items = [{id: 'zz-test-1', state: 'waiting'}]; CloudJobs.load(true); }""", KC); pg.wait_for_timeout(1500)
     tab("topost")
@@ -161,7 +167,7 @@ with sync_playwright() as p:
     ok(KC in keys("errors"), "M1. failed again after the Retry: back under Errors, not in Removed (the removal was before the Retry)")
     # ---- review M2: a staff member restores only what they removed
     tab("posted"); KP, KS = keys("posted")[:2]
-    pg.click('#app [data-post-panel="posted"] [data-row-key="%s"] [data-row-remove]' % KP); pg.wait_for_timeout(400); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(900)
+    mclick('#app [data-post-panel="posted"] [data-row-key="%s"] [data-row-remove]' % KP); pg.wait_for_timeout(400); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(900)
     E("() => { S.account = {me: {role: 'staff', user_id: '871ad9b4-dec0-47ab-a22f-9184aa7e5694', name: 'Ankit Garg'}, firm: {name: 'Firm'}}; render(); }"); pg.wait_for_timeout(400); tab("posted")
     pg.click('#app [data-post-panel="posted"] [data-show-removed]'); pg.wait_for_timeout(300)
     RP = '#app [data-post-panel="posted"] [data-row-key="%s"]' % KP
@@ -169,7 +175,7 @@ with sync_playwright() as p:
     E("() => { window.__rpc = []; return PostFlags.restoreRows(['%s']); }" % KP); pg.wait_for_timeout(600)
     ok(E("PostFlags.removed.has('%s')" % KP) and [c for c in rpc() if c[0] == "tally_post_row_restore"], "M2. and the cloud refuses it if asked: still removed")
     pg.click('#app [data-post-panel="posted"] [data-show-removed]'); pg.wait_for_timeout(300)
-    pg.click('#app [data-post-panel="posted"] [data-row-key="%s"] [data-row-remove]' % KS); pg.wait_for_timeout(400); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(900)
+    mclick('#app [data-post-panel="posted"] [data-row-key="%s"] [data-row-remove]' % KS); pg.wait_for_timeout(400); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(900)
     pg.click('#app [data-post-panel="posted"] [data-show-removed]'); pg.wait_for_timeout(300)
     ok(pg.locator('#app [data-post-panel="posted"] [data-row-key="%s"] [data-row-restore]' % KS).count() == 1, "M2. a staff member restores a row they removed themselves")
     pg.click('#app [data-post-panel="posted"] [data-show-removed]'); pg.wait_for_timeout(300)

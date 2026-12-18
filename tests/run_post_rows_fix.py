@@ -179,7 +179,13 @@ if __name__ == "__main__":
                 for sel in ('[data-entry-row][data-row-key$=":%s"]' % id_, '[data-bill-row="%s"]' % id_, '[data-posted-entry="%s"]' % id_):
                     loc = pg.locator('#app [data-post-panel="%s"] %s' % (t, sel))
                     if loc.count():
-                        out.append((t, " ".join(loc.first.inner_text().split()))); break
+                        # (next-problem-table) an Errors row: its status first, the row, then its Details
+                        tx0 = pg.evaluate("""(sel) => { const el = document.querySelector(sel); if (!el || !el.classList.contains('pt-row')) return null;
+                          const b = el.querySelector('[data-pt-details]'); if (b && b.getAttribute('aria-expanded') !== 'true') b.click();
+                          return new Promise((ok) => setTimeout(() => { const d = el.nextElementSibling && el.nextElementSibling.matches('[data-pt-details-row]') ? el.nextElementSibling : null;
+                            const st = d ? Array.from(d.querySelectorAll('.pt-det')).filter(x => x.querySelector('dt').textContent === 'Status').map(x => x.querySelector('dd').textContent).join('') : '';
+                            ok(st + ' ' + el.innerText + ' ' + (d ? d.innerText : '')); }, 120)); }""", '#app [data-post-panel="%s"] %s' % (t, sel))
+                        out.append((t, " ".join((tx0 if tx0 is not None else loc.first.inner_text()).split()))); break
             return out
         def one(id_):
             r = row(id_); return (r[0] if len(r) == 1 else (None, " | ".join("%s: %s" % x for x in r))), len(r)

@@ -18,6 +18,7 @@
 import { entryReason } from "./postReasons.js";
 import { stuckOf, waitingSince } from "./postStuck.js";
 import { tallyDevs } from "./tallyState.js";
+import { moduleOf } from "./problemTable.js";
 
 export const PROBLEM = { refused: "Refused", exception: "Held in Import Exceptions", stuck: "Stuck" };
 export const SILENT_MS = 2 * 3600000;
@@ -169,7 +170,11 @@ export function installHolds() {
     const f = G.postTabRows = function (cid, tab) {
       const o = tr.apply(this, arguments);
       if (!o || (tab !== "errors" && tab !== "topost")) return o;
-      const keep = (x) => !billGone(x, cid);
+      // (next-problem-table) Purchase's Problem lists only Purchase's own entries (bills, journals and other vouchers): a bank
+      // line, a sales invoice or a payroll voucher is on its own page's tab (a client's Purchase page listed 38 bank Receipts:
+      // each line twice, once under its first upload's posting and once under the upload again's)
+      const sid = tab === "errors" ? salesIdSet() : null;
+      const keep = (x) => !billGone(x, cid) && (tab !== "errors" || moduleOf(x, sid) === "bills");
       return Object.assign({}, o, { shown: o.shown.filter(keep), hidden: o.hidden.filter(keep), removed: o.removed.filter(keep) });
     };
     f.ntHold = true;
@@ -249,6 +254,7 @@ export function postKind(x) {
   if (typeof S === "object" && S && S.sales && (S.sales.list || []).some((v) => String(v.id) === id)) return "";
   return "journal";
 }
+const salesIdSet = () => (typeof S === "object" && S && S.sales && S.sales.list ? new Set(S.sales.list.map((v) => String(v.id))) : null);
 export function billGone(x, cid) {
   if (!x || !x.reg || x.st && x.st.other) return "";
   const k = postKind(x); if (k !== "bill" && k !== "journal") return "";

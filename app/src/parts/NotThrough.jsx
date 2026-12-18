@@ -9,11 +9,12 @@
 // lists them, with Reopen. The rules are lib/notThrough.js; the register is src/js/98's one read a client.
 // Pages: Bank (and Purchase › Credit cards, the same page), Sales, Purchase (bills, and the journals and other entries of
 // its Post to Tally), Payroll. Kept out of the app's first file and of legacy.js (their size budgets).
-import { useState } from "react";
 import "../../../src/js/98-post-register.js";
-import { problem, isGone, waitLine, sendNow, PROBLEM, ACT_WORDS, installHolds, postRowsAll, billGone, postKind, bridgeOf, verLess } from "../lib/notThrough.js";
+import { problem, isGone, waitLine, waitingOn, sendNow, ACT_WORDS, installHolds, postRowsAll, billGone, postKind, bridgeOf, verLess } from "../lib/notThrough.js";
+import { PostDup, regTwins, shortFix, subWords } from "../lib/problemTable.js";
+import { ProblemTable } from "./ProblemTable.jsx";
 import { goTallyPage } from "./HomeLink.jsx";
-/* global postRegSidOf, cardStmtIs, revOf, BANK_REV, SALES_REV, ENTRY_REV, CloudJobs, PostChecks, PostFlags, postRegTag, D, Store, whoAmI, curStmt, bankUntag, unapply, softDeleteEntry, billRestore, saveBank, saveSales, refreshStats, S, B, SL, CO, render, fmtDate, money, num, toast, askConfirm, esc, TCloud, PostReg, postRegShow, postRegSales, postRegOf, postRegOn, bankRangeRows, bankTabOf, bankAside,
+/* global PcName, postRegSidOf, cardStmtIs, revOf, BANK_REV, SALES_REV, ENTRY_REV, CloudJobs, PostChecks, PostFlags, postRegTag, D, Store, whoAmI, curStmt, bankUntag, unapply, softDeleteEntry, billRestore, saveBank, saveSales, refreshStats, S, B, SL, CO, render, fmtDate, money, num, toast, askConfirm, esc, TCloud, PostReg, postRegShow, postRegSales, postRegOf, postRegOn, bankRangeRows, bankTabOf, bankAside,
    salesSt, salesOld, postBankToTally, salesPostOneByOne, postAllToTally, txnGo, openCreateLedger, postOwner, postCanSettle, goState, goStep, bankTabGo, salesTabGo */
 
 const G = globalThis;
@@ -74,7 +75,7 @@ function verOf(page, cid) {
   return [page, cid, rv(G.PostReg && PostReg.by[cid]), G.PostReg && PostReg.readable, typeof BANK_REV === "number" ? BANK_REV : 0, typeof SALES_REV === "number" ? SALES_REV : 0,
     typeof ENTRY_REV === "number" ? ENTRY_REV : 0, b ? [rv(b), rv(b.rows), b.rows.length, b.cur, !!b.loading, rv(b.books)].join(":") : "", s ? [rv(s), rv(s.list), s.list.length, rv(s.copySeen), !!s.loading].join(":") : "",
     typeof CloudJobs === "object" ? rv(CloudJobs.list) : 0, typeof PostChecks === "object" ? rv(PostChecks.by[cid]) : 0, owner() ? 1 : 0, Math.floor(Date.now() / 60000), hasS() && S.cardTab ? 1 : 0,
-    typeof PostFlags === "object" ? rv(PostFlags.removed) + ":" + (PostFlags.removed ? PostFlags.removed.size : 0) : ""].join("|");
+    typeof PostFlags === "object" ? rv(PostFlags.removed) + ":" + (PostFlags.removed ? PostFlags.removed.size : 0) : "", PostDup.by[cid] ? PostDup.by[cid].at : 0, PostDup.off ? 1 : 0].join("|");
 }
 export function ntList(page, cid) {
   cid = cid || (hasS() ? S.coId : "");
@@ -85,6 +86,7 @@ export function ntList(page, cid) {
   LISTS.set(page, { k, v });
   return v;
 }
+const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
 const tpMonth = (id) => (String(id).match(/^dc-tp-(\d{6})-/) || [])[1] || "", tpPart = (id) => Number((String(id).match(/-p?(\d+)$/) || [])[1]) || 0;
 function ntListNow(page, cid) {
   const out = { rows: [], closed: [] };
@@ -99,7 +101,8 @@ function ntListNow(page, cid) {
       const t = fn("bankTabOf") ? bankTabOf(r) : ""; if (t !== "gone" && t !== "closed") return;
       const g = regOfBank(cid, r); if (!g) return;
       const name = (r.dec && r.dec.name) || "";
-      put({ key: "bank:" + r.id, id: String(r.id), kind: "bank", date: r.date, party: [r.ledger || name, String(r.narr || "").slice(0, 80)].filter(Boolean).join(" · "), amount: num(r.debit) || num(r.credit), dr: !!num(r.debit), p: problem(g, cid, Date.now(), [r.ledger].concat((r.splits || []).map((x) => x && x.ledger)).filter(Boolean)), x: r });
+      put({ key: "bank:" + r.id, id: String(r.id), kind: "bank", date: r.date, party: [r.ledger || name, String(r.narr || "").slice(0, 80)].filter(Boolean).join(" · "), amount: num(r.debit) || num(r.credit), dr: !!num(r.debit), p: problem(g, cid, Date.now(), [r.ledger].concat((r.splits || []).map((x) => x && x.ledger)).filter(Boolean)), x: r,
+        who: name || r.ledger || "", narr: String(r.narr || "").slice(0, 120), vt: g.vch_type || (num(r.debit) ? "Payment" : "Receipt"), no: g.vch_no || (r.dec && (r.dec.chq || r.dec.utr)) || "" });
     });
     // (the client's other statements too, from the register alone: a line's id is its statement's id and its place, so a
     // card's statements count on Purchase › Credit cards and a bank account's on Bank; a statement no longer here: Bank)
@@ -108,7 +111,8 @@ function ntListNow(page, cid) {
       const isCard = (g) => { const st = (b.stmts || []).find((x) => String(g.entry_id || "").startsWith(x.id + "-")); return !!st && fn("cardStmtIs") && !!cardStmtIs(co, st); };
       PostReg.by[cid].rows.forEach((g) => {
         if (g.kind !== "bank" || ids.has(String(g.entry_id)) || tags.has(String(g.fincom_id)) || isCard(g) !== !!S.cardTab) return;
-        put({ key: "bankx:" + g.fincom_id, id: String(g.entry_id || g.fincom_id), kind: "bankOther", date: g.vch_date, party: [g.vch_type, g.vch_no].filter(Boolean).join(" ") + " · another statement", amount: num(g.amount), p: problem(g, cid), x: { reg: g } });
+        put({ key: "bankx:" + g.fincom_id, id: String(g.entry_id || g.fincom_id), kind: "bankOther", date: g.vch_date, party: [g.vch_type, g.vch_no].filter(Boolean).join(" ") + " · another statement", amount: num(g.amount), p: problem(g, cid), x: { reg: g },
+          who: "A line of another statement", vt: g.vch_type || "", no: g.vch_no || "" });
       });
     }
   } else if (page === "sales") {
@@ -116,7 +120,8 @@ function ntListNow(page, cid) {
     s.list.forEach((v) => {
       const t = salesSt(v); if (t !== "gone" && t !== "closed") return;
       const g = regOfSale(cid, v); if (!g) return;
-      put({ key: "sale:" + v.id, id: String(v.id), kind: "sale", date: v.x && v.x.date, party: [(v.x && v.x.customerName) || v.customerLedger || "", v.x && v.x.number ? "Invoice " + v.x.number : ""].filter(Boolean).join(" · "), amount: num(v.x && v.x.total), p: problem(g, cid, Date.now(), [v.customerLedger].filter(Boolean)), x: v });
+      put({ key: "sale:" + v.id, id: String(v.id), kind: "sale", date: v.x && v.x.date, party: [(v.x && v.x.customerName) || v.customerLedger || "", v.x && v.x.number ? "Invoice " + v.x.number : ""].filter(Boolean).join(" · "), amount: num(v.x && v.x.total), p: problem(g, cid, Date.now(), [v.customerLedger].filter(Boolean)), x: v,
+        who: (v.x && v.x.customerName) || v.customerLedger || "", vt: g.vch_type || "Sales", no: (v.x && v.x.number) || g.vch_no || "" });
     });
   } else if (page === "bills") {
     const seen = new Set(), all = postRowsAll(cid) || [], removed = (x) => typeof PostFlags === "object" && PostFlags.removedNow && PostFlags.removedNow(x);
@@ -125,14 +130,16 @@ function ntListNow(page, cid) {
       const g = x.reg, d = x.d || {}, journal = postKind(x) === "journal";
       const what = journal ? [g.vch_type || "Journal", g.vch_no].filter(Boolean).join(" ") : d.no ? "Bill " + d.no : "";
       put({ key: "post:" + x.key, id: String(x.id), kind: journal ? "journal" : "bill", date: d.date || g.vch_date, party: [d.party, what].filter(Boolean).join(" · ") || "Entry " + x.id,
-        amount: num(d.amount) || num(g.amount), p: problem(g, cid, Date.now(), x.e && x.e.snapshot ? (x.e.snapshot.lines || []).map((l) => l.ledger).filter(Boolean) : undefined), x });
+        amount: num(d.amount) || num(g.amount), p: problem(g, cid, Date.now(), x.e && x.e.snapshot ? (x.e.snapshot.lines || []).map((l) => l.ledger).filter(Boolean) : undefined), x,
+        who: d.party || (journal ? "" : "Entry " + x.id), vt: d.vchType || g.vch_type || (journal ? "Journal" : "Purchase"), no: journal ? g.vch_no || d.no || "" : d.no || "" });
     });
     // a bill deleted from the list (Delete: deleted in FinCom too, so it can be uploaded again): under Closed
     const d = fn("D") ? D(cid) : null;
     if (d && d.entries && fn("postRegOf")) Object.values(d.entries).forEach((e) => {
       if (!e || !e.ntDel || seen.has(String(e.id))) return; const g = postRegOf(cid, e.id); if (!g || !g.closed_at) return;
       seen.add(String(e.id));
-      put({ key: "bill:" + e.id, id: String(e.id), kind: "bill", date: e.x && e.x.invoiceDate, party: [e.x && e.x.vendorName, e.x && e.x.invoiceNo ? "Bill " + e.x.invoiceNo : ""].filter(Boolean).join(" · "), amount: num(e.x && e.x.total), p: problem(g, cid), x: { id: e.id, e, reg: g } });
+      put({ key: "bill:" + e.id, id: String(e.id), kind: "bill", date: e.x && e.x.invoiceDate, party: [e.x && e.x.vendorName, e.x && e.x.invoiceNo ? "Bill " + e.x.invoiceNo : ""].filter(Boolean).join(" · "), amount: num(e.x && e.x.total), p: problem(g, cid), x: { id: e.id, e, reg: g },
+        who: (e.x && e.x.vendorName) || "", vt: g.vch_type || "Purchase", no: (e.x && e.x.invoiceNo) || "" });
     });
   } else if (page === "payroll") {
     if (!fn("postRegOn") || !postRegOn(cid)) return out;
@@ -142,7 +149,8 @@ function ntListNow(page, cid) {
     PostReg.by[cid].rows.forEach((g) => {
       const id = String(g.entry_id || g.fincom_id || "");
       if (!/^dc-tp-/.test(id) || seen.has(id)) return; seen.add(id);
-      const later = inT.get(tpMonth(id)), it = { key: "pay:" + id, id, kind: "payroll", date: g.vch_date, party: [g.vch_type || "Payroll", g.vch_no].filter(Boolean).join(" ") + (g.company ? " · " + g.company : ""), amount: num(g.amount), p: problem(g, cid), x: { id, reg: g } };
+      const later = inT.get(tpMonth(id)), it = { key: "pay:" + id, id, kind: "payroll", date: g.vch_date, party: [g.vch_type || "Payroll", g.vch_no].filter(Boolean).join(" ") + (g.company ? " · " + g.company : ""), amount: num(g.amount), p: problem(g, cid), x: { id, reg: g },
+        who: "Salaries of " + (tpMonth(id) ? MONTHS[Number(tpMonth(id).slice(4)) - 1] + " " + tpMonth(id).slice(0, 4) : "the month") + (tpPart(id) ? ", part " + tpPart(id) : ""), vt: g.vch_type || "Payroll", no: g.vch_no || "" };
       if (later && later.part > tpPart(id)) it.stale = { vch: [later.g.vch_type || "Payroll", later.g.vch_no].filter(Boolean).join(" ") || "a later part" };
       put(it);
     });
@@ -166,17 +174,19 @@ function goEntry(it) {
   render();
 }
 // the one-press action an item's reason names, or null (words only): {label, run}
+// Send again (or, in review, Check Tally and send again: the FinCom Bridge looks in Tally first): only ever on a person's press
+export function ntAgain(it) {
+  const p = it.p, st = p.reg.state, cid = S.coId;
+  if (st === "needs_review") return settle() ? { label: ACT_WORDS.retake, run: () => PostReg.release(cid, stub(it), p.main === "exception") } : null;
+  if (st !== "refused") return null;   // queued or sent: FinCom puts it back by itself (said in the fix)
+  if (it.kind === "bank" && fn("postBankToTally")) return { label: ACT_WORDS.resend, run: () => { sendNow([it.id]); return postBankToTally([it.id]); } };
+  if (it.kind === "sale" && fn("salesPostOneByOne")) return { label: ACT_WORDS.resend, run: () => { sendNow([it.id]); return salesPostOneByOne([it.id]); } };
+  if (it.kind === "bill" && fn("postAllToTally")) return { label: ACT_WORDS.resend, run: () => postAllToTally({ kind: "bill", id: it.id }, cid) };
+  return null;
+}
 export function ntAction(it, page) {
-  const p = it.p, a = p.action, st = p.reg.state, cid = S.coId, b = fn("B") ? B() : null, review = st === "needs_review";
-  const release = () => PostReg.release(cid, stub(it), p.main === "exception");
-  const again = () => {
-    if (review) return settle() ? { label: ACT_WORDS.retake, run: release } : null;
-    if (st !== "refused") return null;   // queued or sent: FinCom puts it back by itself (said in the fix)
-    if (it.kind === "bank" && fn("postBankToTally")) return { label: ACT_WORDS.resend, run: () => { sendNow([it.id]); return postBankToTally([it.id]); } };
-    if (it.kind === "sale" && fn("salesPostOneByOne")) return { label: ACT_WORDS.resend, run: () => { sendNow([it.id]); return salesPostOneByOne([it.id]); } };
-    if (it.kind === "bill" && fn("postAllToTally")) return { label: ACT_WORDS.resend, run: () => postAllToTally({ kind: "bill", id: it.id }, cid) };
-    return null;
-  };
+  const p = it.p, a = p.action, cid = S.coId, b = fn("B") ? B() : null;
+  const again = () => ntAgain(it);
   switch (a) {
     case "create_ledger": return p.name && fn("openCreateLedger") && b && b.cid === cid ? { label: "Create ledger “" + p.name + "”", run: () => openCreateLedger(p.name, it.kind === "bank" ? it.id : null) } : null;
     case "open_company": return { label: ACT_WORDS.open_company, run: () => { ntClose(); goTallyPage("computers"); } };
@@ -328,82 +338,136 @@ async function reopen(it) {
 
 const vchWords = (t) => [t.type, t.no].filter(Boolean).join(" ") + (t.date ? " of " + day(t.date) : "") + (t.party ? " (" + t.party + ")" : "");
 export function seenInTally(it) { return it && it.sug && it.sug.kind === "one" ? it.sug.t : null; }
-function Suggest({ it }) {
-  if (!owner() || !closable(it)) return null;
-  const g = it.sug;
-  if (it.stale) return <span className="nt-sug" data-nt-suggest="stale"><span className="tag ok">This month is already in Tally as {it.stale.vch}</span>{" "}
-    <button type="button" className="btn small" data-nt-sug-stale={it.id} onClick={() => closeAs(it, "This month is already in Tally as " + it.stale.vch + "; this copy is stale", "superseded")}>Close this copy as superseded</button></span>;
-  if (g && g.kind === "one") return <span className="nt-sug" data-nt-suggest="duplicate"><span className="tag ok">Already in Tally as {vchWords(g.t)}</span>{" "}
-    <button type="button" className="btn small" data-nt-sug-close={it.id} onClick={() => closeAs(it, "Already in Tally as " + vchWords(g.t) + ", entered by hand")}>Close as duplicate</button></span>;
-  if (g && g.kind === "many") return <span className="nt-sug" data-nt-suggest="many"><span className="tag warn">{g.n} possible matches in Tally; check</span></span>;
-  if (g && g.kind === "made" && G.PostReg) return <span className="nt-sug" data-nt-suggest="made">
-    <button type="button" className="btn small" data-nt-sug-mark={it.id} onClick={() => PostReg.markPosted(S.coId, stub(it))}>Mark posted (Tally made it)</button></span>;
-  return null;
+
+// ---- what FinCom proved of the client's records (migration 245): asked once a register read (and at most every 10 minutes);
+// proven duplicates are closed by the cloud and records Tally has marked In Tally, then the register is read again
+const ASKED = {};
+function askProof(cid) {
+  if (!cid || !G.PostReg || !PostReg.by[cid] || PostDup.off || PostDup.busy[cid]) return;
+  const key = PostReg.by[cid].got || PostReg.by[cid].at, a = ASKED[cid], age = a ? Date.now() - a.at : Infinity;
+  if (a && age < 600000 && (a.key === key || age < 60000)) return;
+  ASKED[cid] = { key, at: Date.now() };
+  setTimeout(() => PostDup.load(cid, true, async () => { await PostReg.load(cid, true); if (G.render) render(); }), 0);
+}
+// a record alike in Tally, when FinCom's cloud cannot say (migration 245 not run): never closed by itself
+function twinOf(it) {
+  const g = it.p.reg, s = G.PostReg && PostReg.by[S.coId];
+  const t = s ? regTwins(s.rows, g) : [];
+  return t.length ? { n: t.length, type: t[0].vch_type, no: t[0].vch_no, date: t[0].vch_date } : null;
+}
+// the computer a record's posting went from, by its FinCom label ("Computer K7R"; never a Windows name)
+function pcOf(g) {
+  try {
+    const job = g && g.job_id && typeof CloudJobs === "object" ? (CloudJobs.list || []).find((j) => j && j.id === g.job_id) : null;
+    const id = job && (job.device_id || job.target_device);
+    const w = waitingOn(g);
+    return (id && typeof PcName === "object" && PcName.label ? PcName.label(id) : "") || w.pc || "";
+  } catch (e) { return ""; }
+}
+const sentWords = (g) => { const t = g && (g.sent_at || g.queued_at); return t ? day(String(t).slice(0, 10)) : ""; };
+const quickClose = async (it, note) => {
+  const o = await closeIds([String(it.p.reg.fincom_id)], "duplicate", note + " (" + meName() + ", " + nowWords() + ")", false);
+  toast(said(o, "Closed as a duplicate: it is under Closed, where Reopen brings it back."));
+  await afterClose();
+};
+
+// one row of the table: the columns, the main reason (FinCom's proof first), what to do, the one button and the menu
+function rowOf(it, page, own) {
+  const p = it.p, g = p.reg, cid = S.coId, v = PostDup.of(cid, g.fincom_id), k = delKind(it), can = own && closable(it);
+  let main = p.main, sub = p.sub, todo = shortFix(p.fix), primary = null, dupNote = "";
+  const act = it.stale ? null : ntAction(it, page);
+  const actBtn = act ? { label: act.label, run: act.run, attr: { "data-nt-act": p.action } } : null;
+  const tw = !v && PostDup.off ? twinOf(it) : null;
+  if (it.stale) {
+    main = "duplicate"; sub = "stale"; todo = "This month is already in Tally as " + it.stale.vch + ": delete this copy from Tally's Import Exceptions, don't accept it.";
+    if (can) primary = { label: "Close this copy", run: () => closeAs(it, "This month is already in Tally as " + it.stale.vch + "; this copy is stale", "superseded"), attr: { "data-nt-sug-stale": it.id } };
+  } else if (v && v.verdict === "deleted") {
+    // posted, then deleted in Tally: nothing of it is in Tally now; FinCom never posts it again by itself
+    sub = "deleted";
+    todo = "Posted" + (v.deleted_vno ? " as " + (g.vch_type || "voucher") + " " + v.deleted_vno : "") + ", then deleted in Tally" + (v.deleted_at ? " on " + day(String(v.deleted_at).slice(0, 10)) : "") + ". Post again only if it belongs in the books.";
+    const again = ntAgain(it);
+    if (again) primary = { label: "Post again", run: again.run, attr: { "data-nt-post-again": it.id } };
+  } else if ((v && v.verdict === "possible") || tw || (it.sug && it.sug.kind === "one")) {
+    main = "duplicate";
+    const t = v ? { type: v.vch_type, no: v.vch_no, date: v.vch_date, n: v.n || 1 } : tw || { type: it.sug.t.type, no: it.sug.t.no, date: it.sug.t.date, n: 1, party: it.sug.t.party };
+    sub = it.sug && !v && !tw ? "by_hand" : "possible";
+    const w = vchWords(t);
+    dupNote = "Already in Tally as " + w + (it.sug && !v && !tw ? ", entered by hand" : "");
+    todo = t.n > 1 ? t.n + " entries in Tally look like it (" + w + " …): check which one, then close it." : "Looks like " + w + " in Tally: close it if it is the same.";
+    if (can) primary = { label: "Close as duplicate", run: () => quickClose(it, dupNote), attr: { "data-nt-sug-close": it.id } };
+  } else if (it.sug && it.sug.kind === "many") {
+    main = "duplicate"; sub = "many"; todo = it.sug.n + " possible matches in Tally; check which one it is before you close or post it.";
+  } else if (it.sug && it.sug.kind === "made" && G.PostReg && can) {
+    sub = sub || "made";
+    primary = { label: "Mark posted (Tally made it)", run: () => PostReg.markPosted(cid, stub(it)), attr: { "data-nt-sug-mark": it.id } };
+  } else if (p.sub === "duplicate_guard") {
+    main = "duplicate";
+  }
+  if (!primary && actBtn && !(v && v.verdict === "deleted")) primary = actBtn;
+  // the rest, in the menu
+  const menu = [];
+  if (actBtn && primary !== actBtn && !(v && v.verdict === "deleted" && (p.action === "resend" || p.action === "retake"))) menu.push(actBtn);
+  if (k === "check" && own) {
+    const ck = checkOf(it);
+    if (ck && ck.state === "waiting") todo = "Checking Tally for it: Delete is offered once the FinCom Bridge has not found it.";
+    else menu.push({ label: "Check Tally first", run: () => checkFirst(it), attr: { "data-nt-check": it.id } });
+  }
+  if (can && (k === "safe" || k === "held") && !(primary && primary.attr && primary.attr["data-nt-sug-close"])) menu.push({ label: "Close as duplicate…", run: () => closeAs(it, dupNote), attr: { "data-nt-close": it.id } });
+  if (own && (k === "safe" || k === "held")) menu.push({ label: it.kind === "payroll" ? "Close this copy" : "Delete (remove from FinCom's list)", danger: true, run: () => deleteItems([it]), attr: { "data-nt-del": it.id, "data-nt-del-kind": k } });
+  if (["bank", "sale", "bill"].includes(it.kind) && !(primary && p.action === "edit_entry" && primary === actBtn)) menu.push({ label: it.kind === "bank" ? "Open the bank line" : it.kind === "sale" ? "Open the invoice" : "Open the bill", run: () => goEntry(it), attr: { "data-nt-open": it.id } });
+  if (it.kind === "bank" && it.x && it.x.ntDel) menu.push({ label: "Upload the statement again", run: () => { ntClose(); render(); }, attr: { "data-nt-upload": it.id } });
+  if (main === "duplicate" && settle() && G.PostReg && typeof PostReg.markPosted === "function" && !(v && v.verdict === "deleted") && p.action !== "accept_in_tally") menu.push({ label: "It is in Tally: mark posted", run: () => PostReg.markPosted(cid, stub(it)), attr: { "data-nt-mark": it.id } });
+  const vt = it.vt || g.vch_type || "";
+  return {
+    key: it.key, it, date: it.date, vtype: vt, party: it.who || (it.kind === "journal" ? "Journal entry" : it.party), narr: it.narr || "", no: it.no || "", amount: it.amount, dr: it.kind === "bank" ? !!it.dr : null,
+    tag: it.kind === "journal" ? "journal" : "", main, subWords: subWords(sub, p.words), todo, primary, menu, dupNote,
+    tick: own && closable(it) && (k === "safe" || k === "held"),
+    search: [p.words, g.tally_words, it.party].join(" "),
+    details: [["Tally's words", String(g.tally_words || "").trim() || p.raw || ""], ["What happened", p.words], ["Sent", [sentWords(g), pcOf(g) ? "from " + pcOf(g) : ""].filter(Boolean).join(" ")],
+      ["Posting", g.job_id ? String(g.job_id) : ""], ["FinCom id", String(g.fincom_id || "")], v && v.verdict === "possible" ? ["Alike in Tally", (v.n || 1) + ": " + vchWords({ type: v.vch_type, no: v.vch_no, date: v.vch_date })] : null],
+    rowAttrs: { "data-nt-row": it.id, "data-nt-kind": it.kind, "data-nt-main": main, "data-nt-sub": p.sub, "data-nt-orig": p.main },
+    tickAttrs: { "data-nt-tick": it.id }, todoAttrs: { "data-nt-fix": "" }
+  };
+}
+function closedRowOf(it, own) {
+  const p = it.p, g = p.reg, byF = /^Duplicate — already in Tally/.test(p.closedNote);
+  return {
+    key: it.key, it, date: it.date, vtype: it.vt || g.vch_type || "", party: it.who || it.party, narr: it.narr || "", no: it.no || "", amount: it.amount, dr: it.kind === "bank" ? !!it.dr : null,
+    tag: it.kind === "journal" ? "journal" : "", main: "closed",
+    mainWords: /^Deleted from FinCom/.test(p.closedNote) ? "Deleted" : p.closedAs === "superseded" ? "Superseded" : byF ? "Duplicate (by FinCom)" : "Duplicate",
+    subWords: p.closedAt ? day(String(p.closedAt).slice(0, 10)) : "", todo: p.closedNote,
+    primary: own ? { label: "Reopen", run: () => reopen(it), attr: { "data-nt-reopen": it.id } } : null, menu: [],
+    details: [["Tally's words", String(g.tally_words || "")], ["FinCom id", String(g.fincom_id || "")]],
+    rowAttrs: { "data-nt-row": it.id, "data-nt-kind": it.kind, "data-nt-closed-as": p.closedAs || "" }, todoAttrs: { "data-nt-note": "" }
+  };
 }
 
-function Act({ it, page }) {
-  const [busy, setBusy] = useState(false);
-  const x = ntAction(it, page);
-  if (!x) return null;
-  return <button type="button" className="btn small" data-nt-act={it.p.action} disabled={busy} onClick={() => { setBusy(true); Promise.resolve().then(x.run).catch((e) => toast(String((e && e.message) || e))).finally(() => setBusy(false)); }}>{busy ? "Working…" : x.label}</button>;
-}
-function DelActs({ it }) {
-  const k = delKind(it), pay = it.kind === "payroll";
-  if (k === "check") { const ck = checkOf(it);
-    return ck && ck.state === "waiting" ? <span className="note" data-nt-checking={it.id}>Checking Tally for it: Delete is offered once the FinCom Bridge has not found it.</span>
-      : <><button type="button" className="btn small" data-nt-check={it.id} onClick={() => checkFirst(it)}>Check Tally first</button><span className="note"> It may already be in Tally.</span></>; }
-  if (!k) return null;
-  return <><button type="button" className="linkbtn" data-nt-close={it.id} onClick={() => closeAs(it)}>Close as duplicate…</button>
-    <button type="button" className="linkbtn" data-nt-del={it.id} data-nt-del-kind={k} onClick={() => deleteItems([it])}>{pay ? "Close this copy" : "Delete"}</button></>;
-}
-
-const TONE = { refused: "bad", exception: "warn", stuck: "warn" };
-const HELP = "Entries that did not go into Tally, one row each: what happened, why, and what to do. An entry that only waits for Tally (FinCom Bridge off, Tally or the company not open) is not here: it stays under Ready to post and goes by itself.";
+const HELP = "Entries that did not go into Tally: one row each, with the problem, the sub problem and what to do. An entry that only waits for Tally (FinCom Bridge off, Tally or the company not open) is not here: it stays under Ready to post and goes by itself. Duplicates FinCom can prove from Tally's books are closed by themselves (under Closed).";
 // the tab's list
 export function NotThroughPanel({ page }) {
   const cid = hasS() ? S.coId : "";
-  const l = ntList(page, cid), showClosed = !!(S.notThrough && S.notThrough.closed);
-  const list = showClosed ? l.closed : l.rows, own = owner();
-  const toggle = () => { S.notThrough = Object.assign({}, S.notThrough, { closed: !showClosed, sel: [] }); render(); };
-  const can = own && !showClosed ? list.filter((it) => ["safe", "held"].includes(delKind(it))) : [];
-  const sel = new Set(((S.notThrough && S.notThrough.sel) || []).filter((k) => can.some((it) => it.key === k)));
-  const pick = (keys, on) => { const n = new Set(sel); keys.forEach((k) => (on ? n.add(k) : n.delete(k))); S.notThrough = Object.assign({}, S.notThrough, { sel: [...n] }); render(); };
-  const all = can.length > 0 && can.every((it) => sel.has(it.key)), tick = own && !showClosed && list.some(closable);
-  // (a long list: 200 rows drawn, then 200 more a press; Select all still takes every one)
-  const lim = (S.notThrough && S.notThrough.limit) || 200, shown = list.length > lim ? list.slice(0, lim) : list;
-  return <section className="nt" data-nt-panel={page} data-nt-n={l.rows.length} data-nt-closed-n={l.closed.length} role="tabpanel">
-    <p className="note nt-help">{showClosed ? "Entries deleted from FinCom's list, or closed by an owner as a duplicate or superseded: nothing of them goes to Tally. Reopen brings one back." : HELP}</p>
-    {can.length > 0 && <div className="nt-bar" data-nt-bar=""><button type="button" className="btn small danger" data-nt-del-sel={sel.size} disabled={!sel.size} onClick={() => { const pick2 = can.filter((it) => sel.has(it.key)), vis = new Set(shown.map((it) => it.key)); deleteItems(pick2, pick2.filter((it) => !vis.has(it.key)).length); }}>{"Delete selected (" + sel.size + ")"}</button>
-      <span className="note">{sel.size ? "" : "Tick entries to delete them from FinCom's list (nothing in Tally is touched)."}</span></div>}
-    {list.length ? <div className="tblwrap"><table className="data nt-table" data-nt-table="">
-      <thead><tr>{tick && <th className="nt-tick"><input type="checkbox" aria-label="Select all" data-nt-all="" checked={all} disabled={!can.length} onChange={(ev) => pick(can.map((it) => it.key), ev.target.checked)} /></th>}
-        <th>Date</th><th>Party / narration</th><th className="n">Amount</th>
-        {showClosed ? <><th>Closed as</th><th>Note</th><th></th></> : <><th>Problem</th><th>Sub-problem</th><th>Solution</th></>}</tr></thead>
-      <tbody>{shown.map((it) => <tr key={it.key} data-nt-row={it.id} data-nt-kind={it.kind} data-nt-main={it.p.main} data-nt-sub={it.p.sub}>
-        {tick && <td className="nt-tick">{can.includes(it) && <input type="checkbox" aria-label={"Select " + (it.party || it.id)} data-nt-tick={it.id} checked={sel.has(it.key)} onChange={(ev) => pick([it.key], ev.target.checked)} />}</td>}
-        <td className="nt-date">{day(it.date)}</td>
-        <td className="nt-party">{it.kind === "journal" && <span className="tag">journal</span>}{it.kind === "journal" ? " " : ""}{it.party}</td>
-        <td className="n">{amt(it.amount)}{it.kind === "bank" && <span className="muted">{it.dr ? " Dr" : " Cr"}</span>}</td>
-        {showClosed ? <>
-          <td data-nt-closed-as="">{/^Deleted from FinCom/.test(it.p.closedNote) ? "Deleted" : it.p.closedAs === "superseded" ? "Superseded" : "Duplicate"}{it.p.closedAt ? " · " + day(it.p.closedAt) : ""}</td>
-          <td className="nt-sub">{it.p.closedNote}</td>
-          <td>{own && <button type="button" className="btn small" data-nt-reopen={it.id} onClick={() => reopen(it)}>Reopen</button>}</td>
-        </> : <>
-          <td><span className={"tag " + (TONE[it.p.main] || "")} data-nt-problem={it.p.main}>{PROBLEM[it.p.main]}</span></td>
-          <td className="nt-sub" data-nt-subwords="">{it.p.words}</td>
-          <td className="nt-fix"><span data-nt-fix="">{it.stale ? "This month is already in Tally as " + it.stale.vch + ": delete this copy from Tally's Import Exceptions, don't accept it." : it.p.fix}</span>
-            <span className="nt-acts"><Suggest it={it} />{!it.stale && <Act it={it} page={page} />}{own && <DelActs it={it} />}</span></td>
-        </>}
-      </tr>)}</tbody>
-    </table>{shown.length < list.length && <p className="note"><button type="button" className="linkbtn" data-nt-more="" onClick={() => { S.notThrough = Object.assign({}, S.notThrough, { limit: lim + 200 }); render(); }}>{"Show 200 more (" + shown.length + " of " + list.length + " shown)"}</button></p>}</div> : <p className="note" data-nt-empty="">{showClosed ? "No entry is closed." : "Nothing here: every entry went into Tally, or is waiting under Ready to post."}</p>}
-    {!own && !showClosed && list.some(closable) && <p className="note" data-nt-owner-only="">Deleting an entry from the list, and closing it as a duplicate, is for the firm's owner.</p>}
+  const l = ntList(page, cid), showClosed = !!(S.notThrough && S.notThrough.closed), own = owner();
+  askProof(cid);
+  const toggle = () => { S.notThrough = Object.assign({}, S.notThrough, { closed: !showClosed }); render(); };
+  const items = showClosed ? l.closed.map((it) => closedRowOf(it, own)) : l.rows.map((it) => rowOf(it, page, own));
+  const anyDup = items.some((x) => x.dupNote && x.tick);
+  const bulk = own && !showClosed ? [
+    { label: (n) => "Delete selected (" + n + ")", danger: true, attr: (n) => ({ "data-nt-del-sel": n }), run: (sel, notShown) => deleteItems(sel.map((x) => x.it), notShown) },
+    anyDup && { label: (n) => "Close selected as duplicates (" + n + ")", attr: (n) => ({ "data-nt-close-sel": n }), run: async (sel) => {
+      const list = sel.filter((x) => x.dupNote); if (!list.length) { toast("None of the ticked entries has a match in Tally."); return; }
+      for (const x of list) await closeIds([String(x.it.p.reg.fincom_id)], "duplicate", x.dupNote + " (" + meName() + ", " + nowWords() + ")", false);
+      toast(list.length + (list.length === 1 ? " entry closed as a duplicate." : " entries closed as duplicates.")); await afterClose(); } }] : null;
+  const foot = <>
+    {!own && !showClosed && l.rows.some(closable) && <p className="note" data-nt-owner-only="">Deleting an entry from the list, and closing it as a duplicate, is for the firm's owner.</p>}
     {(l.closed.length > 0 || showClosed) && <p className="note nt-foot"><button type="button" className="linkbtn" data-nt-closed-link="" onClick={toggle}>{showClosed ? "← Didn't go through (" + l.rows.length + ")" : "Closed (" + l.closed.length + ")"}</button></p>}
-    <style>{CSS}</style>
+  </>;
+  return <section className="nt" data-nt-panel={page} data-nt-n={l.rows.length} data-nt-closed-n={l.closed.length} role="tabpanel">
+    <ProblemTable id={"nt-" + page + (showClosed ? "-closed" : "")} key={showClosed ? "c" : "o"} items={items} closed={showClosed} tick={own && !showClosed && items.some((x) => x.tick)} bulk={bulk}
+      allAttrs={{ "data-nt-all": "" }} label="Didn't go through"
+      help={showClosed ? "Entries deleted from FinCom's list, or closed as a duplicate or superseded (by an owner, or by FinCom when Tally's books prove it): nothing of them goes to Tally. Reopen brings one back." : HELP}
+      empty={showClosed ? "No entry is closed." : "Nothing here: every entry went into Tally, or is waiting under Ready to post."} foot={foot} />
   </section>;
 }
-const CSS = ".nt{margin:4px 0 12px;min-width:0;max-width:100%}.nt .tblwrap{overflow-x:auto;max-width:100%}.nt-table{width:100%}.nt-help{overflow-wrap:anywhere}.nt-help{margin:0 0 8px}.nt-table td{vertical-align:top}.nt-table .nt-sub,.nt-table .nt-fix{white-space:normal;min-width:160px;max-width:320px}" +
-  ".nt-acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}.nt-acts:empty{display:none}.nt-date{white-space:nowrap}.nt-foot{margin-top:8px}" +
-  ".nt-bar{display:flex;gap:10px;align-items:center;margin:0 0 8px}.nt-tick{width:28px}.nt-sug{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;max-width:100%}.nt-sug .tag{white-space:normal;max-width:100%}";
 
 // the trigger beside the row of states (parts/StateBar.jsx loads this file when a posting page shows)
 export function NotThroughTab({ page, className, nClass }) {
@@ -437,4 +501,7 @@ export function WaitLine({ g, co }) {
 export const bankWait = (r) => { const b = fn("B") ? B() : null; return b ? regOfBank(b.cid, r) : null; };
 export const saleWait = (v) => { const s = fn("SL") ? SL() : null; return s ? regOfSale(s.cid, v) : null; };
 // for the page's own checks (tests/run_not_through_tabs.py)
-G.FCNotThrough = { ntList, ntCount, closeIds, deleteItems, seenInTally, delKind, liveCopy, nameLike };
+G.FCNotThrough = { ntList, ntCount, closeIds, deleteItems, seenInTally, delKind, liveCopy, nameLike,
+  // (tests) ask FinCom's cloud again now; or not at all
+  proofAgain: () => { delete ASKED[S.coId]; delete PostDup.by[S.coId]; PostDup.off = false; },
+  proofOff: () => { PostDup.by[S.coId] = { at: Date.now(), m: new Map() }; ASKED[S.coId] = { key: "-", at: Date.now() }; render(); } };
