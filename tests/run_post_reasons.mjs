@@ -41,8 +41,8 @@ for (const [w, code, main, state] of LIVE) {
   const r = postReason(state ? { tally_words: w, state } : w);
   ok(r.sub === code && r.main === main && r.words && r.fix && r.sub !== "tally_said", code + " (" + main + "): " + w.slice(0, 70) + (r.sub !== code ? "  -> got " + r.sub : ""));
 }
-// the register's sub_code (migration-238): the same code in SQL for every live reason (its patterns read here)
-const SQL = readFileSync(new URL("../server/tally-cloud/migration-238-post-sub-code.sql", import.meta.url), "utf8");
+// the register's sub_code (migration-240): the same code in SQL for every live reason (its patterns read here)
+const SQL = readFileSync(new URL("../server/tally-cloud/migration-240-post-sub-code.sql", import.meta.url), "utf8");
 const sqlRules = Array.from(SQL.matchAll(/when p_words ~\* '((?:[^']|'')*)' then '([a-z_]+)'/g)).map((m) => [new RegExp(m[1].replace(/''/g, "'").replace(/\\m/g, "\\b"), "i"), m[2]]);
 const sqlSub = (w) => (sqlRules.find(([re]) => re.test(w)) || [null, "tally_said"])[1];
 ok(sqlRules.length >= 25, "the SQL table read: " + sqlRules.length + " rules");

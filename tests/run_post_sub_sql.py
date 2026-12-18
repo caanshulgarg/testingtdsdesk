@@ -1,4 +1,4 @@
-"""python3 tests/run_post_sub_sql.py - migration-238 on a throwaway PostgreSQL (pg_stand): tally_post_register.sub_code is
+"""python3 tests/run_post_sub_sql.py - migration-240 on a throwaway PostgreSQL (pg_stand): tally_post_register.sub_code is
 set by the trigger on insert and when the words or the state change, for every reason the register held on staging
 (made-up names), the same code as server/_shared/postreasons.js gives (node, run here); applied twice (idempotent); the
 rows in Tally carry none. Nothing of a real database is touched. PG_PORT (55471)."""
@@ -26,7 +26,7 @@ try:
     db.sql("""do $$ begin if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role; end if; end $$;
       create table if not exists tally_post_register (id bigserial primary key, firm_id uuid, fincom_id text, kind text, state text not null, tally_words text, job_id uuid);""")
     for s, t in WORDS: db.sql("insert into tally_post_register (kind, state, tally_words) values ('bank', %s, %s)" % ("'" + s + "'", "null" if t is None else "'" + t.replace("'", "''") + "'"))
-    mig = open(os.path.join(HERE, "..", "server", "tally-cloud", "migration-238-post-sub-code.sql")).read()
+    mig = open(os.path.join(HERE, "..", "server", "tally-cloud", "migration-240-post-sub-code.sql")).read()
     db.sql(mig); db.sql(mig)
     ok(True, "applied twice")
     got = [None if r["c"] == "-" else r["c"] for r in db.rows("select coalesce(sub_code, '-') c from tally_post_register order by id")]

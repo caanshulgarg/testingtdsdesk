@@ -866,7 +866,7 @@ run_post_again_always.py              120  TDSDESK_SITE=../app/dist-test
 # next-no-exceptions (18-Dec-2026): why an entry did not go in (Refused / Held in Import Exceptions / Stuck waiting, the
 # cause's code, the fix) for every reason the register held; the check before anything goes to Tally (Tally's exact
 # names, a missing ledger created first, never a near-duplicate, its speed); a sales number Tally has on another entry;
-# the register's sub_code (migration-238 on pg_stand)
+# the register's sub_code (migration-240 on pg_stand)
 run_post_reasons.mjs                   60
 run_presend.mjs                        60
 run_sales_number_taken.mjs             60

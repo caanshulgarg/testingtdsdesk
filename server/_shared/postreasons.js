@@ -2,7 +2,7 @@
 // (next-no-exceptions, 18-Dec-2026; the owner: "there should be a main reason like refused, held for exception or stuck..
 // and there should be sub reason behind that also.. and how to mitigate"). Used by the app (app/src/lib/postReasons.js),
 // by tally-ingest when it stores a posting's results (server/tally-cloud/index.ts: each result's `sub`) and by the
-// register's sub_code (migration-238, the same codes in SQL). Plain JavaScript, no imports.
+// register's sub_code (migration-240, the same codes in SQL). Plain JavaScript, no imports.
 //
 // postReason(x, ctx) -> {main, sub, words, fix, action, raw}
 //   main:   "refused"   Tally (or FinCom before sending) did not take it, nothing is in Tally

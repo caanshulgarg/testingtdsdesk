@@ -1,4 +1,4 @@
--- migration-238 (next-no-exceptions, 18-Dec-2026): every entry of the posting register that did not go in carries WHY as
+-- migration-240 (next-no-exceptions, 18-Dec-2026): every entry of the posting register that did not go in carries WHY as
 -- one stable code beside Tally's words: tally_post_register.sub_code. The codes are server/_shared/postreasons.js's (the
 -- app's tabs Refused / Held in Import Exceptions / Stuck waiting read the main reason, the cause, the fix and the action
 -- from that file by the code); this is the same table of rules in SQL, first match wins, kept in step by
@@ -6,7 +6,23 @@
 -- Add-only and idempotent: a column (nullable, no default: no rewrite), a pure function, a BEFORE INSERT / UPDATE OF
 -- tally_words, state trigger that sets the code, and the code worked out once for the rows not in Tally (about 1,000 on
 -- staging). Nothing else of the register changes; its writers (migrations 111, 199, 201, 234) are untouched.
-set lock_timeout = '5s';
+-- Numbered 240 (238 is next-read-gaps' period-fetch file, 239 next-any-computer's); neither touches these names.
+begin;
+set local lock_timeout = '5s';
+
+-- the guard: the register is there, and no other object already holds these names in another shape
+do $guard$
+declare bad text[] := '{}';
+begin
+  if to_regclass('public.tally_post_register') is null then bad := bad || 'table public.tally_post_register is missing'::text; end if;
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'tally_post_register' and column_name = 'sub_code' and data_type <> 'text') then
+    bad := bad || 'tally_post_register.sub_code exists with another type'::text; end if;
+  if exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'fc_post_sub' and pg_get_function_identity_arguments(p.oid) <> 'p_words text, p_state text') then
+    bad := bad || 'another function named fc_post_sub exists'::text; end if;
+  if exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'tally_post_register_sub' and pg_get_function_identity_arguments(p.oid) <> '') then
+    bad := bad || 'another function named tally_post_register_sub exists'::text; end if;
+  if array_length(bad, 1) > 0 then raise exception 'migration 240: %. Nothing was changed.', array_to_string(bad, '; '); end if;
+end $guard$;
 
 alter table public.tally_post_register add column if not exists sub_code text;
 
@@ -80,3 +96,5 @@ update public.tally_post_register r set sub_code = public.fc_post_sub(r.tally_wo
 
 -- the column is read like the rest of the register (its SELECT grant to authenticated is the table's, unchanged)
 grant select on public.tally_post_register to authenticated;
+
+commit;
