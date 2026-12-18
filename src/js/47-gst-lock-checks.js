@@ -71,7 +71,7 @@ const GSTLockMore = {
       const out = {};
       GSTR._carry = null;     // once: the months after it carry their credit from it, worked out in turn
       (only || GSTR.months() || []).forEach(m => { if (!this.filed(reg, m)) return; const t = GSTR.threeBm(m, reg) || {};
-        out[m] = JSON.stringify(["impGoods", "impServ", "rcmIn", "isd", "other", "rev1", "rev2", "na"].map(k => this.H.map(h => r2(num((t[k] || {})[h]))))); });
+        out[m] = JSON.stringify(["impGoods", "impServ", "rcmIn", "isd", "other", "rev1", "rev2", "reclaim", "na"].map(k => this.H.map(h => r2(num((t[k] || {})[h]))))); });
       return out;
     }));
   },
@@ -127,9 +127,11 @@ const GSTLockMore = {
   // so comparing those sums for the filed months (credits) is comparing table 4, whatever the matching (GST2B.run, any
   // month to any month) moves. The registration's first 2B also switches the wrap on: then table 4 itself is compared
   twoB(t){
-    const b = S.books; if (!b || !t || !t.gstin || typeof ITCF !== "object") return null;
+    const b = S.books; if (!b || !t || !t.gstin) return null;
     const reg = String(t.gstin).slice(0, 2), k = t.gstin + "|" + t.period, tb = b.twoBs = b.twoBs || {}, had = Object.prototype.hasOwnProperty.call(tb, k), old = tb[k];
     if (!this.any(reg)) return null;
+    // the credit of table 4 (app/src/lib/itcFinal.js) not in yet: nothing filed can be checked, so the 2B is not put in
+    if (typeof ITCF !== "object") return {w: "Working out GST… the 2B for " + GSTR.label(t.ym) + " is not put in yet: try again in a moment.", reg, months: [], wait: true};
     const put = () => { tb[k] = t; GST2B._memo = null; }, back = () => { if (had) tb[k] = old; else delete tb[k]; GST2B._memo = null; };
     let x = null;
     if (!GST2B.all2b(reg).length) x = this.tryBooks([reg], put, back);

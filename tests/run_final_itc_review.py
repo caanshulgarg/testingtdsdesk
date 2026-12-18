@@ -189,12 +189,12 @@ with sync_playwright() as p:
       S.books.portalFiled = Object.assign({}, S.books.portalFiled || {}, {'09|r3b|202604': {arn: 'AA0904260000001', dof: '20-05-2026'}}); __R.dirty();
       out.apply = FinalItcXl.apply('09', '202604', p); out.applyT4 = __R.T4(); out.code = __R.line('E/1').show.code;
       // a filed month keeps an old decision as it was: Reverse on CN/1 kept from before April was filed (+180)
-      delete S.books.portalFiled['09|r3b|202604']; __R.dirty(); __R.T4();   // the mark off, as the app draws it
+      delete S.books.portalFiled['09|r3b|202604']; __R.dirty(); __R.T4(); Object.keys(S.books.reco2b || {}).filter(z => z.startsWith('t4|')).forEach(z => delete S.books.reco2b[z]);   // the mark off; a month first marked filed after the decision
       S.books.itcDec = {'09|P|09AABCS7777G1Z8|CN1|-1': {d: 'reverse', ym: '', at: '2026-05-01T00:00:00Z', by: 'x'}}; __R.dirty();
       S.books.portalFiled['09|r3b|202604'] = {arn: 'AA0904260000001', dof: '20-05-2026'}; __R.dirty();
       out.filedCn = __R.T4()['4A5'];
       delete S.books.portalFiled['09|r3b|202604']; S.books.reco2b.itcSnap = {}; __R.dirty(); out.openCn = __R.T4()['4A5'];
-      S.books.itcDec = {}; __R.dirty(); return out; }""")
+      S.books.itcDec = {}; Object.keys(S.books.reco2b || {}).filter(z => z.startsWith('t4|')).forEach(z => delete S.books.reco2b[z]); __R.dirty(); return out; }""")
     ok(x["rem"]["notes"] == [["B/7", "keep this"]] and len(x["rem"]["refused"]) == 1, "a refused row's remark is not applied; a kept row's is (%s)" % x["rem"]["notes"])
     ok(x["same"]["n"] == 1 and not x["same"]["refused"], "the same line twice, the same decision: fine (%s)" % x["same"]["refused"])
     ok(x["diff"]["n"] == 0 and len(x["diff"]["refused"]) == 2 and all("with different decisions" in w for w in x["diff"]["refused"]), "different decisions: every copy refused (%s)" % x["diff"]["refused"])
@@ -216,7 +216,7 @@ with sync_playwright() as p:
       const may0 = __R.T4('202605')['4A5']; filed('202605', true); __R.T4('202605');
       b.vouchers = b.vouchers.filter(v => v.id !== 'e1'); __R.dirty();
       const l3 = ITCF.rows('09').find(r => r.bookNo === 'E/1'), out = {may0, may1: __R.T4('202605')['4A5'], key: l3.key, d: l3.s && l3.s.d, C: l3.e.C};
-      filed('202605', false); b.vouchers = keepV; b.itcDec = {}; S.books.reco2b.itcSnap = {}; __R.dirty(); return out; }""" % FILED)
+      filed('202605', false); b.vouchers = keepV; b.itcDec = {}; Object.keys(S.books.reco2b || {}).filter(z => z.startsWith('t4|')).forEach(z => delete S.books.reco2b[z]); __R.dirty(); return out; }""" % FILED)
     ok(x["may0"] == 4140 and x["may1"] == 4140 and x["key"] == "B|09AABCE6666F1Z7|E1|1" and x["d"] == "booksnow" and x["C"] == "202605", "Take now on the 10-May E/1 (May filed) is read after its 18-Apr twin is deleted: filed May 4(A)(5) stays 4,140 (%s)" % x)
 
     print("12. a later twin does not inherit the earlier bill's decision")
@@ -224,7 +224,7 @@ with sync_playwright() as p:
       ITCF.decide('09', [__R.line('E/1')], 'booksnow', '', '202604'); const apr0 = __R.T4()['4A5']; filed('202604', true); __R.T4();
       const e2 = JSON.parse(JSON.stringify(b.vouchers.find(v => v.id === 'e1'))); e2.id = 'e2'; e2.date = '20260510'; b.vouchers = b.vouchers.concat([e2]); __R.dirty();
       const rows = ITCF.rows('09').filter(r => r.bookNo === 'E/1').map(r => [r.date, r.s && r.s.d, r.e.C]), out = {apr0, apr1: __R.T4()['4A5'], rows};
-      filed('202604', false); b.vouchers = keepV; b.itcDec = {}; S.books.reco2b.itcSnap = {}; __R.dirty(); return out; }""" % FILED)
+      filed('202604', false); b.vouchers = keepV; b.itcDec = {}; Object.keys(S.books.reco2b || {}).filter(z => z.startsWith('t4|')).forEach(z => delete S.books.reco2b[z]); __R.dirty(); return out; }""" % FILED)
     ok(x["apr0"] == 9180 and x["apr1"] == 9180 and sorted(x["rows"]) == [["20260418", "booksnow", "202604"], ["20260510", None, ""]], "the 10-May E/1 booked after: no decision of its own, filed April stays 9,180 (%s)" % x)
 
     print("13. a filed month shows its figures as filed; the difference is said, with the lines that made it")
@@ -237,11 +237,11 @@ with sync_playwright() as p:
       const live = (document.querySelector('[data-purch-check]') || {}).textContent || '';
       const out = {apr0, apr1, d: r.s && r.s.d, now: __R.tt(t.itcNow && t.itcNow.other), diff: t.itcFiled && Object.keys(t.itcFiled.diff), src: t.itcFiled && t.itcFiled.src, live, items: Object.keys(b.reco2b).filter(z => z.startsWith('t4|09|202604|'))};
       // the mark taken off (GSTMark.clear, as the date box emptied): the freeze goes with it
-      GSTMark.clear('202604', '09', 'r3b'); out.cleared = Object.keys(b.reco2b).filter(z => z.startsWith('t4|09|202604|'));
-      filed('202604', false); b.itcDec = {}; __R.dirty(); return out; }""" % FILED)
+      filed('202604', false); GSTMark.clear('202604', '09', 'r3b'); out.cleared = ITCF.Freeze.all('09', '202604').map(z => !!z.off); out.active = ITCF.Freeze.items('09', '202604').length;
+      filed('202604', false); b.itcDec = {}; Object.keys(S.books.reco2b || {}).filter(z => z.startsWith('t4|')).forEach(z => delete S.books.reco2b[z]); __R.dirty(); return out; }""" % FILED)
     ok(x["apr0"] == 9180 and x["apr1"] == 9180 and x["d"] is None and x["now"] == 8280 and x["diff"] == ["4A5"], "a decision no longer read: April shows 9,180 as filed; worked out now 8,280, the difference on 4(A)(5) (%s)" % x)
-    ok("changed after Apr-2026 was filed — goes in the next return: 4(A)(5) ₹-900.00" in x["live"] and "table 4 as first seen filed" in x["live"] and "matches no bill now" in x["live"], "listed to check, with the decision that no bill reads (%s)" % x["live"][:400])
-    ok(len(x["items"]) == 1 and x["cleared"] == [], "one freeze item for the month and computer; taken off with the filed mark (%s)" % x["items"])
+    ok("changed after Apr-2026 was filed — goes in the next return: 4(A)(5) ₹-900.00" in x["live"] and "table 4 as FinCom first saw Apr-2026 filed — not the return itself" in x["live"] and "matches no bill now" in x["live"], "listed to check, with the decision that no bill reads (%s)" % x["live"][:400])
+    ok(len(x["items"]) == 1 and x["cleared"] == [True] and x["active"] == 0, "one freeze item for the month and computer; set aside (kept, off) with the filed mark (%s, %s)" % (x["items"], x["cleared"]))
 
     print("14. a bill Tally marks as blocked (K/1): only FinCom's proposal or Claim now")
     x = E(pg, """async () => { const out = {}; for (const d of ['Reverse', 'Defer']) out[d] = (await __R.rt({'K/1': {dec: d, defer: d === 'Defer' ? GSTR.label('202605') : null}})).s;
@@ -270,11 +270,12 @@ with sync_playwright() as p:
     # ---------------- the third review of ed4a707cc (its probes p1, p2, p3, p5)
     print("17. filed months: the figures as filed, whatever moves (GUID, date, GSTIN filled, mark off and on, two computers)")
     x = E(pg, """async () => { %s const b = S.books, out = {}, e = b.vouchers.find(v => v.id === 'e1'), g0 = e.gstin;
-      const reset = () => { b.itcDec = {}; ['202604', '202605'].forEach(m => filed(m, false)); __R.T4(); __R.T4('202605'); };
+      const reset = () => { b.itcDec = {}; ['202604', '202605'].forEach(m => filed(m, false)); __R.T4(); __R.T4('202605'); Object.keys(b.reco2b).filter(z => z.startsWith('t4|')).forEach(z => delete b.reco2b[z]); __R.dirty(); };
       // S1: E/1 taken in April, April filed, the bill re-entered in Tally (a new GUID)
       ITCF.decide('09', [__R.line('E/1')], 'booksnow', '', '202604'); filed('202604', true); __R.T4(); e.id = 'e1new'; __R.dirty(); out.s1 = __R.T4()['4A5']; e.id = 'e1'; __R.dirty(); reset();
       // S2: April filed with B/7 at the proposal; the mark taken off; B/7 Reverse; April filed again: the return as refiled
-      filed('202604', true); __R.T4(); filed('202604', false); __R.T4(); ITCF.decide('09', [__R.line('B/7')], 'reverse', '', '202604'); filed('202604', true); out.s2 = __R.T4()['4A5']; reset();
+      filed('202604', true); __R.T4(); filed('202604', false); __R.T4(); ITCF.decide('09', [__R.line('B/7')], 'reverse', '', '202604'); filed('202604', true);
+      out.s2 = [__R.T4()['4A5'], ITCF.filedChecks('09', '202604').map(f => Object.keys(f.diff).join() + ':' + __R.tt(f.diff['4A5']))]; ITCF.Freeze.again('09', '202604'); out.s2b = __R.T4()['4A5']; reset();
       // S3: E/1 decided before its party's GSTIN was in the books; April filed; the GSTIN filled: the decision still read
       e.gstin = ''; __R.dirty(); ITCF.decide('09', [__R.line('E/1')], 'booksnow', '', '202604'); filed('202604', true); __R.T4(); e.gstin = g0; __R.dirty();
       out.s3 = [__R.T4()['4A5'], __R.line('E/1').s && __R.line('E/1').s.d]; reset();
@@ -286,9 +287,9 @@ with sync_playwright() as p:
       ITCF.decide('09', [__R.line('E/1')], 'booksnow', '', '202604'); filed('202604', true); const tA = __R.T4()['4A5'], mine = Object.keys(b.reco2b).find(z => z.startsWith('t4|09|202604|'));
       const other = JSON.parse(JSON.stringify(b.reco2b[mine])); other.t4.other.cgst -= 1800; other.t4.other.sgst -= 1800;
       b.reco2b['t4|09|202604|otherpc'] = Object.assign({}, other, {at: new Date(Date.now() + 60000).toISOString()}); __R.dirty();
-      const t1 = GSTR.threeB('202604', '09'); out.t = [tA, __R.T4()['4A5'], (t1.itcFiled || {}).conflict || ''];
-      b.reco2b['t4|09|202604|otherpc'].at = '2026-01-01T00:00:00Z'; __R.dirty(); out.t2 = __R.T4()['4A5'];
-      delete b.reco2b['t4|09|202604|otherpc']; reset();
+      const t1 = GSTR.threeB('202604', '09'); out.t = [tA, __R.T4()['4A5'], ((t1.itcFiled || {}).choose || []).map(c => c.pc)];
+      ITCF.Freeze.use('09', '202604', 't4|09|202604|otherpc'); out.t2 = [__R.T4()['4A5'], ITCF.Freeze.items('09', '202604').map(c => c.pc)];
+      reset();
       // the filed 3B FinCom keeps, and the 3B fetched from the portal, stand before a freeze
       filed('202604', true); const rec = GSTF.rec('202604', '09'); rec.snap = JSON.parse(JSON.stringify(GSTR.threeB('202604', '09'))); rec.snap.other = {igst: 0, cgst: 4000, sgst: 4000, cess: 0}; rec.snapAt = '2026-05-20T10:00:00Z'; __R.dirty();
       const ts = GSTR.threeB('202604', '09'); out.snap = [__R.tt(ts.other), ts.itcFiled && ts.itcFiled.src]; delete rec.snap; delete rec.snapAt; __R.dirty();
@@ -296,10 +297,10 @@ with sync_playwright() as p:
       const tp = GSTR.threeB('202604', '09'); out.portal = [__R.tt(tp.other), __R.tt(tp.rev1), tp.itcFiled && tp.itcFiled.src]; b.filed3b = {}; reset();
       return out; }""" % (FILED, IB.CMP, IB.CMP))
     ok(x["s1"] == 9180, "S1: a new GUID for E/1: filed April stays 9,180 (%s)" % x["s1"])
-    ok(x["s2"] == 4680, "S2: the mark taken off and put back after B/7's Reverse: April as refiled, 4,680 (%s)" % x["s2"])
+    ok(x["s2"] == [8280, ["4A5:-3600"]] and x["s2b"] == 4680, "S2: the mark taken off and put back after B/7's Reverse: April as held before (8,280), the 3,600 listed as changed after filing; held from today's figures only when asked (4,680) (%s, %s)" % (x["s2"], x["s2b"]))
     ok(x["s3"] == [9180, "booksnow"] and x["s3open"] == [9180, "booksnow"], "S3: the party's GSTIN filled after the decision: the decision still read, filed or open (%s, %s)" % (x["s3"], x["s3open"]))
     ok(x["h"] == [[8280, 4140], [8280, 4140]] and x["h2"] == [8280, 4140], "H: taken in May, both filed; a date put right, then a new GUID: April 8,280 and May 4,140 stay (%s, %s)" % (x["h"], x["h2"]))
-    ok(x["t"][0] == 9180 and x["t"][1] == 9180 and "two computers kept different figures" in x["t"][2] and x["t2"] == 5580, "two computers: the freeze kept first stands, the conflict said; the other computer's, kept earlier, stands then (%s, %s)" % (x["t"], x["t2"]))
+    ok(x["t"][0] == 9180 and x["t"][1] == 9180 and "otherpc" in x["t"][2] and len(x["t"][2]) == 2 and x["t2"][0] == 5580 and x["t2"][1] == ["otherpc"], "two computers with different figures: neither used as filed, both offered; the one chosen stands (%s, %s)" % (x["t"], x["t2"]))
     ok(x["snap"] == [8000, "the GSTR-3B kept as filed"] and x["portal"] == [8200, 360, "the GSTR-3B fetched from the portal"], "sources: the 3B kept as filed, then the 3B fetched from the portal (%s, %s)" % (x["snap"], x["portal"]))
 
     print("18. a decision is the bill's whatever its date; of twins, the bill its fingerprint points to, else none and said")
@@ -320,7 +321,7 @@ with sync_playwright() as p:
       t5.rows.push({no: 'E/1', noN: 'E1', ym: '202605', dir: 1, ims: 'N', key: '052026|b2b|09AABCE6666F1Z7|E/1|20260417', pos: '09', rcm: false, sec: 'b2b', typ: 'R', val: 5900, cess: 0, cgst: 450, sgst: 450, igst: 0, date: '20260417', gstin: '09AABCE6666F1Z7', party: 'ECHO STORES', itcavl: 'Y', taxable: 5000}); __R.dirty();
       out.l4 = [rows(), __R.T4('202605')['4A5']]; t5.rows.pop(); b.itcDec = {}; __R.dirty();
       return out; }""" % IB.CMP)
-    ok(x["l1"] == [["20260418", None, "", "this decision (Take now though not in 2B) could belong to E/1 dated 18-04-2026 or 10-05-2026 — choose"], ["20260510", None, "", "this decision (Take now though not in 2B) could belong to E/1 dated 18-04-2026 or 10-05-2026 — choose"]], "L1: an undated decision two bills share: neither has it, each says choose (%s)" % x["l1"])
+    ok(x["l1"] == [["20260418", None, "", "this decision (Take now though not in 2B) could belong to E/1 (E/1, ₹900.00, 18-04-2026) or E/1 (E/1, ₹900.00, 10-05-2026) — choose"], ["20260510", None, "", "this decision (Take now though not in 2B) could belong to E/1 (E/1, ₹900.00, 18-04-2026) or E/1 (E/1, ₹900.00, 10-05-2026) — choose"]], "L1: an undated decision two bills share: neither has it, each says choose (%s)" % x["l1"])
     ok([r[1] for r in x["l1b"]] == ["booksnow", None] and not x["l1b"][0][3], "L1: its amount points to one bill: that one (%s)" % x["l1b"])
     ok(sorted(r[1] or "" for r in x["l2"]) == ["", "booksnow"] and [r for r in x["l2"] if r[1]][0][0] == "20260418", "L2: twins of one day: the bill of the decision's documents (%s)" % x["l2"])
     ok(x["l3"][0] == [["20260419", "booksnow", "202604", ""]] and x["l3"][1] == 9180, "L3: the date put right: the decision stays (%s)" % x["l3"])
@@ -339,6 +340,115 @@ with sync_playwright() as p:
     print("20. the filed marks' signature: a mark's ARN or date changed works the lines out again")
     x = E(pg, """async () => { %s filed('202604', true); const a = ITCF.rows('09'); S.books.portalFiled['09|r3b|202604'] = {arn: 'AA0920260402', dof: '21-05-2026'}; const c = ITCF.rows('09'); filed('202604', false); return a !== c; }""" % FILED)
     ok(x, "the lines worked out again")
+
+    # ---------------- the fourth review of b83ed1bc7 (its probes p7-p13)
+    R4 = """const b = S.books, reg = '09', M = '202604', tt = __R.tt, T4 = (m) => __R.T4(m), dirty = __R.dirty, line = __R.line;
+      const FI = (m) => ITCF.Freeze.items(reg, m || M).map(x => [x.pc, tt(x.t4.other)]);
+      const fc = (m) => ITCF.filedChecks(reg, m || M).map(f => f.ym + ':' + Object.entries(f.diff).map(([k, v]) => k + '=' + tt(v)).join(',') + (f.choose ? ':choose' + f.choose.length : '') + (f.note ? ':note ' + f.note : ''));
+      const raw = (m) => ITCF.raw(() => T4(m)), rec = (m) => GSTF.rec(m || M, reg);
+      const rmV = (id) => { b.vouchers = b.vouchers.filter(v => v.id !== id); dirty(); };
+      const resetAll = () => { b.itcDec = {}; b.portalFiled = {}; b.gstFiled = {}; b.filed3b = {}; Object.keys(b.reco2b || {}).filter(k => k.startsWith('t4|')).forEach(k => delete b.reco2b[k]); delete b.gstSet; dirty(); };
+      const b7 = JSON.parse(JSON.stringify(b.vouchers.find(v => v.id === 'b1'))), back = () => { b.vouchers = b.vouchers.filter(v => v.id !== 'b1').concat([b7]); dirty(); };"""
+    print("21. a filed month's figures stay while it is filed by any mark; a mark off and on puts them back, and says the change")
+    x = E(pg, """async () => { %s const out = {};
+      rec().r3b = '2026-05-20'; dirty(); T4(); rmV('b1'); out.tally = [T4()['4A5'], raw()['4A5'], fc()];
+      b.portalFiled = {'09|r3b|202604': {arn: 'AA0904260000001', dof: '20-05-2026'}}; dirty(); out.arn = [T4()['4A5'], FI()];
+      rec().r3b = '2026-05-21'; dirty(); out.date = T4()['4A5'];
+      GSTMark.clear(M, reg, 'r3b'); dirty(); out.typedOff = [T4()['4A5'], !!GSTLock.filed(reg, M, 'r3b'), FI().length];
+      out.carry = JSON.stringify(GSTR.creditIn('202605', reg)) === JSON.stringify(GSTR.threeB('202604', reg).pay.carry);
+      resetAll(); back();
+      // F5: filed; the mark off (asked first: what FinCom holds as filed is set aside); B/7 Reverse; marked again the same day
+      rec().r3b = '2026-05-20'; dirty(); T4();
+      const asked = []; const ac = window.askConfirm; window.askConfirm = (o) => { asked.push(o.body); return Promise.resolve({ok: true}); };
+      let went = 0; GSTMark.ask(M, reg, 'r3b', () => { went++; }); await new Promise(q => setTimeout(q, 50)); window.askConfirm = ac;
+      out.ask = [asked[0] || '', went, !!GSTLock.filed(reg, M, 'r3b'), ITCF.Freeze.all(reg, M).map(z => !!z.off)];
+      T4(); ITCF.decide(reg, [line('B/7')], 'reverse', '', M);
+      rec().r3b = '2026-05-20'; dirty(); out.refiled = [T4()['4A5'], fc(), FI()];
+      resetAll(); return out; }""" % R4)
+    ok(x["tally"][0] == 8280 and x["tally"][1] == 4680 and x["tally"][2] == ["202604:4A5=-3600"], "B/7 deleted after April was marked filed: April stays 8,280, the 3,600 listed (%s)" % x["tally"])
+    ok(x["arn"][0] == 8280 and len(x["arn"][1]) == 1 and x["date"] == 8280, "the portal's ARN arriving, the typed date put right: April stays 8,280, one freeze (%s, %s)" % (x["arn"], x["date"]))
+    ok(x["typedOff"] == [8280, True, 1] and x["carry"], "the typed date taken off, the portal's mark there: still filed, still 8,280; May's credit in is April's carried (%s)" % x["typedOff"])
+    ok("are set aside" in x["ask"][0] and x["ask"][1] == 1 and x["ask"][2] is False and x["ask"][3] == [True], "taking the mark off says the figures held as filed are set aside; then set aside, not deleted (%s)" % x["ask"])
+    ok(x["refiled"][0] == 8280 and x["refiled"][1] == ["202604:4A5=-3600"] and len(x["refiled"][2]) == 1, "marked filed again after B/7's Reverse: the figures held put back (8,280), the change listed (%s)" % x["refiled"])
+
+    print("22. a GSTR-3B fetched from the portal: used only when it is the filed return with table 4(A), else said why")
+    x = E(pg, """async () => { %s const out = {}, g = '09AAACZ1234A1Z5', put = (json, at) => { b.filed3b = {[g + '|202604']: {gstin: g, ym: '202604', fetchedAt: at, json}}; dirty(); };
+      const full = {itc_elg: {itc_avl: [{ty: 'OTH', iamt: 0, camt: 4000, samt: 4000, csamt: 0}], itc_rev: [{ty: 'RUL', iamt: 0, camt: 180, samt: 180, csamt: 0}, {ty: 'OTH', iamt: 0, camt: 10, samt: 10, csamt: 0}], itc_inelg: [{ty: 'RUL', iamt: 0, camt: 5, samt: 5, csamt: 0}, {ty: 'OTH', iamt: 0, camt: 7, samt: 7, csamt: 0}]}};
+      rec().r3b = '2026-05-20'; dirty(); T4();
+      put({itc_elg: {itc_net: {iamt: 0, camt: 3960, samt: 3960, csamt: 0}}}, '2026-05-21T10:00:00Z'); out.net = [T4()['4A5'], fc()];
+      put(full, '2026-05-19T10:00:00Z'); out.early = [T4()['4A5'], fc()];
+      put(Object.assign({ret_period: '052026'}, full), '2026-05-22T10:00:00Z'); out.other = [T4()['4A5'], fc()];
+      put(full, '2026-05-22T10:00:00Z'); out.ok = T4();
+      resetAll();
+      // two computers' freezes differ: neither used, both offered
+      rec().r3b = '2026-05-20'; dirty(); T4(); const k0 = Object.keys(b.reco2b).find(k => k.startsWith('t4|09|202604|')), it = JSON.parse(JSON.stringify(b.reco2b[k0]));
+      it.at = '2026-05-20T09:00:00.000Z'; it.t4.other = {igst: 0, cgst: 1000, sgst: 1000, cess: 0}; b.reco2b['t4|09|202604|stalepc'] = it; dirty();
+      out.conflict = [T4()['4A5'], fc()]; resetAll();
+      for (let i = 0; i < 5; i++) { rec().r3b = '2026-05-2' + i; dirty(); T4(); } out.items = Object.keys(b.reco2b).filter(k => k.startsWith('t4|')).length; resetAll();
+      return out; }""" % R4)
+    ok(x["net"][0] == 8280 and "has no table 4(A) rows" in " ".join(x["net"][1]), "only 4(C) in it: not used, said (%s)" % x["net"])
+    ok(x["early"][0] == 8280 and "fetched before the return's filing date" in " ".join(x["early"][1]), "fetched before the filing date: not used, said (%s)" % x["early"])
+    ok(x["other"][0] == 8280 and "another registration or period" in " ".join(x["other"][1]), "of another period: not used, said (%s)" % x["other"])
+    ok(x["ok"]["4A5"] == 8000 and x["ok"]["4B1"] == 360 and x["ok"]["4B2"] == 20 and x["ok"]["4D1"] == 10 and x["ok"]["4D2"] == 14, "the filed return with its table 4(A): April as filed, 4(B)(1) RUL, 4(D)(1) RUL, 4(D)(2) (%s)" % x["ok"])
+    ok(x["conflict"][0] == 8280 and x["conflict"][1] == ["202604::choose2"], "two computers' different figures: neither used as filed, both to choose (%s)" % x["conflict"])
+    ok(x["items"] == 1, "the typed date changed five times: one freeze (%s)" % x["items"])
+
+    print("23. a quarterly return (QRMP): the quarter's filed figures counted once, on the quarter")
+    x = E(pg, """async () => { %s const out = {}, q = () => { const t = GSTR.threeB('202606', reg); return [tt(t.other), tt(t.netItc), tt(t.pay.cash)]; }, mo = () => ['202604', '202605', '202606'].map(m => tt(GSTR.threeBm(m, reg).other));
+      b.meta.to = '20260630'; b.vouchers = b.vouchers.concat([Object.assign(JSON.parse(JSON.stringify(b.vouchers.find(v => v.id === 's2'))), {id: 's3', date: '20260615', no: 'S/3'})]); b.gstSet = {'09': {filing: [{from: '202604', type: 'qrmp'}]}}; dirty();
+      out.open = q(); GSTF.rec('202606', reg).r3b = '2026-07-20'; dirty(); out.marked = q(); out.items = Object.keys(b.reco2b).filter(k => k.startsWith('t4|'));
+      rmV('b1'); out.deleted = [q(), mo()]; back();
+      const r = GSTF.rec('202606', reg); r.snap = GSTF.snapOf(GSTR.threeB('202606', reg)); r.snapAt = new Date().toISOString(); dirty(); out.snap = [tt(r.snap.other), q()]; delete r.snap; delete r.snapAt; dirty();
+      b.filed3b = {'09AAACZ1234A1Z5|202606': {gstin: '09AAACZ1234A1Z5', ym: '202606', fetchedAt: '2026-07-21T10:00:00Z', json: {itc_elg: {itc_avl: [{ty: 'OTH', iamt: 0, camt: 5940, samt: 5940, csamt: 0}], itc_rev: [{ty: 'RUL', iamt: 0, camt: 180, samt: 180, csamt: 0}], itc_inelg: []}}}}; dirty();
+      out.portal = [q(), mo(), fc('202606')];
+      resetAll(); b.meta.to = '20260531'; b.vouchers = b.vouchers.filter(v => v.id !== 's3'); dirty(); return out; }""" % R4)
+    ok(x["marked"] == x["open"] and x["items"] == ["t4|09|202606|" + x["items"][0].split("|")[3]] if x["items"] else False, "the quarter marked filed: one freeze, of the quarter (%s)" % x["items"])
+    ok(x["deleted"][0][0] == 11520, "B/7 deleted after: the quarter's 4(A)(5) stays 11,520 (%s)" % x["deleted"])
+    ok(x["snap"][0] == 11520 and x["snap"][1][0] == 11520, "the quarter's 3B kept as filed: the quarter 11,520, not 23,040 (%s)" % x["snap"])
+    ok(x["portal"][0][0] == 11880 and x["portal"][1] == [8280, 3240, 360] and x["portal"][2] == ["202606:4A5=-360"], "the quarter's 3B from the portal: the quarter 11,880, June what is left after April and May (%s)" % x["portal"])
+
+    print("24. a decision and its bill: another bill of the number is not it; a twin's date put right keeps it; three twins named")
+    x = E(pg, """async () => { %s const out = {}, e1 = JSON.parse(JSON.stringify(b.vouchers.find(v => v.id === 'e1')));
+      const restore = () => { b.vouchers = b.vouchers.filter(v => !/^e/.test(v.id)).concat([JSON.parse(JSON.stringify(e1))]); b.itcDec = {}; dirty(); };
+      const rows = () => Array.from(new Map(['202604', '202605'].flatMap(m => ITCF.month(reg, m).rows.filter(r => r.bookNo === 'E/1').map(r => [r.key, [r.date, r.s && r.s.d, r.amb ? r.amb.why : '']]))).values());
+      ITCF.decide(reg, [line('E/1')], 'reverse', '', M); rmV('e1');
+      const n = JSON.parse(JSON.stringify(e1)); n.id = 'e9'; n.date = '20260512'; n.ent[0].a = -12000; n.ent[1].a = -1080; n.ent[2].a = -1080; n.ent[3].a = 14160; b.vouchers = b.vouchers.concat([n]); dirty();
+      out.d1 = rows(); restore();
+      const t = JSON.parse(JSON.stringify(e1)); t.id = 'e2'; t.ent[0].a = -7000; t.ent[1].a = -630; t.ent[2].a = -630; t.ent[3].a = 8260; b.vouchers = b.vouchers.concat([t]); dirty();
+      ITCF.decide(reg, [ITCF.month(reg, M).rows.find(r => r.bookNo === 'E/1' && r.docs[0].id === 'e1')], 'reverse', '', M);
+      b.vouchers.find(v => v.id === 'e1').date = '20260419'; dirty(); out.d2 = [rows(), ITCF.orphans(reg).length]; restore();
+      ITCF.decide(reg, [line('E/1')], 'reverse', '', M); ['e2', 'e3'].forEach(id => { const x = JSON.parse(JSON.stringify(e1)); x.id = id; b.vouchers = b.vouchers.concat([x]); }); dirty();
+      b.vouchers.find(v => v.id === 'e1').id = 'e1x'; dirty(); out.d4 = rows(); restore();
+      return out; }""" % R4)
+    ok(x["d1"] == [["20260512", None, "this decision (Reverse / do not take) was made for E/1 (₹900.00, 18-04-2026), not for this bill E/1 (E/1, ₹2,160.00, 12-05-2026) — choose"]], "E/1 decided, deleted, a new E/1 of 12 May booked: not inherited, choose (%s)" % x["d1"])
+    ok(sorted(x["d2"][0]) == [["20260418", None, ""], ["20260419", "reverse", ""]] and x["d2"][1] == 0, "twins of one day, one's date put right: its decision stays with it (%s)" % x["d2"])
+    ok(len(x["d4"]) == 3 and all(r[1] is None and r[2].count("E/1 (") == 3 and " or E/1 (" in r[2] for r in x["d4"]), "three twins, the decided one re-entered: none has it, all three named (%s)" % x["d4"][0][2])
+
+    print("25. a filed month's every view the figures as filed; the 2B waits for the credit's file; 4(D)(1) checked")
+    x = E(pg, """async () => { %s const out = {};
+      rec().r3b = '2026-05-20'; dirty(); T4(); rmV('b1');
+      const j = GSTR.threeBJson('202604', reg), t = GSTR.threeB('202604', reg);
+      out.json = [j.itc_elg.itc_avl.find(z => z.ty === 'OTH').camt, j.itc_elg.itc_net.camt]; out.t = [tt(t.other), tt(t.itc), tt(t.netItc), tt(t.blocked || {}), (t.itcRev || {}).n, tt(t.itcNow.other)];
+      out.t4 = JSON.parse(Object.values(GSTLock.t4(reg, ['202604']))[0] || '[]').length;
+      const keepI = window.ITCF; delete window.ITCF; const tb = JSON.parse(JSON.stringify(b.twoBs['09AAACZ1234A1Z5|042026'])); let w = null; try { w = GSTLock.twoB(tb); } finally { window.ITCF = keepI; }
+      out.wait = w && w.w;
+      let n = 0; const sb = window.saveBooks; window.saveBooks = () => { n++; return Promise.resolve(); }; ITCF.Freeze.set(reg, '202605', {}); await Promise.resolve(); await Promise.resolve(); window.saveBooks = sb; out.saved = n;
+      resetAll(); back(); return out; }""" % R4)
+    ok(x["json"] == [4140, 3960] and x["t"][:3] == [8280, 8280, 7920] and x["t"][3] == 360 and x["t"][4] == 0 and x["t"][5] == 4680, "B/7 deleted after filing: the JSON, 4(A), 4(C), 17(5) part as filed; the worked-out parts set beside (%s, %s)" % (x["json"], x["t"]))
+    ok(x["t4"] == 9, "the check of what a change moves reads 4(D)(1) too (%s lines)" % x["t4"])
+    ok(x["wait"] and x["wait"].startswith("Working out GST"), "the 2B before the credit's file is in: not put in, said (%s)" % x["wait"])
+    ok(x["saved"] >= 1, "a freeze is kept at once, with its own client (%s)" % x["saved"])
+
+    print("26. the page says it: a decision to choose; a filed month changed since, with what can be done")
+    x = E(pg, """async () => { %s const out = {}, note = () => { const n = document.querySelector('[data-purch-check]'); return n ? n.innerText.replace(/\\s+/g, ' ') : ''; };
+      S.tab = 'books'; S.booksTab = 'purch-itc'; S.purchRedo = null; render(); await new Promise(q => setTimeout(q, 1200));
+      b.itcDec = {'09|B|09AABCE6666F1Z7|E1|1': {d: 'booksnow', ym: '', at: '2026-05-01T00:00:00Z', by: 'x'}}; const e2 = JSON.parse(JSON.stringify(b.vouchers.find(v => v.id === 'e1'))); e2.id = 'e2'; e2.date = '20260510'; b.vouchers = b.vouchers.concat([e2]); dirty();
+      render(); await new Promise(q => setTimeout(q, 1000)); out.n1 = note();
+      b.vouchers = b.vouchers.filter(v => v.id !== 'e2'); b.itcDec = {}; dirty();
+      rec().r3b = '2026-05-20'; dirty(); T4(); rmV('b1'); render(); await new Promise(q => setTimeout(q, 1000)); out.n3 = note(); out.again = !!document.querySelector('[data-purch-freeze-again]');
+      resetAll(); back(); render(); return out; }""" % R4)
+    ok("could belong to E/1" in x["n1"] and "— choose" in x["n1"], "a decision two bills could have: on the page to choose (%s)" % x["n1"][:200])
+    ok("changed after Apr-2026 was filed — goes in the next return: 4(A)(5) ₹-3,600.00" in x["n3"] and "not the return itself" in x["n3"] and x["again"], "a filed month changed since: on the page, with Hold today's figures as filed (%s)" % x["n3"][:300])
     print("10. the Purchase register, 5,000 bills more")
     x = E(pg, """async () => { const b = S.books, base = b.vouchers.find(v => v.id === 'b1'), t2 = b.twoBs['%s|042026'], vs = [], rows = [];
       for (let i = 0; i < 5000; i++) { const g = '09AAB' + String.fromCharCode(65 + (i %% 26)) + String(1000 + (i %% 900)).padStart(4, '0') + 'Q1Z' + (i %% 10);

@@ -150,10 +150,25 @@ const money0 = (o) => money(tot(o));
 // a decision kept that no bill reads now
 const orphanWhy = (o) => { const p = o.key.split("|"); return "a decision (" + (ITCF.DEC_LABEL[o.d] || ITCF.ELIG_LABEL[o.el] || o.d) + ") kept for bill " + (p[2] || "") + " of " + (p[1] || "") + " matches no bill now (deleted in Tally, or its number or supplier changed): decide that bill again"; };
 // a filed month whose figures worked out now differ from the filed ones: the month, the difference by table 4 line, and
-// the lines that made it (ITCF.filedChecks)
-const filedWhy = (f) => "changed after " + lab(f.ym) + " was filed — goes in the next return: " + Object.keys(f.diff).map((k) => k.replace(/^4([A-D])(\d?)$/, (q, a, n) => "4(" + a + ")" + (n ? "(" + n + ")" : "")) + " " + money0(f.diff[k])).join(", ")
-  + " (" + lab(f.ym) + " shows " + f.src + ")" + (f.lines.length ? "; from " + f.lines.slice(0, 6).map((r) => (r.no || r.bookNo || "") + (r.party ? " of " + r.party : "")).join(", ") + (f.lines.length > 6 ? " and " + (f.lines.length - 6) + " more" : "") : "; from the books (a bill added, removed or changed in Tally)")
-  + (f.conflict ? ". " + f.conflict : "");
+// the lines that made it (ITCF.filedChecks); a portal 3B not used, and why; two computers' figures to choose from
+const lineW = (k) => k.replace(/^4([A-D])(\d?)$/, (q, a, n) => "4(" + a + ")" + (n ? "(" + n + ")" : ""));
+const diffW = (d) => Object.keys(d).map((k) => lineW(k) + " " + money0(d[k])).join(", ");
+const filedWhy = (f) => (f.choose ? "two computers kept different figures for " + lab(f.ym) + " as filed: neither is used until you choose one"
+  : Object.keys(f.diff).length ? "changed after " + lab(f.ym) + " was filed — goes in the next return: " + diffW(f.diff) + " (" + lab(f.ym) + " shows " + f.src + ")"
+    + (f.lines.length ? "; from " + f.lines.slice(0, 6).map((r) => (r.no || r.bookNo || "") + (r.party ? " of " + r.party : "")).join(", ") + (f.lines.length > 6 ? " and " + (f.lines.length - 6) + " more" : "") : "; from the books (a bill added, removed or changed in Tally)")
+  : "") + (f.note ? (Object.keys(f.diff).length || f.choose ? ". " : "") + f.note : "");
+// the choices beside it: one computer's figures; today's figures held as filed (a freeze only); the 3B fetched from the portal
+function FiledActs({ reg, f }) {
+  const gstin = (GSTR.gstins(S.books) || []).find((g) => g.slice(0, 2) === reg) || "", live = typeof GSTAPI === "object" && GSTAPI.on() && gstin && GSTAPI.live(gstin);
+  const fetch3b = () => GSTAPI.fetch(gstin, "3B", f.ym).then((x) => toast(x && x.none ? "The GSTR-3B for " + lab(f.ym) + " is not on the portal yet." : "The filed GSTR-3B for " + lab(f.ym) + " fetched."), (e) => toast("Not fetched: " + ((e && e.message) || e))).finally(() => render());
+  return <span className="pg-acts">
+    {(f.choose || []).map((c) => <span key={c.key} data-purch-freeze={c.pc}><br />{"Computer " + c.pc + (c.by ? " (" + c.by + ")" : "") + ", " + String(c.at).slice(0, 16).replace("T", " ") + ": " + (Object.keys(c.diff).length ? "differs from today's by " + diffW(c.diff) : "the same as today's")}{" "}
+      <button type="button" className="linkbtn" data-purch-freeze-use={c.pc} onClick={() => { ITCF.Freeze.use(reg, f.ym, c.key); render(); }}>Use these as filed</button></span>)}
+    {(f.first || f.choose) && <>{" "}<button type="button" className="linkbtn" data-purch-freeze-again="" onClick={() => askConfirm({ title: "Hold today's figures as filed?", ok: "Hold today's figures",
+      body: esc("Table 4 of " + lab(f.ym) + " as worked out today is held as what was filed, in place of the figures FinCom holds now. Do this only if today's figures are the return as filed.") }).then((x) => { if (x && x.ok) { ITCF.Freeze.again(reg, f.ym); render(); } })}>Hold today's figures as filed</button></>}
+    {(f.first || f.choose || f.note) && live && <>{" "}<button type="button" className="linkbtn" data-purch-fetch3b="" onClick={fetch3b}>Fetch the filed 3B from the portal</button></>}
+  </span>;
+}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function redo(reg, M) {
   if (S.purchRedoBusy) return;
@@ -190,7 +205,7 @@ function RedoNote({ reg, M }) {
     // before any run: the decisions that no longer apply as made, to check
     const c = ITCF.month(reg, M).rows.filter(toCheck), fl = ITCF.filedChecks(reg, M), orph = ITCF.orphans(reg), n = c.length + fl.length + orph.length;
     return n ? <div className="note pg-warn" data-purch-check={n} role="status">{n + " decision" + (n === 1 ? "" : "s") + " to check:"}
-      <ul>{fl.map((f) => <li key={"f" + f.ym} data-purch-filed={f.ym}>{filedWhy(f)}</li>)}
+      <ul>{fl.map((f) => <li key={"f" + f.ym} data-purch-filed={f.ym}>{filedWhy(f)}<FiledActs reg={reg} f={f} /></li>)}
         {c.slice(0, 20).map((r) => <li key={r.key}>{(r.party || "") + " " + (r.no || r.bookNo || "") + ": " + checkWhy(r)}</li>)}
         {orph.slice(0, 10).map((o) => <li key={o.id} data-purch-orphan="">{orphanWhy(o)}</li>)}</ul></div> : null;
   }
