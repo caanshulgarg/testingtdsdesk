@@ -1244,7 +1244,8 @@ func coInfoRequest(name string) string {
 }
 
 // 2.3.0: the Tally this bridge works with, for the heartbeat: the port of the first of the owner's Tallys that answered
-// (from the sessions the beat is made of), and the data folder its tally.ini names (when Windows says which program it is)
+// (from the sessions the beat is made of), and the data folder its tally.ini names (when Windows says which program it is;
+// 2.5.35: as a real absolute folder, or "Data:" / "" when that is not certain: datafolder2535.go)
 func myTallyFor(ports []any) (int, string) {
 	port := 0
 	for _, x := range ports {
@@ -1272,7 +1273,7 @@ func myTallyFor(ports []any) (int, string) {
 				if port == 0 {
 					port = l.Port
 				}
-				data = str(tallyIni(p.Path)["data"])
+				data = resolveDataFolder(str(ownIniOf(p.Path, vsRule(p))["data"]), p.Path) // 2.5.35 (datafolder2535.go): the real folder
 				break
 			}
 		}
