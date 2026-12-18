@@ -52,7 +52,7 @@ export function postWaitWhy(job, devs, now = Date.now()) {
 // put in plain words with no names, and any other words naming a computer, a Windows user or a computer key's name the
 // app knows (tally_devices) are left out: "" (the page's own words then)
 const NAMED = [
-  // (next-any-computer: 174's words, still on a posting until migration 238's cron rewrites them: put as 238 says them)
+  // (next-any-computer: 174's words, still on a posting until migration 239's cron rewrites them: put as 239 says them)
   [/^Still waiting after 6 hours \(since ([^)]*)\) for .+?, which started it .*?Open (.+) in Tally there\.?$/s, (m) => "Still waiting after 6 hours (since " + m[1] + "). Open " + m[2] + " in Tally on any computer of the firm with FinCom Bridge 2.5.33 or later: it finishes this posting there, looking in Tally first, so nothing is sent twice"],
   [/^No word from the FinCom Bridge on this posting for 2 hours, though the bridge is running: put back for the same bridge \(it is never posted from another computer\)\.\s*/s, () => "No word from the FinCom Bridge on this posting for 2 hours: put back in the queue; any computer of the firm with FinCom Bridge and the company open in Tally takes it. If it stays so, restart FinCom Bridge on that computer"],
   [/^Started on .+?, and that FinCom Bridge can no longer post/s, () => "The FinCom Bridge that started it can no longer post. Check in Tally: Mark posted what is there, then post the rest again"],

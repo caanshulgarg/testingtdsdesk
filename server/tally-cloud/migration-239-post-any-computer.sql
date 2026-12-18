@@ -1,4 +1,4 @@
--- migration-238-post-any-computer.sql (18-Dec-2026, branch next-any-computer). Written, NOT run: the owner reads it and
+-- migration-239-post-any-computer.sql (18-Dec-2026, branch next-any-computer). Written, NOT run: the owner reads it and
 -- runs it after his own review. Runs after 174 (its tally_post_requeue is checked first); independent of 175-237.
 --
 -- Why (the owner, 18-Dec-2026: "There should not be 'waiting for its own computer' to post. Anyone opening Tally and FinCom
@@ -7,7 +7,7 @@
 -- copyVerdict; index.ts handoverGate / handoverAsk). The cron's words still said "(it is never posted from another
 -- computer). Open <company> in Tally there." and named the computer (tally_bridge_words).
 --
--- What 238 does: tally_post_requeue replaced from 174's text (the live one: pg_get_functiondef md5
+-- What 239 does: tally_post_requeue replaced from 174's text (the live one: pg_get_functiondef md5
 -- 1132d475cb61aea04ebe47641fab1cd0 on staging, 18-Dec-2026) with TWO word changes only, nothing else:
 --   M1 (2 hours with no word, its bridge running): "put back in the queue: FinCom Bridge on that computer takes it again,
 --      or any other computer of the firm with FinCom Bridge 2.5.33 or later and the company open in Tally takes it ...";
@@ -15,23 +15,23 @@
 --      in Tally with FinCom Bridge to finish it. Open <company> in Tally on any computer of the firm ..." (no computer named;
 --      the start "Still waiting after 6 hours (since " kept: tally-ingest's HANDOVER_SIX_HOURS and the Post page read it).
 -- Every status, condition, time and column write as 174 had it. Add-only in effect: one function replaced (its comment
--- names 238); nothing dropped, deleted or truncated, no row changed by the file itself (the cron rewrites a 6-hour
+-- names 239); nothing dropped, deleted or truncated, no row changed by the file itself (the cron rewrites a 6-hour
 -- posting's words on its next minute, as 174's 4a always did). One transaction, lock_timeout 10 s; safe to run twice.
 -- SECURITY DEFINER with search_path public, pg_temp; grants explicit, as 174's (service_role only).
 begin;
 set local lock_timeout = '10s';
 
--- ---------------------------------------------------------------- 0. the guard: 174's function (or 238's, a second run)
+-- ---------------------------------------------------------------- 0. the guard: 174's function (or 239's, a second run)
 do $guard$
 declare src text;
 begin
   if to_regprocedure('public.tally_post_requeue()') is null then
-    raise exception 'migration 238: public.tally_post_requeue() is missing (run 174 first)';
+    raise exception 'migration 239: public.tally_post_requeue() is missing (run 174 first)';
   end if;
   select p.prosrc into src from pg_proc p where p.oid = to_regprocedure('public.tally_post_requeue()');
   if position('(it is never posted from another computer). Open '' || x.company || '' in Tally there.' in src) = 0
      and position('in Tally on any computer of the firm with FinCom Bridge 2.5.33 or later (or on the computer that started it)' in src) = 0 then
-    raise exception 'migration 238: tally_post_requeue is neither 174''s nor 238''s text; not replaced (look at it first)';
+    raise exception 'migration 239: tally_post_requeue is neither 174''s nor 239''s text; not replaced (look at it first)';
   end if;
 end $guard$;
 
@@ -76,7 +76,7 @@ begin
   get diagnostics m = row_count;
   n := n + m;
   -- 4a: waiting more than 6 hours: the reason, written only when it changes (updated_at not moved); never over a held
-  -- posting's words ("Started on ..."); for one never taken: any bridge with the company open; once taken (migration 238,
+  -- posting's words ("Started on ..."); for one never taken: any bridge with the company open; once taken (migration 239,
   -- next-any-computer): any computer of the firm with the company open, no computer named
   update tally_post_jobs set message = w.t
     from (select x.id, left(case when x.taken_by is null and x.taken_at is null and x.first_taken_at is null and coalesce(x.attempts, 0) = 0
@@ -91,7 +91,7 @@ begin
   return n;
 end $function$;
 
-comment on function public.tally_post_requeue() is 'tally post requeue (migration 174; words: any computer of the firm with the company open, migration 238)';
+comment on function public.tally_post_requeue() is 'tally post requeue (migration 174; words: any computer of the firm with the company open, migration 239)';
 revoke all on function public.tally_post_requeue() from public, anon, authenticated;
 grant execute on function public.tally_post_requeue() to service_role;
 
