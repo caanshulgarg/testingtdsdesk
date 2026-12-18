@@ -42,6 +42,9 @@ import AutoMastersWords from "../parts/AutoMastersWords.jsx";
 import OldPostAsk from "../parts/OldPostAsk.jsx";
 // next-handover (review of 8880c3ee6): the owner's one word for a posting another computer of the firm could finish
 import HandoverAsk from "../parts/HandoverAsk.jsx";
+// next-stuck-queue: every waiting posting says why, since when, on which computer, and what to do; after 12 hours a posting
+// once taken asks "Send again when Tally is back" or "Take these back"
+import StuckPostAsk from "../parts/StuckPostAsk.jsx";
 // next-fix-stuck-postings: a posting the cloud failed after 6 hours waiting for a bridge: its words, and Send again
 import { offFailed, offReason } from "../lib/bridgeOff.js";
 offReason();
@@ -600,6 +603,7 @@ export function PostStep() {
       <RunLine co={co} />
       <OldPostAsk co={co} />
       <HandoverAsk co={co} />
+      <StuckPostAsk co={co} />
       {tab === "topost" && <div data-post-panel="topost" role="tabpanel">
         <Ready co={co} bills={bills} canPost={canPost} more={more} into={status.company} />
         <TestCopies co={co} bills={bills} />
