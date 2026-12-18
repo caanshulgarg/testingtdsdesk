@@ -18,7 +18,16 @@ refused says why in the preview.
   9. a refused row's remark not applied; the same line twice: exact copies fine, different ones all refused; a month with
      another Decision refused; Apply checks the filed months again; the bill-by-bill sheet: K/1's credit blocked, a
      document rejected in IMS listed; Reverse on a filed month's old decision on a note: the filed month as it was
- 10. the Purchase register with 5,000 more bills draws in under 500 ms (rows drawn as scrolled)"""
+ 10. the Purchase register with 5,000 more bills draws in under 500 ms (rows drawn as scrolled)
+The second review of 07b49152e:
+ 11. a decision kept with a 10-May E/1 (May filed) is still read once its 18-Apr twin is deleted (the key changes)
+ 12. a 10-May E/1 booked after the 18-Apr one was decided (April filed) does not inherit that decision
+ 13. the backstop: a filed month's line reading another decision since its filing reads the one it was filed with (listed
+     to check: a change goes in the next return); a decision that leaves the filed month as it was stands
+ 14. K/1 (17(5) in Tally): Reverse and Defer refused, in the file and on the screen
+ 15. FinCom changed after the download: said, kept; a stale untouched row: "not changed", not refused; the first format
+     is not read
+ 16. Ineligible on a line 2B says is not available: the reason shown"""
 import os, sys, json, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
@@ -179,10 +188,12 @@ with sync_playwright() as p:
       const p = (await __R.rt({'E/1': {dec: 'Claim now'}})).p;
       S.books.portalFiled = Object.assign({}, S.books.portalFiled || {}, {'09|r3b|202604': {arn: 'AA0904260000001', dof: '20-05-2026'}}); __R.dirty();
       out.apply = FinalItcXl.apply('09', '202604', p); out.applyT4 = __R.T4(); out.code = __R.line('E/1').show.code;
-      // a filed month keeps an old decision as it was: Reverse on CN/1 kept from before (+180), April filed
+      // a filed month keeps an old decision as it was: Reverse on CN/1 kept from before April was filed (+180)
+      delete S.books.portalFiled['09|r3b|202604']; S.books.reco2b.itcSnap = {};
       S.books.itcDec = {'09|P|09AABCS7777G1Z8|CN1|-1': {d: 'reverse', ym: '', at: '2026-05-01T00:00:00Z', by: 'x'}}; __R.dirty();
+      S.books.portalFiled['09|r3b|202604'] = {arn: 'AA0904260000001', dof: '20-05-2026'}; __R.dirty();
       out.filedCn = __R.T4()['4A5'];
-      delete S.books.portalFiled['09|r3b|202604']; __R.dirty(); out.openCn = __R.T4()['4A5'];
+      delete S.books.portalFiled['09|r3b|202604']; S.books.reco2b.itcSnap = {}; __R.dirty(); out.openCn = __R.T4()['4A5'];
       S.books.itcDec = {}; __R.dirty(); return out; }""")
     ok(x["rem"]["notes"] == [["B/7", "keep this"]] and len(x["rem"]["refused"]) == 1, "a refused row's remark is not applied; a kept row's is (%s)" % x["rem"]["notes"])
     ok(x["same"]["n"] == 1 and not x["same"]["refused"], "the same line twice, the same decision: fine (%s)" % x["same"]["refused"])
@@ -195,6 +206,63 @@ with sync_playwright() as p:
       return {k: k && [k.itcBooks, k.books.blk], st: Object.keys(R.STATUS)}; }""")
     ok(x["k"] == [0, 360] and "rejected" in x["st"] and "noyear" in x["st"], "bill by bill: K/1's 360 blocked (17(5)), not ITC; rejected in IMS and 2B not brought in labelled (%s)" % x)
 
+
+    # ---------------- the second review of 07b49152e
+    FILED = """const filed = (m, on) => { S.books.portalFiled = Object.assign({}, S.books.portalFiled || {}); if (on) S.books.portalFiled['09|r3b|' + m] = {arn: 'AA09' + m + '01', dof: '20-05-2026'}; else delete S.books.portalFiled['09|r3b|' + m]; __R.dirty(); };"""
+    print("11. a decision kept when a line's key changes (a twin of the same number deleted)")
+    x = E(pg, """async () => { %s const b = S.books, keepV = b.vouchers;
+      const e2 = JSON.parse(JSON.stringify(b.vouchers.find(v => v.id === 'e1'))); e2.id = 'e2'; e2.date = '20260510'; b.vouchers = b.vouchers.concat([e2]); __R.dirty();
+      const l2 = ITCF.rows('09').find(r => r.bookNo === 'E/1' && r.date === '20260510'); ITCF.decide('09', [l2], 'booksnow', '', '202605');
+      const may0 = __R.T4('202605')['4A5']; filed('202605', true); __R.T4('202605');
+      b.vouchers = b.vouchers.filter(v => v.id !== 'e1'); __R.dirty();
+      const l3 = ITCF.rows('09').find(r => r.bookNo === 'E/1'), out = {may0, may1: __R.T4('202605')['4A5'], key: l3.key, d: l3.s && l3.s.d, C: l3.e.C};
+      filed('202605', false); b.vouchers = keepV; b.itcDec = {}; S.books.reco2b.itcSnap = {}; __R.dirty(); return out; }""" % FILED)
+    ok(x["may0"] == 4140 and x["may1"] == 4140 and x["key"] == "B|09AABCE6666F1Z7|E1|1" and x["d"] == "booksnow" and x["C"] == "202605", "Take now on the 10-May E/1 (May filed) is read after its 18-Apr twin is deleted: filed May 4(A)(5) stays 4,140 (%s)" % x)
+
+    print("12. a later twin does not inherit the earlier bill's decision")
+    x = E(pg, """async () => { %s const b = S.books, keepV = b.vouchers;
+      ITCF.decide('09', [__R.line('E/1')], 'booksnow', '', '202604'); const apr0 = __R.T4()['4A5']; filed('202604', true); __R.T4();
+      const e2 = JSON.parse(JSON.stringify(b.vouchers.find(v => v.id === 'e1'))); e2.id = 'e2'; e2.date = '20260510'; b.vouchers = b.vouchers.concat([e2]); __R.dirty();
+      const rows = ITCF.rows('09').filter(r => r.bookNo === 'E/1').map(r => [r.date, r.s && r.s.d, r.e.C]), out = {apr0, apr1: __R.T4()['4A5'], rows};
+      filed('202604', false); b.vouchers = keepV; b.itcDec = {}; S.books.reco2b.itcSnap = {}; __R.dirty(); return out; }""" % FILED)
+    ok(x["apr0"] == 9180 and x["apr1"] == 9180 and sorted(x["rows"]) == [["20260418", "booksnow", "202604"], ["20260510", None, ""]], "the 10-May E/1 booked after: no decision of its own, filed April stays 9,180 (%s)" % x)
+
+    print("13. the backstop: a filed month keeps the decisions it was filed with")
+    x = E(pg, """async () => { %s const b = S.books;
+      ITCF.decide('09', [__R.line('E/1')], 'booksnow', '', '202604'); filed('202604', true); const apr0 = __R.T4()['4A5'];
+      // a key changed by some later change of the program: the decision kept under a key no line reads any more
+      const k = Object.keys(b.itcDec)[0]; b.itcDec = {['09|B|moved-away']: b.itcDec[k]}; __R.dirty();
+      const r = __R.line('E/1'), apr1 = __R.T4()['4A5'], live = (() => { S.tab = 'books'; S.booksTab = 'purch-reco'; render(); return new Promise(q => setTimeout(() => q((document.querySelector('[data-purch-check]') || {}).textContent || ''), 1200)); })();
+      const out = {apr0, apr1, kept: r.snapKept, d: r.s && r.s.d, live: await live, snap: Object.keys(b.reco2b.itcSnap || {})};
+      // a change that leaves filed April as it was stands (Take in a later month on A/101, booked April, in May's 2B)
+      b.itcDec = {}; __R.dirty(); __R.T4(); ITCF.decide('09', [__R.line('A/101')], 'later', '202606', '202604'); out.a101 = [__R.line('A/101', '202606') && __R.line('A/101', '202606').e.C, !!__R.line('A/101').snapKept];
+      filed('202604', false); b.itcDec = {}; b.reco2b.itcSnap = {}; __R.dirty(); return out; }""" % FILED)
+    ok(x["apr0"] == 9180 and x["apr1"] == 9180 and x["kept"] == "202604" and x["d"] == "booksnow" and "goes in the next return" in x["live"], "a decision no longer read: filed April 4(A)(5) stays 9,180 from what it was filed with, listed to check (%s)" % {k: x[k] for k in ("apr1", "kept", "live")})
+    ok(x["a101"] == ["202606", False], "a decision that leaves the filed month as it was stands (%s)" % x["a101"])
+
+    print("14. a bill Tally marks as blocked (K/1): only FinCom's proposal or Claim now")
+    x = E(pg, """async () => { const out = {}; for (const d of ['Reverse', 'Defer']) out[d] = (await __R.rt({'K/1': {dec: d, defer: d === 'Defer' ? GSTR.label('202605') : null}})).s;
+      const a = ITCF.decide('09', [__R.line('K/1')], 'reverse', '', '202604'), c = ITCF.decide('09', [__R.line('K/1')], 'later', '202605', '202604');
+      out.scr = [a.refused.length, a.why, c.refused.length, __R.line('K/1').allow]; out.t4 = [__R.T4(), __R.T4('202605')]; S.books.itcDec = {}; __R.dirty(); return out; }""")
+    ok(all(x[d]["n"] == 0 and len(x[d]["refused"]) == 1 and "blocked credit (17(5))" in x[d]["refused"][0] for d in ("Reverse", "Defer")), "Reverse and Defer on K/1 refused in the file, with the reason (%s)" % x["Reverse"]["refused"])
+    ok(x["scr"][0] == 1 and "blocked credit (17(5))" in (x["scr"][1] or "") and x["scr"][2] == 1 and set(x["scr"][3]) <= {"now", "booksnow"}, "and on the screen: only Take now offered (%s)" % x["scr"])
+    ok(x["t4"][0] == base and x["t4"][1]["4B1"] == 0 and x["t4"][1]["4A5"] == 3240, "4(A)(5) and 4(B)(1) of April and May as before")
+
+    print("15. the preview says what FinCom changed after the download, and a stale untouched row is not refused")
+    x = E(pg, """async () => { const buf = (await FinalItcXl.make('09', '202604')).buffer; ITCF.decide('09', [__R.line('B/7')], 'reverse', '', '202604');
+      const a = (await __R.rt({'D/9': {rem: 'checked'}}, null, buf)).s; S.books.itcDec = {}; __R.dirty();
+      const buf2 = (await FinalItcXl.make('09', '202604')).buffer, v = S.books.vouchers.find(z => z.id === 'e1'); v.ent[1].a = -460; v.ent[2].a = -460; v.ent[3].a = 5920; __R.dirty();
+      const c = (await __R.rt({'B/7': {dec: 'Reverse'}}, null, buf2)).s; v.ent[1].a = -450; v.ent[2].a = -450; v.ent[3].a = 5900; __R.dirty();
+      let v1 = ''; try { await __R.rt({}, (wb) => { wb.getWorksheet('About').eachRow((r) => { if (r.getCell(1).value === 'Format') r.getCell(2).value = 'fincom-final-itc-1'; }); }); } catch (e) { v1 = e.message; }
+      return {a, c, v1}; }""")
+    ok(any("B/7): FinCom now says Reverse (changed after this file was downloaded) — kept" in w for w in x["a"]["warns"]) and x["a"]["changes"] == [], "B/7 set to Reverse in FinCom after the download, untouched in the file: kept, and said (%s)" % x["a"]["warns"])
+    ok(not x["c"]["refused"] and any("E/1): not changed (the books or 2B changed since this file was downloaded)" in w for w in x["c"]["warns"]) and x["c"]["n"] == 1, "E/1 changed in Tally, untouched in the file: not refused, said not changed; B/7's Reverse applied (%s)" % x["c"]["warns"])
+    ok("another version (fincom-final-itc-1)" in x["v1"], "a file of the first format is not read (%s)" % x["v1"])
+
+    print("16. Ineligible on a line 2B says is not available: said")
+    x = E(pg, """async () => { S.books.twoBs['%s|042026'].rows.find(r => r.no === 'B/7').itcavl = 'N'; __R.dirty();
+      const a = (await __R.rt({'B/7': {dec: 'Ineligible'}})).s; S.books.twoBs['%s|042026'].rows.find(r => r.no === 'B/7').itcavl = 'Y'; __R.dirty(); return a; }""" % (IB.CMP, IB.CMP))
+    ok(any("Ineligible: 2B says this credit is not available" in w and "FinCom's proposal" in w for w in x["warns"]) and not x["delta"], "the reason shown as a note; table 4 as it was (%s)" % x["warns"])
     print("10. the Purchase register, 5,000 bills more")
     x = E(pg, """async () => { const b = S.books, base = b.vouchers.find(v => v.id === 'b1'), t2 = b.twoBs['%s|042026'], vs = [], rows = [];
       for (let i = 0; i < 5000; i++) { const g = '09AAB' + String.fromCharCode(65 + (i %% 26)) + String(1000 + (i %% 900)).padStart(4, '0') + 'Q1Z' + (i %% 10);

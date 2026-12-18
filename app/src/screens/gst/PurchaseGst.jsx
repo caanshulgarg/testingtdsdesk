@@ -141,6 +141,11 @@ function noteLines(reg, M) {
   let n = 0; mineOf(ITCF.month(reg, M).rows).forEach((r) => { if (!o[r.key]) { o[r.key] = { f: fpOf(r), p: r.party || "", n: r.no || r.bookNo || "" }; n++; } });
   if (n) saveBooks();
 }
+// a line whose decision does not apply as made: its 2B match gone (drop), a later month it is not in 2B and the books by
+// (hold), or a filed month's decision changed after filing (kept as filed: snapKept, kept)
+const toCheck = (r) => !!(r.e && (r.e.drop || r.e.hold || r.e.kept) || r.snapKept);
+const checkWhy = (r) => (r.snapKept || r.e.kept ? "changed after " + (r.snapKept ? lab(r.snapKept) : "its month") + " was filed: kept as filed, a change goes in the next return"
+  : r.e.drop ? "its 2B match is gone, so Take now no longer applies: FinCom's proposal is used" : r.e.hold);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function redo(reg, M) {
   if (S.purchRedoBusy) return;
@@ -159,7 +164,7 @@ async function redo(reg, M) {
     GST2B._memo = null; if (S.books) S.books.reco = null;
     const rows = ITCF.month(reg, M).rows, have = new Set(rows.flatMap((r) => [r.key].concat(r.alt || []))), mine = mineOf(rows), seen = new Set();
     const flag = (r, why) => { if (seen.has(r.key)) return null; seen.add(r.key); return { key: r.key, party: r.party, no: r.no || r.bookNo, dec: r.s && r.s.d, why }; };
-    const flags = rows.filter((r) => r.e && (r.e.drop || r.e.hold)).map((r) => flag(r, r.e.drop ? "its 2B match is gone, so Take now no longer applies: FinCom's proposal is used, check it" : r.e.hold))
+    const flags = rows.filter(toCheck).map((r) => flag(r, checkWhy(r) + ", check it"))
       .concat(mine.filter((r) => old[r.key] && old[r.key].f !== fpOf(r)).map((r) => flag(r, "its status or amount changed: check the decision")))
       .concat(Object.keys(old).filter((x) => !have.has(x) && dec[reg + "|" + x]).map((x) => ({ key: x, party: old[x].p, no: old[x].n, dec: dec[reg + "|" + x].d, why: "no longer a line of " + lab(M) + ": its decision is kept, with nothing to apply to" })))
       .filter(Boolean);
@@ -174,9 +179,9 @@ function RedoNote({ reg, M }) {
   const x = S.purchRedo;
   if (!x || x.reg !== reg || x.M !== M) {
     // before any run: the decisions that no longer apply as made, to check
-    const c = ITCF.month(reg, M).rows.filter((r) => r.e && (r.e.drop || r.e.hold));
+    const c = ITCF.month(reg, M).rows.filter(toCheck);
     return c.length ? <div className="note pg-warn" data-purch-check={c.length} role="status">{c.length + " decision" + (c.length === 1 ? "" : "s") + " to check:"}
-      <ul>{c.slice(0, 10).map((r) => <li key={r.key}>{(r.party || "") + " " + (r.no || r.bookNo || "") + ": " + (r.e.drop ? "its 2B match is gone, so Take now no longer applies: FinCom's proposal is used" : r.e.hold)}</li>)}</ul></div> : null;
+      <ul>{c.slice(0, 10).map((r) => <li key={r.key}>{(r.party || "") + " " + (r.no || r.bookNo || "") + ": " + checkWhy(r)}</li>)}</ul></div> : null;
   }
   return <div className={"note" + (x.flags.length ? " pg-warn" : "")} data-purch-redo-note={x.flags.length} role="status">
     {"Run again " + fmtDateTime(x.at) + ": " + x.kept + " decision" + (x.kept === 1 ? "" : "s") + " kept"}{x.flags.length ? ", " + x.flags.length + " to check:" : "."}

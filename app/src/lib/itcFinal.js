@@ -54,7 +54,8 @@ const CN0 = ["now", "reverse", "follow"];
 // why a decision is not a choice for the line, in words
 export const NOTE_WHY = "a credit note always reduces the credit in the month it is taken: it cannot be ineligible or reversed (choose Take now, or a later month)";
 export const NA_WHY = "2B says this credit is not available (section 16(4) or place of supply): it cannot be claimed, it stays in 4(D)(2)";
-export const whyNot = (r, code) => (r.cn ? NOTE_WHY : r.na ? NA_WHY : (DEC_LABEL[code] || code) + " is not a choice for this line");
+export const BLK_WHY = "Tally marks this bill as blocked credit (17(5)): it stays in 4(A) and is reversed in 4(B)(1); only Take now (to claim it anyway) or FinCom's proposal";
+export const whyNot = (r, code) => (r.cn ? NOTE_WHY : r.na ? NA_WHY : r.blk ? BLK_WHY : (DEC_LABEL[code] || code) + " is not a choice for this line");
 const who = () => { try { return (Cloud.st && Cloud.st.email) || ((Cloud.sess && Cloud.sess()) || {}).email || ""; } catch (e) { return ""; } };
 const lab = (ym) => (ym && typeof GSTR === "object" ? GSTR.label(ym) : ym || "");
 
@@ -140,6 +141,10 @@ function build(reg) {
   const kc = new Map(); rows.forEach((r) => kc.set(r.key, (kc.get(r.key) || 0) + 1));
   const dk = new Map(); rows.forEach((r) => { if (kc.get(r.key) < 2) return; r.oldKey = r.key; r.alt = [r.key].concat(r.alt); r.key += "|" + (r.date || ""); dk.set(r.key, (dk.get(r.key) || 0) + 1); });
   rows.forEach((r) => { if (dk.get(r.key) > 1) r.key += "|" + r.tagKeys[0]; });
+  // (review of 07b49152e) every line also reads its key with its date, and with its date and first document: a decision
+  // kept while a twin was there is read when the twin is gone, and the other way (each kept with its bill's date, dt:
+  // itcSync.js, so a later twin never inherits it)
+  rows.forEach((r) => { const d = (r.oldKey || r.key) + "|" + (r.date || ""); [d, d + "|" + r.tagKeys[0]].forEach((k) => { if (k !== r.key && !r.alt.includes(k)) r.alt.push(k); }); });
   rows.forEach((r) => {
     r.reg = reg; r.b2 = choice === "2b";
     r.home = [r.bm, r.tm].filter(Boolean).sort()[0] || ""; r.allow = ALLOW[r.fixed ? "fixed" : r.cn ? "cn" : r.na ? "na" : r.kind];
@@ -151,6 +156,9 @@ function build(reg) {
       const bl = (r.docs || []).filter((d) => d.blocked && claim(d));
       r.blkBy = {}; bl.forEach((d) => { r.blkBy[d.ym] = add(r.blkBy[d.ym] || z(), d, d.dir || 1); });
       r.defE = bl.length || r.noItc ? "ineligible" : "eligible";
+      // a bill Tally marks as blocked credit (17(5)): in 4(A) and reversed in 4(B)(1), FinCom's proposal; or Take now (to
+      // claim it anyway). Reverse, a later month, follow up: no choice (review of 07b49152e)
+      if (bl.length) { r.blk = 1; r.allow = r.allow.filter((c) => c === "now" || c === "booksnow"); }
     }
   });
   return { rows, res, loaded, on };
@@ -213,15 +221,48 @@ export function revEffect(r, e, M) {
 }
 const isOpen = (r, e) => !r.fixed && !e.C && e.code !== "reverse" && e.el !== "notours" && !(e.auto && r.noItc && e.el !== "eligible");
 
+// ---------- the backstop for the months filed (review of 07b49152e): when a month is first seen filed, the decision each
+// of its lines reads is kept (books.reco2b.itcSnap["<reg>|<YYYYMM>"], by the line's documents, tagKeys). A line of a filed
+// month that reads another decision since (its key changed, a twin of the same number booked or deleted, a record moved),
+// one that would move that month's credit or 4(B)(1), reads the kept one again (snapKept: changed after filing; a change
+// goes in the next return). A decision that leaves the filed month as it was stands.
+const filedSig = (b, reg) => JSON.stringify([Object.keys(b.portalFiled || {}), JSON.stringify(((b.gstFiled || {})[reg || ""]) || {}).length, Object.keys(b.filed3b || {}), Object.keys(b.gstVault || {}).length]);
+const sOf = (s) => (s && (s.d || s.el) ? { d: s.d || "", ym: s.ym || "", el: s.el || "", k: s.k || "" } : null);
+const touch = (r) => [r.bm, r.tm, r.e.C].concat(Object.keys(r.booksBy || {}), Object.keys(r.blkBy || {})).filter(Boolean);
+function backstop(reg, m) {
+  if (typeof GSTLock !== "object" || !GSTLock.filed || !GSTLock.any(reg)) return;
+  const st = GST2B.state(), snap = st.itcSnap = st.itcSnap || {}, ms = new Set();
+  m.rows.forEach((r) => { if (!r.fixed) touch(r).forEach((x) => ms.add(x)); });
+  const filed = Array.from(ms).filter((x) => filedM(reg, x)).sort();
+  let put = 0;
+  filed.forEach((M) => {
+    const k = reg + "|" + M; if (snap[k]) return;
+    const o = {}; m.rows.forEach((r) => { const v = !r.fixed && touch(r).includes(M) && sOf(r.s); if (v) r.tagKeys.forEach((t) => { o[t] = v; }); });
+    snap[k] = o; put = 1;
+  });
+  m.rows.forEach((r) => {
+    if (r.fixed) return;
+    const M = filed.find((x) => touch(r).includes(x)); if (!M) return;
+    const o = snap[reg + "|" + M], t = r.tagKeys.find((x) => x in o), v = t ? o[t] : null;
+    if (JSON.stringify(v) === JSON.stringify(sOf(r.s))) return;
+    const sv = Object.assign({}, r.s || { src: "you" }, v || { d: "", ym: "", el: "", k: "" }), e = credit(r, sv);
+    const at = (x) => JSON.stringify([x.C === M ? x.amt : null, revEffect(r, x, M)]);
+    if (at(e) === at(r.e)) return;
+    r.s = sv; r.e = e; r.open = isOpen(r, e); r.snapKept = M;
+  });
+  if (put) setTimeout(() => { try { saveBooks(); } catch (e) { /* kept at the next save */ } }, 0);
+}
+
 // ---------- the model, worked out once for what it depends on
 let memo = null;
 function model(reg) {
   const b = S.books || {};
   if (!b.vouchers && !b.twoBs) return null;
-  const res = GST2B.run(reg), key = [reg, ITCDec.sig(b), Object.keys(b.twoBs || {}).join(",")].join("|");
+  const res = GST2B.run(reg), key = [reg, ITCDec.sig(b), Object.keys(b.twoBs || {}).join(","), filedSig(b, reg)].join("|");
   if (memo && memo.key === key && memo.res === res && memo.v === b.vouchers) return memo.m;
   const m = build(reg);
-  m.rows.forEach((r) => { r.s = ITCDec.get(reg, [r.key].concat(r.alt), r.tagKeys); r.e = credit(r, r.s); r.open = isOpen(r, r.e); });
+  m.rows.forEach((r) => { r.s = ITCDec.get(reg, [r.key].concat(r.alt), r.tagKeys, r.date); r.e = credit(r, r.s); r.open = isOpen(r, r.e); });
+  backstop(reg, m);
   m.byTag = new Map(); m.rows.forEach((r) => r.tagKeys.forEach((k) => m.byTag.set(k, r)));
   memo = { key, res, v: b.vouchers, m };
   return m;
@@ -397,7 +438,7 @@ export const ITCF = {
   DECS, DEC_LABEL, LINES, LINE_LABEL, CHIPS, HEADS, ELIG, ELIG_LABEL, credit, shown, effect, revEffect,
   // the line a bill of the books is decided on (the input register's Eligible?), and its eligibility set by a person
   lineOfDoc(reg, id) { const m = model(reg); if (!m) return null; if (!m.byDoc) { m.byDoc = new Map(); m.rows.forEach((r) => { if (!r.fixed) (r.docs || []).forEach((d) => { if (!m.byDoc.has(d.id)) m.byDoc.set(d.id, r); }); }); } return m.byDoc.get(id) || null; },
-  setElig(reg, r, el) { if (r.cn && el !== r.defE) { toast(NOTE_WHY); return false; } const w = lockW(reg, r, withS(r, { el: el === r.defE ? "" : el })); if (w) { toast(w); return false; } ITCDec.setEl(reg, r.key, el === r.defE ? "" : el, r.s); return true; },
+  setElig(reg, r, el) { if (r.cn && el !== r.defE) { toast(NOTE_WHY); return false; } const w = lockW(reg, r, withS(r, { el: el === r.defE ? "" : el })); if (w) { toast(w); return false; } ITCDec.setEl(reg, r.key, el === r.defE ? "" : el, r.s, r.date); return true; },
   rows(reg) { const m = model(reg); return m ? m.rows : []; },
   month(reg, M) { return month(reg, M); },
   rowByTagKey(reg, k) { const m = model(reg); return m ? m.byTag.get(k) || null : null; },
@@ -414,7 +455,7 @@ export const ITCF = {
   // credit is in a filed 3B, or that would go into one, is left as it is: lock says why (GSTLock, src/js/47)
   // (each kept with the line's kind, k: a Take now on a pair whose match is gone is FinCom's proposal again; why: the words)
   decide(reg, rows, code, ym, M) {
-    const k = {}; rows.forEach((r) => { k[r.key] = r.kind; });
+    const k = {}; rows.forEach((r) => { k[r.key] = { k: r.kind, dt: r.date || "" }; });
     const x = ITCLock.decide(reg, rows, code, ym, M, (keys, to) => ITCDec.set(reg, keys, code, to, k)), r0 = x.refused.find((r) => code && !(r.allow || []).includes(code));
     if (r0) x.why = whyNot(r0, code);
     return x;
@@ -532,19 +573,19 @@ export const ITCF = {
     pv.changes.forEach(({ r, to }) => {
       const id = (reg || "") + "|" + r.key, was = b.itcDec[id] || {};
       const ym = toYm(reg, r, to.code, to.ym, M);
-      b.itcDec[id] = Object.assign({}, was, { d: to.code || "", ym, at, by, from: "excel", k: r.kind });
+      b.itcDec[id] = Object.assign({}, was, { d: to.code || "", ym, at, by, from: "excel", k: r.kind, dt: r.date || "" });
       if (was.note == null && r.s && r.s.note) b.itcDec[id].note = r.s.note;
     });
     pv.notes.forEach(({ r, note }) => {
       const id = (reg || "") + "|" + r.key, was = b.itcDec[id];
       if (was) b.itcDec[id] = Object.assign({}, was, { note });
-      else { const sh = r.s && r.s.src !== "you" && r.s.d ? { d: r.s.d, ym: r.s.ym || "" } : { d: "", ym: "" }; b.itcDec[id] = Object.assign(sh, { note, at: (r.s && r.s.at) || at, by }); }
+      else { const sh = r.s && r.s.d ? { d: r.s.d, ym: r.s.ym || "", k: r.s.k } : { d: "", ym: "" }; b.itcDec[id] = Object.assign(sh, { note, at: (r.s && r.s.at) || at, by, dt: r.date || "" }); }
     });
     (pv.eligs || []).forEach(({ r, to }) => {
       const id = (reg || "") + "|" + r.key, was = b.itcDec[id];
       const el = to === r.defE ? "" : to;
       if (was) b.itcDec[id] = Object.assign({}, was, { el, elAt: at });
-      else { const sh = r.s && r.s.src !== "you" && r.s.d ? { d: r.s.d, ym: r.s.ym || "", note: r.s.note || "" } : { d: "", ym: "" }; b.itcDec[id] = Object.assign(sh, { el, elAt: at, at: (r.s && r.s.at) || at, by }); }
+      else { const sh = r.s && r.s.d ? { d: r.s.d, ym: r.s.ym || "", note: r.s.note || "", k: r.s.k } : { d: "", ym: "" }; b.itcDec[id] = Object.assign(sh, { el, elAt: at, at: (r.s && r.s.at) || at, by, dt: r.date || "" }); }
     });
     pv.adj.add.forEach((a) => Adj.save(reg, M, a));
     pv.adj.edit.forEach((a) => Adj.save(reg, M, a, a.id));

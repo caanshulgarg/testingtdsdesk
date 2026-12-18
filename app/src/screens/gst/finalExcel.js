@@ -25,7 +25,8 @@
 const G = globalThis;
 const H = ["igst", "cgst", "sgst", "cess"];
 export const VERSION = "fincom-final-itc-2";
-const READS = ["fincom-final-itc-1", VERSION];
+// (the first format, fincom-final-itc-1, was never released and is not read: its untouched rows were FinCom's proposal)
+const READS = [VERSION];
 export const SH = { lines: "Final ITC", t4: "Table 4", about: "About", lists: "Lists" };
 export const CHOICES = ["Claim now", "Defer", "Reverse", "Ineligible"];
 const STATUS = { matched: "Matched", diff: "Mismatched", "2b": "Only in 2B", books: "Only in books", ims: "Rejected/pending in IMS", cf: "Carried forward" };
@@ -205,6 +206,8 @@ export const WHY = {
   stale: "2B has changed since this file was downloaded — download again",
   moved: "the books or 2B have changed since this file was downloaded — download again",
   noMonth: "pick the month to defer to",
+  unchanged: "not changed (the books or 2B changed since this file was downloaded)",
+  blk: "Tally marks this as blocked credit (17(5)): it stays in 4(A) and is reversed in 4(B)(1), so it cannot be Reversed or Deferred: choose Claim now (to claim it anyway), or leave the Decision blank",
   note: "a credit note always reduces the credit in the month it is taken, so it cannot be Ineligible or Reversed: choose Claim now, or Defer with the month",
   notDefer: "“Defer to month” is filled but the Decision is not Defer: clear the month, or choose Defer",
   blocked: "Tally marks this as blocked credit (17(5)) — claiming it anyway",
@@ -258,23 +261,30 @@ export function plan(reg, M, x) {
   // months filed, locked). A row refused brings nothing (not its remark either)
   const xr = [], wantOf = new Map(), E = ITCF.ELIG_LABEL;
   rows2.forEach(({ r, y }) => {
-    if (y.status && y.status !== (STATUS[r.chip] || "")) return no(y, WHY.stale, r);
-    if (y.fp && y.fp !== fpOf(r)) return no(y, WHY.moved, r);
+    const dec = String(y.dec || "").trim(), cur = decOf(r), word = CHOICES.find((c) => c.toLowerCase() === dec.toLowerCase());
+    const ym = y.defer ? months.get(String(y.defer).toLowerCase()) || (/^\d{6}$/.test(y.defer) && y.defer > M ? y.defer : null) : "";
+    // the Decision as downloaded (not touched in the file), and the remark too
+    const same = (!dec || word) && ym !== null && y.was === (word || "") + "|" + (ym ? lab(ym) : ""), untouched = same && String(y.remarks || "") === String((r.s && r.s.note) || "");
+    const stale = y.status && y.status !== (STATUS[r.chip] || "") ? WHY.stale : y.fp && y.fp !== fpOf(r) ? WHY.moved : "";
+    if (stale && untouched) { warns.push(at(y, r) + ": " + WHY.unchanged); return; }
+    if (stale) return no(y, stale, r);
     const a = lineAmt(r), moved = ["taxable"].concat(H).filter((k) => y.amt[k] != null && Math.abs(y.amt[k] - a[k]) >= 0.01);
     if (moved.length) amtFlags.push({ r, y, fields: moved.map((k) => (k === "taxable" ? "Taxable" : k === "cess" ? "Cess" : k.toUpperCase()) + " " + y.amt[k] + " (FinCom " + a[k] + ")") });
     if (r.fixed) { if (y.dec && y.dec !== decOf(r).dec) no(y, (r.fixed || "taken as booked") + ": no decision here", r); return; }
-    const dec = String(y.dec || "").trim(), cur = decOf(r), word = CHOICES.find((c) => c.toLowerCase() === dec.toLowerCase());
-    const ym = y.defer ? months.get(String(y.defer).toLowerCase()) || (/^\d{6}$/.test(y.defer) && y.defer > M ? y.defer : null) : "";
     if (dec && !word) return no(y, "“" + dec + "” is not Claim now, Defer, Reverse or Ineligible", r);
     if (ym === null) return no(y, "“" + y.defer + "” is not a month after " + lab(M), r);
     if (ym && word !== "Defer") return no(y, WHY.notDefer, r);
     const row = { key: r.key, dec: DEC_LABEL(r.show.code), takeIn: r.show.ym ? lab(r.show.ym) : "", note: y.remarks, elig: null };
     const want = { dec: word || "", ym: word === "Defer" ? ym : "" };
-    // the Decision as downloaded (not touched in the file): nothing to change, whatever was decided since in FinCom
-    if (y.was != null && y.was === (word || "") + "|" + (ym ? lab(ym) : "")) { xr.push(row); return; }
+    // the Decision as downloaded (not touched in the file): nothing to change, whatever was decided since in FinCom (said)
+    if (same) {
+      if (y.was !== cur.dec + "|" + lab(cur.ym)) warns.push(at(y, r) + ": FinCom now says " + (cur.dec ? cur.dec + (cur.ym ? " to " + lab(cur.ym) : "") : wordsOf(r, r.e, M)[0] + " (its proposal)") + " (changed after this file was downloaded) — kept");
+      xr.push(row); return;
+    }
     if (want.dec === cur.dec && (want.dec !== "Defer" || (want.ym || "") === (cur.ym || ""))) { xr.push(row); return; }
     if (r.cn && (want.dec === "Ineligible" || want.dec === "Reverse")) return no(y, WHY.note, r);
     if (r.na && (want.dec === "Claim now" || want.dec === "Defer")) return no(y, ITCF.whyNot(r), r);
+    if (r.blk && (want.dec === "Reverse" || want.dec === "Defer")) return no(y, WHY.blk, r);
     if (want.dec === "Defer" && !want.ym) return no(y, WHY.noMonth, r);
     const el = r.el || r.defE || "eligible", nowC = r.kind === "books" ? "booksnow" : "now";
     // blank: FinCom's proposal (the person's decision and eligibility taken off)
@@ -291,7 +301,7 @@ export function plan(reg, M, x) {
     // Reverse: the credit is not taken at all (out of 4(A)), as before; not reversed in 4(B)
     else if (want.dec === "Reverse") { row.dec = DEC_LABEL("reverse"); row.takeIn = ""; if (el === "ineligible") row.elig = E[r.defE || "eligible"]; }
     // Ineligible on a line 2B says is not available: FinCom's proposal (4(D)(2))
-    else if (r.na) { row.dec = ""; row.takeIn = ""; }
+    else if (r.na) { row.dec = ""; row.takeIn = ""; warns.push(at(y, r) + ": Ineligible: " + ITCF.whyNot(r) + " (FinCom's proposal)"); }
     // Ineligible (section 17(5)): the credit in 4(A) and reversed in 4(B)(1), in the month, whatever was decided before
     else { row.elig = E.ineligible; if (r.e.C !== M) { row.dec = DEC_LABEL(nowC); row.takeIn = ""; } }
     wantOf.set(r.key, want);
