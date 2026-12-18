@@ -127,17 +127,47 @@ function RuleRow({ r, scope, co }) {
       {scope === "client" && <><button className="linkbtn" onClick={() => ruleAct("copy", r.id)}>Copy to…</button>{" "}</>}<button className="linkbtn" onClick={() => ruleAct("del", r.id)}>Delete</button></td></tr>;
 }
 
-// the client's rules, then the firm-wide ones, read from the top down
+// next-fix-cloudcopy (the owner, 18-Dec-2026: "why we are showing 270 in rules"): the Rules tab counted the rules FinCom
+// learned from the choices made on lines (b.rules: a party's words -> a ledger, saved with each choice, used after the
+// written rules to fill new statements) with the written ones, while this panel listed only the written ones ("No rules
+// for … yet" under "Rules 270"). The learned rules are listed here too, each with Forget, and the tab counts exactly
+// what this panel lists (rulesCount)
+export const learnedRules = (b) => ((b && b.rules) || []).filter(Boolean);
+export function rulesCount(b) { return ((b && b.wrules) || []).length + (typeof firmRules === "function" ? firmRules().length : 0) + learnedRules(b).length; }
+function forgetLearned(r) {
+  const b = B(); if (!b) return;
+  b.rules = (b.rules || []).filter((x) => x !== r);
+  saveBank({ rules: true }); toast("Forgotten: " + (r.label || r.key) + " → " + (r.ledger || "") + ". New lines from it are no longer filled by this."); render();
+}
+const dirWords = (d) => (d === "out" ? "going out" : d === "in" ? "coming in" : "either way");
+function LearnedRules({ b }) {
+  const list = learnedRules(b), [q, setQ] = useState("");
+  if (!list.length) return null;
+  const t = q.trim().toLowerCase(), shown = t ? list.filter((r) => (String(r.label || "") + " " + String(r.key || "") + " " + String(r.ledger || "")).toLowerCase().includes(t)) : list;
+  return <details className="bk-learned" data-bank-learned={list.length} style={{ marginTop: 12 }}>
+    <summary><b>{"Learned from your choices (" + list.length + ")"}</b>{" — each time a line is booked to a ledger, FinCom remembers the party for the next statement. A rule above wins over these; these come before FinCom’s other guesses."}</summary>
+    <div className="row" style={{ gap: 8, margin: "8px 0", flexWrap: "wrap", alignItems: "center" }}>
+      <input type="search" className="input" placeholder="Find a party or ledger" aria-label="Find a learned rule" value={q} onChange={(ev) => setQ(ev.target.value)} style={{ maxWidth: 280 }} />
+      <Btn act="bankClearRules">Forget all learned</Btn></div>
+    <div className="tblwrap"><table className="data" data-statement=""><thead><tr><th>When the party is</th><th>Money</th><th>Use this ledger</th><th>Learned</th><th></th></tr></thead><tbody>
+      {shown.slice(0, 500).map((r, i) => <tr key={(r.key || "") + "|" + (r.dir || "") + "|" + i} data-learned={r.key}><td><b>{r.label || r.key}</b>{r.label && r.key && r.label !== r.key && <div className="nr">{r.key}</div>}</td>
+        <td>{dirWords(r.dir)}</td><td>{r.ledger || "—"}{r.emp && <div className="nr">{"employee: " + r.emp}</div>}</td><td className="nr">{r.at ? fmtDate(String(r.at).slice(0, 10)) : ""}</td>
+        <td><button type="button" className="linkbtn" data-learned-forget={r.key} onClick={() => forgetLearned(r)}>Forget</button></td></tr>)}
+      {shown.length > 500 && <tr><td colSpan={5} className="nr">{"and " + (shown.length - 500) + " more: find one above"}</td></tr>}
+    </tbody></table></div></details>;
+}
+// the client's rules, then the firm-wide ones, read from the top down; then the ones learned from choices
 export function RulesPanel() {
-  const b = B(), co = CO(b.cid), mine = clientRules(), firm = firmRules();
-  return <section className="pane"><div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}><h2 style={{ margin: 0 }}>Rules</h2>
+  const b = B(), co = CO(b.cid), mine = clientRules(), firm = firmRules(), learned = learnedRules(b).length;
+  return <section className="pane" data-rules-count={rulesCount(b)}><div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}><h2 style={{ margin: 0 }}>Rules</h2>
     <div><Btn act="ruleNew" className="btn small primary">New rule</Btn><Btn act="ruleRunNow">Apply to this statement</Btn>{mine.length > 0 && <Btn act="ruleCopyAll">Copy to other clients</Btn>}</div></div>
     <p className="note" style={{ margin: "6px 0 10px" }}>Rules are read from the top down; the first one that fits wins. Your own choices are never overwritten by a rule.</p>
     <div className="tblwrap"><table className="data" data-statement=""><thead><tr><th></th><th>Rule</th><th>Does</th><th className="n">Matches</th><th className="n">Used</th><th></th></tr></thead><tbody>
-      {mine.length ? mine.map((r) => <RuleRow key={r.id} r={r} scope="client" co={co} />) : <tr><td colSpan={6} className="nr">{"No rules for " + co.name + " yet. Make one from any line, or press New rule."}</td></tr>}
+      {mine.length ? mine.map((r) => <RuleRow key={r.id} r={r} scope="client" co={co} />) : <tr><td colSpan={6} className="nr">{"No written rules for " + co.name + " yet. Make one from any line, or press New rule." + (learned ? " FinCom has also learned " + learned + " from your choices: below." : "")}</td></tr>}
       {firm.length > 0 && <><tr><td colSpan={6} style={{ background: "var(--paper)" }}><b>Firm-wide rules</b> — used for every client, after this client’s own rules</td></tr>{firm.map((r) => <RuleRow key={r.id} r={r} scope="firm" co={co} />)}</>}
     </tbody></table></div>
     {!firm.length && <p className="note" style={{ marginTop: 8 }}>Tip: bank charges, interest, salaries and the like are the same for every client. Make those firm-wide once.</p>}
+    <LearnedRules b={b} />
     <Suggestions />
   </section>;
 }
