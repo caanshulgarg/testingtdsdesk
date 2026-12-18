@@ -35,6 +35,8 @@ function computer(name, counts){
   refresh(ctx.S.books);
   ctx.BookSync = {localWork: async (cid, keys) => clone({map: ctx.S.books.map}), openWorkParts: () => null, of: () => ({}), keys: () => ["map"], MASTERS: []};
   ctx.IDBStore = {get: async () => null, write: async () => {}};
+  // (next-fix-asst-hang: pushNow gives the browser its turn by Books.slicer; here it never has to)
+  ctx.Books = {slicer: () => ({due: () => false, async give(){}})};
   ctx.Live = {me: () => "u-same", noteItems(){}, ok(){}, saved(){}, saving(){}, fail(){}};
   ctx.saveBooks = async () => {}; ctx.render = () => {}; ctx.LK = {}; ctx.LedMaster = {refresh: refresh};
   ctx.Cloud = {api: async (p, o) => {

@@ -124,7 +124,10 @@ Object.assign(BookItems, {
     try { rows = await this.since(cid, s); Live.ok(); }
     catch (e){ if (this.missing(e)){ this.off = true; return "off"; } Live.fail(e); s.error = e.message; throw e; }
     s.error = "";
-    if (!s.seq && !rows.length && !Object.keys(s.base).length) await this.fromBlob(cid);
+    // (next-fix-asst-hang, review) the blob not brought over (src/js/96-books-blob.js not loaded, or it failed): no pass sends
+    // these books as items over an empty record until it is (s.blobWait: pushNow pulls first)
+    if (!s.seq && !rows.length && !Object.keys(s.base).length) try { await this.fromBlob(cid); s.blobWait = 0; } catch (e){ s.error = e.message; s.blobWait = 1; throw e; }
+    else s.blobWait = 0;      // (re-review) items came, or a record is here: no blob to bring over
     const first = !s.seq;
     await this.take(cid, rows, {first, cursor: true});
     if (o && o.taken) try { o.taken(); } catch (e){}
@@ -146,7 +149,7 @@ Object.assign(BookItems, {
     if (!ids.length || s.healed === ids.join(",")){ s.chMiss = ids.length; return; }
     const rows = (await this.fetch(cid, 0, "challans")).filter(r => r.item[0] === "#" && !r.deleted && r.data && !have.has(r.data.id));
     if (BookSync.opening(cid)) return;        // (next-fix-books-opening) as take: fetched again once the books are open
-    rows.forEach(r => { have.add(r.data.id); s.base[this.ik(r.key, r.item)] = this.h(r.data, r.ord); s.bv = (s.bv || 0) + 1; });
+    rows.forEach(r => { have.add(r.data.id); s.base[this.ik(r.key, r.item)] = this.h(r.data, r.ord); s.bv = (s.bv || 0) + 1; if (s.tp) s.tp.add(r.key); });
     if (rows.length) await this.into(cid, rows.map(r => ({k: r.key, i: r.item, o: r.ord, d: r.data})));
     const left = missing();
     s.chMiss = left.length; s.healed = left.join(",");
@@ -174,7 +177,7 @@ Object.assign(BookItems, {
       if (known(r, n)) return;                                                // known already (this computer's own save, come back)
       const loc = mine.get(key), hLoc = loc ? this.hs(loc.k, loc.i, loc.d, loc.o) : "gone";
       const changedHere = loc ? !this.same(s.base[key], loc.k, loc.i, loc.d, loc.o) : (s.base[key] || "gone") !== "gone";
-      s.base[key] = hNew; s.bv = (s.bv || 0) + 1;
+      s.base[key] = hNew; s.bv = (s.bv || 0) + 1; if (s.tp) s.tp.add(r.key);       // (next-fix-asst-hang: its part looked at again)
       if (hLoc === hNew) return;
       // (fix round 8) an object of a copy found wiped (BookSync.distrust): the server's, with this copy's fields laid over it
       // (fix round 9) one level further: the server's accepted notes and versions kept with the copy's (BookSync.layOver)
@@ -229,6 +232,7 @@ Object.assign(BookItems, {
     let row = null;
     try { row = await BookSync.fetch(cid); } catch (e){ row = null; }
     if (!row || !row.data) return;
+    if (!(await BookSync.blob())) throw new Error("FinCom could not load a part of the program; try again");     // (next-fix-asst-hang: BookSync.merge, src/js/96-books-blob.js)
     const sb = await BookSync.loadBase(cid), mine = (await BookSync.localWork(cid)) || {}, clash = [];
     const merged = sb.rev === 0 && !Object.keys(sb.base || {}).length && !Object.keys(mine).length ? row.data : BookSync.merge(sb.base || {}, mine, row.data, [], clash);
     // (next-fix-books-opening, check round 7) the blob's salary months this copy lacks and the person did not take out are
@@ -262,12 +266,22 @@ Object.assign(BookItems, {
     });
     return {months: out, ids: live};
   },
+  // next-fix-asst-hang (re-review): a pass sent again twice (s.redo: a change came or was saved while it read in slices)
+  // reads the next time without a turn between its slices (as on leaving the page), so a busy page still sends; Books.SLICE
+  // back once it has read and cut (pass) or ended
   async pushNow(cid, again){
+    const s = this.st[cid], z = Books.SLICE;
+    if (s && s.redo > 1 && z < 1e9){ Books.SLICE = 1e9; s.z = z; }
+    try { return await this.pass(cid, again); } finally { this.sliced(s); }
+  },
+  sliced(s){ if (s && s.z != null){ Books.SLICE = s.z; s.z = null; } },
+  async pass(cid, again){
     // (review 4) never from books still being opened (the bare placeholder): again once they are open
     if (BookSync.opening(cid)){ setTimeout(() => this.schedule(cid), 2000); return 0; }
     if (!(await BookSync.ready(cid))) return 0;
     const s = await this.state(cid);
     if (BookSync.of(cid).readonly) return 0;
+    if (s.blobWait){ if (!s.seq && !Object.keys(s.base).length) return this.pullNow(cid); s.blobWait = 0; }
     // (next-fix-books-opening, check 1) never while items for these books are held (not in them yet: they would be sent as removed)
     if (this.heldIn && this.heldIn[cid]){ setTimeout(() => this.schedule(cid), 2000); return 0; }
     // next-speed-pages (11-Nov-2026): the open client's work part as text first; the same text as at the end of the last
@@ -280,18 +294,28 @@ Object.assign(BookItems, {
     // a part whose text is the one of the last pass that left nothing to send (and nothing the server holds changed since:
     // s.base the same, s.bv) has every item as the server holds it, so only the parts that changed are cut and hashed,
     // and only their items are looked at for removal: the same items sent, the same removals (tests/run_hang_books_cloud.py)
-    const parts = BookSync.openWorkParts(cid), c = s.clean;
-    const valid = parts !== null && c && c.parts && c.base === s.base && c.bv === (s.bv || 0) && c.mass === this.allowMass;
-    const same = new Set(valid ? Object.keys(parts).filter(k => c.parts[k] === parts[k]) : []);
+    // next-fix-asst-hang (FINCOM-APP-STAGING-1Y, staging 18-Dec-2026: 4.6 s "Page blocked", 1,475 ms of it this pass in one
+    // task, after a change came live): any item of the server's record (s.base) written since the clean pass and EVERY part
+    // was cut and hashed again (14,446 items, 3.9 s at 4x). Now s.tp holds the parts whose items were written in the record
+    // since the clean pass (take, heal, a send: set to a new Set by clean(); the record read again or reset is a new s.base,
+    // and s.lay, never there with a clean pass, held: so no other write), and a part is as the server holds it when its text
+    // is the clean pass's and it is not in s.tp. The parts are read (BookSync.openWorkParts: app/src/lib/jsonSlices.js once
+    // in), parsed, cut and hashed a slice at a time (Books.slicer), the browser given its turn between: the same items sent
+    // (review) what came (s.bv, s.base) and was saved here in these books (saveBooks: b.saveN, theirs alone: not another
+    // client's) before the parts are read: see below
+    const B = S.books && S.books.cid === cid ? S.books : null, rv = () => B && B.saveN, rv0 = rv(), bv0 = s.bv || 0, base0 = s.base;
+    const parts = await BookSync.openWorkParts(cid), c = s.clean, sl = Books.slicer();
+    const valid = parts !== null && c && c.parts && c.base === s.base && s.tp && c.mass === this.allowMass;
+    const same = new Set(valid ? Object.keys(parts).filter(k => c.parts[k] === parts[k] && !s.tp.has(k)) : []);
     if (valid && same.size === Object.keys(parts).length && Object.keys(c.parts).length === same.size){ Live.saved(); return 0; }
     s.clean = null;
-    const bv0 = s.bv || 0, base0 = s.base; let own = 0;
+    let own = 0;
     let work;
-    if (parts !== null){ work = {}; Object.keys(parts).forEach(k => { work[k] = same.has(k) ? undefined : JSON.parse(parts[k]); }); }
+    if (parts !== null){ work = {}; for (const k of Object.keys(parts)){ work[k] = same.has(k) ? undefined : JSON.parse(parts[k]); if (sl.due()) await sl.give(); } }
     else work = await BookSync.localWork(cid);
     if (!work) return 0;
     const mine = this.split(work), send = [], present = new Set(Object.keys(work));
-    mine.forEach((x, key) => { if (s.lay && s.lay.has(key)) return; const hh = this.hs(x.k, x.i, x.d, x.o); if (!this.same(s.base[key], x.k, x.i, x.d, x.o)) send.push([key, hh, {k: x.k, i: x.i, o: x.o, d: x.d}]); });
+    for (const [key, x] of mine){ if (sl.due()) await sl.give(); if (s.lay && s.lay.has(key)) continue; const hh = this.hs(x.k, x.i, x.d, x.o); if (!this.same(s.base[key], x.k, x.i, x.d, x.o)) send.push([key, hh, {k: x.k, i: x.i, o: x.o, d: x.d}]); }
     // an item is removed on the server only when its part of the books is here and the item was taken out of it; a part
     // missing here (storage cleared, not loaded yet) is never sent as removed, and neither is most of a part at once
     // (review of 02-Oct-2026: never infer a removal from absence)
@@ -314,6 +338,14 @@ Object.assign(BookItems, {
       }
       keys.forEach(key => send.push([key, "gone", {k, i: key.split("\u0001")[1], del: true}]));
     });
+    // next-fix-asst-hang (review): read and cut a slice at a time, the pass may have seen a change come (a take: s.bv, s.base)
+    // or made here (a save: BOOKS_REV) half way: an old item, or a part read before an edit and another after (a state that
+    // never was: an item taken out of one part and not yet in the other, sent as removed). Nothing is sent; the pass again
+    // (re-review) again by the timer itself, not schedule(): that would move s.editAt, and an older change here would win
+    // over one come (take)
+    this.sliced(s);
+    if ((s.bv || 0) !== bv0 || s.base !== base0 || rv() !== rv0 || (B && S.books !== B)){ s.redo = (s.redo || 0) + 1; clearTimeout(s.timer); s.timer = setTimeout(() => { s.timer = null; this.push(cid).catch(() => {}); }, 300); return 0; }
+    s.redo = 0;
     // (round 6) a salary list sent whole, or salary rows sent as removed: only with every month of the server's list here or
     // taken out by the person (BookSync.salaryLost); else the server's months are put into this copy first, then it is sent
     const g0 = await BookSync.goneOf(cid), was = [...g0], wasRep = [...g0.rep];
@@ -351,7 +383,7 @@ Object.assign(BookItems, {
       } catch (e){ s.error = e.message; Live.fail(e); await this.keep(cid); return 0; }
       if (lost.length){ held = true; for (let n = send.length - 1; n >= 0; n--) if (send[n][2].k === "salary") send.splice(n, 1); }
     }
-    const clean = () => { if (parts === null || held || s.base !== base0 || (s.bv || 0) !== bv0 + own) return; Object.keys(this.st).forEach(k => { if (k !== cid && this.st[k]) this.st[k].clean = null; }); s.clean = {parts, base: s.base, bv: s.bv || 0, mass: this.allowMass}; };
+    const clean = () => { if (parts === null || held || s.base !== base0 || (s.bv || 0) !== bv0 + own) return; Object.keys(this.st).forEach(k => { if (k !== cid && this.st[k]) this.st[k].clean = null; }); s.clean = {parts, base: s.base, mass: this.allowMass}; s.tp = new Set(); };
     if (!send.length){ clean(); Live.saved(); return 0; }
     Live.saving();
     try {
@@ -362,7 +394,7 @@ Object.assign(BookItems, {
         const part = send.slice(at, end);
         const res = await Cloud.api("rpc/save_book_items", {method: "POST", body: {p_client: cid, p_items: part.map(x => x[2])}});
         if (!res || !res.ok) throw new Error("The server did not take the change.");
-        part.forEach(x => { s.base[x[0]] = x[1]; }); s.bv = (s.bv || 0) + 1; own++;
+        part.forEach(x => { s.base[x[0]] = x[1]; if (s.tp) s.tp.add(x[2].k); }); s.bv = (s.bv || 0) + 1; own++;
         (res.items || []).forEach(x => { const q = num(x && x.seq); if (q > s.seq) (s.own = s.own || new Set()).add(q); });
         at = end;
       }
