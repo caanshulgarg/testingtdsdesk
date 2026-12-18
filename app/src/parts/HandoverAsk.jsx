@@ -7,6 +7,10 @@
 // its words); one button gives the owner's word (tally-ingest "handover_ok": who and when kept on the posting); the books
 // are still checked in Tally before anything goes. Never a computer or Windows user named. Its own file (nothing of it in
 // legacy.js).
+// next-any-computer (the owner, 18-Dec-2026: "Anyone opening Tally and FinCom can post that entry"; its review): the
+// computer that started it on but Tally closed or the company not open: moved at once, nothing asked here. Asked here, once:
+// that computer off ("silent": it could post its own copy if it comes back without the internet), a separate copy
+// detected, or nothing that can prove the books ("place").
 const H = { by: {}, at: {}, busy: {}, seen: {} };
 if (typeof window === "object") window.FCHandoverAsk = H;
 const redraw = () => { try { if (typeof render === "function") render(); } catch (e) { /* */ } };
@@ -38,7 +42,7 @@ export function handoverAskWords(co, why) {
   const ask = "Another computer of the firm has " + (co || "the company") + " open in Tally and can finish this posting, but "
     + (silent && place ? "the computer that started it has not been heard from, and FinCom cannot tell by itself that the other computer's Tally holds the same books."
       : silent ? "the computer that started it has not been heard from. It may still be posting while off the internet, so FinCom does not move the posting by itself."
-      : "FinCom cannot tell by itself that the other computer's Tally holds the same books (and not a copy or a backup of them).");
+      : "FinCom found signs that the other computer's Tally is a separate copy of the books (a copy or a backup of them: it reads the company from another place), not the same books.");
   const button = silent && place ? "That computer is no longer used, and the other computer has the same books: let it finish this posting"
     : silent ? "That computer is no longer used: let another computer of the firm finish this posting"
     : "That computer's Tally has the same books: let it finish this posting";

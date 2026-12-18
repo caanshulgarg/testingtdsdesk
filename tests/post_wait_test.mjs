@@ -35,16 +35,16 @@ const at = (devs, j) => { globalThis.TLight = { st: { devs } }; const x = st(j |
 
 console.log("1. Tally closed");
 let x = at([dev({})]);
-ok(x.code === 4 && x.todo === "Number 1 in the queue: Tally is closed. Open Tally and Demo Builders Pvt Ltd.", "Tally closed: " + x.todo);
+ok(x.code === 4 && x.todo === "Number 1 in the queue: Tally is closed. Open Tally and Demo Builders Pvt Ltd, on that computer or any other computer of the firm with FinCom Bridge (it takes it over at once).", "Tally closed: " + x.todo);
 ok(!/restart FinCom Bridge/i.test(x.todo) && x.action && x.action.kind === "cancel", "never 'restart FinCom Bridge'; still Cancel");
 console.log("2. the company not open");
 x = at([dev({ tallyState: "open", tally: true, open: ["Another Demo Co"] })]);
-ok(x.todo === "Number 1 in the queue: Demo Builders Pvt Ltd is not open in Tally. Open Tally and Demo Builders Pvt Ltd.", "not open: " + x.todo);
+ok(x.todo === "Number 1 in the queue: Demo Builders Pvt Ltd is not open in Tally. Open Tally and Demo Builders Pvt Ltd, on that computer or any other computer of the firm with FinCom Bridge (it takes it over at once).", "not open: " + x.todo);
 x = at([dev({ tallyState: "open", tally: true, open: ["demo builders  pvt ltd"] })]);
 ok(x.todo.includes("restart FinCom Bridge"), "open there (any case, spaces): the posting's own words stand");
 console.log("3. the Tally computer off");
 x = at([dev({ at: ago(45) })]);
-ok(x.todo === "Number 1 in the queue: The Tally computer is off. Turn it on, then open Tally and Demo Builders Pvt Ltd.", "off: " + x.todo);
+ok(x.todo === "Number 1 in the queue: The Tally computer is off. Turn it on, then open Tally and Demo Builders Pvt Ltd. Or the firm's owner can move it to another computer of the firm that has Demo Builders Pvt Ltd open (Post page).", "off: " + x.todo);
 console.log("4. taken, then Tally closed");
 x = at([dev({})], job({ status: "taken", items: [] }));
 ok(x.code === 5 && x.todo === "Stopped part-way: Tally is closed. Open Tally and Demo Builders Pvt Ltd.", "taken: " + x.todo);
@@ -64,6 +64,8 @@ for (const [label, devs] of [["open there", [dev(OPEN)]], ["no beat known", []]]
   x = at(devs, job({ message: W4A }));
   ok(x.code === 4 && /Still waiting after 6 hours/.test(x.todo) && /Open Demo Builders Pvt Ltd in Tally/.test(x.todo) && !/PC-DEMO1|asha|DEMO\\/.test(x.todo), "4a words, " + label + ": no names (" + x.todo + ")");
 }
+x = at([dev(OPEN)], job({ message: W4A }));
+ok(/any computer of the firm with FinCom Bridge/.test(x.todo) && !/never posted from another computer/.test(x.todo), "next-any-computer: 174's 6-hour words say any computer of the firm finishes it (" + x.todo + ")");
 x = at([dev(OPEN)], job({ status: "running", items: [], message: "Started on PC-DEMO1 · DEMO\\asha, and that FinCom Bridge can no longer post; it is never moved to another bridge (part of it may be in Tally)." }));
 ok(x.todo.startsWith("Tally is taking it now") && !/PC-DEMO1|asha/.test(x.todo), "running, 'Started on <computer>': no names (" + x.todo + ")");
 x = at([dev(OPEN)], job({ message: "Waiting at PC-DEMO1 for Tally" }));
