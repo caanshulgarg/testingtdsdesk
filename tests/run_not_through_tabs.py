@@ -92,6 +92,8 @@ SETUP = r"""async (o) => {
   window.__rpc = [];
   TCloud.rpc = async (fn, a) => { window.__rpc.push([fn, JSON.parse(JSON.stringify(a || {}))]);
     if (fn === "tally_status") return TCloud.st[a.p_client] ? TCloud.st[a.p_client].books : [];
+    if (fn === "tally_post_register_claim"){ const g = window.__reg.find(x => x.fincom_id === a.p_fincom_id); if (!g) return {ok: false, error: "not in this firm's register"};
+      if (g.claimed_by && g.claimed_by !== a.p_entry_id) return {ok: false, claimed_by: g.claimed_by}; g.claimed_by = a.p_entry_id; return {ok: true, claimed_by: a.p_entry_id}; }
     if (fn === "tally_post_register_close"){ let n = 0; const sk = []; a.p_fincom_ids.forEach(id => { const g = window.__reg.find(x => x.fincom_id === id); if (!g){ sk.push({id, why: "not in this firm's register"}); return; }
         if (a.p_reopen){ g.closed_at = null; g.closed_as = null; g.closed_note = null; } else { g.closed_at = new Date().toISOString(); g.closed_as = a.p_as; g.closed_note = a.p_note; } n++; });
       return {ok: true, closed: a.p_reopen ? 0 : n, reopened: a.p_reopen ? n : 0, skipped: sk}; }
@@ -239,6 +241,8 @@ with sync_playwright() as p:
       const added = o.rows.map(r => r.fp);
       const n = o.rows.find(r => r.fp === b.rows[0].fp); if (!n) return {added};
       n.ledger = b.rows[0].ledger; n.state = 'ready'; n.userSet = true; n.balOk = true; b.rows.push(n);
+      // (as the upload does: the statement kept, the account's fingerprint index names it)
+      Object.assign(b.keys, o.nk); b.stmts.push({id: 's2', acctId: 'a1', bank: 'Demo Bank', acct: '0001', from: '2026-12-01', to: '2026-12-31'});
       PostStep.memo = null;
       return {added: added.sort().join('|') === del.filter(f => b.rows.slice(0, 3).some(r => r.fp === f)).sort().join('|'), n: added.length, tab: bankTabOf(n), why: bankSendWhy(n, b), rel: postReleased([n]).map(x => x.id), oldTab: bankTabOf(b.rows[0]), post: (FCGone.bankPostIds(b) || []).includes(n.id)}; }""")
     ok(up.get("added") is True and up["n"] == 2 and up["tab"] == "ready" and up["why"] in ("", "vch") and up["rel"] == ["s2-0"] and up["oldTab"] == "closed",
@@ -249,21 +253,38 @@ with sync_playwright() as p:
     before = len([1 for f, a in E("window.__rpc") if f == "tally_post_register_close"])
     pg.click('#app [data-nt-row="s1-0"] [data-nt-reopen]'); pg.wait_for_timeout(500)
     ok(len([1 for f, a in E("window.__rpc") if f == "tally_post_register_close"]) == before and any(t.startswith("Not reopened: the line of ") for t in E("window.__t")), "Reopen refused: the copy uploaded again is live (%s)" % E("window.__t")[-1:])
-    # (re-review 1) the usual case: the statement uploaded again as a SEPARATE statement (s3), opened alone: the deleted
-    # lines come in Ready and go once with the bridge's release; a line whose record was closed as a duplicate stays held
-    sep = E("""async () => { const b = S.bank, s1 = b.rows.filter(r => /^s1-/.test(r.id)), r4 = s1.find(r => r.id === 's1-4');
+    # (re-review 1, 2) the usual case: the statement uploaded again as SEPARATE statements, opened alone. Line 0 was taken
+    # by s2's copy already; s3 brings line 1 (deleted, free) and goes once with the release; s4 (overlapping) brings
+    # nothing; a copy forced in s4 is held; the cloud's claim (migration 244) holds a copy in another browser's index too;
+    # a line closed as a duplicate stays held
+    sep = E("""async () => { const b = S.bank, s1 = b.rows.filter(r => /^s1-/.test(r.id)), r4 = s1.find(r => r.id === 's1-4'), up = (sid) => {
+        const list = s1.slice(5, 9).map((r, i) => ({date: r.date, debit: r.debit, credit: r.credit, balance: null, narr: 'demo line ' + (5 + i)}));
+        const o = bankNewRows(list, {id: 'a1'}, b.keys, b.stmts, sid, 'Demo'); Object.assign(b.keys, o.nk);
+        b.stmts.push({id: sid, acctId: 'a1', bank: 'Demo Bank', acct: '0001', from: '2026-12-01', to: '2026-12-31'}); return o.rows; };
       const g4 = window.__reg.find(x => x.entry_id === 's1-4'); g4.closed_at = new Date().toISOString(); g4.closed_as = 'duplicate'; g4.closed_note = 'Same as Receipt 3397 (by hand)'; await PostReg.load(S.coId, true);
-      const list = s1.slice(0, 3).map((r, i) => ({date: r.date, debit: r.debit, credit: r.credit, balance: null, narr: 'demo line ' + i}));
-      const o = bankNewRows(list, {id: 'a1'}, b.keys, b.stmts, 's3', 'Demo');
-      b.stmts.push({id: 's3', acctId: 'a1', bank: 'Demo Bank', acct: '0001', from: '2026-12-01', to: '2026-12-31'}); b.cur = 's3';
-      const x4 = Object.assign({}, r4, {id: 's3-9', ntDel: undefined});
-      b.rows = o.rows.concat([x4]); b.rows.forEach(r => { const src = s1.find(q => q.fp === r.fp); r.ledger = src.ledger; r.state = 'ready'; r.userSet = true; r.balOk = true; });
-      PostStep.memo = null; render(); await new Promise(r => setTimeout(r, 300));
-      const n0 = b.rows.find(r => r.fp === s1[0].fp), ids = FCGone.bankPostIds(b) || b.rows.filter(r => r.state === 'ready').map(r => r.id);
-      return {added: o.rows.map(r => r.id), tab: n0 && bankTabOf(n0), why: n0 && bankSendWhy(n0, b), sends: ids.filter(i => i === (n0 && n0.id)).length, rel: postReleased(b.rows).map(x => x.id),
-        dupTab: bankTabOf(x4), dupSends: ids.includes('s3-9'), readyN: tabCounts(bankRangeRows()).ready}; }""")
-    ok(sep["added"] == ["s3-0", "s3-1"] and sep["tab"] == "ready" and sep["why"] in ("", "vch") and sep["sends"] == 1 and sep["rel"] == ["s3-0", "s3-1"],
-       "uploaded again as a separate statement: the 2 deleted lines in Ready, Post sends each once, with the bridge's release (%s)" % sep)
+      const out = {};
+      const r3 = up('s3'); out.s3 = r3.map(r => r.id);
+      b.cur = 's3'; const x4 = Object.assign({}, r4, {id: 's3-9', ntDel: undefined});
+      b.rows = r3.concat([x4]); b.rows.forEach(r => { const src = s1.find(q => q.fp === r.fp); r.ledger = src.ledger; r.state = 'ready'; r.userSet = true; r.balOk = true; });
+      PostStep.memo = null;
+      const n1 = b.rows.find(r => r.id === 's3-0'); if (!n1) { out.keys = s1.slice(5, 9).map(r => [r.id, b.keys[r.fp], !!r.ntDel, postRegDelTag(r)]); out.recs = PostReg.by[S.coId].rows.filter(g => g.closed_at).map(g => [g.entry_id, g.closed_as, String(g.closed_note).slice(0, 12), g.claimed_by || '']); return out; }
+      const ids = FCGone.bankPostIds(b) || b.rows.filter(r => r.state === 'ready').map(r => r.id);
+      Object.assign(out, {tab: bankTabOf(n1), why: bankSendWhy(n1, b), sends: ids.filter(i => i === 's3-0').length, rel: postReleased(b.rows).map(x => x.id), dupTab: bankTabOf(x4), dupSends: ids.includes('s3-9')});
+      out.s4 = up('s4').map(r => r.id);
+      const x2 = Object.assign({}, n1, {id: 's4-0'}); b.rows.push(x2); PostStep.memo = null;
+      out.forced = {tab: bankTabOf(x2), sends: (FCGone.bankPostIds(b) || []).includes('s4-0'), rel: postReleased([x2]).length, why: bankSendWhy(x2, b)};
+      const lost = await FCGone.claimAll(b, [n1]); out.claim = window.__rpc.filter(x => x[0] === 'tally_post_register_claim').map(x => x[1].p_entry_id);
+      b.keys[x2.fp] = 's4'; PostStep.memo = null;   // (another browser's index names its own copy)
+      out.other = {tab: bankTabOf(x2), rel: postReleased([x2]).length, n1: bankTabOf(n1), lost};
+      const x5 = s1.find(r => r.id === 's1-5'), keep = b.rows; b.rows = []; out.live = FCNotThrough.liveCopy({kind: 'bank', id: 's1-5', x: x5, p: {reg: PostReg.by[S.coId].m.get(String(postRegTag(x5)))}}); b.rows = keep;
+      return out; }""")
+    ok(str(sep.get("live", "")).startswith("the same line uploaded again in the statement of Demo Bank"), "Reopen's guard finds the copy in another statement (not open), by the account's index (%s)" % sep.get("live"))
+    ok(sep["s3"] == ["s3-0", "s3-2", "s3-3"] and sep["tab"] == "ready" and sep["why"] in ("", "vch") and sep["sends"] == 1 and sep["rel"] == ["s3-0", "s3-2", "s3-3"],
+       "uploaded again as a separate statement: the 3 deleted lines come in (not the live one beside them), Ready, sent once with the bridge's release (%s)" % sep)
+    ok(sep["s4"] == [] and sep["forced"]["tab"] == "closed" and not sep["forced"]["sends"] and sep["forced"]["rel"] == 0,
+       "uploaded a third time (overlapping): nothing comes in; a copy forced in is held, no release (%s)" % sep)
+    ok(sep["claim"] == ["s3-0"] and sep["other"] == {"tab": "closed", "rel": 0, "n1": "ready", "lost": []},
+       "the cloud's claim (migration 244): s3's line holds it; another browser's copy is held (%s)" % sep)
     ok(sep["dupTab"] == "closed" and not sep["dupSends"], "a line closed as a duplicate, in the separate statement: held, never sent (%s)" % sep)
     ctx.close()
 

@@ -13,7 +13,7 @@ import { useState } from "react";
 import "../../../src/js/98-post-register.js";
 import { problem, isGone, waitLine, sendNow, PROBLEM, ACT_WORDS, installHolds, postRowsAll, billGone, postKind, bridgeOf, verLess } from "../lib/notThrough.js";
 import { goTallyPage } from "./HomeLink.jsx";
-/* global cardStmtIs, revOf, BANK_REV, SALES_REV, ENTRY_REV, CloudJobs, PostChecks, PostFlags, postRegTag, D, Store, whoAmI, curStmt, bankUntag, unapply, softDeleteEntry, billRestore, saveBank, saveSales, refreshStats, S, B, SL, CO, render, fmtDate, money, num, toast, askConfirm, esc, TCloud, PostReg, postRegShow, postRegSales, postRegOf, postRegOn, bankRangeRows, bankTabOf, bankAside,
+/* global postRegSidOf, cardStmtIs, revOf, BANK_REV, SALES_REV, ENTRY_REV, CloudJobs, PostChecks, PostFlags, postRegTag, D, Store, whoAmI, curStmt, bankUntag, unapply, softDeleteEntry, billRestore, saveBank, saveSales, refreshStats, S, B, SL, CO, render, fmtDate, money, num, toast, askConfirm, esc, TCloud, PostReg, postRegShow, postRegSales, postRegOf, postRegOn, bankRangeRows, bankTabOf, bankAside,
    salesSt, salesOld, postBankToTally, salesPostOneByOne, postAllToTally, txnGo, openCreateLedger, postOwner, postCanSettle, goState, goStep, bankTabGo, salesTabGo */
 
 const G = globalThis;
@@ -297,7 +297,16 @@ async function closeAs(it, seen, as) {
 // the live copy of a deleted entry that was uploaded again (Reopen would make two of it)
 export function liveCopy(it) {
   const x = it.x || {}, cid = S.coId;
-  if (it.kind === "bank") { const b = fn("B") ? B() : null, r = b && x.fp ? b.rows.find((q) => q !== x && q.fp === x.fp && !q.ntDel) : null; return r ? "the line of " + day(r.date) + " for " + amt(num(r.debit) || num(r.credit)) + " uploaded again" : ""; }
+  if (it.kind === "bank") {
+    // by its fingerprint across the account's statements (the index b.keys names the statement holding it now), or the
+    // line that claimed it in FinCom's cloud; the open statement's own copy first
+    const b = fn("B") ? B() : null; if (!b || !x.fp) return "";
+    const r = b.rows.find((q) => q !== x && q.fp === x.fp && !q.ntDel); if (r) return "the line of " + day(r.date) + " for " + amt(num(r.debit) || num(r.credit)) + " uploaded again";
+    const k = b.keys ? b.keys[x.fp] : "", own = fn("postRegSidOf") ? postRegSidOf(b, x.id) : "", st = k && k !== own ? (b.stmts || []).find((q) => q.id === k) : null;
+    if (st) return "the same line uploaded again in the statement of " + [st.bank, day(st.from) + " – " + day(st.to)].filter(Boolean).join(" ");
+    const g = it.p && it.p.reg; if (g && g.claimed_by && String(g.claimed_by) !== String(x.id)) return "the line uploaded again that took this entry";
+    return "";
+  }
   if (it.kind === "sale") { const s = fn("SL") ? SL() : null, no = fold(x.x && x.x.number), v = s && no ? s.list.find((q) => q !== x && !q.ntDel && fold(q.x && q.x.number) === no) : null; return v ? "invoice " + v.x.number + " uploaded again" : ""; }
   if (it.kind === "bill") { const d = fn("D") ? D(cid) : null, e = x.e || (d && d.entries[it.id]), no = fold(e && e.x && e.x.invoiceNo), who = fold(e && e.x && e.x.vendorName);
     const c = d && e && no ? Object.values(d.entries).find((q) => q && q.id !== e.id && q.status !== "deleted" && fold(q.x && q.x.invoiceNo) === no && fold(q.x && q.x.vendorName) === who) : null;

@@ -13,7 +13,7 @@
 //   table as the register's sub_code (migration 240). Only the register's refused and needs_review records, and a queued or
 //   sent one whose words say it is stuck (or, with no words, sent and silent for 2 hours), are a problem.
 // Nothing here asks the cloud, Tally or the bridge; each record's answer is worked out once a read (WeakMap).
-/* global S */
+/* global S, TCloud */
 // Pure apart from the globals it reads when they are there (PcName, CloudJobs, TLight); tests: tests/not_through_test.mjs.
 import { entryReason } from "./postReasons.js";
 import { stuckOf, waitingSince } from "./postStuck.js";
@@ -93,6 +93,23 @@ export const SEND_NOW = new Map();
 export function sendNow(ids) { const t = Date.now(); [].concat(ids || []).forEach((i) => SEND_NOW.set(String(i), t)); }
 export function sendingNow(id) { const t = SEND_NOW.get(String(id)); if (!t) return false; if (Date.now() - t > 60000) { SEND_NOW.delete(String(id)); return false; } return true; }
 
+// claim each line's deleted entry in FinCom's cloud (tally_post_register_claim, migration 244): -> the ids NOT to send (another
+// line holds it). A cloud without 244: the account's own index decided (src/js/98 postRegClaims), nothing more is asked
+export async function claimAll(b, lines) {
+  const lost = [];
+  for (const r of lines) {
+    const g = G.postRegAfreshFor(r);
+    if (!g || g.claimed_by) continue;
+    try {
+      const x = await TCloud.rpc("tally_post_register_claim", { p_fincom_id: String(g.fincom_id), p_entry_id: String(r.id) });
+      if (x && x.ok === false && x.claimed_by && String(x.claimed_by) !== String(r.id)) lost.push(String(r.id));
+      else if (x && x.ok !== false) g.claimed_by = String(r.id);
+    } catch (e) { if (!/42883|PGRST202|tally_post_register_claim|does not exist|schema cache/i.test(String((e && e.message) || e))) lost.push(String(r.id)); }
+  }
+  if (lost.length && typeof G.toast === "function") G.toast(lost.length + (lost.length === 1 ? " line was" : " lines were") + " not sent: the entry deleted from FinCom's list was uploaded again as another line, which posts it (never twice).");
+  if (G.PostReg && b) { try { await G.PostReg.load(b.cid, true); } catch (e) { /* the next read */ } }
+  return lost;
+}
 // the lines a Post on the Bank page sends: without the ones under Didn't go through (but for their own Send again) and the
 // closed ones; null when none is left out (the press as it was)
 export function bankPostIds(b, ids) {
@@ -164,10 +181,10 @@ export function installHolds() {
       try {
         const cid = typeof S === "object" && S ? S.coId : "", have = new Set(out.map((x) => String(x.id)));
         [].concat(list || []).forEach((x) => {
-          if (!x || have.has(String(x.id)) || !x.fp || typeof G.postRegTag !== "function" || !G.PostReg || !G.PostReg.by[cid]) return;
-          const g = G.PostReg.by[cid].m.get(String(G.postRegTag(x)));
-          // only a record DELETED from the list (never one closed as a duplicate: Tally has it), for another line than its own
-          if (g && String(g.entry_id || "") !== String(x.id) && typeof G.postRegAfresh === "function" && G.postRegAfresh(g)) out.push({ id: x.id, at: String(g.closed_at), by: "", why: "Deleted from FinCom's list (" + String(g.closed_note || "closed").slice(0, 200) + "); uploaded again" });
+          if (!x || have.has(String(x.id)) || !x.fp || typeof G.postRegAfreshFor !== "function" || !G.PostReg || !G.PostReg.by[cid]) return;
+          // only a record DELETED from the list (never one closed as a duplicate: Tally has it), for the ONE line that claims it
+          const g = G.postRegAfreshFor(x);
+          if (g) out.push({ id: x.id, at: String(g.closed_at), by: "", why: "Deleted from FinCom's list (" + String(g.closed_note || "closed").slice(0, 200) + "); uploaded again" });
         });
       } catch (e) { /* as before */ }
       return out;
@@ -180,12 +197,16 @@ export function installHolds() {
   if (typeof nr === "function" && !nr.ntHold) {
     const f = G.bankNewRows = function (list, acc, keys) {
       // (the line deleted may be in any statement, open or not: by the register's records deleted from the list, by tag)
-      const b = typeof G.B === "function" ? G.B() : null, s = b && G.PostReg && G.PostReg.by[b.cid], dt = new Set();
-      if (s && typeof G.postRegAfresh === "function") s.rows.forEach((g) => { if (G.postRegAfresh(g)) dt.add(String(g.fincom_id)); });
+      const b = typeof G.B === "function" ? G.B() : null, s = b && G.PostReg && G.PostReg.by[b.cid], dt = new Map();
+      // a fingerprint is "deleted" only while the account's index still names the deleted line's own statement (no copy
+      // uploaded again holds it) and no line claimed it: the first upload again takes it, every later one finds it here
+      const sid = (id) => (typeof G.postRegSidOf === "function" ? G.postRegSidOf(b, id) : "");
+      if (s && typeof G.postRegAfresh === "function") s.rows.forEach((g) => { if (G.postRegAfresh(g) && !g.claimed_by) dt.set(String(g.fincom_id), sid(g.entry_id)); });
       const del = b && b.rows ? b.rows.filter((r) => r && r.ntDel && r.fp) : [];
       if ((!del.length && !dt.size) || !keys) return nr.apply(this, arguments);
-      const k2 = Object.assign({}, keys); del.forEach((r) => { delete k2[r.fp]; });
-      if (dt.size && typeof G.fpHash === "function") Object.keys(k2).forEach((fp) => { if (dt.has(String(G.fpHash(fp)))) delete k2[fp]; });
+      const k2 = Object.assign({}, keys);
+      del.forEach((r) => { if (k2[r.fp] === sid(r.id)) delete k2[r.fp]; });
+      if (dt.size && typeof G.fpHash === "function") Object.keys(k2).forEach((fp) => { const t = String(G.fpHash(fp)); if (dt.has(t) && k2[fp] === dt.get(t)) delete k2[fp]; });
       const a = Array.prototype.slice.call(arguments); a[2] = k2;
       const o = nr.apply(this, a);
       // (the keys kept for the statement: the new line's, the deleted one's only where no new line took it)
@@ -198,11 +219,16 @@ export function installHolds() {
   const pb = G.postBankToTally;
   if (typeof pb === "function" && !pb.ntHold) {
     const f = G.postBankToTally = function (ids) {
+      const self = this, a = Array.prototype.slice.call(arguments);
       try {
         const b = typeof G.B === "function" ? G.B() : null, k = bankPostIds(b, ids);
-        if (k) { const a = Array.prototype.slice.call(arguments); a[0] = k; return pb.apply(this, a); }
+        if (k) a[0] = k;
+        // a line posting a deleted entry afresh claims it in FinCom's cloud first (migration 244): another copy (another
+        // upload, another browser) that claimed it already holds it, and this one is not sent
+        const fresh = b ? (a[0] || b.rows.filter((r) => r.state === "ready").map((r) => r.id)).map((id) => b.rows.find((r) => String(r.id) === String(id))).filter((r) => r && typeof G.postRegAfreshFor === "function" && G.postRegAfreshFor(r)) : [];
+        if (fresh.length) return claimAll(b, fresh).then((lost) => { if (lost.length) { a[0] = (a[0] || b.rows.filter((r) => r.state === "ready").map((r) => r.id)).filter((id) => !lost.includes(String(id))); } return pb.apply(self, a); });
       } catch (e) { /* as before */ }
-      return pb.apply(this, arguments);
+      return pb.apply(this, a);
     };
     f.ntHold = true;
   }
@@ -230,5 +256,5 @@ export function billGone(x, cid) {
 // every row of Post to Tally as worked out once a drawing (postEntryRows, src/js/62), for Purchase's Didn't go through
 export function postRowsAll(cid) { return typeof G.postEntryRows === "function" ? G.postEntryRows(cid) : null; }
 
-G.FCGone = { problem, isGone, tabOf, waitLine, sendingNow, sendNow, PROBLEM, installHolds, bankPostIds, bridgeOf };
+G.FCGone = { problem, isGone, tabOf, waitLine, sendingNow, sendNow, PROBLEM, installHolds, bankPostIds, bridgeOf, claimAll };
 installHolds();

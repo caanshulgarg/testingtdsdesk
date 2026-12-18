@@ -15,7 +15,8 @@ const PostReg = {
   COLS: "fincom_id,entry_id,kind,company,state,master_id,id_inferred,vch_type,vch_no,vch_date,amount,tally_words,job_id,source,changed_by,changed_at,queued_at,sent_at,settled_at",
   // (next-problem-tabs) the reason's code (migration 240) and an owner's close (migration 243), in the same one read; a cloud
   // without them: read without them (MORE off for the page), nothing else changes
-  MORE: ",sub_code,closed_at,closed_as,closed_note", moreOff: false,
+  // (and migration 244's claimed_by: the one line uploaded again that may post a deleted entry afresh)
+  MORES: [",sub_code,closed_at,closed_as,closed_note,claimed_by", ",sub_code,closed_at,closed_as,closed_note", ""], moreLvl: 0,
   // the client's postings as this page knows them: a new posting, or a posting's change, reads the register again
   key(cid){ return (typeof CloudJobs === "object" ? CloudJobs.forClient(cid) : []).map(j => j.id + ":" + j.status + ":" + (j.updated_at || "")).join(","); },
   missing(m){ return /\b(42P01|PGRST205|PGRST202|404)\b|does not exist|schema cache/i.test(String(m || "")); },
@@ -28,10 +29,12 @@ const PostReg = {
     if (!force && s && s.key === key && (Date.now() - s.at < SLOW_MS || !pollOk())) return;
     const mine = this.busy[cid] = Date.now();
     try {
-      const ask = more => TCloud.restAll("tally_post_register?select=" + this.COLS + (more ? this.MORE : "") + "&client_id=eq." + encodeURIComponent(cid) + "&order=changed_at.desc");
+      const ask = lvl => TCloud.restAll("tally_post_register?select=" + this.COLS + this.MORES[lvl] + "&client_id=eq." + encodeURIComponent(cid) + "&order=changed_at.desc");
       let got;
-      try { got = await ask(!this.moreOff); }
-      catch (e0){ if (this.moreOff || !/42703|sub_code|closed_(at|as|note)/i.test(String((e0 && e0.message) || e0))) throw e0; this.moreOff = true; got = await ask(false); }
+      for (;;){
+        try { got = await ask(this.moreLvl); break; }
+        catch (e0){ if (this.moreLvl >= this.MORES.length - 1 || !/42703|sub_code|closed_(at|as|note)|claimed_by/i.test(String((e0 && e0.message) || e0))) throw e0; this.moreLvl++; }
+      }
       const rows = [].concat(got || []);
       // (re-check 3, N3) a read given up and answered late never writes over the read made after it
       if (this.busy[cid] !== mine) return;
@@ -315,7 +318,9 @@ function postRegRow(cid, s, b, r, tag){
   const g = postRegGet(cid, s, postRegTag(r)); if (!g) return undefined;
   // (next-problem-tabs) a record DELETED from FinCom's list (postRegAfresh) never speaks for ANOTHER line of the same
   // fingerprint: the statement uploaded again after the delete is posted afresh. One closed as a duplicate still holds it
-  if (String(g.entry_id || "") !== String(r.id) && postRegAfresh(g)) return undefined;
+  // ONE line only: the one that claimed it (migration 244's claimed_by, else the account's fingerprint index b.keys: the
+  // statement it names); any other copy is held with the record (closed)
+  if (String(g.entry_id || "") !== String(r.id) && postRegAfresh(g) && postRegClaims(g, r, b)) return undefined;
   const ni = b && b.hist && b.hist.notIn && r.fp ? b.hist.notIn[r.fp] : "";
   return ni && !(String(g.changed_at || "") > String(ni)) ? undefined : g;
 }
@@ -324,7 +329,30 @@ function postRegRow(cid, s, b, r, tag){
 // again, in any statement, is posted afresh; never a record closed as a duplicate (Tally has it) or a payroll copy closed
 function postRegAfresh(g){ return !!(g && g.closed_at && g.closed_as === "superseded" && /^Deleted from FinCom/.test(String(g.closed_note || ""))); }
 // a bank line whose fingerprint's record was deleted from the list (the statement upload's checks: not "already here")
-function postRegDelTag(r){ const cid = S.bank && S.bank.cid, s = cid && PostReg.by[cid]; if (!s || !r || !(r.fp || r.id)) return false; const g = s.m.get(String(postRegTag(r))); return !!g && String(g.entry_id || "") !== String(r.id) && postRegAfresh(g); }
+// the statement a line id names ("<statement id>-<n>")
+function postRegSidOf(b, id){ const st = b && (b.stmts || []).find(x => String(id || "").startsWith(x.id + "-")); return st ? st.id : ""; }
+// the line r may post the deleted entry g afresh: g claimed by r (cloud), or not claimed and the account's fingerprint
+// index names r's own statement (the first upload again took it; a later upload finds that copy "already here")
+function postRegClaims(g, r, b){
+  if (g.claimed_by) return String(g.claimed_by) === String(r.id);
+  const k = b && b.keys && r.fp ? b.keys[r.fp] : "";
+  return !k || k === postRegSidOf(b, r.id);
+}
+// the line deleted from the list itself (its record's line, or marked ntDel), while no copy uploaded again holds its
+// fingerprint: an upload's checks do not count it as "already here" (src/js/96-bank-overlap.js)
+function postRegDelTag(r){
+  const b = S.bank, s = b && PostReg.by[b.cid]; if (!s || !r || !(r.fp || r.id)) return false;
+  const g = s.m.get(String(postRegTag(r))); if (!g || !postRegAfresh(g) || !(r.ntDel || String(g.entry_id || "") === String(r.id))) return false;
+  if (g.claimed_by && String(g.claimed_by) !== String(r.id)) return false;
+  const k = b.keys && r.fp ? b.keys[r.fp] : "";
+  return !k || k === postRegSidOf(b, r.id) || !(b.stmts || []).some(x => x.id === k);
+}
+// a line that posts a deleted entry afresh: the record, or null (lib/notThrough.js: its bridge release, its claim)
+function postRegAfreshFor(r){
+  const b = S.bank, s = b && b.cid && PostReg.by[b.cid]; if (!s || !r || !r.fp) return null;
+  const g = s.m.get(String(postRegTag(r)));
+  return g && String(g.entry_id || "") !== String(r.id) && postRegAfresh(g) && postRegClaims(g, r, b) ? g : null;
+}
 // made ready again on purpose: the register's "in Tally" is not laid on it
 function postRegKept(r){ return !!(r.goneFromTally || r.copyGone || r.release || r.notTally || (r.goneSent && r.goneSent.ok)); }
 const REG_SHOW = {
@@ -683,5 +711,5 @@ async function postRegStep(cid, o){
   }
   return n;
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {PostReg, postRegOn, postRegOf, postRegJob, postRegStates, postRegBucket, postRegResult, postRegMark, postRegLine, postRegStatus, postRegBank, postRegShow, postRegSales, postRegHeld, postRegExcHeld, postRegBill, postRegStep, postRegStepSoon, postRegTwins, postRegSalesTwins, postRegTab, postRegSt, postRegReady, postRegMine, postRegSending, postRegMemo, postRegNotThis, postRegOtherOk, PostStep, postRegGone, postRegWait, postRegTag, postRegAfresh, postRegDelTag});
+if (typeof globalThis === "object") Object.assign(globalThis, {PostReg, postRegOn, postRegOf, postRegJob, postRegStates, postRegBucket, postRegResult, postRegMark, postRegLine, postRegStatus, postRegBank, postRegShow, postRegSales, postRegHeld, postRegExcHeld, postRegBill, postRegStep, postRegStepSoon, postRegTwins, postRegSalesTwins, postRegTab, postRegSt, postRegReady, postRegMine, postRegSending, postRegMemo, postRegNotThis, postRegOtherOk, PostStep, postRegGone, postRegWait, postRegTag, postRegAfresh, postRegDelTag, postRegAfreshFor, postRegClaims, postRegSidOf});
 /* @react-lazy: end */
