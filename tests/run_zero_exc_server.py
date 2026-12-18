@@ -101,7 +101,8 @@ try:
     ok(J("j-l2")["message"] == WORDS, "L2. no bridge that can with the linked books open: the posting says it needs one (%r)" % J("j-l2")["message"])
     # M2: the bridge it was sent to has the company open from another data place (a separate copy, same GUID): not handed it, said
     c, r = call(KB, take(BB))
-    ok(r.get("job") is None and J("j-l2")["status"] == "waiting" and "separate copy" in J("j-l2")["message"], "M2. sent to a computer whose Tally has a separate copy: not handed it there, said (%r)" % J("j-l2")["message"])
+    ok(r.get("job") is None and J("j-l2")["status"] == "waiting" and "can't confirm is the same data" in J("j-l2")["message"] and "separate copy" not in J("j-l2")["message"],
+       "M2. sent to another computer whose local folder FinCom can't confirm is the linked data: not handed it there, said so, never 'separate copy' (%r)" % J("j-l2")["message"])
     # ... and a bridge that can, with the linked books, takes it (needsTake: the one it names lacks them)
     KC = "fcd_" + "c" * 48; BC = {"id": "go-dddd000004", "computer": "PCC", "user": "PCC\\gamma", "mode": "main", "runMode": "user", "version": "2.5.34", "port": 9103}
     F.T["tally_devices"].append({"id": "d-c", "firm_id": FIRM, "name": "d-c", "key_hash": hashlib.sha256(KC.encode()).hexdigest(), "revoked": False, "info": {}, "wake_token": "c" * 64, "version": "2.5.34"})
@@ -147,14 +148,36 @@ try:
     time.sleep(1.2)
     c, r = call(KC, dict(beat(BC), open=["ZZ OTHER CO"])); c, r = call(KC, take(BC))
     ok(r.get("job") is None and "separate copy" not in J("j-notopen")["message"], "final 4. the company not open there: its words never say a separate copy (%r)" % J("j-notopen")["message"])
-    F.SERVES[("d-c", BC["id"])] = True; F.PLACE[("d-c", BC["id"])] = {"loc": "D:\\Copy\\10001", "folder": "10001"}
+    F.SERVES[("d-c", BC["id"])] = True; F.PLACE[("d-c", BC["id"])] = {"loc": "D:\\Copy\\10001", "folder": "D:\\Copy\\10001"}
+    F.T["tally_links"][0]["device_id"] = "d-c"   # (the link made from this very computer key: another folder there is a copy)
     J("j-notopen")["message"] = "Queued."
     time.sleep(1.2)
     c, r = call(KC, take(BC))
     ok(r.get("job") is None and "separate copy" in J("j-notopen")["message"], "final 4. open there from another data folder (the same GUID): a separate copy, said (%r)" % J("j-notopen")["message"])
     J("j-notopen")["status"] = "done"
+    F.T["tally_links"][0]["device_id"] = None
     # a cloud without migration 248: said loudly in the log (deploy 248 first)
     ok(not any("migration 248 not run" in l for l in log), "with 248 there: no warning")
+    # final review of 9c60e3a37, item 2: a cloud without migration 248 (a fresh tally-ingest): such postings kept from an older
+    # bridge by its own p_skip, ordinary ones as ever, said loudly
+    fn.terminate(); fn.wait(10)
+    F.NO_248[0] = True
+    for j in F.T["tally_post_jobs"]: j["status"] = "done"
+    job("j-no248", "d-a", BA["id"], "2026-12-18T15:00:00Z"); job("j-no248p", "d-a", BA["id"], "2026-12-18T15:01:00Z", payload={"vouchers": [{"id": "q1", "xml": "<VOUCHER/>"}]})
+    fn = subprocess.Popen([DENO, "run", "--allow-net", "--allow-env", "--allow-read", os.path.join(HERE, "..", "server", "tally-cloud", "index.ts")], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    threading.Thread(target=lambda: [log.append(l) for l in fn.stdout], daemon=True).start()
+    for i in range(240):
+        try: urllib.request.urlopen("http://127.0.0.1:8000/", timeout=1)
+        except urllib.error.HTTPError: break
+        except Exception: time.sleep(0.5)
+    n0 = len(F.ARGS.get("tally_post_take_for", []))
+    c, r = call(KA, take(BA))
+    a1 = F.ARGS.get("tally_post_take_for", [])[n0:]
+    ok((r.get("job") or {}).get("id") == "j-no248p" and a1 and "j-no248" in (a1[0].get("p_skip") or []) and J("j-no248")["status"] == "waiting",
+       "final 2. without 248: the posting that needs a newer bridge named in p_skip (kept from the older bridge), the ordinary one handed out (%s)" % (r.get("job") or {}).get("id"))
+    time.sleep(0.5)
+    ok(any("migration 248 not run" in l for l in log), "final 2. and said loudly in the log: migration 248 not run")
+    F.NO_248[0] = False
 finally:
     fn.terminate()
     try: fn.wait(10)

@@ -60,11 +60,14 @@ function bridgesFor(co, viaCloud) {
   if (!viaCloud) return { strict, current: typeof Bridge === "object" && Bridge.st && Bridge.st.version ? { id: "local", version: Bridge.st.version, label: "this computer" } : null, others: [] };
   try {
     const company = TCloud.companyOf(co.id), cur = TCloud.postThrough(co), owner = typeof postOwner === "function" && postOwner();
-    const at = linkPlace(co, company), here = (r) => !!r && TCloud.hasOpen(r, company) && sameBooks(r, at, company);
-    const others = TCloud.postTargets().map((r) => ({ id: r.id, version: r.version, label: label(r), online: !!r.online, open: here(r), may: owner || TCloud.isOwn(r) }));
-    // (final review 3) the poster's own bridge too: counted as able only with the linked company open (by its GUID)
+    const at = linkPlace(co, company), guidOpen = (r) => !!r && TCloud.hasOpen(r, company) && sameBooks(r, at, company);
+    // (final review of 9c60e3a37) the linked data place by the cloud's own rule (migration 248's tally_post_place)
+    const linked = at && at.device ? all.find((r) => r.device && r.device.id === at.device) : null;
+    const others = TCloud.postTargets().map((r) => { const g = guidOpen(r), pl = g ? placeOf(r, at) : "";
+      return { id: r.id, version: r.version, label: label(r), online: !!r.online, open: g && pl === "ok", place: pl, may: owner || TCloud.isOwn(r) }; });
+    // (final review 3) the poster's own bridge too: counted as able only with the linked company open, from the linked place
     const row = cur ? all.find((r) => r.id === cur.id) || cur : null;
-    return { strict, place: !!(at && at.loc), current: cur ? { id: cur.id, version: here(row) ? cur.version : "", label: label(cur) } : null, others };
+    return { strict, linkedLabel: linked ? label(linked) : "the linked computer", company, current: cur ? { id: cur.id, version: guidOpen(row) && placeOf(row, at) === "ok" ? cur.version : "", label: label(cur) } : null, others };
   } catch (e) { return { strict, current: null, others: [] }; }
 }
 
@@ -81,8 +84,22 @@ function linkPlace(co, company) {
     if (typeof LinkRec !== "object" || !LinkRec.forClient || !Array.isArray(LinkRec.st.rows)) return null;
     const known = LinkRec.st.guid && company ? LinkRec.st.guid[typeof LinkRec.key === "function" ? LinkRec.key(company) : lc(company)] : "";
     const rec = LinkRec.forClient(co.id).find((r) => r && r.state === "linked" && r.company_guid && (eqi(r.company_name, company) || (known && lc(r.company_guid) === lc(known)))) || null;
-    return rec ? { guid: lc(rec.company_guid), loc: rec.data_loc || "" } : { none: true };
+    if (!rec) return { none: true };
+    // (a record from before 127 kept no folder: the folder its place recorded)
+    const pl = [].concat(LinkRec.st.places || []).find((x) => x && x.book_id === rec.book_id && x.data_loc === rec.data_loc);
+    return { guid: lc(rec.company_guid), loc: rec.data_loc || "", folder: rec.data_folder || (pl && pl.data_folder) || "", device: rec.device_id || "", computer: rec.computer || "" };
   } catch (e) { return null; }
+}
+// the place as migration 248's tally_post_place judges it: "ok" (no place known; the linked computer and folder; the link's
+// UNC folder from any computer; the link's folder on the computer key it was made from, renamed or not), "copy" (the same
+// computer, another folder), "unconfirmed" (another computer on a local path or a mapped drive, or no folder known)
+const fkey = (f) => (typeof LinkRec === "object" && LinkRec.folderKey ? LinkRec.folderKey(f) : "");
+export function placeOf(r, at) {
+  if (!at || at.none || !at.loc) return "ok";
+  const f = fkey(r && r.dataFolder), lf = fkey(at.folder), sameKey = !!at.device && !!(r && r.device) && r.device.id === at.device;
+  if (f && f === lf && (eqi(r.computer, at.computer) || lf.startsWith("\\\\") || sameKey)) return "ok";
+  if (f && (sameKey || eqi(r && r.computer, at.computer))) return "copy";
+  return "unconfirmed";
 }
 export function sameBooks(r, at, company) {
   if (!at || !r) return false;
@@ -212,7 +229,11 @@ export async function run(payload, co, refused, viaCloud) {
   if (!r.needs.size) return out;
   const href = await setupLinkOf(), go = new Map();
   // (a computer whose Tally has only a separate copy of the company is never chosen, and the reason says so)
-  r.needs.forEach((n, id) => go.set(id, Object.assign({ n }, route({ need: n, current: br.current, others: br.others, href, why: n.why }))));
+  // (final review of 9c60e3a37) a computer of the version with the company open, but not from the linked place: said why
+  const refusedAt = (br.others || []).filter((r) => r.online && r.may && r.place && r.place !== "ok");
+  const placeWhy = refusedAt.map((r) => r.place === "copy" ? r.label + " has a separate copy of " + br.company + " open (another data folder on that computer)"
+    : "this company is linked to its data on " + br.linkedLabel + "; " + r.label + " opens it from a folder FinCom can't confirm is the same data, so it isn't posted there").join("; ");
+  r.needs.forEach((n, id) => go.set(id, Object.assign({ n }, route({ need: n, current: br.current, others: br.others, href, why: n.why + (placeWhy ? " (" + placeWhy + ")" : "") }))));
   // an entry an earlier posting still waiting holds (the cloud follows that posting, never queues it twice) on a bridge
   // that does not number by hand: it waits, said (the cloud never hands it to that bridge either: tally-ingest posts_take)
   try {
@@ -240,10 +261,8 @@ export async function run(payload, co, refused, viaCloud) {
   away.forEach((id) => { const t = go.get(id).via; (_away[t] = _away[t] || []).push(id); });
   targets.forEach((t) => {
     const need = Array.from(away).map((id) => go.get(id)).filter((g) => g.via === t).reduce((m, g) => (!m || atLeast(g.n.version, m) ? g.n.version : m), "");
-    // (final review 3) where the link knows the company's data place, FinCom's cloud checks it before that computer posts:
-    // the words say it waits for that, never that it is certain to post there
-    _awayWords[t] = "Sent on its own through FinCom Bridge " + need + " or later on " + labelOf(t) + ", which numbers voucher types Tally numbers by hand: " +
-      (br.place ? "it posts once a computer with that bridge has the company open from its linked data folder (FinCom checks it first)." : "it posts there by itself.");
+    // (chosen only where the cloud's take accepts it: the version, the company of the link's GUID, the linked place)
+    _awayWords[t] = "Sent on its own through FinCom Bridge " + need + " or later on " + labelOf(t) + ", which numbers voucher types Tally numbers by hand: it posts there by itself.";
     if (typeof toast === "function") toast(word(t));
   });
   return Object.assign({}, out, { _away, _awayWords });

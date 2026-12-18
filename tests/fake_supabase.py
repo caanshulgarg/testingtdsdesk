@@ -153,16 +153,39 @@ def _ver(v):
 def _needs_ok(j, device, bridge):
     if NO_248[0]: return True
     vs = (j.get("payload") or {}).get("vouchers") if isinstance(j.get("payload"), dict) else None
-    need = max([_ver(v.get("needs")) for v in (vs if isinstance(vs, list) else []) if isinstance(v, dict) and _ver(v.get("needs"))] or [None], key=lambda x: x or (-1,))
+    es = [v for v in (vs if isinstance(vs, list) else []) if isinstance(v, dict) and v.get("needs") is not None]
+    if any(not isinstance(v.get("needs"), str) or not _ver(v.get("needs")) for v in es): return False   # (248: an unreadable need: that posting to none)
+    need = max([_ver(v.get("needs")) for v in es] or [None], key=lambda x: x or (-1,))
     if need is None: return True
     d = next((x for x in T["tally_devices"] if x["id"] == device), {})
     mine = _ver((((d.get("info") or {}).get("bridges") or {}).get(bridge) or {}).get("version"))
     if not mine or mine < need: return False
     tc = next((c for c in T.get("tally_companies", []) if c.get("firm_id") == j.get("firm_id") and c.get("company") == j.get("company")), None)
     lk = next((l for l in T.get("tally_links", []) if tc and l.get("firm_id") == j.get("firm_id") and l.get("book_id") == tc.get("book_id") and l.get("state") == "linked"), None)
-    return not (lk and lk.get("data_loc")) or (PLACE.get((device, bridge)) or {}).get("loc") == lk.get("data_loc")
+    return _place(j.get("firm_id"), j.get("company"), device, bridge) == "ok"
+# migration 248's tally_post_place: the link's place as a bridge reads it (PLACE[(device, bridge)]: {loc, folder, computer})
+def _fnorm(f):
+    s = str(f or "").strip().replace("/", "\\").lower()
+    if not s: return None
+    unc = s.startswith("\\\\")
+    s = ("\\\\" + re.sub(r"\\+", r"\\", s[2:])) if unc else re.sub(r"\\+", r"\\", s)
+    s = s.rstrip("\\")
+    return s if re.match(r"^([a-z]:\\[^\\]|\\\\[^\\]+\\[^\\]+|\\[^\\])", s) else None
+def _place(firm, company, device, bridge):
+    tc = next((c for c in T.get("tally_companies", []) if c.get("firm_id") == firm and c.get("company") == company), None)
+    lk = next((l for l in T.get("tally_links", []) if tc and l.get("firm_id") == firm and l.get("book_id") == tc.get("book_id") and l.get("state") == "linked"), None)
+    if not (lk and lk.get("data_loc")): return "ok"
+    x = PLACE.get((device, bridge)) or {}
+    if x.get("loc") == lk.get("data_loc"): return "ok"
+    f, lf = _fnorm(x.get("folder")), _fnorm(lk.get("data_folder"))
+    if f and f == lf and (lf.startswith("\\\\") or lk.get("device_id") == device): return "ok"
+    if f and (lk.get("device_id") == device or str(x.get("computer") or "").strip().lower() == str(lk.get("computer") or "-").strip().lower()): return "copy"
+    return "unconfirmed"
 def rpc(fn, a):
     ARGS.setdefault(fn, []).append(a)
+    if fn == "tally_post_place":
+        if NO_248[0]: raise LookupError("tally_post_place")
+        return _place(a.get("p_firm"), a.get("p_company"), a.get("p_device"), a.get("p_bridge"))
     if fn == "tally_post_needs_ok":
         if NO_248[0]: raise LookupError("tally_post_needs_ok")
         return _needs_ok(next((j for j in T["tally_post_jobs"] if j["id"] == a.get("p_job")), {}), a.get("p_device"), a.get("p_bridge"))

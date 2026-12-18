@@ -544,11 +544,17 @@ export async function pageAll(q, maxRows = 50000) {
 // voucher type Tally numbers by hand: app/src/lib/zeroExcGlue.js), "" when none. Such a posting is never handed to, nor
 // taken over by, an older bridge (tally-ingest posts_take, handover_take)
 export const NEEDS_VERSIONS = ["2.5.34", "2.5.31"];
+// (final review of 9c60e3a37, item 3) an entry's "needs" that is not a version n.n.n (a number, "abc", "2.5", "2.5.31.1"):
+// NEEDS_BAD, which no bridge's version meets (verAtLeast is false), so that posting goes to no bridge, as migration 248's
+// tally_post_needs_ok refuses it; a posting none of whose entries has "needs" (or has it null): ""
+export const NEEDS_BAD = "unreadable";
 export function payloadNeeds(payload) {
   let best = "";
   for (const v of arr(payload && payload.vouchers)) {
-    const n = String((v && v.needs) || "");
-    if (/^\d{1,4}\.\d{1,4}\.\d{1,6}$/.test(n) && (!best || verAtLeast(n, best))) best = n;
+    if (!v || typeof v !== "object" || !("needs" in v) || v.needs === null || v.needs === undefined) continue;
+    const n = v.needs;
+    if (typeof n !== "string" || !/^\d{1,4}\.\d{1,4}\.\d{1,6}$/.test(n)) return NEEDS_BAD;
+    if (!best || verAtLeast(n, best)) best = n;
   }
   return best;
 }
@@ -560,6 +566,9 @@ export const needsWords = (v) => "Needs FinCom Bridge " + v + " or later \u2014 
 export const needsTakenWords = (v) => "Needs FinCom Bridge " + v + " or later \u2014 update FinCom Bridge on the computer that started this posting; it then finishes it there (no other computer takes it over, so it is never posted twice).";
 // (third review, M2) the linked company is open on the computer it was sent to, but from another data place (a separate
 // copy sharing its GUID): never posted there
+// (final review of 9c60e3a37, item 1) another computer opens the linked company from a folder FinCom cannot prove is the
+// same data (a local path or a mapped drive letter on another computer, or none known): never "a separate copy"
+export const unconfirmedWords = (company) => "Not posted yet: " + String(company || "the company") + " is linked to its data on another computer of the firm; the computer it was sent to opens it from a folder FinCom can't confirm is the same data, so it isn't posted there. Open it on the linked computer, or the firm's owner can choose this computer's data on the Tally page.";
 export const copyWords = (company) => "Not posted yet: " + String(company || "the company") + " is open on the computer it was sent to from another data folder than the linked one (a separate copy). Open the linked company there, or on another computer of the firm with FinCom Bridge 2.5.31 or later.";
 // a waiting posting queued for a bridge that cannot take it may be moved to a bridge that can (tally-ingest needsTake):
 // never taken (taken_by, taken_at and first_taken_at empty: migration 228/248's take then hands it to the new bridge), and
