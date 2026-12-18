@@ -38,14 +38,19 @@ import { guestLink, startGuest, joinHash, memberHere, takeJoin } from "./calls/l
 import "./lib/tdsEdit.js";
 // the decision on each line of 2B reconciliation, one store (ITCDec; the old remarks and follow-up decisions read into it)
 import "./lib/itcSync.js";
-// next-itc-simple: the credit of GSTR-3B table 4 from the decisions in 2B reconciliation and the adjustments (wraps GSTR.threeBm)
-import "./lib/itcFinal.js";
+import { guardGst, gstPaused } from "./lib/gstWait.js";
 // next-gstr1-excel: FinCom's GSTR-1 corrections (an Excel brought back) laid over GSTR.toJson and 3B's 3.1 (wraps them).
 // Its own file (the first file is at its size budget), fetched at once; the GST screen imports it too
+// (next-zero-exceptions, size: next-itc-simple's credit of GSTR-3B table 4, lib/itcFinal.js, wrapping GSTR.threeBm first,
+// comes in the same file, imported by gstr1Fix.js; the page is drawn again once it is in, as the 3B shown elsewhere, MIS
+// say, is worked out on every draw: perRender)
 // (next-speed-worker: the GST engine as the page has it with both wraps on, so a function of it replaced later keeps the
 // engine's work on the page: src/js/06-audit.js Engine.pure)
+// (next-zero-exceptions, third review M1) until it is in, no 3B is worked out at all (lib/gstWait.js); the file failing even
+// after FinCom's one refresh: reported, a banner, GST figures paused
+guardGst(typeof GSTR === "object" ? GSTR : null);
 import("./lib/gstr1Fix.js").then(() => { try { if (typeof Engine === "object" && typeof GSTR === "object") Engine.keep(GSTR, "GSTR"); } catch (e) { /* the worker is not used */ }
-  try { if (typeof S === "object" && S.books && S.books.r1Fix) render(); } catch (e) { /* drawn later */ } }).catch((e) => staleReload(e, true));
+  try { if (typeof S === "object" && S.books) render(); } catch (e) { /* drawn later */ } }).catch((e) => { if (!staleReload(e, true)) gstPaused(e); });
 // next-24q-ready: the payroll read for the 24Q pages and TCloud.load (PayLoad, src/lib/payLoad.js)
 import "./lib/payLoad.js";
 // ux wave 2: the posting bridge off for 3 minutes, said before a posting is queued (Bridge.post asks FCOffAsk)
@@ -72,6 +77,8 @@ window.usageSoon = async (b) => {
 // ux wave 3, speed: a client's books read from this browser's store in parts by a small worker (lib/booksRead.js)
 import { installBooksRead } from "./lib/booksRead.js";
 try { installBooksRead(); } catch (e) { /* read here as before */ }
+// next-size-room: the parts of the program seldom used, each fetched the first time it is needed (lib/rareParts.js)
+import "./lib/rareParts.js";
 // next-split-years: a client's earlier-years company joined into its books (TCloud.load, src/js/49), only for such a client
 window.loadSplit = () => import("./lib/splitBooks.js");
 // next-bank-overlap: an upload's overlap with the statements already here (src/js/96, with the Bank screen too)
@@ -88,18 +95,18 @@ window.loadPcs = () => import("./lib/pcLabels.js");
 // src/js/82): GSTR-9 and 9C (with the 9C screen, for its PDF), the MIS pack, Post to Tally's settling (postPart, src/js/59),
 // the printed sales invoice
 // (q: quietly, for a job behind the page, MIS.runSoon: a failed fetch is said to it, the page not reloaded)
-window.loadPart = (k, q) => (k === "gst9" ? import("./screens/gst/Annual.jsx") : k === "mis" ? import("../../src/js/18-mis-pack.js") : k === "post" ? import("../../src/js/59-post-owner.js") : k === "notintally" ? import("../../src/js/96-not-in-tally.js") : k === "bankdecide" ? import("../../src/js/96-bank-decide.js") : k === "blob" ? import("../../src/js/96-books-blob.js") : import("../../src/js/26-sales-invoice.js")).catch((e) => { if (!q) staleReload(e, true); throw e; });
+window.loadPart = (k, q) => (k === "gst9" ? import("./screens/gst/Annual.jsx") : k === "mis" ? import("../../src/js/18-mis-pack.js") : k === "post" ? import("../../src/js/59-post-owner.js") : k === "notintally" ? import("../../src/js/96-not-in-tally.js") : k === "bankdecide" ? import("../../src/js/96-bank-decide.js") : k === "blob" ? import("../../src/js/96-books-blob.js") : k === "slices" ? import("./lib/jsonSlices.js") : import("../../src/js/26-sales-invoice.js")).catch((e) => { if (!q) staleReload(e, true); throw e; });
 // (review 5) FinCom's posting decisions (src/js/96-bank-decide.js), out of legacy.js: fetched quietly once the page is up
 // (every caller still waits for it: loadPart("bankdecide"))
-setTimeout(() => { try { window.loadPart("bankdecide", true).catch(() => {}); } catch (e) { /* asked for again when needed */ } }, 0);
+// (next-fix-asst-hang2: with BookSync.lazy and lib/autoMasters.js below, in the one timer)
+setTimeout(() => { try { loadPart("bankdecide", true).catch(() => {}); BookSync.lazy(); } catch (e) { /* asked for again when needed */ } import("./lib/autoMasters.js").catch(() => {}); }, 0);
 // next-fix-asst-hang: the older way of sending a client's books (one blob, src/js/96-books-blob.js), out of legacy.js the
-// same way (BookSync.push / pull wait for it: BookSync.blob)
-setTimeout(() => { try { window.loadPart("blob", true).catch(() => {}); } catch (e) { /* asked for again when needed */ } }, 0);
+// same way (BookSync.push / pull wait for it: BookSync.blob), and the books read as text a slice at a time for the pass that
+// sends a client's changes (lib/jsonSlices.js: its BookSync.openWorkParts in place of src/js/41's). next-fix-asst-hang2: both
+// through BookSync.lazy (src/js/41): each tried again once, and a file gone for good (FinCom updated since this tab opened)
+// said with a reload and told to Sentry, not left to a silent fallback (the whole books read in one task)
 // next-fix-auto-masters: the client's ledger list asked of the bridge again by itself (lib/autoMasters.js), once the page is up
-setTimeout(() => { import("./lib/autoMasters.js").catch(() => {}); }, 0);
-// next-fix-asst-hang: the books read as text a slice at a time for the pass that sends a client's changes (lib/jsonSlices.js:
-// its BookSync.openWorkParts in place of src/js/41's), out of legacy.js; once the page is up
-setTimeout(() => { import("./lib/jsonSlices.js").catch(() => {}); }, 0);
+// (fetched in the timer above)
 window.loadRegisters = () => import("./lib/registers.js").catch((e) => { staleReload(e, true); throw e; });
 // "Show FinCom the columns" (lib/bankLayout.js): loaded when a PDF statement is uploaded (readStatement, src/js/21)
 window.loadBankLayout = () => import("./lib/bankLayout.js").then((m) => m.BankLayout).catch((e) => { staleReload(e, true); throw e; });

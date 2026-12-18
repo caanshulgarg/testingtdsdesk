@@ -16,7 +16,7 @@ const vm = require("vm"), {load, HTML} = require("./harness"), {makeBooks, finis
 const NAMES = ["RENDER_GEN", "BOOKS_REV", "drawStamp", "REACT_SCOPE", "reactScopeEnd", "reactScope", "perRender", "memoScope", "num", "r2", "xesc", "esc", "MONTHS", "fmtDate", "tallyDate", "STATE_CODES", "RULE_DEFAULTS", "Books", "LedMaster", "Audit", "MIS", "TDS", "Certs", "GSTR", "GSTAdv", "GSTRev", "GSTAmend",
   "GST2B", "INR", "NORM_CACHE", "normName", "normNameRaw", "nameSim", "gramsOf", "gfN", "Parties", "FS", "GSTSet", "GSTF", "GSTQ", "PostRun", "D", "CO", "AS26", "GSTCMP", "GSTAPI", "TDSRate", "TDSInt", "GSTIN_RE", "TDSFiled", "ClosedP",
   "BOOKS_KEYS", "AuditWP", "TDSWatch", "TDSSep", "TDSTally", "noPanRate", "NO_PAN_RATE", "AIH", "istParts", "p2ist", "istDay", "istToday"];
-const {ctx, x} = load(HTML, NAMES);
+const {ctx, x} = load(HTML, NAMES); require("./harness").withItc(ctx);   // (the page's 3B carries its table-4 credit: MIS.gstOk)
 let fails = 0; const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
 // the page's timers: a queue, run task by task
 let Q = [];

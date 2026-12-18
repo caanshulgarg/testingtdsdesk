@@ -51,3 +51,11 @@
 .itc-pop [data-r1x-preview] { display: grid; gap: 8px; min-width: 0; }
 .itc-pop [data-r1x-preview] > * { min-width: 0; }
 .itc-pop [data-r1x-preview] h4 { overflow-wrap: anywhere; }
+/* Purchase's GST pages (gst/PurchaseGst.jsx): the bar of year, month and GSTIN with the tab's Excel at its right end */
+.pg-bar, .pg-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; }
+.pg-grow { flex: 1 1 auto; }
+.pg-head { display: flex; align-items: center; gap: 8px; justify-content: space-between; flex-wrap: wrap; }
+.pg-warn { border-left: 3px solid var(--warn, #b26b00); padding-left: 8px; }
+.pg-warn ul { margin: 4px 0 0 18px; }
+.pg-bar select { width: auto; min-width: 0; max-width: 240px; flex: 0 0 auto; }
+@media (max-width: 600px) { .pg-bar select { max-width: 100%; } }

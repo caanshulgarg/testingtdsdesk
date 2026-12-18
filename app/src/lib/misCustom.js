@@ -22,6 +22,7 @@
 //   open: {from, bal: {ledger: Tally's balance before `from`}} | null       the balances the closing figures start from
 //   codes: {code: {label, note, side, sign}}                                FinSt.CODES
 //   gst: {YYYYMM: {out, itc, rcm, carry, due, pay}} | null                  MIS.compliance(...).gst
+//   gstWait: "" | the words why GST is not shown yet (3B's table-4 credit not in: app/src/lib/gstWait.js)
 //   ageing: {asOn, r: {sum: {nb, und, owe, advance}, rows: [{party, nb, und, owe}]}, p: {...}} | null   MIS.ageing
 //   budget: {fy: {head: {YYYYMM: rupees}}}                                  MIS's budget by head (S.books.budget)
 // }
@@ -264,7 +265,8 @@ function blockRun(block, def, data, C, pr, ly) {
   } else if (by === "gst") {
     additive = false;
     const items = block.rows.items.length ? block.rows.items : GST_LINES.map((x) => x[0]);
-    if (!data.gst) notes.push("GST by month is worked out from the GST returns' working in the books; it is not available for these books.");
+    if (data.gstWait) notes.push(String(data.gstWait));   // (next-zero-exceptions: the words why no GST figure is shown yet)
+    else if (!data.gst) notes.push("GST by month is worked out from the GST returns' working in the books; it is not available for these books.");
     items.forEach((k) => {
       // a figure the working does not have (the cloud's: paid from the bank, credit carried) is none, never nought
       const val = (c) => { if (c.pfrom || !data.gst) return null; const xs = monthsIn(c).map((m) => (data.gst[m] || {})[k]); return xs.some((x) => x != null) ? r2(xs.reduce((s, x) => s + N(x), 0)) : null; };

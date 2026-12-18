@@ -89,7 +89,7 @@ function tree() {
     // t70 (16-Oct-2026; the owner): no "Bring in": the Inbox is the top bar's tray (TopBar.jsx InboxBtn), From Tally
     // (books:import, its address kept) is reached from the Tally panel's Upload and Connect Tally's step 6
     ["Work", [
-      { icon: "bills", label: "Purchase", count: st.drafts || 0, go: () => { S.cardTab = false; goClient("bills"); }, bar: true, on: work && (mod === "bills" || (mod === "bank" && !!S.cardTab)) },
+      { icon: "bills", label: "Purchase", count: st.drafts || 0, go: () => { S.cardTab = false; goClient("bills"); }, bar: true, on: (work && (mod === "bills" || (mod === "bank" && !!S.cardTab))) || /^purch-/.test(bt) },
       { icon: "bank", label: "Bank", on: work && mod === "bank" && !S.cardTab, go: () => { S.cardTab = false; goClient("bank"); }, bar: true,
         count: S.bank && S.bank.cid === open.id && !S.cardTab ? tabCounts(S.bank.rows).review : 0 },
       { icon: "sales", label: "Sales", on: work && mod === "sales", go: () => goClient("sales") },

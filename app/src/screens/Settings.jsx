@@ -407,6 +407,19 @@ function VoucherType({ co }) {
 }
 
 // review of 01-Oct-2026: where the client keeps the supplier's invoice number, for matching purchases with GSTR-2B
+// (next-zero-exceptions) the voucher types this client's Tally numbers by hand (co.vchMethods {type: "manual" |
+// "manual-unique" | "tally"}): an entry of such a type with no number goes only through a FinCom Bridge that numbers it
+// (2.5.31 or later); "refuses a number used twice": a number Tally already has in that type is held before sending.
+// FinCom also learns the method from FinCom Bridge 2.5.34's reports (app/src/lib/zeroExc.js numberingSeen)
+function VchByHand({ co }) {
+  const m = co.vchMethods && typeof co.vchMethods === "object" ? co.vchMethods : {};
+  const hand = Object.keys(m).filter((k) => /^manual/.test(m[k])), uniq = hand.some((k) => m[k] === "manual-unique");
+  const save = (types, u) => { const o = {}; Object.keys(m).forEach((k) => { if (!/^manual/.test(m[k])) o[k] = m[k]; });
+    types.forEach((t) => { o[t] = u ? "manual-unique" : "manual"; }); co.vchMethods = o; Store.saveCompany(co); render(); };
+  return <div className="f wide" data-vch-by-hand="" style={{ marginBottom: 12 }}><span>Voucher types Tally numbers by hand</span>
+    <input defaultValue={hand.join(", ")} placeholder="e.g. Payment, Contra (leave empty if Tally numbers them)" onBlur={(e) => save(e.target.value.split(",").map((t) => t.trim()).filter(Boolean), uniq)} />
+    <label className="note"><input type="checkbox" defaultChecked={uniq} onChange={(e) => save(hand, e.target.checked)} /> Tally refuses a voucher number used twice in these types</label></div>;
+}
 function SupInvFrom({ co }) {
   const how = co.supInvFrom || "ref";
   return <fieldset className="f wide supinv" style={{ border: 0, padding: 0, margin: "0 0 12px" }}>
@@ -435,6 +448,7 @@ function TallySetup() {
               <button className="btn small" onClick={() => doAct("vchTallyDone")}>It is set in Tally already: use Tally’s automatic numbers</button>
             </div></>}
       </div>
+      <VchByHand co={co} />
       <div className="stack" style={{ gap: 8 }}>
         {/* owner, 23-Nov-2026: off for every client unless ticked here */}
         <CoCheck path="createOptional" on={!!co.createOptional}>Post bills, sales and journals as Optional vouchers (they don’t count in Tally’s books until made regular)</CoCheck>

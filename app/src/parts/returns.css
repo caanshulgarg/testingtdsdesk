@@ -513,3 +513,27 @@ details.more .more-words p{margin:0 0 6px}
 .pos-btn { min-height: 44px; }
 .pos-fixed { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--rule); }
 .pos-fixed ul { margin: 4px 0 0; padding-left: 18px; }
+/* next-gst-fixhere: Missing HSN fixed on the page (GST › What to fix), by sales ledger or by invoice */
+.hsn-fix { margin: 4px 0 10px; display: flex; flex-direction: column; gap: 10px; }
+.hsn-h { margin: 4px 0 0; }
+.hsn-box { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 8px; padding: 10px; border: 1px solid var(--rule); border-radius: 8px; max-width: 720px; }
+.hsn-box.sm { padding: 0; border: 0; }
+.hsn-l { display: flex; flex-direction: column; gap: 4px; font-weight: 600; flex: 0 1 220px; min-width: 0; }
+.hsn-box.sm .hsn-l { font-weight: 400; font-size: 0; gap: 0; }
+.hsn-q { min-height: 44px; font: inherit; font-size: 14px; padding: 0 10px; box-sizing: border-box; width: 100%; }
+.hsn-q[aria-invalid="true"] { border-color: var(--bad); outline: 1px solid var(--bad); }
+.hsn-box .btn { min-height: 44px; }
+.hsn-sug { flex: 1 1 100%; font-size: 13px; }
+.hsn-sug .linkbtn { min-height: 32px; margin-right: 6px; }
+.hsn-bad { flex: 1 1 100%; color: var(--bad); font-size: 13px; }
+.hsn-ok { flex: 1 1 100%; font-size: 13px; }
+.hsn-filter { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.hsn-filter .hsn-l { flex: 0 1 260px; }
+.hsn-inv { display: flex; flex-direction: column; gap: 8px; }
+.hsn-pages { display: flex; align-items: center; gap: 10px; }
+.hsn-pages .btn { min-height: 44px; }
+.hsn-tag { display: inline-block; font-size: 13px; }
+.hsn-tag.ok { font-weight: 600; color: var(--ok, var(--accent)); padding: 2px 8px; border-radius: 10px; background: var(--ok-soft, transparent); border: 1px solid currentColor; }
+@media (max-width: 640px) { .hsn-l, .hsn-filter .hsn-l { flex: 1 1 100%; } }
+.hsn-st { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 4px; }
+.hsn-tag.no { font-weight: 600; color: var(--muted, inherit); padding: 2px 8px; border-radius: 10px; border: 1px solid var(--rule); }

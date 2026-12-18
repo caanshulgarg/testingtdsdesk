@@ -354,9 +354,11 @@ async function fetchStore(firm: string, gstin: string, form: string, period: str
   }
   // a later failure never takes away a return already fetched
   const { data: had } = await admin.from("gst_returns").select("status").eq("firm_id", firm).eq("gstin", gstin).eq("form", form).eq("period", period).maybeSingle();
+  // (the review of d617ca841) when it was last tried is kept with the error ("[tried <time>] ..."), so the daily run tries
+  // a re-fetch again only after 20 hours, as every other fetch
   if (had?.status === "ok" && row.status !== "ok") {
-    await admin.from("gst_returns").update({ error: row.error }).eq("firm_id", firm).eq("gstin", gstin).eq("form", form).eq("period", period);
-    return { status: "ok", error: row.error, kept: true };
+    await admin.from("gst_returns").update({ error: "[tried " + row.fetched_at + "] " + row.error }).eq("firm_id", firm).eq("gstin", gstin).eq("form", form).eq("period", period);
+    return { status: "ok", error: row.error, kept: true, failed: row.status };
   }
   const { error } = await admin.from("gst_returns").upsert(row);
   if (error) dbFail("gst_returns", error, "The return could not be kept. Try again in a moment.");
@@ -389,20 +391,39 @@ async function daily() {
     for (const n of [1, 2, 3]) { want.push(["R1", periodBack(n)]); want.push(["3B", periodBack(n)]); }
     // the returns filed this year (and last year's, until June): marked filed in the books with ARN and date
     want.push(["TRACK", fyBack(0)]); if (fyBack(3) !== fyBack(0)) want.push(["TRACK", fyBack(3)]);
-    const { data: have } = await admin.from("gst_returns").select("form, period, status, fetched_at").eq("firm_id", s.firm_id).eq("gstin", s.gstin);
+    const { data: have } = await admin.from("gst_returns").select("form, period, status, fetched_at, error").eq("firm_id", s.firm_id).eq("gstin", s.gstin);
     const seen = new Map((have || []).map((h: any) => [h.form + "|" + h.period, h]));
+    // the filing date of each 3B as the portal's status list (TRACK) has it: a 3B fetched on or before it may be the saved
+    // return (RETSUM says nothing of saved or filed), so it is fetched again (the review of c8ef71e4c, H1)
+    const filedOn = await track3b(s.firm_id, s.gstin);
     for (const [form, period] of want) {
       if (Date.now() > until) break;
       const h: any = seen.get(form + "|" + period);
       // a return fetched is kept; the status list changes as returns are filed, so it is read again after 20 hours
-      if (h && ((h.status === "ok" && form !== "TRACK") || Date.now() - Date.parse(h.fetched_at) < 20 * 3600000)) continue;
+      // fetched again at most once in 20 hours, after a success or a failure (the time tried kept with its error)
+      const tried = /^\[tried ([^\]]+)\]/.exec(String(h?.error || "")), since = (t: string) => Date.now() - (Date.parse(t) || 0) >= 20 * 3600000;
+      const early = form === "3B" && h && h.status === "ok" && filedOn.has(period) && istDate(h.fetched_at) <= (filedOn.get(period) as string) && since(h.fetched_at) && (!tried || since(tried[1]));
+      if (h && !early && ((h.status === "ok" && form !== "TRACK") || Date.now() - Date.parse(h.fetched_at) < 20 * 3600000)) continue;
       const r = await fetchStore(s.firm_id, s.gstin, form, period, null).catch((e) => ({ status: "error", error: String(e) }));
-      if (r.status === "ok") fetched++; else if (r.status === "none") none++; else failed++;
+      const st = (r as any).kept ? "error" : r.status;     // a re-fetch that failed (any way) counts as failed, not fetched
+      if (st === "ok") fetched++; else if (st === "none") none++; else failed++;
       if (/Send an OTP again/.test(String(r.error || ""))) break;
     }
   }
   const reminded = await remind();
   return { sessions: (rows || []).length, fetched, none, failed, reminded };
+}
+// a time as India's date (yyyy-mm-dd)
+function istDate(iso: string) { const t = Date.parse(iso || ""); return isNaN(t) ? "" : new Date(t + 5.5 * 3600000).toISOString().slice(0, 10); }
+// MMYYYY -> the filing date (yyyy-mm-dd) of the GSTR-3B of that period, from the status lists (TRACK) kept for the GSTIN
+async function track3b(firm: string, gstin: string) {
+  const out = new Map<string, string>();
+  const { data } = await admin.from("gst_returns").select("data").eq("firm_id", firm).eq("gstin", gstin).eq("form", "TRACK").eq("status", "ok");
+  for (const r of data || []) for (const x of ((r as any).data?.EFiledlist || [])) {
+    const t = String(x?.rtntype || "").toUpperCase().replace(/[^A-Z0-9]/g, ""), st = String(x?.status || "").toLowerCase(), m = String(x?.dof || "").match(/^(\d{2})-(\d{2})-(\d{4})$/);
+    if (t === "GSTR3B" && /filed/.test(st) && !/not\s*filed/.test(st) && m && /^\d{6}$/.test(String(x?.ret_prd || ""))) out.set(String(x.ret_prd), m[3] + "-" + m[2] + "-" + m[1]);
+  }
+  return out;
 }
 async function remind() {
   const soon = new Date(Date.now() + 3 * 86400000).toISOString();

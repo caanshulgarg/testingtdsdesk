@@ -22,7 +22,7 @@ const APP = path.join(__dirname, "..", "app", "src", "lib");
 (async () => {
   const E = await import(path.join(APP, "misCustom.js")), A = await import(path.join(APP, "misData.js")), D = await import(path.join(__dirname, "..", "server", "_shared", "misdef.js"));
   const T = await import(path.join(APP, "misTemplates.js"));
-  const {ctx, x} = load(HTML, NAMES);
+  const {ctx, x} = load(HTML, NAMES); require("./harness").withItc(ctx);   // (the page's 3B carries its table-4 credit: MIS.gstOk)
   const G = () => Object.assign({}, x, {S: ctx.S, CO: ctx.CO});
   // ---------------------------------------------------------------- 1. the fixture books
   const b = JSON.parse(fs.readFileSync(CACHE, "utf8"));

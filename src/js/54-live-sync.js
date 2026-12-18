@@ -232,7 +232,7 @@ Object.assign(BookItems, {
     let row = null;
     try { row = await BookSync.fetch(cid); } catch (e){ row = null; }
     if (!row || !row.data) return;
-    if (!(await BookSync.blob())) throw new Error("FinCom could not load a part of the program; try again");     // (next-fix-asst-hang: BookSync.merge, src/js/96-books-blob.js)
+    if (!(await BookSync.blob())) throw new Error(PART_SAY);     // (next-fix-asst-hang: BookSync.merge, src/js/96-books-blob.js)
     const sb = await BookSync.loadBase(cid), mine = (await BookSync.localWork(cid)) || {}, clash = [];
     const merged = sb.rev === 0 && !Object.keys(sb.base || {}).length && !Object.keys(mine).length ? row.data : BookSync.merge(sb.base || {}, mine, row.data, [], clash);
     // (next-fix-books-opening, check round 7) the blob's salary months this copy lacks and the person did not take out are
@@ -266,16 +266,9 @@ Object.assign(BookItems, {
     });
     return {months: out, ids: live};
   },
-  // next-fix-asst-hang (re-review): a pass sent again twice (s.redo: a change came or was saved while it read in slices)
-  // reads the next time without a turn between its slices (as on leaving the page), so a busy page still sends; Books.SLICE
-  // back once it has read and cut (pass) or ended
+  // next-fix-asst-hang2: no longer a pass read without the browser's turn (Books.SLICE, s.redo, the pass sent again twice):
+  // a save during the read is handled by the read itself (BookSync.openWorkParts: app/src/lib/jsonSlices.js), part by part
   async pushNow(cid, again){
-    const s = this.st[cid], z = Books.SLICE;
-    if (s && s.redo > 1 && z < 1e9){ Books.SLICE = 1e9; s.z = z; }
-    try { return await this.pass(cid, again); } finally { this.sliced(s); }
-  },
-  sliced(s){ if (s && s.z != null){ Books.SLICE = s.z; s.z = null; } },
-  async pass(cid, again){
     // (review 4) never from books still being opened (the bare placeholder): again once they are open
     if (BookSync.opening(cid)){ setTimeout(() => this.schedule(cid), 2000); return 0; }
     if (!(await BookSync.ready(cid))) return 0;
@@ -303,12 +296,16 @@ Object.assign(BookItems, {
     // in), parsed, cut and hashed a slice at a time (Books.slicer), the browser given its turn between: the same items sent
     // (review) what came (s.bv, s.base) and was saved here in these books (saveBooks: b.saveN, theirs alone: not another
     // client's) before the parts are read: see below
-    const B = S.books && S.books.cid === cid ? S.books : null, rv = () => B && B.saveN, rv0 = rv(), bv0 = s.bv || 0, base0 = s.base;
-    const parts = await BookSync.openWorkParts(cid), c = s.clean, sl = Books.slicer();
+    // next-fix-asst-hang2: a save here during the read is no reason to read again (BookSync.openWorkParts checks each part
+    // against these books' saves): a part torn by one ($torn) is left out, and with the parts not all read at one save
+    // ($cut) every removal is held back for the next pass; the record of what the server holds (s.clean) is kept part by part
+    const B = S.books && S.books.cid === cid ? S.books : null, bv0 = s.bv || 0, base0 = s.base, redo = () => { if (!s.timer) s.timer = setTimeout(() => { s.timer = null; this.push(cid).catch(() => {}); }, 300); };
+    const parts = await BookSync.openWorkParts(cid), c = s.clean, sl = Books.slicer(), cut = !parts || parts.$cut !== false, torn = (parts && parts.$torn) || [], hk = new Set(torn);
+    let more = torn.length > 0;
+    if (B && S.books !== B){ redo(); return 0; }
     const valid = parts !== null && c && c.parts && c.base === s.base && s.tp && c.mass === this.allowMass;
     const same = new Set(valid ? Object.keys(parts).filter(k => c.parts[k] === parts[k] && !s.tp.has(k)) : []);
-    if (valid && same.size === Object.keys(parts).length && Object.keys(c.parts).length === same.size){ Live.saved(); return 0; }
-    s.clean = null;
+    if (valid && cut && same.size === Object.keys(parts).length && Object.keys(c.parts).length === same.size){ Live.saved(); return 0; }
     let own = 0;
     let work;
     if (parts !== null){ work = {}; for (const k of Object.keys(parts)){ work[k] = same.has(k) ? undefined : JSON.parse(parts[k]); if (sl.due()) await sl.give(); } }
@@ -330,22 +327,19 @@ Object.assign(BookItems, {
       // (check round 7) the salary's rows superseded by one list sent whole: not kept on the server (sending the list
       // marker again later brought them back, with months the person had removed)
       const whole = k === "salary" && mine.has(this.ik(k, "")) && !this.marker(mine.get(this.ik(k, "")).d);
+      if (!cut){ hk.add(k); more = true; return; }
       if (!whole && keys.length > 3 && keys.length > had[k] * 0.25 && !(this.allowMass && this.allowMass[cid + "|" + k])){
         s.held = Object.assign({}, s.held, {[k]: {n: keys.length, of: had[k], at: new Date().toISOString()}});
-        held = true;
+        hk.add(k);
         console.warn("FinCom: " + keys.length + " of " + had[k] + " items of " + k + " missing here; not removed on the server" + (left ? "" : " (none left)"));
         return;
       }
       keys.forEach(key => send.push([key, "gone", {k, i: key.split("\u0001")[1], del: true}]));
     });
-    // next-fix-asst-hang (review): read and cut a slice at a time, the pass may have seen a change come (a take: s.bv, s.base)
-    // or made here (a save: BOOKS_REV) half way: an old item, or a part read before an edit and another after (a state that
-    // never was: an item taken out of one part and not yet in the other, sent as removed). Nothing is sent; the pass again
-    // (re-review) again by the timer itself, not schedule(): that would move s.editAt, and an older change here would win
-    // over one come (take)
-    this.sliced(s);
-    if ((s.bv || 0) !== bv0 || s.base !== base0 || rv() !== rv0 || (B && S.books !== B)){ s.redo = (s.redo || 0) + 1; clearTimeout(s.timer); s.timer = setTimeout(() => { s.timer = null; this.push(cid).catch(() => {}); }, 300); return 0; }
-    s.redo = 0;
+    // next-fix-asst-hang (review): a change come (a take: s.bv, s.base) while the pass read: nothing is sent; the pass again
+    // (re-review) by the timer itself, not schedule(): that would move s.editAt, and an older change here would win over one come
+    if ((s.bv || 0) !== bv0 || s.base !== base0){ redo(); return 0; }
+    if (more) redo();
     // (round 6) a salary list sent whole, or salary rows sent as removed: only with every month of the server's list here or
     // taken out by the person (BookSync.salaryLost); else the server's months are put into this copy first, then it is sent
     const g0 = await BookSync.goneOf(cid), was = [...g0], wasRep = [...g0.rep];
@@ -383,7 +377,15 @@ Object.assign(BookItems, {
       } catch (e){ s.error = e.message; Live.fail(e); await this.keep(cid); return 0; }
       if (lost.length){ held = true; for (let n = send.length - 1; n >= 0; n--) if (send[n][2].k === "salary") send.splice(n, 1); }
     }
-    const clean = () => { if (parts === null || held || s.base !== base0 || (s.bv || 0) !== bv0 + own) return; Object.keys(this.st).forEach(k => { if (k !== cid && this.st[k]) this.st[k].clean = null; }); s.clean = {parts, base: s.base, mass: this.allowMass}; s.tp = new Set(); };
+    // (next-fix-asst-hang2) part by part: a part read and all of it sent, its text; one held back (hk) or torn, the clean
+    // pass's text while nothing of it was written in the record since (s.tp), else none (read and looked at next pass)
+    const clean = () => {
+      if (parts === null || held || s.base !== base0 || (s.bv || 0) !== bv0 + own) return;
+      Object.keys(this.st).forEach(k => { if (k !== cid && this.st[k]) this.st[k].clean = null; });
+      const p = {}; if (valid) Object.keys(c.parts).forEach(k => { if (!s.tp.has(k)) p[k] = c.parts[k]; });
+      Object.keys(parts).forEach(k => { if (!hk.has(k)) p[k] = parts[k]; });
+      s.clean = {parts: p, base: s.base, mass: this.allowMass}; s.tp = new Set();
+    };
     if (!send.length){ clean(); Live.saved(); return 0; }
     Live.saving();
     try {

@@ -460,7 +460,7 @@ function* postSalesRun(){
     const tn = tallyCoName(co), pressAt = new Date().toISOString();   // (F1) the press: a posting that waits is marked later
     const j = yield Bridge.post({company: tn, client: co.id,
       masters: masters.map(l => ({id: "led:" + l.name, xml: (/sundry/i.test(l.group || "sundry") ? customerMasterXml : ledgerMasterXml)(l)})),
-      vouchers: list.map(v => ({id: v.id, xml: salesVoucherXml(v, co)}))}, pj => { s.busy = postingLine(pj, tn); refreshBusy(); });
+      vouchers: list.map(v => ({id: v.id, xml: salesVoucherXml(v, co), dupNoOk: v.dupNoOk}))}, pj => { s.busy = postingLine(pj, tn); refreshBusy(); });
     const by = new Map([].concat(j.results || []).map(r => [r.id, r]));
     const now = new Date().toISOString();
     masters.forEach(l => { const r = by.get("led:" + l.name); if (r && r.ok){ l.sent = true; l.sentAt = now; } });

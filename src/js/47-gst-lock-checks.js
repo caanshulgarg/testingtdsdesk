@@ -64,14 +64,16 @@ const GSTLockMore = {
   // fn() in one calculation's memo (as the audit runs, src/js/06): the month index and the book's documents worked out once
   scope(fn){ return typeof memoJob === "function" ? memoJob(fn) : fn(); },
   // table 4 of the filed 3B months (only: those of them in it), as the books work it out now
+  // (the figures worked out from the books, never a filed month's figures as filed: ITCF.raw, app/src/lib/itcFinal.js)
   t4(reg, only){
-    return this.scope(() => {
+    const raw = typeof ITCF === "object" && ITCF.raw ? ITCF.raw : f => f();
+    return raw(() => this.scope(() => {
       const out = {};
       GSTR._carry = null;     // once: the months after it carry their credit from it, worked out in turn
       (only || GSTR.months() || []).forEach(m => { if (!this.filed(reg, m)) return; const t = GSTR.threeBm(m, reg) || {};
-        out[m] = JSON.stringify(["impGoods", "impServ", "rcmIn", "isd", "other", "rev1", "rev2", "na"].map(k => this.H.map(h => r2(num((t[k] || {})[h]))))); });
+        out[m] = JSON.stringify(["impGoods", "impServ", "rcmIn", "isd", "other", "rev1", "rev2", "reclaim", "na"].map(k => this.H.map(h => r2(num((t[k] || {})[h]))))); });
       return out;
-    });
+    }));
   },
   // the filed months whose table 4 moved (kept in this.moved for the audit trail), in words
   t4Moved(reg, was, now){ const ms = Object.keys(was).filter(m => was[m] !== now[m]); this.moved = ms; return this.why(reg, ms); },
@@ -125,9 +127,11 @@ const GSTLockMore = {
   // so comparing those sums for the filed months (credits) is comparing table 4, whatever the matching (GST2B.run, any
   // month to any month) moves. The registration's first 2B also switches the wrap on: then table 4 itself is compared
   twoB(t){
-    const b = S.books; if (!b || !t || !t.gstin || typeof ITCF !== "object") return null;
+    const b = S.books; if (!b || !t || !t.gstin) return null;
     const reg = String(t.gstin).slice(0, 2), k = t.gstin + "|" + t.period, tb = b.twoBs = b.twoBs || {}, had = Object.prototype.hasOwnProperty.call(tb, k), old = tb[k];
     if (!this.any(reg)) return null;
+    // the credit of table 4 (app/src/lib/itcFinal.js) not in yet: nothing filed can be checked, so the 2B is not put in
+    if (typeof ITCF !== "object") return {w: "Working out GST… the 2B for " + GSTR.label(t.ym) + " is not put in yet: try again in a moment.", reg, months: [], wait: true};
     const put = () => { tb[k] = t; GST2B._memo = null; }, back = () => { if (had) tb[k] = old; else delete tb[k]; GST2B._memo = null; };
     let x = null;
     if (!GST2B.all2b(reg).length) x = this.tryBooks([reg], put, back);

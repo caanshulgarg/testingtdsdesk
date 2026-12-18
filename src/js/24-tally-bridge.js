@@ -322,6 +322,7 @@ const Bridge = {
     payload = Object.assign({}, payload, {masters: keep(payload.masters), vouchers: keep(payload.vouchers)});
     // (next-no-exceptions) each master an entry names, in FinCom's copy: Tally's exact name, a missing ledger created first
     if (!viaZoho && typeof FCPreSend == "function") payload = await FCPreSend(payload, coP, refused);
+    if (!viaZoho && typeof FCZeroExc == "function") payload = await FCZeroExc(payload, coP, refused, viaCloud);
     if (!payload.masters.length && !payload.vouchers.length) return {ok: true, company: payload.company, results: refused};
     // review of 02-Oct-2026 (B9): a ledger Tally already has is never sent as a master; a new one is asked about first,
     // and nothing is sent until it is confirmed
@@ -337,7 +338,7 @@ const Bridge = {
     if (viaCloud){
       // ux wave 2: the posting bridge not heard for 3 minutes: said, Post anyway or not (app/src/lib/bridgeOff.js)
       if (typeof FCOffAsk === "function" && !(await FCOffAsk(coP))) throw {code: "cancelled", message: "Not posted: FinCom Bridge is off. Nothing was queued."};
-      const outC = await CloudPost.run(coP.id, payload, onProgress, onChecked ? chk => { words(chk); onChecked(chk); } : onChecked, {inRun});
+      const outC = await CloudPost.run(coP.id, payload, onProgress, onChecked ? chk => { words(chk); onChecked(chk); } : onChecked, {inRun, target: payload.target});
       outC.results = [].concat(outC.results || []).concat(refused);
       return words(outC);
     }
