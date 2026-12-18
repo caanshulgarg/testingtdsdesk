@@ -165,7 +165,7 @@ export default function ItcReco({ reg, noExcel }) {
           <td className={"n" + (Math.abs(diff) > 1 ? " bad" : "")}>{r.kind === "pair" ? money(diff) : ""}</td>
           <td className="n" data-ic-take={r.key}>{take(r) ? <b>{money(take(r))}</b> : <span className="nr">—</span>}{r.e.C && r.e.C !== M && !r.fixed ? <div className="nr">in {GSTR.label(r.e.C)}</div> : null}</td>
           <td className="ac"><DecisionCell r={r} reg={reg} M={M} /><Acts r={r} free={free} reg={reg} /></td>
-          <td><CommitBox aria-label="Note" data-fk={"icnote-" + r.key} value={(r.s && r.s.note) || ""} placeholder="note" style={{ width: "100%", minWidth: 90 }} onCommit={(v) => { ITCDec.note(reg, r.key, v, r.s, r.date); render(); }} /></td>
+          <td><CommitBox aria-label="Note" data-fk={"icnote-" + r.key} value={(r.s && r.s.note) || ""} placeholder="note" style={{ width: "100%", minWidth: 90 }} onCommit={(v) => { ITCDec.note(reg, r.key, v, r.s, ITCF.fpOf(r)); render(); }} /></td>
         </tr>; })}
         {rows.length > list.length && <tr className="lt-more"><td colSpan={9} style={{ textAlign: "center" }}><span className="note">{list.length} of {rows.length} lines shown · </span>
           <button type="button" className="linkbtn" data-ic-more="" onClick={() => { S.icMore = Math.min(rows.length, more + 500); render(); }}>{rows.length - more > 500 ? "Show 500 more (" + (rows.length - more) + " left)" : "Show all " + rows.length}</button></td></tr>}

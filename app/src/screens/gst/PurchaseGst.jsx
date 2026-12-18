@@ -143,9 +143,17 @@ function noteLines(reg, M) {
 }
 // a line whose decision does not apply as made: its 2B match gone (drop), a later month it is not in 2B and the books by
 // (hold), or a filed month's decision changed after filing (kept as filed: snapKept, kept)
-const toCheck = (r) => !!(r.e && (r.e.drop || r.e.hold || r.e.kept) || r.snapKept);
-const checkWhy = (r) => (r.snapKept || r.e.kept ? "changed after " + (r.snapKept ? lab(r.snapKept) : "its month") + " was filed: kept as filed, a change goes in the next return"
+const toCheck = (r) => !!(r.e && (r.e.drop || r.e.hold || r.e.kept) || r.amb || r.nota);
+const checkWhy = (r) => (r.amb ? r.amb.why : r.nota ? r.nota : r.e.kept ? "kept as its filed month had it: a change goes in the next return"
   : r.e.drop ? "its 2B match is gone, so Take now no longer applies: FinCom's proposal is used" : r.e.hold);
+const money0 = (o) => money(tot(o));
+// a decision kept that no bill reads now
+const orphanWhy = (o) => { const p = o.key.split("|"); return "a decision (" + (ITCF.DEC_LABEL[o.d] || ITCF.ELIG_LABEL[o.el] || o.d) + ") kept for bill " + (p[2] || "") + " of " + (p[1] || "") + " matches no bill now (deleted in Tally, or its number or supplier changed): decide that bill again"; };
+// a filed month whose figures worked out now differ from the filed ones: the month, the difference by table 4 line, and
+// the lines that made it (ITCF.filedChecks)
+const filedWhy = (f) => "changed after " + lab(f.ym) + " was filed — goes in the next return: " + Object.keys(f.diff).map((k) => k.replace(/^4([A-D])(\d?)$/, (q, a, n) => "4(" + a + ")" + (n ? "(" + n + ")" : "")) + " " + money0(f.diff[k])).join(", ")
+  + " (" + lab(f.ym) + " shows " + f.src + ")" + (f.lines.length ? "; from " + f.lines.slice(0, 6).map((r) => (r.no || r.bookNo || "") + (r.party ? " of " + r.party : "")).join(", ") + (f.lines.length > 6 ? " and " + (f.lines.length - 6) + " more" : "") : "; from the books (a bill added, removed or changed in Tally)")
+  + (f.conflict ? ". " + f.conflict : "");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function redo(reg, M) {
   if (S.purchRedoBusy) return;
@@ -164,7 +172,8 @@ async function redo(reg, M) {
     GST2B._memo = null; if (S.books) S.books.reco = null;
     const rows = ITCF.month(reg, M).rows, have = new Set(rows.flatMap((r) => [r.key].concat(r.alt || []))), mine = mineOf(rows), seen = new Set();
     const flag = (r, why) => { if (seen.has(r.key)) return null; seen.add(r.key); return { key: r.key, party: r.party, no: r.no || r.bookNo, dec: r.s && r.s.d, why }; };
-    const flags = rows.filter(toCheck).map((r) => flag(r, checkWhy(r) + ", check it"))
+    const flags = ITCF.filedChecks(reg, M).map((f) => ({ key: "filed|" + f.ym, party: "", no: lab(f.ym), dec: "", why: filedWhy(f) }))
+      .concat(rows.filter(toCheck).map((r) => flag(r, checkWhy(r) + ", check it")))
       .concat(mine.filter((r) => old[r.key] && old[r.key].f !== fpOf(r)).map((r) => flag(r, "its status or amount changed: check the decision")))
       .concat(Object.keys(old).filter((x) => !have.has(x) && dec[reg + "|" + x]).map((x) => ({ key: x, party: old[x].p, no: old[x].n, dec: dec[reg + "|" + x].d, why: "no longer a line of " + lab(M) + ": its decision is kept, with nothing to apply to" })))
       .filter(Boolean);
@@ -179,9 +188,11 @@ function RedoNote({ reg, M }) {
   const x = S.purchRedo;
   if (!x || x.reg !== reg || x.M !== M) {
     // before any run: the decisions that no longer apply as made, to check
-    const c = ITCF.month(reg, M).rows.filter(toCheck);
-    return c.length ? <div className="note pg-warn" data-purch-check={c.length} role="status">{c.length + " decision" + (c.length === 1 ? "" : "s") + " to check:"}
-      <ul>{c.slice(0, 10).map((r) => <li key={r.key}>{(r.party || "") + " " + (r.no || r.bookNo || "") + ": " + checkWhy(r)}</li>)}</ul></div> : null;
+    const c = ITCF.month(reg, M).rows.filter(toCheck), fl = ITCF.filedChecks(reg, M), orph = ITCF.orphans(reg), n = c.length + fl.length + orph.length;
+    return n ? <div className="note pg-warn" data-purch-check={n} role="status">{n + " decision" + (n === 1 ? "" : "s") + " to check:"}
+      <ul>{fl.map((f) => <li key={"f" + f.ym} data-purch-filed={f.ym}>{filedWhy(f)}</li>)}
+        {c.slice(0, 20).map((r) => <li key={r.key}>{(r.party || "") + " " + (r.no || r.bookNo || "") + ": " + checkWhy(r)}</li>)}
+        {orph.slice(0, 10).map((o) => <li key={o.id} data-purch-orphan="">{orphanWhy(o)}</li>)}</ul></div> : null;
   }
   return <div className={"note" + (x.flags.length ? " pg-warn" : "")} data-purch-redo-note={x.flags.length} role="status">
     {"Run again " + fmtDateTime(x.at) + ": " + x.kept + " decision" + (x.kept === 1 ? "" : "s") + " kept"}{x.flags.length ? ", " + x.flags.length + " to check:" : "."}

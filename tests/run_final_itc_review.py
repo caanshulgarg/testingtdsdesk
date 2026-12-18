@@ -189,7 +189,7 @@ with sync_playwright() as p:
       S.books.portalFiled = Object.assign({}, S.books.portalFiled || {}, {'09|r3b|202604': {arn: 'AA0904260000001', dof: '20-05-2026'}}); __R.dirty();
       out.apply = FinalItcXl.apply('09', '202604', p); out.applyT4 = __R.T4(); out.code = __R.line('E/1').show.code;
       // a filed month keeps an old decision as it was: Reverse on CN/1 kept from before April was filed (+180)
-      delete S.books.portalFiled['09|r3b|202604']; S.books.reco2b.itcSnap = {};
+      delete S.books.portalFiled['09|r3b|202604']; __R.dirty(); __R.T4();   // the mark off, as the app draws it
       S.books.itcDec = {'09|P|09AABCS7777G1Z8|CN1|-1': {d: 'reverse', ym: '', at: '2026-05-01T00:00:00Z', by: 'x'}}; __R.dirty();
       S.books.portalFiled['09|r3b|202604'] = {arn: 'AA0904260000001', dof: '20-05-2026'}; __R.dirty();
       out.filedCn = __R.T4()['4A5'];
@@ -227,18 +227,21 @@ with sync_playwright() as p:
       filed('202604', false); b.vouchers = keepV; b.itcDec = {}; S.books.reco2b.itcSnap = {}; __R.dirty(); return out; }""" % FILED)
     ok(x["apr0"] == 9180 and x["apr1"] == 9180 and sorted(x["rows"]) == [["20260418", "booksnow", "202604"], ["20260510", None, ""]], "the 10-May E/1 booked after: no decision of its own, filed April stays 9,180 (%s)" % x)
 
-    print("13. the backstop: a filed month keeps the decisions it was filed with")
+    print("13. a filed month shows its figures as filed; the difference is said, with the lines that made it")
     x = E(pg, """async () => { %s const b = S.books;
       ITCF.decide('09', [__R.line('E/1')], 'booksnow', '', '202604'); filed('202604', true); const apr0 = __R.T4()['4A5'];
       // a key changed by some later change of the program: the decision kept under a key no line reads any more
-      const k = Object.keys(b.itcDec)[0]; b.itcDec = {['09|B|moved-away']: b.itcDec[k]}; __R.dirty();
-      const r = __R.line('E/1'), apr1 = __R.T4()['4A5'], live = (() => { S.tab = 'books'; S.booksTab = 'purch-reco'; render(); return new Promise(q => setTimeout(() => q((document.querySelector('[data-purch-check]') || {}).textContent || ''), 1200)); })();
-      const out = {apr0, apr1, kept: r.snapKept, d: r.s && r.s.d, live: await live, snap: Object.keys(b.reco2b.itcSnap || {})};
-      // a change that leaves filed April as it was stands (Take in a later month on A/101, booked April, in May's 2B)
-      b.itcDec = {}; __R.dirty(); __R.T4(); ITCF.decide('09', [__R.line('A/101')], 'later', '202606', '202604'); out.a101 = [__R.line('A/101', '202606') && __R.line('A/101', '202606').e.C, !!__R.line('A/101').snapKept];
-      filed('202604', false); b.itcDec = {}; b.reco2b.itcSnap = {}; __R.dirty(); return out; }""" % FILED)
-    ok(x["apr0"] == 9180 and x["apr1"] == 9180 and x["kept"] == "202604" and x["d"] == "booksnow" and "goes in the next return" in x["live"], "a decision no longer read: filed April 4(A)(5) stays 9,180 from what it was filed with, listed to check (%s)" % {k: x[k] for k in ("apr1", "kept", "live")})
-    ok(x["a101"] == ["202606", False], "a decision that leaves the filed month as it was stands (%s)" % x["a101"])
+      const k = Object.keys(b.itcDec)[0]; b.itcDec = {['09|B|09AABCE6666F1Z7|MOVED|1']: b.itcDec[k]}; __R.dirty();
+      const r = __R.line('E/1'), t = GSTR.threeB('202604', '09'), apr1 = __R.T4()['4A5'];
+      S.tab = 'books'; S.booksTab = 'purch-reco'; render(); await new Promise(q => setTimeout(q, 1200));
+      const live = (document.querySelector('[data-purch-check]') || {}).textContent || '';
+      const out = {apr0, apr1, d: r.s && r.s.d, now: __R.tt(t.itcNow && t.itcNow.other), diff: t.itcFiled && Object.keys(t.itcFiled.diff), src: t.itcFiled && t.itcFiled.src, live, items: Object.keys(b.reco2b).filter(z => z.startsWith('t4|09|202604|'))};
+      // the mark taken off (GSTMark.clear, as the date box emptied): the freeze goes with it
+      GSTMark.clear('202604', '09', 'r3b'); out.cleared = Object.keys(b.reco2b).filter(z => z.startsWith('t4|09|202604|'));
+      filed('202604', false); b.itcDec = {}; __R.dirty(); return out; }""" % FILED)
+    ok(x["apr0"] == 9180 and x["apr1"] == 9180 and x["d"] is None and x["now"] == 8280 and x["diff"] == ["4A5"], "a decision no longer read: April shows 9,180 as filed; worked out now 8,280, the difference on 4(A)(5) (%s)" % x)
+    ok("changed after Apr-2026 was filed — goes in the next return: 4(A)(5) ₹-900.00" in x["live"] and "table 4 as first seen filed" in x["live"] and "matches no bill now" in x["live"], "listed to check, with the decision that no bill reads (%s)" % x["live"][:400])
+    ok(len(x["items"]) == 1 and x["cleared"] == [], "one freeze item for the month and computer; taken off with the filed mark (%s)" % x["items"])
 
     print("14. a bill Tally marks as blocked (K/1): only FinCom's proposal or Claim now")
     x = E(pg, """async () => { const out = {}; for (const d of ['Reverse', 'Defer']) out[d] = (await __R.rt({'K/1': {dec: d, defer: d === 'Defer' ? GSTR.label('202605') : null}})).s;
@@ -263,6 +266,79 @@ with sync_playwright() as p:
     x = E(pg, """async () => { S.books.twoBs['%s|042026'].rows.find(r => r.no === 'B/7').itcavl = 'N'; __R.dirty();
       const a = (await __R.rt({'B/7': {dec: 'Ineligible'}})).s; S.books.twoBs['%s|042026'].rows.find(r => r.no === 'B/7').itcavl = 'Y'; __R.dirty(); return a; }""" % (IB.CMP, IB.CMP))
     ok(any("Ineligible: 2B says this credit is not available" in w and "FinCom's proposal" in w for w in x["warns"]) and not x["delta"], "the reason shown as a note; table 4 as it was (%s)" % x["warns"])
+
+    # ---------------- the third review of ed4a707cc (its probes p1, p2, p3, p5)
+    print("17. filed months: the figures as filed, whatever moves (GUID, date, GSTIN filled, mark off and on, two computers)")
+    x = E(pg, """async () => { %s const b = S.books, out = {}, e = b.vouchers.find(v => v.id === 'e1'), g0 = e.gstin;
+      const reset = () => { b.itcDec = {}; ['202604', '202605'].forEach(m => filed(m, false)); __R.T4(); __R.T4('202605'); };
+      // S1: E/1 taken in April, April filed, the bill re-entered in Tally (a new GUID)
+      ITCF.decide('09', [__R.line('E/1')], 'booksnow', '', '202604'); filed('202604', true); __R.T4(); e.id = 'e1new'; __R.dirty(); out.s1 = __R.T4()['4A5']; e.id = 'e1'; __R.dirty(); reset();
+      // S2: April filed with B/7 at the proposal; the mark taken off; B/7 Reverse; April filed again: the return as refiled
+      filed('202604', true); __R.T4(); filed('202604', false); __R.T4(); ITCF.decide('09', [__R.line('B/7')], 'reverse', '', '202604'); filed('202604', true); out.s2 = __R.T4()['4A5']; reset();
+      // S3: E/1 decided before its party's GSTIN was in the books; April filed; the GSTIN filled: the decision still read
+      e.gstin = ''; __R.dirty(); ITCF.decide('09', [__R.line('E/1')], 'booksnow', '', '202604'); filed('202604', true); __R.T4(); e.gstin = g0; __R.dirty();
+      out.s3 = [__R.T4()['4A5'], __R.line('E/1').s && __R.line('E/1').s.d]; reset();
+      e.gstin = ''; __R.dirty(); ITCF.decide('09', [__R.line('E/1')], 'booksnow', '', '202604'); e.gstin = g0; __R.dirty(); out.s3open = [__R.T4()['4A5'], __R.line('E/1').s && __R.line('E/1').s.d]; reset();
+      // H: E/1 taken in May; April and May filed; the date put right in Tally (18 -> 19 April), then a new GUID
+      ITCF.decide('09', [__R.line('E/1')], 'later', '202605', '202604'); filed('202604', true); filed('202605', true); const h0 = [__R.T4()['4A5'], __R.T4('202605')['4A5']];
+      e.date = '20260419'; __R.dirty(); out.h = [h0, [__R.T4()['4A5'], __R.T4('202605')['4A5']]]; e.id = 'e1b'; __R.dirty(); out.h2 = [__R.T4()['4A5'], __R.T4('202605')['4A5']]; e.id = 'e1'; e.date = '20260418'; __R.dirty(); reset();
+      // T: two computers: this one froze April (E/1 taken now), another's freeze of April (B/7 Reverse) saved later; and one saved earlier
+      ITCF.decide('09', [__R.line('E/1')], 'booksnow', '', '202604'); filed('202604', true); const tA = __R.T4()['4A5'], mine = Object.keys(b.reco2b).find(z => z.startsWith('t4|09|202604|'));
+      const other = JSON.parse(JSON.stringify(b.reco2b[mine])); other.t4.other.cgst -= 1800; other.t4.other.sgst -= 1800;
+      b.reco2b['t4|09|202604|otherpc'] = Object.assign({}, other, {at: new Date(Date.now() + 60000).toISOString()}); __R.dirty();
+      const t1 = GSTR.threeB('202604', '09'); out.t = [tA, __R.T4()['4A5'], (t1.itcFiled || {}).conflict || ''];
+      b.reco2b['t4|09|202604|otherpc'].at = '2026-01-01T00:00:00Z'; __R.dirty(); out.t2 = __R.T4()['4A5'];
+      delete b.reco2b['t4|09|202604|otherpc']; reset();
+      // the filed 3B FinCom keeps, and the 3B fetched from the portal, stand before a freeze
+      filed('202604', true); const rec = GSTF.rec('202604', '09'); rec.snap = JSON.parse(JSON.stringify(GSTR.threeB('202604', '09'))); rec.snap.other = {igst: 0, cgst: 4000, sgst: 4000, cess: 0}; rec.snapAt = '2026-05-20T10:00:00Z'; __R.dirty();
+      const ts = GSTR.threeB('202604', '09'); out.snap = [__R.tt(ts.other), ts.itcFiled && ts.itcFiled.src]; delete rec.snap; delete rec.snapAt; __R.dirty();
+      b.filed3b = {['%s|202604']: {gstin: '%s', ym: '202604', fetchedAt: '2026-05-21T10:00:00Z', json: {itc_elg: {itc_avl: [{ty: 'OTH', iamt: 0, camt: 4100, samt: 4100, csamt: 0}], itc_rev: [{ty: 'RUL', iamt: 0, camt: 180, samt: 180, csamt: 0}], itc_inelg: []}}}}; __R.dirty();
+      const tp = GSTR.threeB('202604', '09'); out.portal = [__R.tt(tp.other), __R.tt(tp.rev1), tp.itcFiled && tp.itcFiled.src]; b.filed3b = {}; reset();
+      return out; }""" % (FILED, IB.CMP, IB.CMP))
+    ok(x["s1"] == 9180, "S1: a new GUID for E/1: filed April stays 9,180 (%s)" % x["s1"])
+    ok(x["s2"] == 4680, "S2: the mark taken off and put back after B/7's Reverse: April as refiled, 4,680 (%s)" % x["s2"])
+    ok(x["s3"] == [9180, "booksnow"] and x["s3open"] == [9180, "booksnow"], "S3: the party's GSTIN filled after the decision: the decision still read, filed or open (%s, %s)" % (x["s3"], x["s3open"]))
+    ok(x["h"] == [[8280, 4140], [8280, 4140]] and x["h2"] == [8280, 4140], "H: taken in May, both filed; a date put right, then a new GUID: April 8,280 and May 4,140 stay (%s, %s)" % (x["h"], x["h2"]))
+    ok(x["t"][0] == 9180 and x["t"][1] == 9180 and "two computers kept different figures" in x["t"][2] and x["t2"] == 5580, "two computers: the freeze kept first stands, the conflict said; the other computer's, kept earlier, stands then (%s, %s)" % (x["t"], x["t2"]))
+    ok(x["snap"] == [8000, "the GSTR-3B kept as filed"] and x["portal"] == [8200, 360, "the GSTR-3B fetched from the portal"], "sources: the 3B kept as filed, then the 3B fetched from the portal (%s, %s)" % (x["snap"], x["portal"]))
+
+    print("18. a decision is the bill's whatever its date; of twins, the bill its fingerprint points to, else none and said")
+    x = E(pg, """async () => { const b = S.books, out = {}, at = '2026-05-01T00:00:00Z', keepV = b.vouchers, e = b.vouchers.find(v => v.id === 'e1');
+      const rows = () => ITCF.rows('09').filter(r => r.bookNo === 'E/1').map(r => [r.date, r.s && r.s.d, r.e.C, r.amb ? r.amb.why : '']);
+      // L1: an undated decision kept before (no fingerprint); a second E/1 of Echo booked 10 May
+      b.itcDec = {'09|B|09AABCE6666F1Z7|E1|1': {d: 'booksnow', ym: '', at, by: 'x'}}; __R.dirty();
+      const e2 = JSON.parse(JSON.stringify(e)); e2.id = 'e2'; e2.date = '20260510'; b.vouchers = keepV.concat([e2]); __R.dirty(); out.l1 = rows();
+      // L1b: the same with an amount that tells them apart
+      e2.ent[1].a = -500; e2.ent[2].a = -500; e2.ent[3].a = 6000; b.itcDec['09|B|09AABCE6666F1Z7|E1|1'].amt = 900; __R.dirty(); out.l1b = rows();
+      b.vouchers = keepV; b.itcDec = {}; __R.dirty();
+      // L2: a new decision on E/1; a second E/1 booked the same day: its documents tell them apart
+      ITCF.decide('09', [__R.line('E/1')], 'booksnow', '', '202604'); const e3 = JSON.parse(JSON.stringify(e)); e3.id = 'e3'; b.vouchers = keepV.concat([e3]); __R.dirty(); out.l2 = rows(); b.vouchers = keepV; b.itcDec = {}; __R.dirty();
+      // L3: the date put right in Tally (18 -> 19 April)
+      ITCF.decide('09', [__R.line('E/1')], 'booksnow', '', '202604'); e.date = '20260419'; __R.dirty(); out.l3 = [rows(), __R.T4()['4A5']]; e.date = '20260418'; b.itcDec = {}; __R.dirty();
+      // L4: E/1 (books only) Reverse; May's 2B then shows Echo's E/1 dated 17 April: paired, the decision stays
+      ITCF.decide('09', [__R.line('E/1')], 'reverse', '', '202604'); const t5 = b.twoBs['%s|052026'];
+      t5.rows.push({no: 'E/1', noN: 'E1', ym: '202605', dir: 1, ims: 'N', key: '052026|b2b|09AABCE6666F1Z7|E/1|20260417', pos: '09', rcm: false, sec: 'b2b', typ: 'R', val: 5900, cess: 0, cgst: 450, sgst: 450, igst: 0, date: '20260417', gstin: '09AABCE6666F1Z7', party: 'ECHO STORES', itcavl: 'Y', taxable: 5000}); __R.dirty();
+      out.l4 = [rows(), __R.T4('202605')['4A5']]; t5.rows.pop(); b.itcDec = {}; __R.dirty();
+      return out; }""" % IB.CMP)
+    ok(x["l1"] == [["20260418", None, "", "this decision (Take now though not in 2B) could belong to E/1 dated 18-04-2026 or 10-05-2026 — choose"], ["20260510", None, "", "this decision (Take now though not in 2B) could belong to E/1 dated 18-04-2026 or 10-05-2026 — choose"]], "L1: an undated decision two bills share: neither has it, each says choose (%s)" % x["l1"])
+    ok([r[1] for r in x["l1b"]] == ["booksnow", None] and not x["l1b"][0][3], "L1: its amount points to one bill: that one (%s)" % x["l1b"])
+    ok(sorted(r[1] or "" for r in x["l2"]) == ["", "booksnow"] and [r for r in x["l2"] if r[1]][0][0] == "20260418", "L2: twins of one day: the bill of the decision's documents (%s)" % x["l2"])
+    ok(x["l3"][0] == [["20260419", "booksnow", "202604", ""]] and x["l3"][1] == 9180, "L3: the date put right: the decision stays (%s)" % x["l3"])
+    ok(x["l4"][0][0][1] == "reverse" and x["l4"][1] == 3240, "L4: paired with 2B's date: Reverse stays, May not taken (%s)" % x["l4"])
+
+    print("19. a kept decision that does not apply (17(5), a note): FinCom's proposal, and said")
+    x = E(pg, """async () => { const b = S.books, at = '2026-05-01T00:00:00Z';
+      b.itcDec = {'09|B|09AABCK9999J1Z2|K1|1': {d: 'reverse', ym: '', at, by: 'x'}}; __R.dirty();
+      S.tab = 'books'; S.booksTab = 'purch-reco'; S.purchRedo = null; render(); await new Promise(q => setTimeout(q, 1200));
+      const out = {t4: __R.T4(), nota: __R.line('K/1').nota, live: (document.querySelector('[data-purch-check]') || {}).textContent || ''};
+      b.itcDec = {}; b.reco2b.tag = {k1: {tag: 'Blocked, section 17(5)', at}}; __R.dirty(); out.tag = [__R.T4()['4B1'], __R.line('K/1').nota];
+      b.reco2b.tag = {}; __R.dirty(); return out; }""")
+    ok(x["t4"] == base and x["nota"] == "your Reverse / do not take doesn't apply: blocked credit (17(5)); FinCom keeps it blocked" and "K/1: your Reverse / do not take doesn't apply" in x["live"], "K/1's old Reverse: blocked as FinCom has it, listed to check (%s)" % x["nota"])
+    ok(x["tag"][0] == 360 and "doesn't apply" in (x["tag"][1] or ""), "and the old remark Blocked, section 17(5): the same (%s)" % x["tag"])
+
+    print("20. the filed marks' signature: a mark's ARN or date changed works the lines out again")
+    x = E(pg, """async () => { %s filed('202604', true); const a = ITCF.rows('09'); S.books.portalFiled['09|r3b|202604'] = {arn: 'AA0920260402', dof: '21-05-2026'}; const c = ITCF.rows('09'); filed('202604', false); return a !== c; }""" % FILED)
+    ok(x, "the lines worked out again")
     print("10. the Purchase register, 5,000 bills more")
     x = E(pg, """async () => { const b = S.books, base = b.vouchers.find(v => v.id === 'b1'), t2 = b.twoBs['%s|042026'], vs = [], rows = [];
       for (let i = 0; i < 5000; i++) { const g = '09AAB' + String.fromCharCode(65 + (i %% 26)) + String(1000 + (i %% 900)).padStart(4, '0') + 'Q1Z' + (i %% 10);

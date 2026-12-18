@@ -64,14 +64,16 @@ const GSTLockMore = {
   // fn() in one calculation's memo (as the audit runs, src/js/06): the month index and the book's documents worked out once
   scope(fn){ return typeof memoJob === "function" ? memoJob(fn) : fn(); },
   // table 4 of the filed 3B months (only: those of them in it), as the books work it out now
+  // (the figures worked out from the books, never a filed month's figures as filed: ITCF.raw, app/src/lib/itcFinal.js)
   t4(reg, only){
-    return this.scope(() => {
+    const raw = typeof ITCF === "object" && ITCF.raw ? ITCF.raw : f => f();
+    return raw(() => this.scope(() => {
       const out = {};
       GSTR._carry = null;     // once: the months after it carry their credit from it, worked out in turn
       (only || GSTR.months() || []).forEach(m => { if (!this.filed(reg, m)) return; const t = GSTR.threeBm(m, reg) || {};
         out[m] = JSON.stringify(["impGoods", "impServ", "rcmIn", "isd", "other", "rev1", "rev2", "na"].map(k => this.H.map(h => r2(num((t[k] || {})[h]))))); });
       return out;
-    });
+    }));
   },
   // the filed months whose table 4 moved (kept in this.moved for the audit trail), in words
   t4Moved(reg, was, now){ const ms = Object.keys(was).filter(m => was[m] !== now[m]); this.moved = ms; return this.why(reg, ms); },

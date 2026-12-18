@@ -11,8 +11,8 @@ const NAMES = ["num", "r2", "xesc", "esc", "MONTHS", "fmtDate", "tallyDate", "ST
   "normName", "nameSim", "ITCT", "GSTSet", "CustIMS", "GSTF", "GSTQ", "GSTV", "ITCLock", "inregRows"];
 // the steps whose figures are meant to differ, and why (the review of the filed marks, item 7 / H1)
 const INTENDED = {
-  "Take now on Alpha (booked Apr, in May's 2B) from April": "Take now from a month before the line's 2B month goes into the 2B month, never before it (was: the month on screen, April); from its 2B month or later, the month on screen as before",
-  "Excel: Take now on Alpha from April": "the same rule for the Excel brought back",
+  // (the Alpha rule, Take now from a month before the line's 2B month goes into the 2B month, is on staging-next since
+  // 145db0e07: the same on both sides now, no longer listed)
   // the review of 2ba5ac184 (the owner: a note always reduces ITC in the month it is taken)
   "Reverse on Sigma's credit note": "Reverse is no choice for a supplier's credit note: refused, the note still reduces April's credit",
 };
