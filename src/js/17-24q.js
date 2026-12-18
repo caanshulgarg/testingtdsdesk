@@ -142,6 +142,6 @@ const TDS24Q = {
   },
   // next-size-room: the Excel (and its challans' sheet, challanSheet) in src/js/22-rare-parts.js (put in this place when it
   // comes), loaded first
-  async toExcel(fy, q){ await needRare(); return this.toExcel(fy, q); },
+  async toExcel(fy, q){ try { await needRare(); } catch (e){ throw new Error(rareSay(e, "try again")); } return this.toExcel(fy, q); },
 };
 

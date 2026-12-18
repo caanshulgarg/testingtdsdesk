@@ -21,8 +21,8 @@ const Help = {
     if (this.loaded() || this._p) return this._p || null;
     this.failed = "";
     const go = typeof window === "object" && window.loadHelpTexts;
-    if (typeof go !== "function"){ this.failed = "the guide is not part of this page"; return null; }
-    this._p = go().then(() => { this._p = null; this.after(); }, e => { this._p = null; this.failed = String((e && e.message) || e || "not loaded").slice(0, 160); this.after(); });
+    if (typeof go !== "function"){ this.failed = "code"; return null; }
+    this._p = go().then(() => { this._p = null; this.after(); }, e => { this._p = null; this.failed = e && e.partLoad ? "load" : "code"; this.after(); });
     return this._p;
   },
   key(){
@@ -46,7 +46,7 @@ const Help = {
     if (!x){
       if (!this.has(k)) return "";
       const head = '<div class="help-head"><b>How this tab works</b><button class="linkbtn" data-help="close" aria-label="Close">\u2715</button></div>';
-      if (this.failed) return head + '<p class="note" data-help-failed>The guide could not be loaded (' + esc(this.failed) + '). Check the internet connection and try again. <button class="linkbtn" data-help-retry>Try again</button></p>';
+      if (this.failed) return head + '<p class="note" data-help-failed>' + (this.failed === "load" ? "The guide couldn\u2019t be loaded. Check the connection and press Try again." : "Something went wrong showing the guide. Press Try again; if it happens again, tell support.") + ' <button class="linkbtn" data-help-retry>Try again</button></p>';
       this.load();
       return head + '<p class="note" data-help-loading>Loading the guide\u2026</p>';
     }

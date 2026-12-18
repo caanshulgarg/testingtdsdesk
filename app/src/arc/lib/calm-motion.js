@@ -5,8 +5,8 @@
 // its animation and gesture features only (what Motion calls domAnimation). Dragging and panning, and layout animation
 // (Motion's projection: about a tenth of the first file), come in a file of their own once the page is up
 // (calm-motion-max.js), and are then added to every motion component, those already drawn at their next drawing. Until
-// then nothing differs on the page: with every animation on its reduced path, a layout change is instant either way; the
-// drawer's pull to close (drawer.tsx) works once the file is in.
+// then nothing differs on the page: with every animation on its reduced path, a layout change is instant either way, and
+// the drawer's pull to close (drawer.tsx: draggable only when motion is not reduced) is off in FinCom whether or not it is in.
 import { createMotionProxy } from "../../../node_modules/framer-motion/dist/es/render/components/create-proxy.mjs";
 import { createDomVisualElement } from "../../../node_modules/framer-motion/dist/es/render/dom/create-visual-element.mjs";
 import { animations } from "../../../node_modules/framer-motion/dist/es/motion/features/animations.mjs";

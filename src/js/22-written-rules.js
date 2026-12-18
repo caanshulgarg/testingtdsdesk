@@ -647,12 +647,12 @@ function bankErr(err){
 /* ---------- Tally: ledger list and bank book ---------- */
 async function importLedgerList(file){
   // next-size-room: the reading (ledgerListRead) in src/js/22-rare-parts.js, loaded first
-  try { await needRare(); } catch (e){ toast(((e && e.message) || "FinCom could not load a part of the page") + ". Check the internet connection and choose the file again."); return; }
+  try { await needRare(); } catch (e){ toast(rareSay(e, "choose the file again")); return; }
   return ledgerListRead(file);
 }
 async function importTallyBook(file){
   // next-size-room: the reading (tallyBookRead) in src/js/22-rare-parts.js, loaded first
-  try { await needRare(); } catch (e){ toast(((e && e.message) || "FinCom could not load a part of the page") + ". Check the internet connection and choose the file again."); return; }
+  try { await needRare(); } catch (e){ toast(rareSay(e, "choose the file again")); return; }
   return tallyBookRead(file);
 }
 // a Tally entry of the bank book, as a line remembers it (its GUID, else date, voucher and amounts)

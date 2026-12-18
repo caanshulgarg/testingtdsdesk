@@ -278,8 +278,15 @@ function* needPart(k, has, busy){
 // which each caller says on the page (the next use asks again)
 function needRare(){
   if (typeof rarePartsIn === "function") return Promise.resolve();
-  if (typeof window !== "object" || typeof window.loadRare !== "function") return Promise.reject(new Error("FinCom could not load a part of the page"));
-  return window.loadRare().then(() => { if (typeof rarePartsIn !== "function") throw new Error("FinCom could not load a part of the page"); });
+  const none = () => { const e = new Error("Something went wrong in FinCom"); e.partLoad = false; return e; };
+  if (typeof window !== "object" || typeof window.loadRare !== "function") return Promise.reject(none());
+  return window.loadRare().then(() => { if (typeof rarePartsIn !== "function") throw none(); });
+}
+// the words for a part that could not be had (needRare): its file did not come (e.partLoad: the line), or something else went
+// wrong (its code: told to Sentry by app/src/lib/rareParts.js). again: what to do then ("choose the file again")
+function rareSay(e, again){
+  return e && e.partLoad ? "FinCom couldn't load a part of itself. Check the connection and " + again + "."
+    : "Something went wrong. Please " + again + "; if it happens again, tell support.";
 }
 function D(cid){ return S.data[cid || (PostRun.cur && PostRun.cur.cid) || S.coId] || {parties:{}, entries:{}, loaded:false}; }
 function CO(cid){ return S.companies[cid || (PostRun.cur && PostRun.cur.cid) || S.coId]; }

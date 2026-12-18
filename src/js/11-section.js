@@ -41,7 +41,7 @@ Object.assign(GST2B, {
       "\n\nRegards";
   },
   // next-size-room: the Excel in src/js/22-rare-parts.js (put in this place when it comes), loaded first
-  async toExcel(sc, label){ await needRare(); return this.toExcel(sc, label); },
+  async toExcel(sc, label){ try { await needRare(); } catch (e){ throw new Error(rareSay(e, "try again")); } return this.toExcel(sc, label); },
 });
 
 

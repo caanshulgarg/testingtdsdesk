@@ -1489,12 +1489,12 @@ function ocrWhere(){ return ocrWhereNow; }
 async function loadBuiltInOcr(inPage){
   // next-size-room: the engine's start (ocrBuiltInLoad) in src/js/22-rare-parts.js, loaded first; a file that could not come is
   // said as its own problem (OCR_PROBLEMS.part_not_loaded) and asked for again at the next reading (getOcr)
-  try { await needRare(); } catch (e){ throw {code: "part_not_loaded", message: e && e.message}; }
+  try { await needRare(); } catch (e){ throw {code: e && e.partLoad ? "part_not_loaded" : "part_failed", message: e && e.message}; }
   return ocrBuiltInLoad(inPage);
 }
 function getOcr(){
   // (next-size-room: the engine's file that could not come is asked for again: part_not_loaded)
-  if (S.ocrState === "unavailable" && S.ocrError !== "part_not_loaded") return Promise.resolve(null);
+  if (S.ocrState === "unavailable" && S.ocrError !== "part_not_loaded" && S.ocrError !== "part_failed") return Promise.resolve(null);
   if (!ocrEngineP){
     S.ocrState = "loading"; softRender();
     ocrEngineP = (async () => {
@@ -1502,7 +1502,7 @@ function getOcr(){
       catch (e){ S.ocrBuiltInError = (e && e.code) || "failed"; throw e; }
     })()
       .then(eng => { S.ocrState = "ready"; S.ocrKind = eng.kind; softRender(); return eng; })
-      .catch(e => { S.ocrState = "unavailable"; S.ocrKind = ""; S.ocrError = (e && e.code) || "failed"; if (S.ocrError === "part_not_loaded") ocrEngineP = null; softRender(); return null; });
+      .catch(e => { S.ocrState = "unavailable"; S.ocrKind = ""; S.ocrError = (e && e.code) || "failed"; if (S.ocrError === "part_not_loaded" || S.ocrError === "part_failed") ocrEngineP = null; softRender(); return null; });
   }
   return ocrEngineP;
 }
@@ -1517,7 +1517,8 @@ const OCR_PROBLEMS = {
   ocr_script: "the backup OCR program could not be downloaded",
   ocr_timeout: "the backup OCR download took too long",
   not_built_in: "the OCR program is not in this copy of the app",
-  part_not_loaded: "FinCom could not load its OCR part (check the internet connection; the next reading tries again)",
+  part_not_loaded: "FinCom couldn\u2019t load its OCR part (check the connection; the next reading tries again)",
+  part_failed: "something went wrong starting the OCR (the next reading tries again)",
   failed: "the free OCR could not start in this browser"
 };
 function ocrProblem(){
@@ -1535,7 +1536,7 @@ async function probeOcr(){
 }
 async function testFreeOcr(){
   // next-size-room: the test itself (ocrFreeTest) in src/js/22-rare-parts.js, loaded first
-  try { await needRare(); } catch (e){ S.ocrTest = {ok: false, msg: ((e && e.message) || "FinCom could not load a part of the page") + ". Check the internet connection and press the test again."}; render(); return; }
+  try { await needRare(); } catch (e){ S.ocrTest = {ok: false, msg: e && e.partLoad ? "Free OCR was not tested: FinCom couldn't load its OCR part. Check the connection and press the test again." : rareSay(e, "press the test again")}; render(); return; }
   return ocrFreeTest();
 }
 /* ------------------------------------------------------------------ */
@@ -3353,7 +3354,7 @@ async function exportXml(markSent){
   const co = CO(), list = Object.values(D().entries).filter(e => e.status === "approved" && !e.exportedAt).sort(byDate);
   if (!list.length){ toast("No approved entries are waiting for this client."); return; }
   // next-size-room: zipOne in src/js/22-rare-parts.js, loaded first
-  try { await needRare(); } catch (e){ toast(((e && e.message) || "FinCom could not load a part of the page") + ". Check the internet connection and try again."); return; }
+  try { await needRare(); } catch (e){ toast(rareSay(e, "try again")); return; }
   const stamp = new Date().toISOString().slice(0, 10), base = "tally-" + slug(co.name) + "-" + stamp;
   const ok = await saveFile(base + ".zip", zipOne(base + ".xml", envelope(list, co)));
   if (ok && markSent){
@@ -3367,7 +3368,7 @@ async function exportCsv(){
   const co = CO(), list = Object.values(D().entries).filter(e => e.status === "approved").sort(byDate);
   if (!list.length){ toast("Nothing approved yet for this client."); return; }
   // next-size-room: registerCsv in src/js/22-rare-parts.js, loaded first
-  try { await needRare(); } catch (e){ toast(((e && e.message) || "FinCom could not load a part of the page") + ". Check the internet connection and try again."); return; }
+  try { await needRare(); } catch (e){ toast(rareSay(e, "try again")); return; }
   await saveFile("tds-register-" + slug(co.name) + "-" + new Date().toISOString().slice(0, 10) + ".csv", registerCsv(list, co));
 }
 function clearSent(why){
