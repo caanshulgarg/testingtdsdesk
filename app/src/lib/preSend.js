@@ -156,11 +156,13 @@ const LOANISH = /\b(interest|emi|finance|financiers?|loan|loans)\b/i;
 export const nameSays = (n) => (LOANISH.test(S(n)) ? "" : INCOME.test(S(n)) ? "income" : EXPENSE.test(S(n)) && !RISKY.test(S(n)) && !BUSINESS.test(S(n)) ? "expense" : "");
 export function groupFor(name, role, guess) {
   const n = S(name), g = typeof guess === "function" ? guess(n) : "", says = nameSays(n);
-  if (LOANISH.test(n)) return { group: g || "Loans (Liability)", sure: false, why: "its name reads like a loan, finance, EMI or interest ledger" };
+  if (LOANISH.test(n)) return { group: g || (role.base === "receipt" && /\binterest\b/i.test(n) ? "Indirect Incomes" : "Loans (Liability)"), sure: false, why: "its name reads like a loan, finance, EMI or interest ledger" };
   if (role.party && (role.base === "sale" || role.base === "purchase")) return RISKY.test(n) ? { group: role.base === "sale" ? "Sundry Debtors" : "Sundry Creditors", sure: false, why: "its name reads like a bank, cash, loan, tax or similar ledger" }
     : { group: role.base === "sale" ? "Sundry Debtors" : "Sundry Creditors", sure: true };
   if (says === "income") return { group: "Indirect Incomes", sure: false, why: "its name reads like an income" };
   if (BUSINESS.test(n) && !(role.party && role.base !== "journal" && role.base)) return { group: g || "Indirect Expenses", sure: false, why: "its name reads like a business, not an expense head" };
+  // a business named party of a bank receipt or payment is a customer or supplier, even when its name has an expense word
+  if (BUSINESS.test(n) && !RISKY.test(n) && role.party && (role.base === "receipt" || role.base === "payment")) return { group: role.base === "receipt" ? "Sundry Debtors" : "Sundry Creditors", sure: true };
   if (g === "Indirect Expenses" || (says === "expense" && !g)) return { group: "Indirect Expenses", sure: true, expense: true };
   if (RISKY.test(n) || g) return { group: g || (role.party && (role.base === "sale" || role.base === "receipt") ? "Sundry Debtors" : role.party && (role.base === "purchase" || role.base === "payment") ? "Sundry Creditors" : "Suspense A/c"), sure: false,
     why: "its name reads like a bank, cash, loan, tax or similar ledger" };

@@ -10,7 +10,8 @@
 //   5. the copy read again only when something is missing; deleted ledgers' old names never used; the index kept by content;
 //   6. payroll pay heads never created; employees to Tally's spelling;
 //   7. speed: 1,000 entries against 5,001 ledgers, O(n).
-import { preSend, nameKey, masterIndex, toxml, stateOfGstin } from "../app/src/lib/preSend.js";
+import { preSend, nameKey, masterIndex, toxml, stateOfGstin, groupFor } from "../app/src/lib/preSend.js";
+import { groupGuess } from "../app/src/lib/tallyLacks.js";
 let fails = 0;
 const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
 const mx = ({ name, group, gstin }) => '<LEDGER NAME="' + toxml(name) + '" ACTION="Create">\n<NAME.LIST>\n<NAME>' + toxml(name) + "</NAME>\n</NAME.LIST>\n<PARENT>" + toxml(group) + "</PARENT>\n" + (gstin ? "<PARTYGSTIN>" + gstin + "</PARTYGSTIN>\n" : "") + "</LEDGER>\n";
@@ -149,6 +150,16 @@ const run = (vs, extra = {}) => preSend({ masters: extra.masters || [], vouchers
   ok(after < 30 && cold < 60, "under 30 ms a 1,000-entry posting (" + after.toFixed(1) + " ms)");
   const vs2 = vs.concat(vs.map((v) => Object.assign({}, v, { id: v.id + "x" }))); t = now(); for (let k = 0; k < 5; k++) await preSend({ masters: [], vouchers: vs2 }, { ledgers: big, masterXml: mx }); const after2 = (now() - t) / 5;
   ok(after2 < after * 3.5 + 5, "2,000 entries about twice 1,000 (" + after2.toFixed(1) + " vs " + after.toFixed(1) + " ms): O(n)");
+}
+
+{ // final review: a business named party of a bank payment/receipt is a supplier/customer, never an expense; interest on a receipt preselects Indirect Incomes
+  const pay = { party: true, base: "payment" }, rec = { party: true, base: "receipt" };
+  for (const n of ["Star Health Insurance Co Ltd", "Khaitan Legal Associates", "Shree Printing Press", "Kumar Repairs and Maintenance Services"]) {
+    const g = groupFor(n, pay, groupGuess); ok(g.group === "Sundry Creditors" && g.sure, n + " on a payment: Sundry Creditors (" + JSON.stringify(g) + ")");
+  }
+  const e = groupFor("Electricity Charges", pay, groupGuess); ok(e.group === "Indirect Expenses" && e.sure, "Electricity Charges on a payment: Indirect Expenses");
+  const i = groupFor("Interest on FD", rec, groupGuess); ok(i.group === "Indirect Incomes" && !i.sure, "Interest on FD on a receipt: asked, Indirect Incomes preselected");
+  const l = groupFor("Bajaj Finance EMI", pay, groupGuess); ok(l.group === "Loans (Liability)" && !l.sure, "Bajaj Finance EMI on a payment: asked, Loans (Liability)");
 }
 console.log(fails ? "\n" + fails + " FAILED" : "\nall passed");
 process.exit(fails ? 1 : 0);
