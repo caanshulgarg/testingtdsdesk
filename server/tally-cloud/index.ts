@@ -270,6 +270,7 @@ import { cleanTell, unstartedOf, autoDaysFor, autoKept, due, noUploadAsk, before
 // 23-Oct-2026 (next-fix-tally-link): the one rule for linking a company to a client by itself (server/_shared/tallyname.js)
 import { autoLinkFor } from "../_shared/tallyname.js";
 import { postSub } from "../_shared/postreasons.js";   // next-no-exceptions: why an entry did not go in, as a stable code
+import { attributeBatch } from "../_shared/batchattr.js";   // next-zero-exceptions: a part's parked entries attributed only when Tally's count allows
 import { handoverSplit, handoverProof, handoverJudge, companyAlt, altBehind, HANDOVER_MOVED, HANDOVER_REFUSED, HANDOVER_GONE,
   bridgeWatch, firstAway, verAtLeast, placeVerdict, ownerOk, ownerNeedOf, missActive, withMiss, HANDOVER_ASK_OWNER, HANDOVER_PLACE,
   placeCheckRead, needLive, withoutOwnerWord, handoverSplitAny, unconfirmedParties, partyKey, copyVerdict, HANDOVER_COPY, HANDOVER_TAKEN,
@@ -6442,6 +6443,8 @@ Deno.serve(sentry.wrap(async (req) => {
           ...(r && typeof r === "object" && "port" in r ? { port: int(r?.port, 65535), company: s(r?.company, 200), refusedByTally: !!r?.refusedByTally } : {}) }));
         // next-no-exceptions: each entry that did not go in carries why, as one stable code (server/_shared/postreasons.js:
         // Refused / Held in Import Exceptions / Stuck waiting and the exact cause), the same the page and the register use
+        // next-zero-exceptions (item 3): one entry's exception never marks its batch-mates as set aside (_shared/batchattr.js)
+        { const un = attributeBatch(results); if (un) console.log("tally-ingest posts_update: entries of a part Tally made only partly not counted as set aside", String(body.id || "").slice(0, 64), un); }
         results.forEach((x: any) => { if (!x.ok && x.kind !== "master" && (x.message || x.reason || (x.lineError || []).length)) x.sub = postSub(x); });
         // 2.1.8: the bridge's request timings of the posting, for tally_post_jobs.timing (migration 43; dropped on an older cloud)
         const reqs = Array.isArray(body.reqs) ? body.reqs.slice(0, 1000).map((x: any) => ({ n: int(x?.n, 500), seconds: secs(x?.seconds), created: int(x?.created, 1e6), altered: int(x?.altered, 1e6), exceptions: int(x?.exceptions, 1e6), ignored: int(x?.ignored, 1e6), lastVchId: s(x?.lastVchId, 30) })) : null;

@@ -157,6 +157,9 @@ for (const r of RULES) r.re = new RegExp(r.src, "i");
 const FALLBACK = { sub: "tally_said", main: "exception", fix: "FinCom keeps Tally's own words. Check them in Tally (Import Exceptions), correct the entry, then Send again.", action: "edit_entry" };
 
 export function addPostReasons(list) { const add = [].concat(list || []).map((r) => Object.assign({}, r, { re: r.re || new RegExp(r.src, "i") })); RULES.splice(RULES.length - 1, 0, ...add); }
+// (next-zero-exceptions) the page's own words for what its check held back before sending: read first (they never reach
+// the register: nothing was sent, so the SQL CASE never sees them)
+export function addPostReasonsFirst(list) { const add = [].concat(list || []).map((r) => Object.assign({}, r, { re: r.re || new RegExp(r.src, "i") })); RULES.unshift(...add); }
 export const SUB_CODES = () => Array.from(new Set(RULES.map((r) => r.sub).concat(["ledger_in_other_copy", "not_sent_yet", "no_answer", "tally_said"])));
 export const MAINS = ["refused", "exception", "stuck", "waiting"];
 // the register's CASE (migration-240), from this table: an entry in Tally has none; no words: not_sent_yet when queued

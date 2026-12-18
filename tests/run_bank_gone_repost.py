@@ -53,6 +53,9 @@ STUB = """(co) => { window.__toasts = []; const t0 = window.toast; window.toast 
 BANK = """async (co) => {
   const BK = "Zeta Bank", RCPT = "Sundry Receipts";
   const c = newCompany({name: "ZZ Test Gone Bank", gstin: "09AAKFZ1234C1Z5"}); c.tallyName = co; c.bankAccounts = [{id: "a1", bank: "Zeta Bank", acct: "0001", ledger: BK}];
+  // (next-zero-exceptions) the client's word that Tally numbers its bank voucher types itself (co.vchMethods): the made-up
+  // bridge here is older than 2.5.34, and a type FinCom never saw Tally number is not sent to it otherwise
+  c.vchMethods = {Receipt: "tally", Payment: "tally", Contra: "tally"};
   choiceConfirm(c, "bank:a1", BK); choiceConfirm(c, "postTo", co);
   S.companies[c.id] = c; S.data[c.id] = {parties: {}, entries: {}, loaded: true}; c.stats = {};
   await openCompany(c.id); S.tab = "bank";
