@@ -609,26 +609,10 @@ function learnAcrossClients(rows){
     Store.saveFirm();
   }
 }
-// what have other clients called this payee, and what is the nearest ledger here?
-function crossSuggest(row, ctx){
-  const book = S.firm.crossBook;
-  if (!book) return null;
-  const cid = S.bank && S.bank.cid;
-  const text = steadyPart(row.narr) || normName(row.dec.name || "").toUpperCase();
-  if (!text || text.length < 4) return null;
-  const e = book[crossKey(text, row.debit ? "out" : "in")] || book[crossKey(text, "any")];
-  if (!e) return null;
-  const others = Object.keys(e.clients || {}).filter(x => x !== cid).length;
-  if (!others) return null;                                    // only this client: the normal history covers it
-  const ranked = Object.entries(e.leds).sort((a, b) => b[1] - a[1]);
-  for (const [name] of ranked){
-    const exact = exactLedger(name);
-    if (exact) return {ledger: exact, same: true, from: others, was: name};
-    const near = closestTallyLedger(name);               // the nearest ledger this client actually has
-    if (near) return {ledger: near, same: false, from: others, was: name};
-  }
-  return {ledger: "", missing: ranked[0] ? ranked[0][0] : "", from: others};
-}
+// (the ML plan's phase 0, the owner's rule: the firm's shared book gives only this client's own ledgers, by name or by a
+// generic kind, never another client's ledger or that other clients use it) put by app/src/lib/learnLoop.js with the bank
+// engine: {ledger, why, label} or null
+function crossSuggest(){ return null; }
 
 function suggestRow(row, ctx){
   const d = row.dec;
@@ -725,18 +709,7 @@ function suggestRow(row, ctx){
   if (sal && sal.weak && (!n || n.ledger === sal.ledger || n.s < 0.99)) return sal.weak(), sal;
   if (p) return p;
   if (n) return n;
-  // what the firm's other clients call this payee
   const cross = crossSuggest(row, ctx);
-  if (cross && cross.ledger){
-    return {ledger: cross.ledger, level: "suggest",
-      why: cross.same
-        ? "Your other clients (" + cross.from + ") book this payee to \u201c" + cross.ledger + "\u201d, and this client has that ledger."
-        : "Your other clients (" + cross.from + ") book this payee to \u201c" + cross.was + "\u201d; the nearest ledger here is \u201c" + cross.ledger + "\u201d. Please check.",
-      label: "used by your other clients", source: "firm"};
-  }
-  if (cross && cross.missing){
-    return {ledger: "", level: "none", label: "", source: "firm",
-      why: "Your other clients book this payee to \u201c" + cross.missing + "\u201d, but this client's Tally has no ledger like that. Choose one, or create it."};
-  }
+  if (cross && cross.ledger) return {ledger: cross.ledger, level: "suggest", why: cross.why, label: cross.label, source: "firm"};
   return none(sal ? sal.why : d.name ? "No Tally ledger found for \u201c" + d.name + "\u201d" : "The other party could not be identified from the narration.");
 }
