@@ -1415,7 +1415,7 @@ async function handoverPlace(firm: string, dev: any, me: string, j: any, pcs: { 
     const { data: pl, error: pe } = await db.from("tally_link_places").select("state").eq("firm_id", firm).eq("book_id", book).eq("data_loc", loc).maybeSingle();
     if (pe && !missingRel(pe)) return "error";
     state = String((pl && pl.state) || "");
-    // (re-review 2) the owner's word that this place holds the books (migration 240: handover_ok_at; a cloud without it:
+    // (re-review 2) the owner's word that this place holds the books (migration 241: handover_ok_at; a cloud without it:
     // never remembered, the owner asked for each posting)
     out.loc = loc;
     const ok = await db.from("tally_link_places").select("handover_ok_at").eq("firm_id", firm).eq("book_id", book).eq("data_loc", loc).maybeSingle();
@@ -1494,7 +1494,7 @@ async function handoverGate(firm: string, dev: any, me: string, j: any): Promise
   if (place === "separate") needs.push("place");
   // (re-review 2) a place not known the same (copyVerdict "unknown": a drive letter on two computers, two names of a
   // server): a copy made after the last FinCom posting passes any proof in Tally, so the FIRST move into that place needs
-  // the owner's one click; the owner's word is kept with the place (tally_link_places.handover_ok_at, migration 240) and
+  // the owner's one click; the owner's word is kept with the place (tally_link_places.handover_ok_at, migration 241) and
   // later moves into the same place go by themselves. "same" stays automatic
   if (place === "unknown" && !po.okAt) needs.push("place");
   // (re-review 7c) each bridge's own counter (its entry's watch), never the computer's last beat (maybe another bridge's):
@@ -5581,14 +5581,14 @@ async function handoverOwnerOk(firm: string, body: any, uid: string, role: strin
   if (ue || !Array.isArray(done) || !done.length) return reply(409, { ok: false, error: "The posting changed meanwhile; nothing was changed. Try again." });
   console.log("tally-ingest: the owner let another computer finish a posting", j.id, need.why.join(","));
   // (re-review 2) the owner's word for a place not known the same: kept with that place of the company's book
-  // (tally_link_places.handover_ok_at/by, migration 240), so later moves into the same place go by themselves. A cloud
-  // without 240: not kept (the owner is asked again next time), the click still counts for this posting
+  // (tally_link_places.handover_ok_at/by, migration 241), so later moves into the same place go by themselves. A cloud
+  // without 241: not kept (the owner is asked again next time), the click still counts for this posting
   const nloc = t.handoverNeed && typeof t.handoverNeed === "object" ? String((t.handoverNeed as any).loc || "") : "";
   if (nloc && need.why.includes("place")) {
     const book = await handoverBook(firm, j.company);
     if (book) {
       const { error: pe } = await db.from("tally_link_places").update({ handover_ok_at: at, handover_ok_by: uid }).eq("firm_id", firm).eq("book_id", book).eq("data_loc", nloc).neq("state", "not_used").select("data_loc");
-      if (pe) console.log("tally-ingest: the owner's word for the place not kept (migration 240?)", j.id, String(pe.message || "").slice(0, 160));
+      if (pe) console.log("tally-ingest: the owner's word for the place not kept (migration 241?)", j.id, String(pe.message || "").slice(0, 160));
     }
   }
   return reply(200, { ok: true, at });
