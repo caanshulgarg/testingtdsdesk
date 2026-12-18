@@ -229,6 +229,7 @@ Object.assign(BookItems, {
     let row = null;
     try { row = await BookSync.fetch(cid); } catch (e){ row = null; }
     if (!row || !row.data) return;
+    await BookSync.blob();                    // (next-fix-asst-hang: BookSync.merge, src/js/96-books-blob.js)
     const sb = await BookSync.loadBase(cid), mine = (await BookSync.localWork(cid)) || {}, clash = [];
     const merged = sb.rev === 0 && !Object.keys(sb.base || {}).length && !Object.keys(mine).length ? row.data : BookSync.merge(sb.base || {}, mine, row.data, [], clash);
     // (next-fix-books-opening, check round 7) the blob's salary months this copy lacks and the person did not take out are
