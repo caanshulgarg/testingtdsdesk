@@ -19,7 +19,7 @@
 // No AI here: M2B.aiLinks only reads the pairs the gst-2b-match function already stored for the year.
 // GST3B_SRC: this file's and names.js's text (this value left out), hashed (tests/run_gst_cloud.js keeps it so): a 3B the
 // cloud worked out carries it, and the 3B page uses the cloud's only when its own is the same (app/src/screens/gst/cloud3b.js)
-const GST3B_SRC = "s4eddbc0d95dcaf1f";
+const GST3B_SRC = "sa19554459a374bd6";
 function num(v){ if (typeof v === "number") return isFinite(v) ? v : 0; const n = parseFloat(String(v == null ? "" : v).replace(/[^0-9.\-]/g, "")); return isFinite(n) ? n : 0; }
 function r2(n){ return Math.round((n + Number.EPSILON) * 100) / 100; }
 const INR = new Intl.NumberFormat("en-IN", {minimumFractionDigits:2, maximumFractionDigits:2});
@@ -410,12 +410,16 @@ const Books = {
   sundry(e){ return (e.b && e.b.length) || ledGroupPath(S.books || {}, e.l).some(g => /^\s*sundry\s+(debtors|creditors)\s*$/i.test(g)); },
   // GST › What to fix › Missing HSN (next-gst-fixhere, the owner, 18-Dec-2026: "option to put hsn here only for single as
   // well as multiple invoices"): FinCom's own HSN/SAC for a value line of a sale or sales note Tally gives no HSN at all
-  // (never a line of an entry where Tally has an HSN on another line): the entry's (b.gstPosFix[id].hsn) else its
-  // ledger's (b.map[ledger].hsnFix, kept by mapLedgers). The page takes a code only of the kind of the lines it serves
-  // (no goods HSN for Services lines, no SAC for Goods lines: app/src/screens/gst/HsnFix.jsx). Both are with the client's
-  // books (synced, and in the gst-run function's ctx: its GSTR-1 shares carry table 12); Tally's own HSN, when the books
-  // read again carry one, always wins. Nothing is written to Tally
-  hsnFix(v, e){ const f = ((S.books.gstPosFix || {})[v.id] || {}).hsn || this.ledgerOf(e.l).hsnFix; return f && !(v.hsn || []).length && this.isSale(v) ? f.code : ""; },
+  // (never a line of an entry where Tally has an HSN on another line). Its ledger's code (b.map[ledger].hsnFix, kept by
+  // mapLedgers) first; the entry's own (b.gstPosFix[id].hsn) only on a line whose ledger has none, or over the ledger's
+  // when it was given so (over: "replaces the ledger code on this invoice"). Never on a line whose kind is known and is
+  // the other one (a goods HSN on a Services line, a SAC 99xxxx on a Goods line): that line stays on Missing HSN. Both
+  // are with the client's books (synced, and in the gst-run function's ctx: its GSTR-1 shares carry table 12); Tally's
+  // own HSN, when the books read again carry one, always wins. A ledger with Goods and Services lines may carry both: its
+  // code (an HSN) for the Goods lines and sac for the Services lines. Nothing is written to Tally
+  hsnFix(v, e){ const a = ((S.books.gstPosFix || {})[v.id] || {}).hsn, c = this.ledgerOf(e.l).hsnFix, f = c && !(a && a.over) ? c : a, t = e.sp || v.supply,
+      k = f && (/serv/i.test(t) && f.sac || f.code);
+    return k && !(v.hsn || []).length && this.isSale(v) && (!t || /serv/i.test(t) === /^99/.test(k)) ? k : ""; },
   linesNow(v){
     const out = {taxable: 0, tax: {CGST: 0, SGST: 0, IGST: 0, CESS: 0}, tds: [], tdsPaid: [], tcs: [], tcsPaid: [], party: 0, rates: {}, roundoff: 0}, vals = [];
     const pe = new Set(this.partyEnts(v));
@@ -476,6 +480,9 @@ const Books = {
     vals.forEach(x => { const k = (x.gr == null ? "?" : x.gr) + "|" + x.h; const q = g[k] = g[k] || {gr: x.gr, hsn: x.h, supply: x.sp, desc: x.hd, qty: 0, unit: x.u, taxable: 0};
       q.taxable = r2(q.taxable + x.amt); q.qty = r2(q.qty + x.q); if (!q.supply) q.supply = x.sp; if (!q.desc) q.desc = x.hd; if (!q.unit) q.unit = x.u; });
     let list = Object.values(g);
+    // (known, before next-gst-fixhere, not changed by it: a line of no HSN takes the entry's first HSN from Tally whatever
+    // its kind, e.g. a Services line beside a goods item; changing it moves GSTR-1 figures already filed, so it waits for
+    // a change of its own with the filed-month question)
     const vh = (v && v.hsn || [])[0] || "", vs = (v && v.supply) || "";
     if (!list.length) list = [{gr: null, hsn: vh, supply: vs, taxable: 0}];
     list.forEach(q => { if (!q.hsn) q.hsn = vh; if (!q.supply) q.supply = vs; });

@@ -85,6 +85,37 @@ MARKET = """(a) => { const [ym] = a, f = window.__fromSales = GSTR.fromSales;
   GSTR.fromSales = function (m) { const o = f.call(this, m); return m === ym ? o.concat([{id: 'mk-hsn-1', date: ym + '20', no: 'MKH/1', party: 'Marketplace buyer', gstin: '', pos: 'Maharashtra', posCode: '27', posFrom: 'tally', cls: 'taxable', rcm: false, hsn: '', supply: 'Goods', eco: 'amazon', tcs: 0,
     parts: [{rate: 18, hsn: '', supply: 'Goods', taxable: 1000, igst: 180, cgst: 0, sgst: 0, cess: 0}], mixed: false, kind: 'B2C', taxable: 1000, cgst: 0, sgst: 0, igst: 180, cess: 0, rate: 18, total: 1180, note: '', type: 'Sales', src: 'sales'}]) : o; };
   S.sales = Object.assign({}, S.sales); render(); }"""
+# third review (probe1): one ledger, a Goods line in Mar-2026 and a Services line in Feb-2026, no HSN from Tally
+PROBE1 = """() => {
+  const b = S.books, src = b.vouchers.find(v => v.id === 'hsn-A-3');
+  const val = (v) => { const pe = new Set(Books.partyEnts(v)); return v.ent.filter(e => !pe.has(e) && !Books.ledgerOf(e.l).kind); };
+  const mk = (id, no, date, sp) => { const v = JSON.parse(JSON.stringify(src)); v.id = id; v.no = no; v.date = date; v.hsn = []; v.supply = ''; v.ent.forEach(e => { delete e.h; delete e.sp; }); val(v).forEach(e => { e.l = 'ZZ Probe Ledger'; e.sp = sp; }); return v; };
+  b.vouchers = b.vouchers.concat([mk('pr-goods', 'PR/G1', '20260310', 'Goods'), mk('pr-serv', 'PR/S1', '20260210', 'Services')]);
+  b.map = Books.mapLedgers(b.vouchers, b.map); render();
+}"""
+# third review (probe2): sales of every kind on "P Led" (B2B, credit note, B2C, exempt, export, debit note) and one split
+# 60:40 between "P Led" and "P Other"; lines of no kind (as the bridge reads them)
+PROBE2 = """() => {
+  const b = S.books, ym = '202603', src = b.vouchers.find(v => v.id === 'hsn-A-3');
+  const val = (v) => { const pe = new Set(Books.partyEnts(v)); return v.ent.filter(e => !pe.has(e) && !Books.ledgerOf(e.l).kind); };
+  const mk = (id, no, l, f) => { const v = JSON.parse(JSON.stringify(src)); v.id = id; v.no = no; v.irn = ''; v.hsn = []; v.supply = ''; v.ent.forEach(e => { delete e.h; delete e.sp; }); val(v).forEach(e => { e.l = l; }); if (f) f(v); return v; };
+  const flip = (v) => { v.type = 'Credit Note'; v.ent.forEach(e => { e.a = -e.a; }); };
+  const two = (v) => { const e = val(v)[0], i = v.ent.indexOf(e), x = Object.assign({}, e, {a: r2(e.a * 0.4), l: 'P Other'}); e.a = r2(e.a - x.a); v.ent.splice(i + 1, 0, x); };
+  const out = [mk('p-b2b', 'P/1', 'P Led'), mk('p-cn', 'P/2', 'P Led', flip), mk('p-b2c', 'P/3', 'P Led', v => { v.gstin = ''; v.party = 'P Walkin'; }),
+    mk('p-ex', 'P/4', 'P Led', v => { v.taxability = 'Exempt'; }), mk('p-exp', 'P/5', 'P Led', v => { v.type = 'Export Sales'; v.country = 'USA'; }),
+    mk('p-two', 'P/6', 'P Led', two), mk('p-dn', 'P/7', 'P Led', v => { v.type = 'Debit Note'; })];
+  b.vouchers = b.vouchers.concat(out); b.map = Books.mapLedgers(b.vouchers, b.map); render();
+}"""
+# the table 12 guard for a month: lines with no code, and entries with a part of no code that Missing HSN does not list
+INV = """(ym) => { const res = [];
+  ['07', ''].forEach(reg => { const j = GSTR.toJson(ym, reg).hsn || {}; const lines = [].concat(j.hsn_b2b || [], j.hsn_b2c || [], j.data || []);
+    const c = GSTR.checks(ym, reg).find(c => c.what === 'Outward invoices with no HSN'); const listed = c ? c.all.map(r => r.id) : [];
+    const rows = GSTR.outward(ym, reg).filter(r => ['taxable','export','sez','exempt','nil'].includes(r.cls));
+    res.push({reg, empty: lines.filter(x => !x.hsn_sc).length, listed: listed.length, unlisted: rows.filter(r => !listed.includes(r.id) && GSTR.partsOf([r]).some(q => !q.hsn)).map(r => r.id)}); });
+  return res; }"""
+PARTS = "(a) => { const r = GSTR.outward(a[0], a[1]).find(r => r.id === a[2]); return r ? r.parts.map(q => [q.hsn, q.taxable]) : null; }"
+LISTED = "(a) => { const c = GSTR.checks(a[0], a[1]).find(c => c.what === 'Outward invoices with no HSN'); return c ? c.all.map(r => r.id).filter(i => i.startsWith(a[2])) : []; }"
+SETLED = "(a) => { const b = S.books; b.map = Object.assign({}, b.map); const m = b.map[a[0]] = Object.assign({n: 0}, b.map[a[0]]); if (a[1]) m.hsnFix = Object.assign({by: 't', at: 'x'}, a[1]); else delete m.hsnFix; render(); }"
 CHK = "(a) => { const c = GSTR.checks(a[0], a[1]).find(c => c.what === a[2]); return c ? {n: c.n, ids: c.all.map(r => r.id)} : {n: 0, ids: []}; }"
 TBL12 = "(a) => { const j = GSTR.toJson(a[0], a[1]).hsn || {}; return [].concat(j.hsn_b2b || [], j.hsn_b2c || [], j.data || []).map(x => [x.hsn_sc, x.rt, x.uqc, x.txval]); }"
 # the books read again from Tally: each entry a fresh copy without FinCom's fields, the map worked out over the one held
@@ -351,6 +382,83 @@ try:
         ok((pg.evaluate("() => S.books.map['ZZ Sales Gate'].hsnFix") or {}).get("amend") == [{"reg": "07", "ym": YM}, {"reg": "27", "ym": YM}], "the fix keeps both filed months")
         pg.evaluate("() => { window.auditEvent = window.__audWas; }")
         pg.evaluate("() => { const b = S.books; b.vouchers = b.vouchers.filter(v => !/^hsn-G-/.test(v.id)); b.portalFiled = {}; const fx = b.gstPosFix = Object.assign({}, b.gstPosFix); delete fx['hsn-G-07']; delete fx['hsn-G-27']; render(); }"); wait_idle(pg, 200)
+
+        # ---- 7. third review: a ledger's code reaches every month (kinds of all its lines); an invoice's own code only on
+        #      lines whose ledger has none, or over it when said; the turnover worked out from the books
+        pg.evaluate(PROBE1); wait_idle(pg, 200)
+        ok(pg.evaluate(LISTED, ["202603", REG, "pr-"]) == ["pr-goods"] and pg.evaluate(LISTED, ["202602", REG, "pr-"]) == ["pr-serv"], "probe 1: the Goods line listed in Mar, the Services line in Feb")
+        pg.evaluate(SETLED, ["ZZ Probe Ledger", {"code": "851712"}]); wait_idle(pg, 200)
+        ok(pg.evaluate(LISTED, ["202602", REG, "pr-"]) == ["pr-serv"] and pg.evaluate(PARTS, ["202602", REG, "pr-serv"])[0][0] == "", "Books.hsnFix: a goods HSN given to the ledger is not put on Feb's Services line; it stays on Missing HSN")
+        ok(pg.evaluate(LISTED, ["202603", REG, "pr-"]) == [] and pg.evaluate(PARTS, ["202603", REG, "pr-goods"])[0][0] == "851712", "... and goes on Mar's Goods line")
+        pg.evaluate(SETLED, ["ZZ Probe Ledger", None]); wait_idle(pg, 200)
+        fix_list(pg); open_hsn(pg)
+        PB = '#app [data-hsn-box="led:ZZ Probe Ledger"]'
+        ok(pg.get_attribute(PB, "data-hsn-mixed") == "1" and pg.locator(PB + " [data-hsn-mixed-say]").count() == 1, "the ledger's box in Mar knows its Feb Services line: asks an HSN for the Goods lines and a SAC for the Services lines")
+        r = typed(PB, "851712"); ok(not r["on"], "the HSN alone: Apply waits for the SAC")
+        pg.fill(PB + " [data-hsn-q2]", "851713"); pg.wait_for_timeout(60)
+        ok(not pg.is_enabled(PB + " [data-hsn-apply]") and pg.locator(PB + " [data-hsn-kind2]").count() == 1, "a goods HSN in the SAC box: refused")
+        pg.fill(PB + " [data-hsn-q2]", "998314"); pg.wait_for_timeout(60)
+        ok(pg.is_enabled(PB + " [data-hsn-apply]"), "an HSN and a SAC: Apply")
+        pg.click(PB + " [data-hsn-apply]"); wait_idle(pg, 400)
+        hf = pg.evaluate("() => S.books.map['ZZ Probe Ledger'].hsnFix")
+        ok(hf["code"] == "851712" and hf["sac"] == "998314", "kept as the ledger's HSN and SAC (%s)" % hf)
+        ok(pg.evaluate(PARTS, ["202603", REG, "pr-goods"])[0][0] == "851712" and pg.evaluate(PARTS, ["202602", REG, "pr-serv"])[0][0] == "998314", "Mar's Goods line takes 851712, Feb's Services line 998314")
+        ok(pg.evaluate(LISTED, ["202603", REG, "pr-"]) == [] and pg.evaluate(LISTED, ["202602", REG, "pr-"]) == [], "neither month lists them")
+        ok(any(x[0] == "998314" for x in pg.evaluate(TBL12, ["202602", REG])), "Feb's table 12 has the SAC")
+        # a ledger of Services lines only (in any month): a goods HSN refused, said "(in any month)"
+        pg.evaluate("() => { S.books.vouchers = S.books.vouchers.filter(v => v.id !== 'pr-goods'); const b = S.books; b.map = Object.assign({}, b.map); const m = b.map['ZZ Probe Ledger'] = Object.assign({}, b.map['ZZ Probe Ledger']); delete m.hsnFix; render(); }"); wait_idle(pg, 200)
+        pg.evaluate("(a) => { S.tab = 'books'; S.booksTab = 'gst'; S.gstView = 'year'; S.gstReg = a[1]; S.gstYm = a[0]; render(); }", ["202602", REG]); wait_idle(pg, 600)
+        pg.click('#app [data-cell="GSTR-1|202602"]'); wait_idle(pg, 600); open_hsn(pg)
+        r = typed(PB, "851712"); ok(not r["on"] and "any month" in pg.inner_text(PB + " [data-hsn-kind]"), "a Services-only ledger: a goods HSN refused (%s)" % (pg.inner_text(PB + " [data-hsn-kind]") if pg.locator(PB + " [data-hsn-kind]").count() else ""))
+        ok("check that it exists in the GST HSN list" in pg.inner_text(PB), "the box says FinCom checks length and kind, not that the code exists")
+        pg.evaluate("() => { S.books.vouchers = S.books.vouchers.filter(v => !/^pr-/.test(v.id)); render(); }"); wait_idle(pg, 200)
+
+        # probe 2: every kind of sale on P Led; the guard; an invoice's own code and the ledger's
+        pg.evaluate(PROBE2); wait_idle(pg, 200)
+        inv = pg.evaluate(INV, YM)
+        ok(all(x["unlisted"] == [] and (x["empty"] == 0 or x["listed"] > 0) for x in inv) and set(pg.evaluate(LISTED, [YM, REG, "p-"])) == {"p-b2b", "p-cn", "p-b2c", "p-ex", "p-exp", "p-two"} and not pg.evaluate("(a) => GSTR.outward(a[0], a[1]).some(r => r.id === 'p-dn')", [YM, REG]), "probe 2: the 6 kinds of table 12 listed (the debit note on 'P Led', no sales ledger, is not a sale); no table 12 line without a code goes unlisted (%s %s)" % (inv, pg.evaluate(LISTED, [YM, REG, "p-"])))
+        pg.evaluate(SETLED, ["P Led", {"code": "851712"}]); wait_idle(pg, 200)
+        L = pg.evaluate(LISTED, [YM, REG, "p-"]); inv = pg.evaluate(INV, YM)
+        ok(L == ["p-two"] and all(x["unlisted"] == [] for x in inv), "P Led coded: only the split invoice (its P Other line) stays listed; the guard holds (%s, %s)" % (L, inv))
+        fix_list(pg); open_hsn(pg)
+        pg.fill("#app [data-hsn-find]", "P/6"); pg.wait_for_timeout(450)
+        pg.check('#app [data-hsn-tick="p-two"]'); pg.wait_for_timeout(100)
+        TB = '#app [data-hsn-box="tick"]'
+        ov = pg.locator(TB + " [data-hsn-over]")
+        ok(ov.count() == 1 and "851712" in ov.inner_text() and "P Led" in ov.inner_text(), "the box says the invoice's ledger P Led has 851712, with Replace (%s)" % (ov.inner_text() if ov.count() else ""))
+        typed(TB, "998314"); pg.click(TB + " [data-hsn-apply]"); wait_idle(pg, 400)
+        pt = pg.evaluate(PARTS, [YM, REG, "p-two"])
+        ok(sorted(q[0] for q in pt) == ["851712", "998314"] and "p-two" not in pg.evaluate(LISTED, [YM, REG, "p-"]), "not replacing: 998314 goes only on the P Other line, the P Led line keeps 851712 (%s)" % pt)
+        pg.evaluate("() => { const fx = S.books.gstPosFix = Object.assign({}, S.books.gstPosFix); delete fx['p-two']; render(); }"); wait_idle(pg, 200)
+        fix_list(pg); open_hsn(pg); pg.fill("#app [data-hsn-find]", "P/6"); pg.wait_for_timeout(450)
+        pg.check('#app [data-hsn-tick="p-two"]'); pg.wait_for_timeout(100)
+        pg.check(TB + " [data-hsn-over] input"); pg.wait_for_timeout(60)
+        ok("Replaces the ledger code 851712" in pg.inner_text(TB + " [data-hsn-over]"), "ticked: the box says it replaces the ledger code 851712 on these invoices")
+        typed(TB, "998314"); pg.click(TB + " [data-hsn-apply]"); wait_idle(pg, 400)
+        pt = pg.evaluate(PARTS, [YM, REG, "p-two"])
+        ok([q[0] for q in pt] == ["998314"] and (pg.evaluate("() => S.books.gstPosFix['p-two'].hsn") or {}).get("over") is True, "replacing: both lines take 998314, kept with over (%s)" % pt)
+        pg.evaluate("() => { const b = S.books; b.vouchers = b.vouchers.filter(v => !/^p-/.test(v.id)); const fx = b.gstPosFix = Object.assign({}, b.gstPosFix); delete fx['p-two']; render(); }"); wait_idle(pg, 200)
+
+        # probe 3: last year's turnover worked out from the books when none is typed
+        pg.evaluate("() => { const b = S.books, src = b.vouchers.find(v => v.id === 'hsn-A-3'); const val = (v) => { const pe = new Set(Books.partyEnts(v)); return v.ent.filter(e => !pe.has(e) && !Books.ledgerOf(e.l).kind); };"
+                    " const big = JSON.parse(JSON.stringify(src)); big.id = 'hsn-T-big'; big.no = 'HT/BIG'; big.date = '20250415'; const e = val(big)[0], f = 60000000 / Math.abs(e.a); big.ent.forEach(x => { x.a = r2(x.a * f); });"
+                    " const t = JSON.parse(JSON.stringify(src)); t.id = 'hsn-T-1'; t.no = 'HT/1'; t.date = '20260415'; val(t).forEach(x => { x.l = 'ZZ T Ledger'; });"
+                    " b.vouchers = b.vouchers.concat([big, t]); b.map = Books.mapLedgers(b.vouchers, b.map); b.map['ZZ T Ledger'] = Object.assign({n: 0}, b.map['ZZ T Ledger'], {hsnFix: {code: '8517', by: 't', at: 'x'}}); b.gstAato = {}; render(); }"); wait_idle(pg, 300)
+        aa = pg.evaluate("() => GSTF.aato('2026-27')")
+        ok(aa["from"] == "books" and aa["v"] > 5e7, "the turnover of 2025-26 worked out from the books is above Rs 5 crore (%s)" % aa)
+        ok(pg.evaluate(LISTED, ["202604", REG, "hsn-T-"]) == ["hsn-T-1"], "none typed: the 4-digit ledger code is listed for Apr-2026 by the books' figure")
+        pg.evaluate("(a) => { S.tab = 'books'; S.booksTab = 'gst'; S.gstView = 'year'; S.gstReg = a[1]; S.gstYm = a[0]; render(); }", ["202604", REG]); wait_idle(pg, 600)
+        pg.click('#app [data-cell="GSTR-1|202604"]'); wait_idle(pg, 600); open_hsn(pg)
+        tt = pg.inner_text("#app [data-hsn-turn]")
+        ok("worked out from the books" in tt and "confirm" in tt, "the panel says it is based on the turnover worked out from the books, to be confirmed in GST settings (%r)" % tt)
+        pg.evaluate("() => { S.books.gstAato = {'2026-27': 30000000}; render(); }"); wait_idle(pg, 200)
+        ok(pg.evaluate(LISTED, ["202604", REG, "hsn-T-"]) == [], "the figure typed (Rs 3 crore) wins: not listed")
+        pg.evaluate("() => { S.books.gstAato = {}; S.books.vouchers = S.books.vouchers.filter(v => v.id !== 'hsn-T-big'); render(); }"); wait_idle(pg, 200)
+        ok(pg.evaluate(LISTED, ["202604", REG, "hsn-T-"]) == [], "the books' figure under Rs 5 crore: not listed")
+        pg.evaluate("() => { const b = S.books; b.map = Object.assign({}, b.map); b.map['ZZ Probe 3'] = {n: 0}; b.vouchers = b.vouchers.map(v => v.id === 'hsn-T-1' ? Object.assign({}, v, {date: '20260315'}) : v); b.gstAato = {}; render(); }"); wait_idle(pg, 200)
+        ok(pg.evaluate("() => GSTF.aato('2025-26').v") == 0 and pg.evaluate(LISTED, [YM, REG, "hsn-T-"]) == [], "neither figure known (2024-25 not in the books): a 4-digit code is not listed")
+        pg.evaluate("() => { const b = S.books; b.vouchers = b.vouchers.filter(v => !/^hsn-T-/.test(v.id)); b.gstAato = {'2025-26': 30000000}; render(); }"); wait_idle(pg, 200)
+        fix_list(pg)
 
         # ---- 6. 1,800 invoices
         pg.evaluate(PLANT, [YM, [["ZZ Bulk Ledger One", 900], ["ZZ Bulk Ledger Two", 600], ["ZZ Bulk Ledger Three", 300]], "B"]); wait_idle(pg, 300)
