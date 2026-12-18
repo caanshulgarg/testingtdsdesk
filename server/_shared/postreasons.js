@@ -69,6 +69,31 @@ function masterPick(kind) {
 
 // the rules, first match wins. src: the pattern, read the same by JavaScript and PostgreSQL (sqlCase)
 const RULES = [
+  // ---- the posting's own progress words (tally-ingest, migrations 202, 203, 239; handover.js: next-any-computer)
+  { sub: "being_checked", main: "stuck", src: "^Held: .{0,250}(being checked|held for checking), not sent again",
+    words: "Tally took this posting (or part of it) but nobody has confirmed it yet; FinCom is checking it and never sends it again meanwhile.",
+    fix: "FinCom settles it by itself when Tally's books show it. If it stays, an owner marks it posted or releases it (Post page).", action: "retake" },
+  { sub: "being_sent", main: "waiting", src: "^(Taken by (the FinCom Bridge that has|the Tally computer|another computer of the firm)|Sent to the Tally computer again|Moved to another computer of the firm|This posting moved to another computer of the firm|Waiting: the computer it moved to carries on)",
+    words: "Being sent: a computer of the firm with the company open in Tally has taken it.", fix: "Nothing to do; it posts by itself.", action: "" },
+  { sub: "no_answer", main: "stuck", src: "^No word from the FinCom Bridge on this posting for",
+    words: "The FinCom Bridge that took this posting has not said anything about it for 2 hours, so FinCom put it back in the queue.",
+    fix: "Any computer of the firm with the company open in Tally takes it again; it looks in Tally first, so nothing is doubled.", action: "resend" },
+  { sub: "still_waiting", main: "waiting", src: "^Still waiting after [0-9]+ hours",
+    words: "Not sent yet: no computer of the firm has had the company open in Tally with FinCom Bridge running for hours. It stays in Ready to post.",
+    fix: "Open Tally with the company and FinCom Bridge on any computer of the firm; it posts by itself.", action: "open_company" },
+  { sub: "handover_owner", main: "stuck", src: "^Waiting: (another computer of the firm has .{0,250}(firm's owner|separate copy)|the computer that started this posting is off)",
+    words: "Another computer of the firm has the company open, but FinCom cannot prove by itself that it holds the same books (or the first computer is off), so it waits for the firm's owner.",
+    fix: "The firm's owner lets the other computer finish it (Post page), or open the company on a computer that uses the same books.", action: "move_posting" },
+  { sub: "handover_not_same", main: "stuck", src: "^Not posted yet: (another computer of the firm has .{0,250}(not the same set of books|is not the books)|the computer it moved to could not start it)",
+    words: "The other computer that has the company open holds a different copy of the books (or could not start it), so nothing was posted there.",
+    fix: "Open the company in Tally on a computer that uses the same books (Tally page: choose which place is the books).", action: "open_company" },
+  { sub: "stopped_part_way", main: "stuck", src: "^Waiting( for you)?: (FinCom's cloud (was slow|kept timing out)|this posting moved to this computer, but)",
+    words: "FinCom Bridge stopped this posting part-way (FinCom's cloud was slow, or it moved computers) and does not carry on by itself.",
+    fix: "Check it on the Post page: FinCom looks in Tally first; what is already in Tally is never sent again.", action: "retake" },
+  { sub: "posting_blocked", main: "refused", src: "^Posting into Tally is not allowed for this posting now",
+    words: "Posting into Tally is not allowed for this posting now (the client's Tally link or the firm's settings stop it).", fix: "Fix the client's Tally link (Client setup › Tally) or the setting named, then send again.", action: "open_company" },
+  { sub: "tally_closed", main: "waiting", src: "^Not posted yet: Tally is closed",
+    words: "Tally is closed on the computer that has this client, so nothing was posted. It stays in Ready to post.", fix: "Open Tally with the company; it posts by itself.", action: "open_company" },
   // ---- FinCom's own check before sending held it back (refused: nothing went into Tally)
   { sub: "suspense_unclear", main: "refused", src: "^Not sent: .{0,250}(ledgers under Suspense A/c|is a suspense ledger)",
     words: (m, x) => reasonText(x).replace(/^Not sent: /, "").replace(/\. (Choose|Create)[\s\S]*$/, "") + ".", fix: "Choose the suspense ledger for the entry in FinCom (or keep one ledger under Suspense A/c in Tally), then send again.", action: "edit_entry" },

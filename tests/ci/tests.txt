@@ -872,6 +872,7 @@ run_presend.mjs                        60
 run_sales_number_taken.mjs             60
 run_presend_ui.py                     120  TDSDESK_SITE=../app/dist-test
 run_post_sub_sql.py                   180
+run_migration243.py                   180
 # next-read-gaps (18-Dec-2026): the period's fetch no longer waits for the whole year's count; a done day short of its
 # count is read again by itself (migration 238, pg_stand); a Day Book never removes what the day's whole list names
 run_migration238.py                   300

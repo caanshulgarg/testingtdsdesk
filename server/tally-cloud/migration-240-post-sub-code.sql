@@ -38,6 +38,15 @@ as $$
   select case
     when p_state in ('posted', 'in_tally', 'confirmed') then null
     when coalesce(btrim(p_words), '') = '' then case when p_state = 'queued' then 'not_sent_yet' else 'no_answer' end
+    when p_words ~* '^Held: .{0,250}(being checked|held for checking), not sent again' then 'being_checked'
+    when p_words ~* '^(Taken by (the FinCom Bridge that has|the Tally computer|another computer of the firm)|Sent to the Tally computer again|Moved to another computer of the firm|This posting moved to another computer of the firm|Waiting: the computer it moved to carries on)' then 'being_sent'
+    when p_words ~* '^No word from the FinCom Bridge on this posting for' then 'no_answer'
+    when p_words ~* '^Still waiting after [0-9]+ hours' then 'still_waiting'
+    when p_words ~* '^Waiting: (another computer of the firm has .{0,250}(firm''s owner|separate copy)|the computer that started this posting is off)' then 'handover_owner'
+    when p_words ~* '^Not posted yet: (another computer of the firm has .{0,250}(not the same set of books|is not the books)|the computer it moved to could not start it)' then 'handover_not_same'
+    when p_words ~* '^Waiting( for you)?: (FinCom''s cloud (was slow|kept timing out)|this posting moved to this computer, but)' then 'stopped_part_way'
+    when p_words ~* '^Posting into Tally is not allowed for this posting now' then 'posting_blocked'
+    when p_words ~* '^Not posted yet: Tally is closed' then 'tally_closed'
     when p_words ~* '^Not sent: .{0,250}(ledgers under Suspense A/c|is a suspense ledger)' then 'suspense_unclear'
     when p_words ~* '^Not sent: Tally has more than one ledger matching' then 'ambiguous_ledger'
     when p_words ~* '^Not sent: Tally doesn.t have ledger .{0,250}not created' then 'ledger_not_created'

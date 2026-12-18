@@ -3,6 +3,7 @@
 // an action; the batch-mate rule and the copy rule; the fallback keeps Tally's own words. (server/_shared/postreasons.js)
 import { postReason, SUB_CODES, addPostReasons, sqlCase, MAINS } from "../server/_shared/postreasons.js";
 import { readFileSync } from "node:fs";
+import * as HO from "../server/tally-cloud/handover.js";
 let fails = 0;
 const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
 
@@ -32,6 +33,22 @@ const LIVE = [
   ["Dated 31-Mar-2025, before SAMPLE CO's books begin (01-Apr-2026), so it was not sent. Open the company that holds this period in Tally.", "before_books", "refused"],
   ["01-11-2026: the entry does not add up (Dr 100.00, Cr 90.00) — set its split or TDS again", "unbalanced", "refused"],
   ["Tally ignored it (it may already exist).", "ignored", "exception"],
+  // the posting's own progress words (tally-ingest, migrations 202, 203, 239; next-any-computer's handover.js)
+  ["Held: Tally accepted 12 of this posting but nobody has confirmed it; being checked, not sent again. An owner marks it posted or releases it.", "being_checked", "stuck"],
+  ["Held: FinCom Bridge on PC1 was posting this and can no longer post (not the main bridge any more, or Changes only); how far it got is not known: held for checking, not sent again. Make it able to post again, or check in Tally: Mark posted what is there, release the rest (Not in Tally).", "being_checked", "stuck"],
+  ["Taken by the Tally computer", "being_sent", "waiting"],
+  ["Taken by the FinCom Bridge that has SAMPLE CO open now (it was queued for whichever computer opens it)", "being_sent", "waiting"],
+  ["Sent to the Tally computer again: it had not answered for a while.", "being_sent", "waiting"],
+  ["No word from the FinCom Bridge on this posting for 2 hours, though the bridge is running: put back in the queue: FinCom Bridge on that computer takes it again, or any other", "no_answer", "stuck"],
+  ["Still waiting after 6 hours (since 30-Nov-2026 16:32 IST) for PC1, which started it. Open SAMPLE CO in Tally there.", "still_waiting", "waiting"],
+  ["Not posted yet: Tally is closed. Open Tally and SAMPLE CO.", "tally_closed", "waiting"],
+  ["Not posted yet: SAMPLE CO is not open in Tally. Open Tally and SAMPLE CO.", "company_not_open", "waiting"],
+  ["Posting into Tally is not allowed for this posting now: the client's Tally link is paused", "posting_blocked", "refused"],
+  ["Waiting for you: FinCom's cloud was slow, so FinCom Bridge stopped this posting part-way, and an entry of it was released since, so it does not carry on by itself. Check it on the Post page; what it already sent to Tally is never sent again.", "stopped_part_way", "stuck"],
+  ["Waiting: FinCom's cloud kept timing out; posting waits \u2014 tell FinCom support. FinCom Bridge stopped this posting part-way", "stopped_part_way", "stuck"],
+  ["Waiting: this posting moved to this computer, but its record was not found", "stopped_part_way", "stuck"],
+  ["Waiting: the computer it moved to carries on from its own record of it (it looks in Tally before each part).", "being_sent", "waiting"],
+  ["Not posted yet: the computer it moved to could not start it (the company is not open there)", "handover_not_same", "stuck"],
   ["Tally's reply: created 0 of 1, exceptions 1: Pay Head 'Basic Made Up' does not exist!", "missing_pay_head", "exception"],
   ["Tally's reply: created 0 of 1, exceptions 1: Employee 'Demo Person' does not exist!", "missing_employee", "exception"],
   ["Tally's reply: created 0 of 1, exceptions 1: Cost Category 'Made Up Cat' does not exist!", "missing_cost_category", "exception"],
@@ -64,6 +81,11 @@ const sqlRules = Array.from(sqlCase().matchAll(/when p_words ~\* '((?:[^']|'')*)
 const sqlSub = (w) => (!String(w).trim() ? "no_answer" : (sqlRules.find(([re]) => re.test(w)) || [null, "tally_said"])[1]);
 for (const [w, code] of LIVE) ok(sqlSub(w) === code, "SQL gives " + code + " too: " + w.slice(0, 60) + (sqlSub(w) !== code ? "  -> got " + sqlSub(w) : ""));
 ok(LIVE.every(([, , main]) => MAINS.includes(main)) && !SUB_CODES().includes("waiting_computer") && SUB_CODES().includes("no_answer"), "mains are refused / exception / stuck / waiting (waiting is no tab); no waiting_computer; no_answer listed");
+// every handover word next-any-computer writes (handover.js) gives its own code, never the fallback
+const co = "SAMPLE CO", HOW = [[HO.HANDOVER_MOVED(co), "being_sent"], [HO.HANDOVER_GONE, "being_sent"], [HO.HANDOVER_TAKEN(co), "being_sent"],
+  [HO.HANDOVER_REFUSED(co, "notsame"), "handover_not_same"], [HO.HANDOVER_REFUSED(co, "oldcopy"), "handover_not_same"], [HO.HANDOVER_PLACE(co), "handover_not_same"],
+  [HO.HANDOVER_COPY(co), "handover_owner"], [HO.HANDOVER_ASK_OWNER(co, ["silent"]), "handover_owner"], [HO.HANDOVER_ASK_OWNER(co, ["place"]), "handover_owner"], [HO.HANDOVER_ASK_OWNER(co, ["silent", "place"]), "handover_owner"], [HO.HANDOVER_NO_PROOF(co), "handover_owner"], [HO.HANDOVER_SILENT(co), "handover_owner"]];
+for (const [w, code] of HOW) { const r = postReason(w); ok(r.sub === code && sqlSub(w) === code, "handover words: " + code + " (JS " + r.sub + ", SQL " + sqlSub(w) + "): " + w.slice(0, 60)); }
 // a result of the bridge (message + lineError) is read the same
 const res = postReason({ ok: false, message: "Tally's reply: created 0 of 1, exceptions 1", lineError: ["Ledger 'Made Up Traders' does not exist!"] });
 ok(res.sub === "missing_ledger" && res.action === "create_ledger" && res.name === "Made Up Traders", "a bridge result's lineError names the missing ledger: " + res.sub);
