@@ -3006,7 +3006,10 @@ async function periodDaysFor(firm: string, body: any, stopped: boolean, max = 3,
       };
       if (autoOn) await checkDays();
       if (out.length >= max) { await unstamp(); continue; }     // (review of fbaad9811: no room left: the period's days not claimed)
-      const pMax = Math.min(30, max - out.length + more);
+      // next-read-gaps (the review of e644d0cac, 1): migration 238 leaves the days 197 holds out of the period's list, so it is
+      // asked for the room left only (asking `more` for them would fill the room with days the beat then drops, stamped
+      // asked but never handed out). 238 puts its reserved days to fetch first, so the room never drops them either
+      const pMax = Math.min(30, max - out.length);
       let { data, error } = byClaim ? await db.rpc("tally_days_claim", { ...dArgs, p_kind: "period", p_max: pMax, p_night: night })
         : await db.rpc("tally_period_next_paced", { p_book: book, p_max: pMax, p_night: night });
       if (byClaim && error && missingFn(String(error.message || ""))) {
@@ -4513,11 +4516,78 @@ function lockedDay(dayAns: any, day: string, book: string, locked: LockedDay[], 
   locked.push({ day, why });
   bad.push({ day, error: why, locked: true });
 }
+// next-read-gaps (18-Dec-2026, the read-gap scorecard): a Day Book is never trusted to REMOVE an entry the day's own newest
+// whole list names (FinComDayHeads, the list the period counts by, tally_period_days.heads, and the check reads by,
+// tally_check_days.heads; a list read type by type, "split", is no whole list). Staging: 220 entries on 60 days of 7 books
+// were marked deleted by tally_ingest_day's "second empty read" although Tally's whole list of that very day, taken between
+// the two Day Book reads (once a minute before the second), still named them; their days then counted short. Such a day
+// now goes as a short read (what came is kept, nothing marked: p_n is the file's entries plus the listed ones it lacks) and
+// is queued for a check of its own (tally_check_queue, source 'delete', handed out like FinCom's other own days): the
+// whole-list path removes an entry only when two whole lists lack it, and brings back one FinCom lacks. One read of each
+// list for the batch (the cloud's own tables: no Tally request, nothing asked of the computer). The lists not read (an
+// error): the days as before, said in the log (a day left short later is read again by the period: migration 238)
+// (the review of e644d0cac, 5: the newest whole list is trusted however old it is. An entry really deleted in Tally since
+// that list still goes: the day's 'delete' check lists it again, and its whole-list path removes what two lists lack)
+let dayListsMissing = 0;
+type DayLists = Map<string, Set<string>> & { checks?: Map<string, any> };
+async function dayLists(book: string, days: string[]): Promise<DayLists | null> {
+  const out: DayLists = new Map<string, Set<string>>();
+  const ds = [...new Set(days.filter(isDay))];
+  if (!ds.length || Date.now() - dayListsMissing < 600000) return out;
+  try {
+    const isos = ds.map(iso);
+    const [pd, cd] = await Promise.all([
+      db.from("tally_period_days").select("day, heads, via, counted_at").eq("book_id", book).in("day", isos).not("heads", "is", null),
+      // (the check's rows whatever their state: queueListedDays reads their source and whether they are open, review 3)
+      db.from("tally_check_days").select("day, heads, via, listed_at, source, done_at, upload_at").eq("book_id", book).in("day", isos)]);
+    const err = pd.error || cd.error;
+    if (err) {
+      if (missingFn(String(err.message || "")) || /does not exist|schema cache/i.test(String(err.message || ""))) { dayListsMissing = Date.now(); return out; }
+      console.log("tally-ingest days: the day lists not read (the days go as before):", String(err.message || "").slice(0, 200), book);
+      return null;
+    }
+    const newest = new Map<string, { at: number; heads: any[] }>();
+    const take = (rows: any[], col: string) => {
+      for (const x of rows || []) {
+        const day = String(x?.day || "").slice(0, 10).replace(/-/g, ""), at = Date.parse(String(x?.[col] || ""));
+        if (!isDay(day) || !Array.isArray(x?.heads) || x?.via === "split" || !Number.isFinite(at)) continue;
+        const was = newest.get(day);
+        if (!was || at > was.at) newest.set(day, { at, heads: x.heads });
+      }
+    };
+    take(pd.data as any[], "counted_at"); take(cd.data as any[], "listed_at");
+    out.checks = new Map((cd.data as any[] || []).map((x: any) => [String(x?.day || "").slice(0, 10).replace(/-/g, ""), x]));
+    for (const [day, l] of newest) out.set(day, new Set(l.heads.filter((h: unknown) => Array.isArray(h) && typeof h[0] === "string" && h[0]).map((h: any[]) => String(h[0]))));
+  } catch (e) {
+    console.log("tally-ingest days: the day lists not read (the days go as before):", String((e as Error)?.message || e).slice(0, 200), book);
+    return null;
+  }
+  return out;
+}
+const PERSON_SOURCES = new Set(["upload", "check", "fill"]);
+async function queueListedDays(book: string, days: string[], by: Map<string, any>) {
+  try {
+    const groups = new Map<string, string[]>();
+    for (const d of days) {
+      const r = by.get(d);
+      if (r && !r.done_at && !r.upload_at) continue;                                  // its check is open: left to it
+      const src = r && PERSON_SOURCES.has(String(r.source || "")) ? String(r.source) : "delete";
+      groups.set(src, [...(groups.get(src) || []), iso(d)]);
+    }
+    for (const [src, ds] of groups) {
+      const { error } = await db.rpc("tally_check_queue", { p_book: book, p_days: ds, p_source: src });
+      if (error && !missingFn(String(error.message || ""))) fail("check_queue", error);
+    }
+  } catch (e) { fail("check_queue", e); }
+}
 async function ingestDaysRaw(firm: string, book: string, daysIn: unknown): Promise<{ done: string[]; bad: { day: string; error: string; locked?: boolean }[]; locked: LockedDay[]; error?: string }> {
   const days = (Array.isArray(daysIn) ? daysIn : []).slice(0, 62);
   const done: string[] = [], locked: LockedDay[] = [];
   let unzipped = 0, fidDays = false;
   const bad: { day: string; error: string; locked?: boolean }[] = [];
+  // next-read-gaps: the days' newest whole lists, once for the batch (null: not read, the days go as before)
+  const lists = await dayLists(book, (days as any[]).map((d) => String(d?.day || "")));
+  const listed: string[] = [];
   for (const d of days as any[]) {
     if (!isDay(d?.day) || (typeof d?.gz !== "string" && typeof d?.b64 !== "string")) continue;
     // a day sent as text (b64, the bridge from 1.14.0) is packed here; one sent packed (gz) is opened to be read
@@ -4555,7 +4625,23 @@ async function ingestDaysRaw(firm: string, book: string, daysIn: unknown): Promi
     const nBridge = nSent === null ? null : Math.max(0, nSent - (Number.isInteger(r.skipped) ? r.skipped : 0));
     if (nBridge !== null && r.n < nBridge) console.log("tally-ingest day " + d.day + ": parsed " + r.n + " of the bridge's " + nBridge + " entries (short read: the cloud marks nothing)", book);
     const dayArgs = { p_book: book, p_day: iso(d.day), p_vouchers: dayVouchers(r), p_lines: dayLines(r), p_n: nBridge ?? r.n, p_alter: r.alterMax, p_bytes: gz.length };
-    let { data: dayAns, error } = d.empty === true ? await db.rpc("tally_ingest_day", { ...dayArgs, p_empty: true }) : await db.rpc("tally_ingest_day", dayArgs);
+    // next-read-gaps: the entries the day's newest whole list names that this file lacks (every GUID in the file counts,
+    // an entry the reader leaves out by rule too); with any, a read that would mark (empty, or its count met) goes short
+    const named = lists?.get(d.day);
+    let lacks = 0;
+    if (named && named.size) {
+      const inFile = new Set([...z.text.matchAll(/<GUID[^>]*>\s*([^<]{1,100}?)\s*<\/GUID>/g)].map((m) => m[1]));
+      for (const g of named) if (!inFile.has(g)) lacks++;
+    }
+    const nIn = dayArgs.p_vouchers.length;
+    const marks = d.empty === true || (nIn > 0 && nIn >= dayArgs.p_n);
+    const guarded = lacks > 0 && marks;
+    if (guarded) {
+      dayArgs.p_n = nIn + lacks;
+      listed.push(d.day);
+      console.log("tally-ingest day " + d.day + ": the day's whole list names " + lacks + " entries this Day Book lacks: kept as a short read (nothing marked deleted), the day checked against Tally", book);
+    }
+    let { data: dayAns, error } = d.empty === true && !guarded ? await db.rpc("tally_ingest_day", { ...dayArgs, p_empty: true }) : await db.rpc("tally_ingest_day", dayArgs);
     if (error && d.empty === true && /p_empty|tally_ingest_day.*(schema cache|does not exist)/i.test(String(error.message || ""))) ({ data: dayAns, error } = await db.rpc("tally_ingest_day", dayArgs));   // only "no such 8-argument function", never any other error
     if (error) throw new Error(error.message);
     if ((dayAns as any)?.locked === true) { lockedDay(dayAns, d.day, book, locked, bad); continue; }
@@ -4565,6 +4651,11 @@ async function ingestDaysRaw(firm: string, book: string, daysIn: unknown): Promi
     done.push(d.day);
     if (!fidDays && (r.vouchers || []).some((v: any) => v && v.fid)) fidDays = true;
   }
+  // next-read-gaps: the days kept short against their whole list, checked against Tally (never fails the ingest). The
+  // review of e644d0cac (3): tally_check_queue resets a day already queued, so a day whose check is still open is left to
+  // it (that check lists the day anyway; a day read often, today, still finishes), and a day a person queued (upload, check,
+  // fill) keeps its source: it is opened again as that person's check, never turned into FinCom's own 'delete' day
+  if (listed.length) await queueListedDays(book, listed, lists?.checks || new Map());
   // migration 111: a Day Book entry with a FinCom id (tally_vouchers.fincom_id) settles the register's lines of this book
   if (fidDays) await registerCall("tally_post_register_settle_book", { p_book: book }, "days");
   return { done, bad, locked };

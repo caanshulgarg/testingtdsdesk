@@ -3,8 +3,8 @@ fake_supabase.py) for FinCom Bridge 2.5.16, item 2 (migration 197; the owner's Y
 Checks:
   1. period_day_stop: tally_period_day_stop(book, day, why); the answer passed on ({ok, fails, upload, words on the 3rd day});
      a cloud without 197: 503 notReady (the bridge then stops the period as before); not a day: 400.
-  2. a day held (tally_period_retry_days) is never handed out (period, check or gap day), and the period's and the check's
-     lists are asked for that many more days; a cloud without 197: as before (asked again after 10 minutes).
+  2. a day held (tally_period_retry_days) is never handed out (period, check or gap day), and the check's list is asked
+     for that many more days (the period's: its room only, 238 leaves held days out: next-read-gaps); a cloud without 197: as before (asked again after 10 minutes).
   1b. a period_heads list read by type (via split) answers done false and partial.
   3. a pick-up refused with code dayRetry keeps FinCom's own words.
   4. the beat's tallyPortNotSaved (bridge 2.5.16) kept on the computer's beat, cleaned.
@@ -41,7 +41,8 @@ def rpc(name, a):
         FS.ARGS.setdefault(name, []).append(a); ORDER.append(name)
         if name in FS.NO_FN: raise LookupError("PGRST202")
         if name == "tally_gap_front" and "p_idle" in a and NIGHT_MISSING[0]: raise LookupError("PGRST202")
-        if name in ("tally_period_next", "tally_period_next_paced"): return NEXT[: a["p_max"]]
+        # (next-read-gaps: as migration 238, a cloud with 197 leaves the held days out of the period's list)
+        if name in ("tally_period_next", "tally_period_next_paced"): return [x for x in NEXT if "tally_period_retry_days" in FS.NO_FN or x["day"] not in HELDD[0]][: a["p_max"]]
         if name in ("tally_check_next", "tally_check_next_open"): return CHECK[: a["p_max"]]
         if name == "tally_period_gate": return True
         if name == "tally_held_front": return HELD[0][: a["p_max"]]
@@ -111,7 +112,9 @@ try:
     d = days_of(r)
     ok(c == 200 and "20250831" not in d and len(d) == 3, "2. 31-Aug held: not listed, 3 others are (%s)" % d)
     pa = (FS.ARGS.get("tally_period_next_paced") or [{}])[-1]
-    ok(len(FS.ARGS.get("tally_period_next_paced") or []) > np and pa.get("p_max") == 4, "2. the period asked for one more day (%s)" % pa)
+    # next-read-gaps (the review of e644d0cac, 1): migration 238 leaves the held days out of the period's list, so the
+    # period is asked for the beat's room only (one more would be a real day the beat drops, stamped but never handed)
+    ok(len(FS.ARGS.get("tally_period_next_paced") or []) > np and pa.get("p_max") == 3, "2. the period asked for the room only, 3, never one more for a held day (%s)" % pa)
     un = (FS.ARGS.get("tally_period_unstamp") or [{}])[-1]
     ok(un.get("p_book") == BOOK and "2025-08-31" in (un.get("p_days") or []), "2. the held day a list handed back: its hand-out undone (%s)" % un)
     FS.NO_FN.add("tally_period_retry_days")
