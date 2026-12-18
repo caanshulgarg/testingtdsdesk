@@ -19,8 +19,13 @@
 --      most once in 6 hours: a mismatch is read again by itself. tally_period_heads re-opens it when the list shows it
 --      short and closes it when whole; a day Tally now lists shorter is counted again and closes;
 --   4. 222's locked-month mark runs every call (it waited for the year's count too).
--- Nothing else changes: no table, no column, no row of the file's own; no new Tally request (the same period day the
--- bridge already reads, fetch true or false). Add-only in effect: one function replaced. One transaction, lock_timeout
+-- The review of e644d0cac (FIX FIRST), fixed here: (1) the reserved days to fetch go first in the answer, so a caller that
+-- keeps only its first days (the beat, tally_days_claim) never drops them; tally-ingest no longer asks for extra days for
+-- the held ones; (2) a done day is read again only when 98's own rule by GUID (tally_period_held, any date) finds it short,
+-- never a locked month's day, and each re-read waits twice as long as the last (6 h up to 192 h; a column added,
+-- tally_period_days.refetch_n); (4) never a locked month's done day.
+-- Nothing else changes: no table, one column added (refetch_n), no row of the file's own; no new Tally request (the same period day the
+-- bridge already reads, fetch true or false). Add-only: one column added, one function replaced. One transaction, lock_timeout
 -- 10 s; safe to run twice. SECURITY DEFINER with search_path public, pg_temp; grants explicit, as 231's (service_role).
 begin;
 set local lock_timeout = '10s';
@@ -45,11 +50,14 @@ begin
   end if;
 end $guard$;
 
+-- review 2: the re-reads of a done day so far (each waits twice as long as the last: 6 h up to 192 h). Added only
+alter table public.tally_period_days add column if not exists refetch_n smallint not null default 0;
+
 create or replace function public.tally_period_next_paced(p_book uuid, p_max integer, p_night boolean) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $function$
 declare p tally_period_pulls%rowtype; r record; fy_to date; today date := (now() at time zone 'Asia/Kolkata')::date; out jsonb := '[]'::jsonb; d date; n int := 0;
   types jsonb; fetch boolean := false; lim int := least(greatest(coalesce(p_max, 3), 0), 30); rc timestamptz; nr int := 0;
-  fd date[] := '{}'::date[]; rsv int := 0;     -- 238
+  fd date[] := '{}'::date[]; fdone date[] := '{}'::date[]; rsv int := 0; nf int := 0;     -- 238
 begin
   if not tally_service_or_owner() then raise exception 'not allowed' using errcode = '42501'; end if;
   select * into p from tally_period_pulls where book_id = p_book;
@@ -79,12 +87,24 @@ begin
      where x.book_id = p_book and x.day between r.d_from and least(r.d_to, today) and x.tally_n > 0 and x.upload_at is null     -- 238
        and not exists (select 1 from tally_period_day_retry rr where rr.book_id = p_book and rr.day = x.day and rr.retry_at > now())     -- 238: 197's hold
        and (x.done_at is null     -- 238
-            or (coalesce(x.asked_at, '-infinity'::timestamptz) < now() - interval '6 hours'     -- 238: a done day read again at most every 6 hours
+            or (jsonb_typeof(x.heads) = 'array' and tally_month_locked(p_book, array[x.day]) is null     -- 238: never a locked month's day (review 4)
+                -- 238 (review 2): read again 6 h after its last hand-out, then 12, 24, 48, 96, 192 h (refetch_n: the re-reads so far)
+                and coalesce(x.asked_at, '-infinity'::timestamptz) < now() - interval '6 hours' * power(2, least(x.refetch_n, 5))     -- 238
+                -- 238: the cheap count first (live entries dated the day, plus those kept as seen), then 98's own rule by GUID on
+                -- any date (tally_period_held): an entry FinCom holds under another date is held, so such a day is never re-read
                 and x.tally_n > (select count(*) from tally_vouchers v where v.book_id = p_book and v.day = x.day and v.deleted_at is null)     -- 238
-                              + (select count(*) from jsonb_object_keys(case when jsonb_typeof(x.seen) = 'object' then x.seen else '{}'::jsonb end) k)))     -- 238: entries kept as seen (no ledger line)
+                              + (select count(*) from jsonb_object_keys(case when jsonb_typeof(x.seen) = 'object' then x.seen else '{}'::jsonb end) k)     -- 238
+                and (select h.held from tally_period_held(p_book, x.heads, 0, case when jsonb_typeof(x.seen) = 'object' then x.seen else '{}'::jsonb end) h) < x.tally_n))     -- 238 (review 2)
      order by 2, 3, x.day desc limit lim) z;     -- 238
+  select coalesce(array_agg(x.day), '{}'::date[]) into fdone from tally_period_days x where x.book_id = p_book and x.day = any(fd) and x.done_at is not null;     -- 238: the re-reads among them
   -- 238: while days are to be fetched, the count leaves them a third of the answer (at least one) when it holds two or more
   rsv := case when lim >= 2 then least(cardinality(fd), greatest(1, lim / 3)) else 0 end;     -- 238
+  -- 238 (review 1): the reserved days to fetch go FIRST in the answer: a caller that keeps only the first days of it (the
+  -- beat's room, tally_days_claim's) never drops them, so a done day is never stamped asked without being handed out
+  for d in select u.day from unnest(fd) with ordinality as u(day, o) order by u.o limit rsv loop     -- 238
+    out := out || jsonb_build_array(jsonb_build_object('day', to_char(d, 'YYYYMMDD'), 'fetch', true, 'chosenAt', p.chosen_at));     -- 238
+    nf := nf + 1;     -- 238
+  end loop;     -- 238
   -- counting: the year's days with no count yet
   for d in select g::date from generate_series(least(fy_to, today), p.fy_start, interval '-1 day') g
             where not exists (select 1 from tally_period_days x where x.book_id = p_book and x.day = g::date and (x.tally_n is not null or x.upload_at is not null))
@@ -99,6 +119,7 @@ begin
     for d in select x.day from tally_period_days x
               where x.book_id = p_book and x.day between p.fy_start and least(fy_to, today) and x.tally_n is not null and x.upload_at is null
                 and coalesce(x.counted_at, '-infinity'::timestamptz) < rc
+                and not out @> jsonb_build_array(jsonb_build_object('day', to_char(x.day, 'YYYYMMDD')))     -- 238: not a day to fetch listed above
               order by (x.asked_at is not null and x.asked_at > now() - interval '2 minutes'), x.day desc limit 1 loop
       out := out || jsonb_build_array(jsonb_build_object('day', to_char(d, 'YYYYMMDD'), 'fetch', false, 'chosenAt', p.chosen_at));
       nr := 1;
@@ -108,11 +129,14 @@ begin
   -- 238: the days to fetch (worked out above) in the room the count and the light day left
   for d in select u.day from unnest(fd) with ordinality as u(day, o)     -- 238
             where not out @> jsonb_build_array(jsonb_build_object('day', to_char(u.day, 'YYYYMMDD')))     -- 231: not the light day listed above (238: of fd)
-            order by u.o limit greatest(lim - n - nr, 0) loop     -- 238
+            order by u.o limit greatest(lim - n - nr - nf, 0) loop     -- 238
     out := out || jsonb_build_array(jsonb_build_object('day', to_char(d, 'YYYYMMDD'), 'fetch', true, 'chosenAt', p.chosen_at));     -- 238 (231's line, in its new loop)
-    n := n + 1;     -- 238 (231's line, in its new loop)
+    nf := nf + 1;     -- 238
   end loop;     -- 238 (231's line, in its new loop)
-  n := n + nr;
+  n := n + nr + nf;     -- 238
+  -- 238 (review 2): each re-read of a done day handed out counts, so the next waits twice as long
+  update tally_period_days x set refetch_n = least(x.refetch_n + 1, 30) where x.book_id = p_book and x.day = any(fdone)     -- 238
+     and out @> jsonb_build_array(jsonb_build_object('day', to_char(x.day, 'YYYYMMDD')));     -- 238
   if n > 0 then
     -- the types (only when a day is listed): the six first, then the book's own, the most used first
     select coalesce(jsonb_agg(t order by o, c desc, t), '[]'::jsonb) into types from (

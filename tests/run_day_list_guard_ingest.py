@@ -15,6 +15,8 @@ only when two whole lists lack it and brings back one FinCom lacks. Written befo
      line) is in the file, so it is not missing
   4. the lists cannot be read (an error): as before, said in the log; a cloud without the check queue: the ingest goes on
   5. one list read for the batch (period and check, once each), never per day
+  6. (the review of e644d0cac, 3) a day whose check is still open is not queued again (tally_check_queue would reset it);
+     a day a person queued (upload, check, fill) keeps its source when opened again; any other: 'delete'
 Needs Deno (DENO). Made-up books only."""
 import os, sys, json, time, hashlib, subprocess, threading, urllib.request, urllib.error, shutil, base64, gzip
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
@@ -127,6 +129,18 @@ try:
     c, r = call(dict(base, kind="days", days=[dayfile(A, [])]))
     a = ingests(n0).get(A) or {}
     ok(c == 200 and A in (r.get("done") or []) and a.get("p_n") == 2 and "p_empty" not in a, "a cloud without tally_check_queue: still a short read, the ingest goes on (%s %s)" % (c, {k: a.get(k) for k in ("p_n", "p_empty")}))
+    print("== 6. (the review of e644d0cac, 3) a check already open is left to it; a person's check keeps its source")
+    NO_QUEUE[0] = False
+    P1, P2, P3, P4 = "20260501", "20260502", "20260503", "20260504"
+    for d_ in (P1, P2, P3, P4): plist(d_, [71, 72], "2026-11-30T11:00:00+00:00")
+    FS.T["tally_check_days"] += [{"book_id": BOOK, "firm_id": FIRM, "day": iso(P1), "source": "fill", "done_at": None, "upload_at": None},                       # open: left to it
+                                 {"book_id": BOOK, "firm_id": FIRM, "day": iso(P2), "source": "check", "done_at": "2026-12-01T10:00:00+00:00", "upload_at": None},   # a person's, done
+                                 {"book_id": BOOK, "firm_id": FIRM, "day": iso(P3), "source": "post", "done_at": "2026-12-01T10:00:00+00:00", "upload_at": None}]    # FinCom's own, done
+    q0 = len(QUEUED)
+    c, r = call(dict(base, kind="days", days=[dayfile(P1, []), dayfile(P2, []), dayfile(P3, []), dayfile(P4, [])]))
+    got6 = sorted(QUEUED[q0:])
+    ok(c == 200 and got6 == [("check", [iso(P2)]), ("delete", [iso(P3), iso(P4)])],
+       "the open fill day not queued again; the person's done check opened again as 'check'; FinCom's own and a new day as 'delete' (%s)" % got6)
 finally:
     fn.kill()
 print("\n%d failed" % len(fails) if fails else "\nall passed")
