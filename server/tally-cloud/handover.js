@@ -472,3 +472,70 @@ export const HANDOVER_COPY = (co) => ("Waiting: another computer of the firm has
 // the posting's words once a computer of the firm took it at once (no proof in Tally to give: the first computer had put
 // nothing into the books with a Tally id FinCom knows)
 export const HANDOVER_TAKEN = (co) => ("Taken by another computer of the firm that has " + co + " open in Tally. It looks in Tally for every entry first and sends only what is not there.").slice(0, 500);
+
+// --- review of next-any-computer (FIX FIRST) ----------------------------------------------------------------------------
+// item 1: the first computer (A) is moved from at once ONLY when it is online and clear: its own beat at most 2 minutes old
+// (firstAway with no time on end), newer than the moment the posting became waiting, that last beat answered clearly
+// (beatClear: no "*" mark at it), Tally not busy, and neither the company's name nor its GUID seen in it. A silent A
+// (laptop asleep, its network up without the internet) could post its own copy when it wakes (its "go ahead" rule): never
+// moved by itself, only with the owner's click. "away" | "silent" | "old" | "watching"
+export function firstClear(entry, company, guid, now, waitingSince) {
+  const r = firstAway(entry, company, now, 0, guid);
+  if (r !== "away") return r;
+  const at = Date.parse(String(entry.at || "")), ws = Date.parse(String(waitingSince || ""));
+  if (Number.isFinite(ws) && !(at > ws)) return "watching";   // not heard since the posting became waiting
+  const w = entry.watch && typeof entry.watch === "object" ? entry.watch : {};
+  const o = w.open && typeof w.open === "object" ? w.open : {};
+  // the last beat's own marks (bridgeWatch writes them with that beat's time): not clear, or the company seen in it
+  const keys = ["*", coKey(company)].concat(gOf(guid) ? ["g:" + gOf(guid)] : []);
+  if (keys.some((k) => { const t = Date.parse(String(o[k] || "")); return Number.isFinite(t) && Number.isFinite(at) && t >= at - 1000; })) return "watching";
+  return "away";
+}
+// item 2: a proof of the books from FinCom's read of them when the posting's own entries give none: the book's most recent
+// vouchers FinCom posted (other postings; tally_vouchers rows with a FinCom mark in the narration and a GUID, live, not
+// cancelled, not Optional) must be in the new computer's Tally with the same GUID; a FinCom voucher the read saw deleted
+// (and not live again) must not be (an older copy still has it). The same shape as handoverProof's; ids "book-<FinCom id>"
+export function bookProof(rows, deleted, maxDates = 7, maxPresent = 6) {
+  const present = [], absent = [], dates = [], live = new Set();
+  const tagOf = (r) => { const m = TAG.exec(String((r && r.narration) || "")); return m && an(m[0].slice(8)) === an(r.fincom_id) ? m[0] : ""; };
+  const dayOf = (r) => String((r && r.day) || "").replace(/-/g, "").slice(0, 8);
+  for (const r of arr(rows)) {
+    if (!r || r.deleted_at || !an(r.fincom_id)) continue;
+    live.add(an(r.fincom_id));
+    if (t(r.cancelled) || t(r.optional) || !r.guid) continue;
+    const tag = tagOf(r), d = dayOf(r);
+    if (!tag || !/^\d{8}$/.test(d) || present.length >= maxPresent) continue;
+    if (!dates.includes(d)) { if (dates.length >= maxDates - 1) continue; dates.push(d); }
+    present.push({ id: "book-" + an(r.fincom_id), date: d, tag, guid: gOf(r.guid) });
+  }
+  for (const r of arr(deleted)) {
+    if (!r || !r.deleted_at || !an(r.fincom_id) || live.has(an(r.fincom_id))) continue;
+    const tag = tagOf(r), d = dayOf(r);
+    if (!tag || !/^\d{8}$/.test(d)) continue;
+    if (!dates.includes(d)) { if (dates.length >= maxDates) break; dates.push(d); }
+    absent.push({ id: "book-" + an(r.fincom_id), date: d, tag });
+    break;
+  }
+  return { dates, present, absent };
+}
+// the owner's ask when nothing can prove the books (no entry of this posting nor of the book with a Tally GUID FinCom knows)
+export const HANDOVER_NO_PROOF = (co) => ("Waiting: another computer of the firm has " + co + " open in Tally, but FinCom cannot prove by itself that it holds the same books (not a copy or a backup). Only the firm's owner can let it finish this posting (Post page).").slice(0, 500);
+// the owner's ask for a silent first computer (item 1: the owner's words of the review, no computer named in the cloud)
+export const HANDOVER_SILENT = (co) => ("Waiting: the computer that started this posting is off. If it comes back without internet it could post its own copy. Another computer of the firm has "
+  + co + " open in Tally: the firm's owner can move these entries to it with one click (Post page).").slice(0, 500);
+
+// (item 5) every row of a read, a page of 1000 at a time (PostgREST answers 1000 rows at most; one read with .limit(20000)
+// was cut at 1000 and the trace check failed open): {rows}; {rows, cut: true} when there were more than maxRows (the caller
+// treats it as not read: unchecked, held); {rows, error} on an error. A store that ignores the range (all at once) ends at
+// its first short page. q(from, to) is the read of one page
+export async function pageAll(q, maxRows = 50000) {
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    if (from >= maxRows) return { rows, cut: true };
+    const { data, error } = await q(from, from + 999);
+    if (error) return { rows, error };
+    const got = Array.isArray(data) ? data : [];
+    rows.push(...got);
+    if (got.length < 1000 || (from > 0 && rows.length > from + 1000)) return { rows };
+  }
+}

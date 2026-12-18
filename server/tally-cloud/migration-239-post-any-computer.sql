@@ -28,9 +28,9 @@ begin
   if to_regprocedure('public.tally_post_requeue()') is null then
     raise exception 'migration 239: public.tally_post_requeue() is missing (run 174 first)';
   end if;
+  -- the function's exact text: 174's (md5 of prosrc on staging, 18-Dec-2026) or 239's own (a second run)
   select p.prosrc into src from pg_proc p where p.oid = to_regprocedure('public.tally_post_requeue()');
-  if position('(it is never posted from another computer). Open '' || x.company || '' in Tally there.' in src) = 0
-     and position('in Tally on any computer of the firm with FinCom Bridge 2.5.33 or later (or on the computer that started it)' in src) = 0 then
+  if md5(src) not in ('84ad1671efa86ad4748b3ad5301e7189', '1a6f5c91b474285d9b04d9621e28c1dd') then
     raise exception 'migration 239: tally_post_requeue is neither 174''s nor 239''s text; not replaced (look at it first)';
   end if;
 end $guard$;

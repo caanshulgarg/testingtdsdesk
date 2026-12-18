@@ -500,10 +500,15 @@ try:
     UNC = {"loc": "f-new", "folder": "\\\\SRV-MADEUP\\Tally\\Data"}
     F.PLACE[("d-2515", ME["id"])] = UNC; F.PLACE[("d-orig", ORIG)] = {"loc": "f-orig", "folder": "//srv-madeup/tally/data/"}
     F.T.setdefault("tally_links", []).append({"firm_id": FIRM, "book_id": "bk-2515", "state": "linked", "data_loc": "f-orig"})
-    # next-any-computer (the owner, 18-Dec-2026): a silent first computer no longer waits for the owner's click: this bridge
-    # is asked to prove the books at once (the same network folder: no sign of a separate copy)
+    # (review of next-any-computer, item 1: the laptop-sleep case) a silent first computer (no beat for weeks; a laptop
+    # asleep, or its network up without the internet) could post its own copy when it wakes: never moved by itself, the
+    # owner is asked once, in plain words, no computer named
     c, r = take()
-    ok(c == 200 and (r.get("handover") or {}).get("id") == "ph1" and row("ph1")["device_id"] == "d-orig" and not need("ph1"), "(next-any-computer) a silent first computer: asked to prove the books at once, nothing asked of the owner (%s)" % r)
+    ok(c == 200 and not r.get("handover") and not r.get("job") and row("ph1")["device_id"] == "d-orig" and need("ph1").get("why") == ["silent"]
+       and "is off. If it comes back without internet it could post its own copy" in row("ph1")["message"] and "PC-MADEUP" not in row("ph1")["message"],
+       "(review item 1) a silent first computer (laptop asleep): no move by itself, only the owner's ask (%s; %s)" % (need("ph1"), row("ph1")["message"][:140]))
+    c, r = take()
+    ok(not r.get("handover") and not r.get("job") and row("ph1")["device_id"] == "d-orig", "(review item 1) asked again: still no move without the click (%s)" % r)
     row("ph1")["timing"] = {}
     # a fresh beat with Tally closed, but heard on end for 10 minutes only: not yet
     dorig = next(d for d in F.T["tally_devices"] if d["id"] == "d-orig")
@@ -516,9 +521,28 @@ try:
     # next-any-computer: no 30 minutes of watching: Tally closed a moment, the company open a while ago, a beat that did not
     # answer clearly, an old beat: asked at once (this bridge looks in its own Tally before every part)
     for lbl, kw in (("a fresh beat, Tally closed 10 minutes", {"since_min": 10}), ("the company open 12 minutes ago", {"since_min": 40, "open_min": 12}),
-                    ("a beat 8 minutes ago that did not answer clearly", {"since_min": 40, "busy_min": 8}), ("its last beat 150 s old", {"since_min": 40, "at_s": 150})):
+                    ("a beat 8 minutes ago that did not answer clearly (the last one did)", {"since_min": 40, "busy_min": 8})):
         first_beat(**kw); c, r = take()
         ok((r.get("handover") or {}).get("id") == "ph1" and not need("ph1"), "(next-any-computer) %s: asked at once, nothing asked of the owner (%s)" % (lbl, r))
+    # (review item 1 / 4) not online and clear at its last beat: never moved, nothing asked: its last beat 150 s old; that
+    # last beat not clear (a hung Tally: "*" at it); Tally busy at it; the company open at it
+    for lbl, kw, extra in (("its last beat 150 s old", {"since_min": 40, "at_s": 150}, None), ("a hung Tally at its last beat", {"since_min": 40, "busy_min": 0}, None),
+                           ("Tally busy at its last beat", {"since_min": 40}, {"tallyState": "busy", "tally": True}), ("the company open at its last beat", {"since_min": 40, "open_min": 0}, None)):
+        first_beat(**kw)
+        if extra: dorig["info"]["bridges"][ORIG].update(extra)
+        c, r = take()
+        ok(not r.get("handover") and not r.get("job") and not need("ph1") and row("ph1")["device_id"] == "d-orig", "(review item 1/4) %s: watching, never moved, nothing asked (%s)" % (lbl, r))
+    # (review item 1) the first bridge holding the company's lease (unexpired): never
+    F.T.setdefault("tally_company_lease", []).append({"book_id": "bk-2515", "firm_id": FIRM, "holder": ORIG, "device_id": "d-orig", "until": "2099-01-01T00:00:00Z", "released_at": None, "purpose": "post"})
+    first_beat(40); c, r = take()
+    ok(not r.get("handover") and not r.get("job") and row("ph1")["device_id"] == "d-orig", "(review item 1) the first bridge holds the company's lease: never (%s)" % r)
+    F.T["tally_company_lease"][-1]["until"] = "2020-01-01T00:00:00Z"
+    first_beat(40); c, r = take()
+    ok((r.get("handover") or {}).get("id") == "ph1", "its lease run out: asked at once (%s)" % r)
+    # a beat older than the moment the posting became waiting: not heard since: watching
+    first_beat(40, at_s=60); row("ph1")["updated_at"] = ago(0.5); c, r = take()
+    ok(not r.get("handover") and not r.get("job"), "(review item 1) no beat since the posting became waiting: watching (%s)" % r)
+    row("ph1")["updated_at"] = ago(40)
     first_beat(40, version="2.5.14"); c, r = take()
     ok(not r.get("handover"), "(L1) a first bridge before 2.5.15 (it never hears \"moved\"): never (%s)" % r)
     first_beat(40, open_min=35)
@@ -614,8 +638,10 @@ try:
     ok(not (r.get("job") or {}).get("id") == "ph3", "and not offered to that bridge again at once (%s)" % r)
     # a posting moved once before with nothing to prove: never moved again without the proof
     j3["timing"] = {"handedOver": {"at": ago(60), "taken": True}}; j3["timing"].pop("handoverMiss", None)
+    time.sleep(1.1); first_beat(40, open_min=35, alt=500)
     c, r = take()
-    ok(not (r.get("job") or {}).get("id") == "ph3" and row("ph3")["device_id"] == "d-orig" and "cannot prove" in row("ph3")["message"], "moved once before, nothing to prove: not moved again, said (%s)" % row("ph3")["message"][:120])
+    ok(not (r.get("job") or {}).get("id") == "ph3" and row("ph3")["device_id"] == "d-orig" and "cannot prove" in row("ph3")["message"] and need("ph3").get("why") == ["place"],
+       "moved once before, nothing to prove (no entry of it nor of the book): not moved, the owner asked (%s)" % row("ph3")["message"][:120])
     # (review of 8880c3ee6, B2; re-review 3, 4) the place: a recent copy or a restored backup holds every entry posted
     # before it was made
     F.T["tally_links"][-1]["data_loc"] = "f-elsewhere"
@@ -649,7 +675,9 @@ try:
     F.PLACE[("d-2515", ME["id"])] = UNC
     c, r = one("pb5"); dorig["info"]["bridges"][ORIG] = {"at": "2026-12-01T00:00:00Z", "version": "2.5.21"}
     c, r = take()
-    ok((r.get("handover") or {}).get("id") == "pb5" and not need("pb5"), "(next-any-computer) silent, the same folder: asked to prove the books at once (%s)" % r)
+    ok(not r.get("handover") and need("pb5").get("why") == ["silent"], "(review item 1) silent, the same folder: the owner asked, no move (%s)" % row("pb5").get("timing"))
+    c, r = owner_ok("pb5"); c, r = take()
+    ok((r.get("handover") or {}).get("id") == "pb5", "one click: asked to prove the books (%s)" % r)
     # (M1) this computer refuses by itself (its own record of the posting, the company open under another name): kept on
     # the posting, not offered again
     c, r = call({"kind": "handover_take", "version": "2.5.33", "bridge": ME33, "id": "pb5", "same": False, "local": True, "why": "local"})
@@ -737,6 +765,58 @@ try:
                     "results": [], "items": []})
     ok(row("pr2")["status"] == "taken" and row("pr2")["taken_by"] == OTHER, "(item 4) not its bridge: never put back by it (%s %s; %s)" % (c, r, row("pr2")["status"]))
     row("pr2")["taken_by"] = ORIG
+    print("== 17. (review of next-any-computer) item 2: a proof from the book; item 3: a lost answer; item 6: no starving")
+    def fresh(jid, **kw):
+        for j_ in F.T["tally_post_jobs"]:
+            if j_.get("device_id") == "d-orig" and j_["status"] in ("waiting", "taken"): j_["status"] = "done"
+        F.T["tally_post_jobs"].append(hjob(jid, **dict({"results": [], "items": [{"id": x, "state": "waiting"} for x in ("h1", "h2", "h3")]}, **kw)))
+        first_beat(40)
+    F.PLACE[("d-2515", ME["id"])] = {"loc": "f-new", "folder": "C:\\TallyPrime\\Data"}   # a drive letter here, a network folder there: not known the same
+    BK = [{"book_id": "bk-2515", "firm_id": FIRM, "fincom_id": "fq%d" % i, "guid": GH + "-0000000%d" % i, "day": "2026-12-1%d" % i, "narration": "made up | TDSDesk:fq%d" % i,
+           "alter_id": 900 + i, "deleted_at": None, "cancelled": False, "optional": False} for i in (1, 2)]
+    F.T["tally_vouchers"].extend(BK)
+    fresh("pa1"); c, r = take()
+    pr_ = (r.get("handover") or {}).get("proof") or {}
+    ok((r.get("handover") or {}).get("id") == "pa1" and not r.get("job") and {e["id"] for e in pr_.get("present", [])} == {"book-fq1", "book-fq2"} and row("pa1")["device_id"] == "d-orig",
+       "(review item 2) the place not known the same, nothing of the posting posted: proven with the book's own FinCom vouchers, nothing moved yet (%s)" % r)
+    c, r = hdo([{"id": "book-fq1", "guid": "g-x"}, {"id": "book-fq2", "guid": GH + "-00000002"}], looked=pr_.get("dates", []), jid="pa1")
+    ok(r.get("ok") is False and r.get("why") == "notsame" and row("pa1")["device_id"] == "d-orig", "(review item 2) a book voucher with another GUID there: a separate copy, not moved (%s)" % r)
+    row("pa1")["timing"] = {}
+    c, r = hdo([{"id": "book-fq1", "guid": GH + "-00000001"}, {"id": "book-fq2", "guid": (GH + "-00000002").upper()}], looked=pr_.get("dates", []), jid="pa1")
+    ok(r.get("ok") is True and sorted(((r.get("job") or {}).get("handover") or {}).get("send") or []) == ["h1", "h2", "h3"] and row("pa1")["device_id"] == "d-2515",
+       "(review item 2) the book's vouchers found with their GUIDs: handed over (%s)" % r)
+    F.T["tally_vouchers"] = [v for v in F.T["tally_vouchers"] if v not in BK]
+    fresh("pa2"); c, r = take()
+    ok(not r.get("handover") and not r.get("job") and row("pa2")["device_id"] == "d-orig" and need("pa2").get("why") == ["place"] and "cannot prove" in row("pa2")["message"],
+       "(review item 2) nothing can prove the books (not the same folder): never moved by itself, the owner asked (%s; %s)" % (need("pa2"), row("pa2")["message"][:120]))
+    c, r = owner_ok("pa2"); first_beat(40); c, r = take()
+    j2 = row("pa2"); ho2 = ((r.get("job") or {}).get("handover") or {})
+    ok((r.get("job") or {}).get("id") == "pa2" and sorted(ho2.get("send") or []) == ["h1", "h2", "h3"] and j2["device_id"] == "d-2515" and j2["status"] == "taken" and j2.get("seq") is None
+       and ((j2.get("timing") or {}).get("handedOver") or {}).get("owner", {}).get("by") == "u-owner-h", "(review item 2) the owner's word: taken as a take-over (%s)" % j2.get("timing"))
+    # item 3: the answer lost; the requeue puts it back waiting for this bridge: handed out again as the take-over it is
+    j2["status"] = "waiting"
+    c, r = take()
+    ho3 = ((r.get("job") or {}).get("handover") or {})
+    ok((r.get("job") or {}).get("id") == "pa2" and sorted(ho3.get("send") or []) == ["h1", "h2", "h3"] and row("pa2")["status"] == "taken",
+       "(review item 3) taken again after a lost answer: still the take-over (handover send), never an ordinary posting (%s)" % r.get("job", {}).get("handover"))
+    j2["status"] = "waiting"
+    c, r = take(dict(ME, version="2.5.32"), h=False)
+    ok(not r.get("job") and row("pa2")["status"] == "waiting" and "2.5.33 or later" in row("pa2")["message"], "(review item 3) a bridge that cannot read a take-over: not handed it, put back (%s; %s)" % (r, row("pa2")["message"][:100]))
+    c, r = take()
+    c, r = call({"kind": "posts_update", "version": "2.5.33", "bridge": ME33, "id": "pa2", "status": "running", "done": 0, "seq": 1, "message": "Posting", "results": [], "items": [{"id": "h1", "state": "waiting"}]})
+    row("pa2")["status"] = "waiting"
+    c, r = take()
+    ok((r.get("job") or {}).get("id") == "pa2" and "handover" not in (r.get("job") or {}), "(review item 3) once it reported (its own record, which keeps the take-over): handed out as before (%s)" % list((r.get("job") or {}).keys()))
+    row("pa2")["status"] = "done"
+    # item 6: twelve older postings refused to this bridge do not hide a newer one
+    F.PLACE[("d-2515", ME["id"])] = UNC
+    for i in range(12):
+        F.T["tally_post_jobs"].append(hjob("pz%02d" % i, created_at="2026-12-01T00:00:%02dZ" % i, timing={"handoverMiss": {ME["id"]: "2099-01-01T00:00:00.000Z"}}))
+    F.T["tally_post_jobs"].append(hjob("pa3", created_at="2026-12-02T00:00:00Z")); first_beat(40)
+    c, r = take()
+    ok((r.get("handover") or {}).get("id") == "pa3", "(review item 6) twelve older ones refused to it: the newer one still offered (%s)" % r)
+    for j_ in F.T["tally_post_jobs"]:
+        if j_["id"][:2] in ("pz", "pa") and j_["status"] == "waiting": j_["status"] = "done"
     print("== 11. key_check (2.5.16): read only, before the id is bound")
     call({"kind": "beat", "version": "2.5.15", "bridge": ME, "tally": True, "open": [], "companies": []})   # (an earlier bridge's beat recorded its Windows user)
     c, r = call({"kind": "key_check", "version": "2.5.16", "bridge": ME})

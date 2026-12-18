@@ -7,9 +7,10 @@
 // its words); one button gives the owner's word (tally-ingest "handover_ok": who and when kept on the posting); the books
 // are still checked in Tally before anything goes. Never a computer or Windows user named. Its own file (nothing of it in
 // legacy.js).
-// next-any-computer (the owner, 18-Dec-2026: "Anyone opening Tally and FinCom can post that entry"): the cloud no longer
-// asks for a computer not heard from, nor waits 30 minutes; it asks here only when it detects a separate copy of the
-// company on the other computer (handover.js copyVerdict). "silent" is still read, for an ask made before that change.
+// next-any-computer (the owner, 18-Dec-2026: "Anyone opening Tally and FinCom can post that entry"; its review): the
+// computer that started it on but Tally closed or the company not open: moved at once, nothing asked here. Asked here, once:
+// that computer off ("silent": it could post its own copy if it comes back without the internet), a separate copy
+// detected, or nothing that can prove the books ("place").
 const H = { by: {}, at: {}, busy: {}, seen: {} };
 if (typeof window === "object") window.FCHandoverAsk = H;
 const redraw = () => { try { if (typeof render === "function") render(); } catch (e) { /* */ } };

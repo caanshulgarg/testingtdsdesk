@@ -32,10 +32,12 @@ function waitWhy(job, devs, now) {
   if (!job || !["waiting", "taken", "running"].includes(job.status)) return "";
   const b = bridgeOf(job, devs || tallyDevs(), now), co = String(job.company || "the company").trim();
   if (!b) return "";
-  // next-any-computer (the owner, 18-Dec-2026: "Anyone opening Tally and FinCom can post that entry"): a posting in the queue
-  // is finished by any computer of the firm whose FinCom Bridge has the company open, not only the one that started it
-  const any = job.status === "waiting" ? ", on that computer or any other computer of the firm with FinCom Bridge" : "";
-  if (!b.online) return "The Tally computer is off. Turn it on, then open Tally and " + co + (any ? "; or open them on any other computer of the firm with FinCom Bridge" : "") + ".";
+  // next-any-computer (the owner, 18-Dec-2026: "Anyone opening Tally and FinCom can post that entry"; the review's rule): the
+  // computer that started it on, but Tally closed or the company not open there: any other computer of the firm whose FinCom
+  // Bridge has the company open takes it over at once. That computer off: the firm's owner is asked once (Post page), as it
+  // could post its own copy if it comes back without the internet
+  const any = job.status === "waiting" ? ", on that computer or any other computer of the firm with FinCom Bridge (it takes it over at once)" : "";
+  if (!b.online) return "The Tally computer is off. Turn it on, then open Tally and " + co + "." + (job.status === "waiting" ? " Or the firm's owner can move it to another computer of the firm that has " + co + " open (Post page)." : "");
   if (b.tally === "closed") return "Tally is closed. Open Tally and " + co + any + ".";
   if (b.tally === "busy") return "Tally is busy. Close any report or pop-up in Tally.";
   if (job.company && !b.open.some((o) => norm(o) === norm(job.company))) return co + " is not open in Tally. Open Tally and " + co + any + ".";

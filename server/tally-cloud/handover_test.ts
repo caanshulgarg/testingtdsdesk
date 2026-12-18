@@ -4,7 +4,7 @@
 import { handoverSplit, handoverProof, handoverJudge, companyAlt, altBehind, voucherTag, HANDOVER_MOVED, HANDOVER_REFUSED,
   bridgeWatch, firstAway, uncNorm, placeVerdict, ownerOk, ownerNeedOf, missActive, withMiss, HANDOVER_ASK_OWNER, HANDOVER_PLACE,
   beatClear, placeCheckRead, needLive, withoutOwnerWord, HANDOVER_OK_MS, handoverSplitAny, unconfirmedParties, voucherParty, partyKey, copyVerdict,
-  unconfirmedRes, HANDOVER_COPY, HANDOVER_TAKEN } from "./handover.js";
+  unconfirmedRes, HANDOVER_COPY, HANDOVER_TAKEN, firstClear, bookProof, HANDOVER_NO_PROOF, HANDOVER_SILENT, pageAll } from "./handover.js";
 
 function assert(c: unknown, w: string) { if (!c) throw new Error(w); }
 const V = (id: string, date: string, tag = "TDSDesk:" + id) => ({ id, xml: "<VOUCHER><DATE>" + date + "</DATE><NARRATION>" + tag + " | made up</NARRATION></VOUCHER>" });
@@ -306,4 +306,77 @@ Deno.test("next-any-computer copyVerdict: what FinCom can tell of a separate cop
   assert(copyVerdict({ newFolder: "", firstFolder: "C:\\TallyData" }) === "unknown" && copyVerdict(null) === "unknown", "not known: unknown");
   assert(copyVerdict({ newFolder: "C:\\A", firstFolder: "C:\\A" }) === "unknown", "computers not known: unknown");
   for (const w of [HANDOVER_COPY("ZZ HERON CO"), HANDOVER_TAKEN("ZZ HERON CO")]) assert(w.length <= 500 && !/PC-|\\\\/.test(w), "words: no computer named " + w);
+});
+
+// --- review of next-any-computer (FIX FIRST), item 1 and 4: moved at once only from a first computer online and clear
+Deno.test("review item 1/4 firstClear: online and clear at its last beat: away at once; silent (a laptop asleep): never by itself", () => {
+  const WAIT = new Date(T0 - 20 * MIN).toISOString();
+  // A on, Tally closed: one beat after the posting became waiting is enough (no 30 minutes)
+  const closed = beats(T0 - 3 * MIN, T0, () => ({}));
+  assert(firstClear(closed, "ZZ HERON CO", GH, T0, WAIT) === "away", "on, Tally closed: away at once " + firstClear(closed, "ZZ HERON CO", GH, T0, WAIT));
+  // A on, another company open (by its GUID): away at once
+  const other = beats(T0 - 2 * MIN, T0, () => ({ tally: true, tallyState: "open", open: ["ZZ OTHER"], ports: LISTED, companies: [{ name: "ZZ OTHER", open: true, guid: "g-other" }] }));
+  assert(firstClear(other, "ZZ HERON CO", GH, T0, WAIT) === "away", "on, the company not open: away");
+  // the laptop-sleep case: A silent (its last beat 10 minutes ago): never away; the owner is asked (handoverGate: needs silent)
+  const asleep = beats(T0 - 30 * MIN, T0 - 10 * MIN, () => ({}));
+  assert(firstClear(asleep, "ZZ HERON CO", GH, T0, WAIT) === "silent", "asleep: silent " + firstClear(asleep, "ZZ HERON CO", GH, T0, WAIT));
+  assert(firstClear(null, "ZZ HERON CO", GH, T0, WAIT) === "silent", "never heard: silent");
+  // (item 4) a hung or busy Tally at its last beat: watching, never away
+  const hung = beats(T0 - 3 * MIN, T0, () => ({ ports: [{ port: 9000, ok: false, state: "", reason: "not answering" }] }));
+  assert(firstClear(hung, "ZZ HERON CO", GH, T0, WAIT) === "watching", "Tally not answering: watching");
+  const busy = beats(T0 - 3 * MIN, T0, () => ({ tally: true, tallyState: "busy", open: [], ports: [{ port: 9000, ok: true, state: "busy", reason: "busy" }] }));
+  assert(firstClear(busy, "ZZ HERON CO", GH, T0, WAIT) === "watching", "Tally busy: watching");
+  // busy a minute ago, clear at the last beat: away (its last beat answers)
+  const wasBusy = beats(T0 - 3 * MIN, T0, (t) => t === T0 - 60000 ? { tally: true, tallyState: "busy", open: [], ports: [{ port: 9000, ok: true, state: "busy", reason: "busy" }] } : {});
+  assert(firstClear(wasBusy, "ZZ HERON CO", GH, T0, WAIT) === "away", "busy before, clear now: away");
+  // the company open (by its GUID) at the last beat: watching
+  const open = beats(T0 - 2 * MIN, T0, () => ({ tally: true, tallyState: "open", open: ["ZZ Heron Renamed"], ports: LISTED, companies: [{ name: "ZZ Heron Renamed", open: true, guid: GH }] }));
+  assert(firstClear(open, "ZZ HERON CO", GH, T0, WAIT) === "watching", "the company open under another name: watching");
+  // not heard since the posting became waiting: watching (its last beat may be from before it stopped)
+  assert(firstClear(closed, "ZZ HERON CO", GH, T0, new Date(T0 + 1000).toISOString()) === "watching", "no beat since it became waiting: watching");
+  // its last beat more than 2 minutes old: not away
+  const stale = beats(T0 - 5 * MIN, T0 - 150000, () => ({}));
+  assert(firstClear(stale, "ZZ HERON CO", GH, T0, WAIT) !== "away", "last beat 150 s old: not away");
+  // before 2.5.15: old
+  assert(firstClear(beats(T0 - 3 * MIN, T0, () => ({ version: "2.5.14" })), "ZZ HERON CO", GH, T0, WAIT) === "old", "2.5.14: old");
+  for (const w of [HANDOVER_SILENT("ZZ HERON CO"), HANDOVER_NO_PROOF("ZZ HERON CO")]) assert(w.length <= 500 && /owner/.test(w), "the owner's words " + w);
+  assert(/is off\. If it comes back without internet it could post its own copy/.test(HANDOVER_SILENT("ZZ HERON CO")), "the review's words");
+});
+Deno.test("review item 2 bookProof: the book's most recent FinCom vouchers prove the books; a deleted one must be absent", () => {
+  const rows = [
+    { fincom_id: "fb1", guid: "G-1", day: "2026-12-10", narration: "made up | TDSDesk:fb1" },
+    { fincom_id: "fb2", guid: "G-2", day: "2026-12-09", narration: "TDSDesk:fb2 made up" },
+    { fincom_id: "fb3", guid: "G-3", day: "2026-12-09", narration: "no mark here" },                     // no FinCom mark: not used
+    { fincom_id: "fb4", guid: "G-4", day: "2026-12-08", narration: "TDSDesk:fb4", cancelled: true },     // cancelled: not used
+    { fincom_id: "fb5", guid: "", day: "2026-12-08", narration: "TDSDesk:fb5" },                         // no GUID: not used
+    { fincom_id: "fb7", guid: "G-7", day: "2026-12-07", narration: "TDSDesk:fb7" },
+  ];
+  const del = [{ fincom_id: "fb6", day: "2026-12-05", narration: "TDSDesk:fb6", deleted_at: "2026-12-11T00:00:00Z" }];
+  const p = bookProof(rows, del);
+  assert(JSON.stringify(p.present.map((x: any) => x.id)) === JSON.stringify(["book-fb1", "book-fb2", "book-fb7"]), "present " + JSON.stringify(p.present));
+  assert(p.present[0].tag === "TDSDesk:fb1" && p.present[0].guid === "g-1" && p.present[0].date === "20261210", "shape " + JSON.stringify(p.present[0]));
+  assert(p.absent.length === 1 && p.absent[0].id === "book-fb6" && p.dates.includes("20261205"), "absent " + JSON.stringify(p));
+  // the judge as for the posting's own proof: found with the same GUID: same; another GUID: not the same; the deleted one there: an older copy
+  const found = p.present.map((x: any) => ({ id: x.id, guid: x.guid.toUpperCase() }));
+  assert(handoverJudge(p, found, p.dates).ok, "same books");
+  assert(handoverJudge(p, [{ ...found[0], guid: "g-x" }].concat(found.slice(1)), p.dates).why === "notsame", "another GUID: notsame");
+  assert(handoverJudge(p, found.concat([{ id: "book-fb6", guid: "g-6" }]), p.dates).why === "oldcopy", "the deleted one there: oldcopy");
+  // deleted, then posted again (live under the same FinCom id): never absent
+  assert(bookProof(rows.concat([{ fincom_id: "fb6" } as any]), del).absent.length === 0, "live again: not absent");
+  assert(bookProof([], []).present.length === 0, "nothing: no proof");
+});
+Deno.test("review item 5 pageAll: every row past PostgREST's 1000; more than the cap: cut (held, never sent)", async () => {
+  const store = Array.from({ length: 2500 }, (_, i) => ({ i }));
+  const capped = (a: number, b: number) => Promise.resolve({ data: store.slice(a, Math.min(b + 1, a + 1000)), error: null });   // PostgREST: 1000 at most
+  const all = await pageAll(capped);
+  assert(all.rows.length === 2500 && !all.cut && !all.error, "every row: " + all.rows.length);
+  const cut = await pageAll(capped, 2000);
+  assert(cut.cut === true, "more than the cap: cut");
+  const bad = await pageAll(() => Promise.resolve({ data: null, error: { message: "made up" } }));
+  assert(!!bad.error, "an error: said");
+  const flat = await pageAll(() => Promise.resolve({ data: store.slice(0, 300), error: null }));   // a store that ignores the range
+  assert(flat.rows.length === 300, "one short page: done");
+  // the trace check (handoverCloud) treats a cut or failed read as unchecked: entries sent with no answer are held
+  const u = handoverSplitAny(anyJob(), anyIds, [], { fids: new Set(), dal: new Set(), unchecked: true });
+  assert(!u.send.includes("a2") && u.held.includes("a2"), "unchecked: held " + JSON.stringify(u));
 });
