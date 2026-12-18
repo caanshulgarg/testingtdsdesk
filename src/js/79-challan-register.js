@@ -207,7 +207,8 @@ const TDSReg = {
   async fresh(){
     const b = S.books;
     if (!b || !b.cid || typeof BookItems !== "object" || !BookItems.on()) return false;
-    try { await Promise.race([BookItems.pullNow(b.cid), new Promise(res => setTimeout(res, 4000))]); return true; } catch (e){ return false; }
+    // (next-fix-asst-hang, review: through the client's queue, BookItems.pull: never in the middle of a pass sending items)
+    try { await Promise.race([BookItems.pull(b.cid), new Promise(res => setTimeout(res, 4000))]); return true; } catch (e){ return false; }
   },
   // ---------------- auto-allocation ----------------
   // (TDSReg.sameYear, called by nothing, taken out with next-fix-tds-party for legacy.js's budget)
