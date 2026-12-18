@@ -140,7 +140,7 @@ Object.assign(Books, {
       no: this.one(s, "VOUCHERNUMBER"), ref: this.one(s, "REFERENCE"), refDate: this.one(s, "REFERENCEDATE"), irn: this.one(s, "IRN"), irnDate: this.one(s, "IRNACKDATE"),
       party: this.one(s, "PARTYNAME") || this.one(s, "PARTYLEDGERNAME"),
       gstin: this.one(s, "PARTYGSTIN"), pos: this.one(s, "PLACEOFSUPPLY"),
-      cmp: this.one(s, "CMPGSTIN"), narr: this.one(s, "NARRATION").replace(/^([^]{120})(?:[^]*?(\| ?TDSDesk:\w+))?[^]*$/i, "$1$2"),
+      cmp: this.one(s, "CMPGSTIN"), narr: this.one(s, "NARRATION").replace(/^([^]{120})[^]*$/, (a, b) => b + (a.slice(100).match(/\| ?TDSDesk:\w+/i) || [""])[0]),
       regType: this.one(s, "GSTREGISTRATIONTYPE"),
       country: this.one(s, "COUNTRYOFRESIDENCE"),
       rcm: this.yesFlag(this.one(s, "GSTOVRDNISREVCHARGEAPPL")) || this.one(s, "ISREVERSECHARGEAPPLICABLE") === "Yes",

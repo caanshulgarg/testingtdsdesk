@@ -28,27 +28,37 @@ try:
       insert into members values ('%s', '%s', 'Owner', 'owner', true), ('%s', '%s', 'Staff', 'staff', true), ('%s', '%s', 'Viewer', 'viewer', true), ('%s', '%s', 'Stranger', 'owner', true);""" % (F, F2, F, F2, F, O, F, U, F, V, F, X, F2))
     db.sql(open(M).read()); db.sql(open(M).read())
     ok(True, "246 twice (idempotent)")
-    n = add([ex("fp1", "confirm", "Office Rent", firm_id=F2, decided_by=X), ex("fp2", "correct", "Salary Payable", suggested="Suspense A/c", suggested_by="rule"),
+    n = add([ex("fp1", "confirm", "Office Rent", firm_id=F2, decided_by=X, eid="fp1-c"), ex("fp2", "correct", "Salary Payable", suggested="Suspense A/c", suggested_by="rule"),
              ex("fp3", "confirm", "Parking", features={"suspense": True}), ex("fp9", "guess", "X"), ex("fp9", "confirm", "X", task="nope"), ex("", "confirm", "X")])
     ok(add([ex("fpz", "confirm", "Office Rent", client_id="c2"), ex("fpz", "confirm", "Office Rent", client_id="cx")]) == 0, "a client of another firm, or a deleted one: skipped")
     ok(n == 3, "a batch: 3 kept, an unknown event, an unknown task and a row without its item skipped (%d)" % n)
     ok(db.one("select string_agg(distinct firm_id::text || '/' || decided_by::text, ',') from ml_examples") == F + "/" + U, "firm and person from the sign-in, never the page's")
     ok(db.one("select count(*) from ml_training_rows") == "2" and db.one("select string_agg(item_ref, ',' order by item_ref) from ml_training_rows") == "fp1,fp2", "training rows: fp1 and fp2; the Suspense one (flagged, named Parking) never")
     ok(db.one("select is_suspense from ml_examples where item_ref = 'fp3'") == "t", "   kept as an example, is_suspense")
-    add([ex("fp1", "correct", "Rent Payable")])
+    add([ex("fp1", "correct", "Rent Payable", eid="fp1-r")])
     ok(db.one("select label from ml_training_rows where item_ref = 'fp1'") == "Rent Payable" and db.one("select count(*) from ml_examples where item_ref = 'fp1' and superseded_by is null") == "1",
        "a correction supersedes the confirm: one live example, the corrected ledger trains")
-    add([ex("fp1", "undo", "Rent Payable")])
-    ok(db.one("select label from ml_training_rows where item_ref = 'fp1'") == "Office Rent", "an undo takes out only the decision it undoes; the confirm before it trains again")
-    add([ex("fp1", "undo", "Office Rent")])
-    ok(db.one("select count(*) from ml_training_rows where item_ref = 'fp1'") == "0", "   undone again: nothing of the line trains")
+    add([ex("fp1", "undo", "Rent Payable", undoes="fp1-r")])
+    ok(db.one("select label from ml_training_rows where item_ref = 'fp1'") == "Office Rent", "an undo naming the correction (undoes) takes out only it; the confirm before it trains again")
+    add([ex("fp1", "undo", "Office Rent", undoes="fp1-c")])
+    ok(db.one("select count(*) from ml_training_rows where item_ref = 'fp1'") == "0", "   undone again (naming the confirm): nothing of the line trains")
+    # the reviewer's cases: (A) confirm, set aside, an undo of the set-aside: the confirm trains again
+    add([ex("A", "confirm", "Office Rent", eid="A-c")]); add([ex("A", "ignore", "Office Rent", eid="A-i")]); add([ex("A", "undo", "Office Rent", undoes="A-i")])
+    ok(db.rows("select event, label from ml_training_rows where item_ref = 'A'") == [{"event": "confirm", "label": "Office Rent"}], "(A) confirm, set aside, undo of the set-aside: the confirm trains again")
+    # (B) confirm; an undo of a press that sent no example (names none): the person's confirm is NOT taken out
+    add([ex("B", "confirm", "Office Rent", eid="B-c")]); add([ex("B", "undo", "Office Rent")])
+    ok(db.rows("select event, label from ml_training_rows where item_ref = 'B'") == [{"event": "confirm", "label": "Office Rent"}], "(B) an undo naming no example takes nothing out: the confirm still trains")
+    add([ex("B", "undo", "Office Rent", undoes="A-c")])
+    ok(db.rows("select event from ml_training_rows where item_ref = 'B'") == [{"event": "confirm"}] and db.rows("select event from ml_training_rows where item_ref = 'A'") == [{"event": "confirm"}],
+       "   an undo naming another line's example takes nothing out of either")
+    ok(db.one("select count(*) from pg_indexes where indexname = 'ml_examples_superseded'") == "1", "an index on superseded_by for the put-back")
     ok(add([ex("fp7", "confirm", "Office Rent", eid="e-1"), ex("fp7", "confirm", "Office Rent", eid="e-1")]) == 1 and add([ex("fp7", "confirm", "Office Rent", eid="e-1")]) == 0,
        "the same example sent twice (its eid): kept once")
     add([ex("fp2", "ignore", "Salary Payable"), ex("fp4", "reject", "Office Rent")])
-    ok(db.one("select count(*) from ml_training_rows where item_ref <> 'fp7'") == "0" and db.one("select count(*) from ml_examples") == "9", "ignore and reject are kept as examples, never as training rows")
+    ok(db.one("select count(*) from ml_training_rows where item_ref not in ('fp7', 'A', 'B')") == "0" and db.one("select count(*) from ml_examples where item_ref not in ('A', 'B')") == "9", "ignore and reject are kept as examples, never as training rows")
     db.sql("grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated; grant select on members to authenticated")   # as Supabase has them
     seen = lambda uid: db.one("set role authenticated; select count(*) from ml_examples", uid)
-    ok(seen(X) == "0" and seen(U) == "9", "RLS: another firm's member sees none, the firm's staff all 9 (%s, %s)" % (seen(X), seen(U)))
+    ok(seen(X) == "0" and seen(U) == "15", "RLS: another firm's member sees none, the firm's staff all 15 (%s, %s)" % (seen(X), seen(U)))
     try: add([ex("fp5", "confirm", "X")], V); ok(False, "a viewer refused")
     except Exception as e: ok("owner or staff" in str(e), "a viewer cannot add examples")
     try: db.sql("set role authenticated; insert into ml_examples (firm_id, client_id, task, item_ref, event) values ('%s', 'c1', 'bank_ledger', 'z', 'confirm')" % F, U); ok(False, "direct insert refused")

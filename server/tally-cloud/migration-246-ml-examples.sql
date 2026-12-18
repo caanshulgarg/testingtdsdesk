@@ -15,7 +15,8 @@
 --      a call; firm_id and decided_by are the caller's, never the page's; a row of a client not of the caller's firm, with
 --      an unknown task or event, or without a client or item, is skipped; at most 50,000 a firm a day (UTC; then a clear
 --      error, nothing of that call kept). A decision takes every earlier live one of the same item out of training
---      (superseded_by); an undo takes out only the decision it undoes, and puts back the one that decision had replaced.
+--      (superseded_by); an undo names the example it reverses (undoes: that example's eid) and takes out only that one,
+--      putting back the one it had replaced; an undo that names none (or one not found, or not live) takes out nothing.
 --      Returns the count kept.
 --   3. public.ml_training_rows: the latest live human decision per item that a trainer may learn from (never is_suspense,
 --      never an undo, an ignore or a reject), security_invoker so RLS holds; for the service role only.
@@ -49,6 +50,7 @@ create table if not exists public.ml_examples (
   event         text   not null check (event in ('confirm','correct','undo','ignore','reject','posted','found_in_tally','tally_history')),
   is_suspense   boolean not null default false, -- the label is a Suspense ledger: parking, not an answer (never trained on)
   eid           text,                            -- the page's own id of the example (one sent twice is kept once)
+  undoes        text,                            -- an undo: the eid of the example it reverses
   label         text,                            -- the answer the person chose (for undo / ignore / reject: the one taken back)
   label_key     text,                            -- the label normalised (ledgerKey), so a renamed ledger can be followed
   suggested     text,                            -- what FinCom showed, if anything
@@ -64,7 +66,9 @@ create table if not exists public.ml_examples (
 -- (add-only: a table made by an earlier reading of this file gets the columns too)
 alter table public.ml_examples add column if not exists is_suspense boolean not null default false;
 alter table public.ml_examples add column if not exists eid text;
+alter table public.ml_examples add column if not exists undoes text;
 create unique index if not exists ml_examples_eid on public.ml_examples (firm_id, eid) where eid is not null;
+create index if not exists ml_examples_superseded on public.ml_examples (superseded_by) where superseded_by is not null;
 create index if not exists ml_examples_client_task_time on public.ml_examples (firm_id, client_id, task, decided_at);
 create index if not exists ml_examples_item on public.ml_examples (firm_id, client_id, task, item_ref) where superseded_by is null;
 alter table public.ml_examples enable row level security;
@@ -115,10 +119,10 @@ begin
       begin at := least(now(), greatest(now() - interval '1 day', (e->>'decided_at')::timestamptz)); exception when others then at := now(); end;
     end if;
     nid := null;
-    insert into ml_examples (firm_id, client_id, task, item_ref, event, is_suspense, eid, label, label_key, suggested, suggested_by, suggested_p, features, is_human, decided_by, decided_at)
+    insert into ml_examples (firm_id, client_id, task, item_ref, event, is_suspense, eid, undoes, label, label_key, suggested, suggested_by, suggested_p, features, is_human, decided_by, decided_at)
     values (f, cl, e->>'task', item, e->>'event',
             coalesce(e->'features'->'suspense' = 'true'::jsonb, false) or coalesce(e->'is_suspense' = 'true'::jsonb, false),
-            nullif(left(e->>'eid', 80), ''), left(e->>'label', 300), left(e->>'label_key', 300),
+            nullif(left(e->>'eid', 80), ''), case when e->>'event' = 'undo' then nullif(left(e->>'undoes', 80), '') end, left(e->>'label', 300), left(e->>'label_key', 300),
             left(e->>'suggested', 300), left(e->>'suggested_by', 60),
             case when jsonb_typeof(e->'suggested_p') = 'number' and (e->>'suggested_p')::real between 0 and 1 then (e->>'suggested_p')::real end,
             case when jsonb_typeof(e->'features') = 'object' and length((e->'features')::text) <= 4000 then e->'features' else '{}'::jsonb end,
@@ -127,12 +131,16 @@ begin
     returning id into nid;
     if nid is null then continue; end if;          -- sent before (the same eid): kept once
     if e->>'event' = 'undo' then
-      -- an undo takes out only the decision it undoes (the latest live one), and puts back the one that decision replaced
-      select x.id into last from ml_examples x
-       where x.firm_id = f and x.client_id = cl and x.task = e->>'task' and x.item_ref = item and x.id < nid and x.superseded_by is null and x.event <> 'undo'
-       order by x.id desc limit 1;
+      -- an undo takes out only the example it names (undoes: its eid), if live and of the same line, and puts back the one
+      -- that example had replaced; an undo naming none takes out nothing (never the line's other decisions)
+      last := null;
+      if coalesce(e->>'undoes', '') <> '' then
+        select x.id into last from ml_examples x
+         where x.firm_id = f and x.eid = left(e->>'undoes', 80) and x.client_id = cl and x.task = e->>'task' and x.item_ref = item
+           and x.superseded_by is null and x.event <> 'undo';
+      end if;
       if last is not null then
-        update ml_examples x set superseded_by = null where x.firm_id = f and x.client_id = cl and x.task = e->>'task' and x.item_ref = item and x.superseded_by = last;
+        update ml_examples x set superseded_by = null where x.superseded_by = last and x.firm_id = f;
         update ml_examples x set superseded_by = nid where x.id = last;
       end if;
     else

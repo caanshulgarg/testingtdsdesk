@@ -14,7 +14,7 @@ import { useRef, useState, useEffect } from "react";
 import { useDismiss } from "./dismiss.js";
 import { newLook } from "../newlook/flag.js";
 import { listLayouts, removeLayout, storedWhere, canWrite as mayKeep } from "../lib/bankLayout.js";
-import { isSuspense, crossSuspense, crossClean } from "../lib/learnLoop.js";
+import { isSuspense, crossSuspense, crossClean } from "../lib/bankCard.js";
 import "./bank/layoutAsk.css";
 
 const Btn = ({ act, className = "btn small", children, disabled }) => <button className={className} disabled={disabled} onClick={() => bankAct(act)}>{children}</button>;

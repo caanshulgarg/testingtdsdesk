@@ -140,6 +140,16 @@ function installLearn() {
     if (s && s.level === "auto" && s.ledger && isSuspense(s.ledger)) { s.level = "suggest"; s.why = (s.why || "") + " (Suspense is never filled in by itself: please check)"; }
     return s;
   });
+  // "Make rules from what you have done" (src/js/22 suggestRules) reads the remembered decisions as they may teach: never
+  // Suspense, x, an old guess or FinCom's own posting found in Tally
+  wrap(W, "suggestRules", (f) => function () {
+    const b = W.B && W.B();
+    if (!b || !b.hist || !b.hist.rows) return f.apply(this, arguments);
+    const all = b.hist.rows, ok = {};
+    Object.keys(all).forEach((fp) => { if (histOk(fp, all[fp], b)) ok[fp] = all[fp]; });
+    b.hist.rows = ok;
+    try { return f.apply(this, arguments); } finally { if (b.hist.rows === ok) b.hist.rows = all; }
+  });
   wrap(W, "historyFor", () => historyFor);
   // the firm's shared book: this client's own ledgers only (src/js/21 crossSuggest is a stub until this is in)
   wrap(W, "crossSuggest", () => crossSuggest);
@@ -166,21 +176,46 @@ function index(add) {
   });
   return { byKey, bySig, tokIdx, size };
 }
-// the decisions remembered for this client: not Suspense, not a guess FinCom posted by itself, not one that may not be learned
+// FinCom's own postings of this client: a line's fingerprint tagged as posted by FinCom (b.postedTags, not "tally:"), or
+// FinCom's id or TDSDesk tag on an entry of the books (S.books: v.fid, the narration)
+let OWN = { vs: null, set: null };
+function ownTags() {
+  const bs = gS() && gS().books, vs = (bs && bs.vouchers) || null;
+  if (OWN.vs === vs && OWN.set) return OWN.set;
+  const set = new Set();
+  (vs || []).forEach((v) => { if (!v) return; if (v.fid) set.add(String(v.fid).replace(/^tdsdesk:/i, "").toLowerCase()); const m = String(v.narr || "").match(/TDSDesk:(\w+)/i); if (m) set.add(m[1].toLowerCase()); });
+  OWN = { vs, set };
+  return set;
+}
+export function finComOwn(b, fp) {
+  if (!fp || typeof W.fpHash !== "function") return false;
+  const h = String(W.fpHash(fp)), t = b && b.postedTags ? b.postedTags[h] : undefined;
+  if (t != null && !/^tally:/.test(String(t))) return true;
+  return ownTags().has(h.toLowerCase());
+}
+const fromTally = (e) => e.s === "tally" || e.h === "tally";
+// may this remembered decision teach (people's or Tally's)? never x, Suspense, an old guess, nor FinCom's own posting
+export function histOk(fp, e, b) {
+  if (!e || !e.l || e.x || isSuspense(e.l)) return false;
+  if (fromTally(e)) return !finComOwn(b, fp);
+  return !OLD_GUESS[e.h];
+}
+const keysOf = (e) => [e.k, typeof e.p === "string" && e.p !== e.k ? e.p : ""].filter((x) => typeof x === "string" && x);
+// the decisions remembered for this client. People's (hn: can make a line ready, "booked the same way twice") apart from
+// the ones Tally's answer gave (found in Tally when reconciling: s or h "tally"), which weigh with Tally's entries (tn):
+// they suggest, never make a line ready by themselves. FinCom's own postings found in Tally teach nothing
 export function humanIndex(b) {
   b = b || (W.B && W.B());
-  if (!b || !b.hist) return { byKey: new Map(), bySig: new Map(), tokIdx: new Map(), byFp: new Map(), size: 0 };
-  if (HI.b === b && HI.v === b.histVer && HI.cid === b.cid) return HI.idx;
+  const none = () => ({ byKey: new Map(), bySig: new Map(), tokIdx: new Map(), size: 0 });
+  if (!b || !b.hist) return Object.assign(none(), { byFp: new Map(), tal: none() });
+  const bs = gS() && gS().books, vs = bs ? bs.vouchers : null;
+  if (HI.b === b && HI.v === b.histVer && HI.cid === b.cid && HI.vs === vs && HI.pt === b.postedTags) return HI.idx;
   const k = b.cid + "|" + b.histVer;
-  const byFp = new Map();
-  const idx = index((put) => Object.entries(b.hist.rows || {}).forEach(([fp, e]) => {
-    // (an entry from Tally's own answer, s "tally", counts whatever lib/autopostBoot.js called it)
-    if (!e || !e.l || e.x || (OLD_GUESS[e.h] && e.s !== "tally") || isSuspense(e.l)) return;
-    byFp.set(fp, e);
-    put(e.p && e.p !== e.k ? [e.k, e.p] : [e.k], e.t, e.l, e.d, 1, e.dt || "");
-  }));
+  const byFp = new Map(), rows = Object.entries(b.hist.rows || {}).filter(([fp, e]) => histOk(fp, e, b));
+  const idx = index((put) => rows.forEach(([fp, e]) => { if (fromTally(e)) return; byFp.set(fp, e); put(keysOf(e), e.t, e.l, e.d, 1, e.dt || ""); }));
+  idx.tal = index((put) => rows.forEach(([, e]) => { if (fromTally(e)) put(keysOf(e), e.t, e.l, e.d, 1, e.dt || ""); }));
   idx.byFp = byFp;
-  HI = { k, b, v: b.histVer, cid: b.cid, idx };
+  HI = { k, b, v: b.histVer, cid: b.cid, vs, pt: b.postedTags, idx };
   return idx;
 }
 const mon = (d) => { const s = String(d || "").replace(/-/g, ""); return +s.slice(0, 4) * 12 + +s.slice(4, 6); };
@@ -293,6 +328,14 @@ function merged(map, keys) {
   keys.forEach((k) => { const m = map.get(k); if (m) m.forEach((v, l) => { const x = out.get(l); if (!x || v.n > x.n) out.set(l, { n: v.n, c: v.c, out: v.out, inn: v.inn, last: x && x.last > v.last ? x.last : v.last }); }); });
   return out;
 }
+// Tally's entries and Tally's answers remembered, as one weight per ledger
+function sum(a, b) {
+  if (!b.size) return a;
+  if (!a.size) return b;
+  const out = new Map(a);
+  b.forEach((v, l) => { const x = out.get(l); out.set(l, x ? { n: x.n + v.n, c: x.c + v.c, out: x.out + v.out, inn: x.inn + v.inn, last: x.last > v.last ? x.last : v.last } : v); });
+  return out;
+}
 const dw = (v, dir) => (dir === "out" ? v.out + v.inn * 0.5 : v.inn + v.out * 0.5);
 // people's count (hn; n as suggestRow reads it: people's count, or Tally's for a ledger only Tally knows, which then never
 // stands alone with people's, so never makes a line ready) and Tally's count and weight (tn, tw), ranked by both
@@ -327,11 +370,11 @@ export function historyFor(r) {
 }
 function historyFor1(r) {
   if (!r || !r.dec) return null;
-  const H = humanIndex(), T = tallyIndex();
-  if (!H.size && !T.size) return null;
+  const H = humanIndex(), T = tallyIndex(), A = H.tal;
+  if (!H.size && !T.size && !A.size) return null;
   const dir = r.debit ? "out" : "in", own = r.fp && H.byFp.get(r.fp);
   const keys = Array.from(new Set([r.dec.key, W.partyKey(r.dec)].filter(Boolean)));
-  const hm = merged(H.byKey, keys), tm = merged(T.byKey, keys);
+  const hm = merged(H.byKey, keys), tm = sum(merged(T.byKey, keys), merged(A.byKey, keys));
   if (hm.size) { const ranked = rank(hm, tm, dir); return { kind: own ? "same" : "party", ranked, own, tally: ranked.some((x) => x.tn) }; }
   if (own) return { kind: "same", ranked: [{ l: own.l, n: 1, hn: 1, w: 1, last: own.dt, tn: 0, tw: 0 }], own };
   if (softOn && tm.size) { const ranked = rank(new Map(), tm, dir); if (ranked.length) return { kind: "party", ranked, tally: true, soft: true }; }
@@ -339,8 +382,8 @@ function historyFor1(r) {
   if (toks.length < 2) return null;
   const hs = H.size && similar(H, toks);
   if (hs) return { kind: "similar", ranked: rank(H.bySig.get(hs.sig), new Map(), dir), jac: hs.jac };
-  const ts = softOn && T.size && similar(T, toks);
-  if (ts) { const ranked = rank(new Map(), T.bySig.get(ts.sig), dir); if (ranked.length) return { kind: "similar", ranked, jac: ts.jac, tally: true, soft: true }; }
+  const as = softOn && A.size && similar(A, toks), ts = as || (softOn && T.size && similar(T, toks));
+  if (ts) { const ranked = rank(new Map(), (as ? A : T).bySig.get(ts.sig), dir); if (ranked.length) return { kind: "similar", ranked, jac: ts.jac, tally: true, soft: true }; }
   return null;
 }
 const times = (n) => n + " time" + (n === 1 ? "" : "s");
@@ -410,12 +453,15 @@ function installSales() {
   ["setCustomerLedger", "salesBulk", "salesRowAct", "salesClick", "saveDraft"].forEach((n) => wrap(W, n, (f) => function () {
     salesPerson++;
     let out;
-    try { out = f.apply(this, arguments); } finally { if (out && typeof out.then === "function") out.then(() => salesPerson--, () => salesPerson--); else salesPerson--; }
+    // (the press's own synchronous run only: a reply that comes later is not the person's press)
+    try { out = f.apply(this, arguments); } finally { salesPerson--; }
     return out;
   }, "s"));
   wrap(W, "learnCustomer", (f) => function (v) {
     if (!v || !v.customerLedger || isSuspense(v.customerLedger)) return;
-    if (!(salesPerson > 0 || v.userLedger || /GSTIN/i.test(String(v.custSource || "")))) return;
+    // a person's press now, or (a posting's reply, behind the page) a line whose ledger a person chose or confirmed
+    if (!(salesPerson > 0 || v.userLedger || v.mlPerson)) return;
+    if (salesPerson > 0) v.mlPerson = 1;
     const out = f.apply(this, arguments);
     try { const k = W.salesHistKey(v), h = k && W.SL().hist[k]; if (h && h.l === v.customerLedger) h.p = 1; } catch (e) { /* */ }
     return out;
@@ -432,7 +478,7 @@ function installSales() {
 }
 
 /* ---------- 4. labelled examples ---------- */
-const Q = [], MAX_Q = 1000, BATCH = 500, MISS_WAIT = 600000, MAX_WAIT = 600000, TELL_AFTER = 3, KEEP_KEY = "fincom:mlq";
+const Q = [], MAX_Q = 1000, BATCH = 500, MISS_WAIT = 600000, MAX_WAIT = 600000, TELL_AFTER = 3;
 const ML = { timer: null, sending: false, state: "ok", until: 0, fails: 0, told: {}, dropped: 0, sent: 0 };
 // what the cloud said: the function is not there (yet), the person may not write, the firm's day is full, or anything else
 function kindOfErr(e) {
@@ -463,23 +509,28 @@ function example(b, r, was, event) {
     suggested: was.userSet ? null : was.ledger || null, suggested_by: was.userSet ? "you" : was.source || "none", suggested_p: null, features: feats(r, label), is_human: true, decided_at: new Date().toISOString() };
 }
 // the lines a press changed, as examples: confirm (the suggestion kept), correct (another ledger), ignore (set aside),
-// reject (made not ready again), undo (the press before taken back). A line brought back from "set aside" is marked
-// restored (learnOk: not the person's yet)
-function diff(b, before, undo) {
+// reject (made not ready again). A line brought back from "set aside" is marked restored (learnOk: not the person's yet).
+// An Undo: for a line whose undone press sent an example, an undo naming that example (undoes: its eid, migration 246
+// takes out only that one); for a line whose press sent none, what the line returns to (set aside again, or a person's
+// ledger again), or nothing; never an undo that names nothing
+function diff(b, before, undo, sent) {
   const out = [];
   (b.rows || []).forEach((r) => {
     const was = before.get(r.id);
     if (!was || (was.ledger === (r.ledger || "") && was.state === r.state && was.userSet === !!r.userSet)) return;
+    if (undo && sent && sent.has(r.id)) { const x = example(b, r, was, "undo"); x.undoes = sent.get(r.id); out.push(x); return; }
     if (!undo && was.state === "ignored" && r.state !== "ignored") { r.restored = 1; return; }
     let ev = "";
-    if (undo) ev = "undo";
-    else if (r.state === "ignored" && was.state !== "ignored") ev = "ignore";
+    if (r.state === "ignored" && was.state !== "ignored") ev = "ignore";
     else if (r.userSet && r.ledger && r.state === "ready") ev = was.ledger !== r.ledger ? "correct" : !was.userSet ? "confirm" : "";
-    else if (was.userSet && !r.userSet && was.state === "ready") ev = "reject";
+    else if (!undo && was.userSet && !r.userSet && was.state === "ready") ev = "reject";
     if (ev) out.push(example(b, r, was, ev));
   });
   return out;
 }
+// the examples a press sent, by line, kept on its Undo (b.undo) so an Undo names exactly them
+const SENT = new WeakMap();
+function sentOf(u) { const m = new Map(); for (let x = u, i = 0; x && i < 10; x = x.prev, i++) { const s = SENT.get(x); if (s) s.forEach((v, k) => { if (!m.has(k)) m.set(k, v); }); } return m; }
 // the lines a press acts on, as the person's own choice from now on (a restored line confirmed or changed)
 function pre(name, args) {
   try {
@@ -498,11 +549,16 @@ function observe(obj, name, undo) {
     const b = W.B && W.B();
     if (depth || !b || !b.rows) return f.apply(this, arguments);
     pre(name, arguments);
-    const before = snap(b), cid = b.cid;
+    const before = snap(b), cid = b.cid, sent = undo ? sentOf(b.undo) : null;
     depth++;
     let out;
     try { out = f.apply(this, arguments); } catch (e) { depth--; throw e; }
-    const done = () => { try { const nb = W.B && W.B(); if (nb && nb.cid === cid) record(diff(nb, before, undo)); } catch (e) { /* never in the way */ } };
+    const done = () => { try {
+      const nb = W.B && W.B(); if (!nb || nb.cid !== cid) return;
+      const list = diff(nb, before, undo, sent);
+      if (!undo && nb.undo && list.length) { const m = SENT.get(nb.undo) || new Map(); list.forEach((x) => { const r = (nb.rows || []).find((y) => String(y.fp || y.id) === x.item_ref); if (r) m.set(r.id, x.eid); }); SENT.set(nb.undo, m); }
+      record(list);
+    } catch (e) { /* never in the way */ } };
     if (out && typeof out.then === "function") { out.then(done, () => {}).finally(() => { depth--; }); }
     else { depth--; done(); }
     return out;
@@ -517,11 +573,16 @@ function soon(ms) {
 }
 export function record(list) {
   if (ML.state === "refused" || !list || !list.length) return;
-  Q.push(...list);
+  Q.push(...list); ML.added = (ML.added || 0) + list.length;
   if (Q.length > MAX_Q) { const n = Q.length - MAX_Q; Q.splice(0, n); ML.dropped += n; tell("dropped", new Error("ml examples: over " + MAX_Q + " waiting, the oldest dropped"), ML.dropped + " dropped"); }
   soon(ML.state === "ok" ? 1500 : ML.until - Date.now());
 }
-function who() { const C = gCloud(), s = C && C.sess && C.sess(); return (s && s.user && s.user.id) || ""; }
+// the person signed in (the session as Cloud keeps it: user_id)
+function who() { const C = gCloud(), s = C && C.sess && C.sess(); return (s && s.access_token && (s.user_id || (s.user && s.user.id))) || ""; }
+/* global LocalOwner, lsGet, lsSet, lsDel */
+// a key of the firm's copy here (tdsdesk:…, LocalOwner: put aside with the copy when another person signs in, never read
+// by them; the test build's own prefix through LocalOwner.P)
+const keepKey = () => (typeof LocalOwner === "object" && LocalOwner ? LocalOwner.P : "tdsdesk:") + "mlq";
 // one write for what waits (500 at most, the rest after); never in the way, never lost while the page is open
 export async function flush() {
   ML.timer = null;
@@ -551,22 +612,34 @@ export async function flush() {
 // what waits, kept in this browser for the same person (a page closed before it went: sent on the next load; each example
 // has its own id, so one that did go is not kept twice by the cloud)
 function keep() {
-  try { const u = who(); if (!u) return; if (Q.length) localStorage.setItem(KEEP_KEY, JSON.stringify({ u, q: Q.slice(-MAX_Q) })); else localStorage.removeItem(KEEP_KEY); } catch (e) { /* none kept */ }
+  try {
+    const u = who(); if (!u || (typeof LocalOwner === "object" && LocalOwner.stale)) return;
+    const o = JSON.parse(lsGet(keepKey()) || "null");
+    if (o && o.u && o.u !== u) return;                       // another person's, set aside: never touched
+    if (Q.length) lsSet(keepKey(), JSON.stringify({ u, q: Q.slice(-MAX_Q) })); else if (o) lsDel(keepKey());
+  } catch (e) { /* none kept */ }
 }
 function restore() {
   try {
-    const o = JSON.parse(localStorage.getItem(KEEP_KEY) || "null");
+    const o = JSON.parse(lsGet(keepKey()) || "null");
     if (o && Array.isArray(o.q) && o.q.length && o.u && o.u === who()) { Q.unshift(...o.q.slice(0, MAX_Q - Q.length)); soon(5000); }
-    else if (o && o.u && who() && o.u !== who()) localStorage.removeItem(KEEP_KEY);
-  } catch (e) { /* */ }
+  } catch (e) { /* another person's is left as it is */ }
 }
-// the page hidden or closed: what waits goes now, with keepalive (64 KB at most a request), and a copy is kept
-function away() {
+// signed out: what waits and the copy kept go (Cloud.signOut)
+function forget() { Q.length = 0; try { const o = JSON.parse(lsGet(keepKey()) || "null"); if (o && (!o.u || o.u === who())) lsDel(keepKey()); } catch (e) { /* */ } }
+// the page closed (or hidden with examples new since the last such send): what waits goes now, with keepalive (64 KB at
+// most a request), as Cloud.api would send it (LocalOwner.guard: never another person's copy; a sign-in not expired), and
+// a copy is kept
+function away(ev) {
   if (!Q.length || ML.state === "refused" || ML.until > Date.now()) { keep(); return; }
   keep();
+  if (ev && ev.type !== "pagehide" && ML.added === ML.awayAt) return;
+  ML.awayAt = ML.added;
   try {
     const C = gCloud(), c = C && C.cfg && C.cfg(), s = C && C.sess && C.sess();
     if (!c || !s || !s.access_token || typeof fetch !== "function") return;
+    if (typeof LocalOwner === "object" && LocalOwner && (LocalOwner.stale || LocalOwner.guard("POST", s))) return;
+    if (s.at && s.expires_in && Number(s.at) + Number(s.expires_in) * 1000 <= Date.now() + 5000) return;
     let n = 0, size = 20;
     while (n < Q.length && n < BATCH) { const l = JSON.stringify(Q[n]).length + 1; if (size + l > 60000) break; size += l; n++; }
     if (!n) return;
@@ -595,13 +668,15 @@ function installExamples() {
   wrapNewLed();
   try {
     W.addEventListener("pagehide", away);
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") away(); });
+    document.addEventListener("visibilitychange", (ev) => { if (document.visibilityState === "hidden") away(ev); });
+    const C = gCloud();
+    if (C) wrap(C, "signOut", (f) => function () { forget(); return f.apply(this, arguments); }, "o");
   } catch (e) { /* */ }
   restore();
 }
 export function mlState() { return { queued: Q.length, state: ML.state, until: ML.until, fails: ML.fails, dropped: ML.dropped, sent: ML.sent, sending: ML.sending, gone: ML.state === "missing" }; }
 // (tests) ask again now
-export function mlRetry() { ML.until = 0; if (ML.state !== "refused") ML.state = "ok"; if (ML.timer) { clearTimeout(ML.timer); ML.timer = null; } return flush(); }
+export function mlRetry(all) { ML.until = 0; if (ML.state !== "refused" || all) ML.state = "ok"; if (ML.timer) { clearTimeout(ML.timer); ML.timer = null; } return flush(); }
 
 export function installLearnLoop() {
   if (W.__learnLoop) { wrapNewLed(); return; }
