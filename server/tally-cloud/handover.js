@@ -539,3 +539,16 @@ export async function pageAll(q, maxRows = 50000) {
     if (got.length < 1000 || (from > 0 && rows.length > from + 1000)) return { rows };
   }
 }
+
+// next-zero-exceptions: the newest bridge version any entry of a posting needs (vouchers[].needs, stamped by the page for a
+// voucher type Tally numbers by hand: app/src/lib/zeroExcGlue.js), "" when none. Such a posting is never handed to, nor
+// taken over by, an older bridge (tally-ingest posts_take, handover_take)
+export const NEEDS_VERSIONS = ["2.5.34", "2.5.31"];
+export function payloadNeeds(payload) {
+  let best = "";
+  for (const v of arr(payload && payload.vouchers)) {
+    const n = String((v && v.needs) || "");
+    if (/^\d{1,4}\.\d{1,4}\.\d{1,6}$/.test(n) && (!best || verAtLeast(n, best))) best = n;
+  }
+  return best;
+}

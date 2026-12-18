@@ -64,9 +64,7 @@ SETUP = r"""async (G) => {
   const dateOf = x => (String(x).match(/<DATE>(\d{8})<\/DATE>/) || [])[1] || "";
   const typeOf = x => (String(x).match(/VCHTYPE="([^"]*)"/) || [])[1] || "";
   window.tallyCall = async () => ({vouchers: []});
-  // (next-zero-exceptions) the made-up bridge does what 2.5.31-2.5.34 do (parks, numbers a type numbered by hand): it says
-  // so, else the check before sending keeps a type FinCom never saw Tally number from an older bridge (zeroExc.js route)
-  Object.assign(Bridge.st, {state: "up", version: "2.5.34", tallyUp: true, open: [{name: G, port: 9000}], allowImport: true});
+  Object.assign(Bridge.st, {state: "up", version: "2.4.9", tallyUp: true, open: [{name: G, port: 9000}], allowImport: true});
   Bridge.on = () => true; Bridge.up = () => true; Bridge.openFor = () => ({name: G, port: 9000}); Bridge.ensureProven = async () => true; Bridge.refresh = async () => true;
   const err = (m) => Object.assign(new Error(m), {code: "bridge"});
   const key = id => String(id).replace(/[^A-Za-z0-9]/g, "");

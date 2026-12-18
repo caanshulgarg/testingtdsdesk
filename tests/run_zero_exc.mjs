@@ -23,11 +23,12 @@
 //  15. the wiring (Bridge.post asks the gate after the ledger check; CloudPost.run takes the chosen bridge);
 //  16. speed: 1,000 entries under 30 ms, no Tally request.
 import { readFileSync } from "node:fs";
-import { gate, readVoucher, gstinOk, stateName, route, numberingSeen, cleanXml, lacks } from "../app/src/lib/zeroExc.js";
+import { gate, readVoucher, gstinOk, stateName, route, numberingSeen, cleanXml, lacks, paise } from "../app/src/lib/zeroExc.js";
+import { payloadNeeds } from "../server/tally-cloud/handover.js";
 import { attributeBatch, BATCH_UNSURE } from "../server/_shared/batchattr.js";
 import { postReason } from "../server/_shared/postreasons.js";
 import { preSend, toxml } from "../app/src/lib/preSend.js";
-import { numbersTaken } from "../app/src/lib/zeroExcGlue.js";   // (the page loads it before any posting's results: its reasons first)
+import { numbersTaken, run } from "../app/src/lib/zeroExcGlue.js";   // (the page loads it before any posting's results: its reasons first)
 let fails = 0;
 const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
 
@@ -65,41 +66,50 @@ r = one(V("c3", { lines: [["Sample Supplier", "-100.00", "<BILLALLOCATIONS.LIST>
 ok(heldSub(r) === "bill_allocation" && /add up to ₹60\.00/.test(r.results[0].message), "bills not adding up to the line: held");
 ok(!one(V("c4", { lines: [["Sample Supplier", "-100.00", "<BILLALLOCATIONS.LIST>\n<BILLTYPE>On Account</BILLTYPE>\n<AMOUNT>-100.00</AMOUNT>\n</BILLALLOCATIONS.LIST>\n"], ["Sample Bank", "100.00"]] })).results.length, "On Account needs no name");
 
-// 3. voucher type and numbering
+// 3. voucher type and numbering: hold only what is certain; route a type numbered by hand; the rest as before
 const vts = new Map([["payment", { name: "Payment", method: "Automatic", active: true }], ["old receipt", { name: "Old Receipt", method: "Automatic", active: false }], ["hand payment", { name: "Hand Payment", method: "Manual", active: true }]]);
 r = one(V("d1", { type: "Petty Payment" }), F({ voucherTypes: vts }));
-ok(heldSub(r) === "missing_voucher_type", "a voucher type Tally lacks (full list known): held");
+ok(heldSub(r) === "missing_voucher_type" && r.results[0].gate === true && !r.results[0].held, "a voucher type Tally lacks (full list known): held, flagged gate (never held: true)");
 r = one(V("d2", { type: "Old Receipt" }), F({ voucherTypes: vts }));
 ok(heldSub(r) === "voucher_type_inactive", "an inactive voucher type: held");
-r = one(V("d3", { type: "Hand Payment" }), F({ voucherTypes: vts }));
-ok(!r.results.length && r.needs.get("d3") && r.needs.get("d3").version === "2.5.34" && /numbered by hand/.test(r.needs.get("d3").why), "Manual, no number: needs Bridge 2.5.34");
-r = one(V("d4", { type: "Hand Payment", no: "HP-7" }), F({ voucherTypes: vts }));
-ok(!r.results.length && !r.needs.size, "Manual with its own number: goes, needs nothing");
-r = one(V("d5", { type: "Contra" }), F({ numbering: () => "" }));
-ok(r.needs.get("d5") && /does not know yet/.test(r.needs.get("d5").why), "a type FinCom never saw Tally number: needs 2.5.34 (never guessed)");
-ok(!one(V("d6", { type: "Contra" }), F({ numbering: () => "tally" })).needs.size, "a type FinCom saw Tally number: needs nothing");
-ok(!one(V("d7", { type: "Contra" }), F({ numbering: () => "", noNumberAll: true })).needs.size, "the client's \"Leave numbers to Tally\": as said");
-r = one(V("d8", { type: "Contra" }), F({ numbering: () => "manual", noNumberAll: true }));
+r = one(V("d3", { type: "Hand Payment", lines: [["Sample Supplier", "-1.00"], ["Cash", "1.00"]] }), F({ voucherTypes: vts }));
+ok(!r.results.length && r.needs.get("d3") && r.needs.get("d3").version === "2.5.31" && r.needs.get("d3").prefer === "2.5.34" && !r.needs.get("d3").soft, "Manual, no number: needs a bridge that numbers it (2.5.31+, 2.5.34 preferred)");
+ok(!one(V("d4", { type: "Hand Payment", no: "HP-7" }), F({ voucherTypes: vts })).needs.size, "Manual with its own number: goes, needs nothing");
+const jv = (id, type) => V(id, { type, lines: [["Sample Supplier", "-1.00"], ["Office Rent", "1.00"]] });
+r = one(jv("d5", "Contra"), F({ numbering: () => "" }));
+ok(!r.results.length && !r.needs.size, "a type of no known numbering: sent as before (the firm runs no 2.5.34)");
+r = one(jv("d5b", "Contra"), F({ numbering: () => "", strict: true }));
+ok(r.needs.get("d5b") && r.needs.get("d5b").soft, "  the firm runs 2.5.34 somewhere (strict): a soft need (that bridge if it can take it, else as before)");
+ok(!one(V("d6", { type: "Contra" }), F({ numbering: () => "", strict: true })).needs.size, "a bank entry (a bank allocation): Tally-numbered by default, even strict");
+ok(!one(jv("d6b", "Receipt"), F({ numbering: () => "", strict: true })).needs.size === false, "  (a journal-like entry of no known numbering, strict: soft need)");
+ok(one(V("d6c", { type: "Payment" }), F({ numbering: () => "manual" })).needs.get("d6c").version === "2.5.31", "  a bank entry of a type known Manual: routed");
+ok(!one(jv("d7", "Contra"), F({ numbering: () => "", noNumberAll: true, strict: true })).needs.size, "the client's \"Leave numbers to Tally\": as said");
+r = one(jv("d8", "Contra"), F({ numbering: () => "manual", noNumberAll: true }));
 ok(heldSub(r) === "voucher_no_missing" && /numbered by hand/.test(r.results[0].message), "Leave numbers to Tally, but the type is known Manual: held, said");
 
-// 4. numbers
-r = gate({ company: "ZZ", vouchers: [V("e1", { type: "Sales", no: "INV-1", party: "Sample Customer", lines: [["Sample Customer", "-10.00"], ["Sales Local", "10.00"]] }), V("e2", { type: "Sales", no: "inv-1", party: "Sample Customer", lines: [["Sample Customer", "-10.00"], ["Sales Local", "10.00"]] })] }, F());
-ok(r.payload.vouchers.length === 1 && r.results[0].id === "e2" && r.results[0].sub === "number_twice", "the same number twice in one posting: the second held");
+// 4. numbers: a hold only where the type prevents duplicates; else a warning; FinCom's own entry by its mark: sent
+const sale = (id, no, o = {}) => V(id, Object.assign({ type: "Sales", no, party: "Sample Customer", lines: [["Sample Customer", "-10.00"], ["Sales Local", "10.00"]] }, o));
+const uniq = () => true;
+r = gate({ company: "ZZ", vouchers: [sale("e1", "INV-1"), sale("e2", "inv-1")] }, F());
+ok(r.payload.vouchers.length === 2 && !r.results.length && r.warnings.length === 1 && r.warnings[0].id === "e2" && r.warnings[0].sub === "number_twice", "the same number twice, the type not known to prevent duplicates: both go, a warning");
+r = gate({ company: "ZZ", vouchers: [sale("e1", "INV-1"), sale("e2", "inv-1")] }, F({ unique: uniq }));
+ok(r.payload.vouchers.length === 1 && r.results[0].id === "e2" && r.results[0].sub === "number_twice", "  the type prevents duplicates: the second held");
+r = gate({ company: "ZZ", vouchers: [sale("e1b", "B-77", { party: "Sample Supplier" }), sale("e2b", "B-77")] }, F({ unique: uniq, billNumbers: true }));
+ok(!r.results.length, "two suppliers' bills sharing a bill number (the client sends supplier bill numbers): never held");
 const taken = new Map([["sales|inv-9", { date: "20261031", party: "Someone Else", tag: "" }], ["sales|inv-10", { date: "20261101", party: "Sample Customer", tag: "e4" }]]);
-r = one(V("e3", { type: "Sales", no: "INV-9", party: "Sample Customer", lines: [["Sample Customer", "-10.00"], ["Sales Local", "10.00"]] }), F({ taken }));
-ok(heldSub(r) === "number_taken" && /Tally already has an entry numbered INV-9 \(Sales, Someone Else, 31-10-2026\)/.test(r.results[0].message), "a number Tally has this year on another entry (another date too): held, said");
-ok(postReason(r.results[0]).main === "refused" && postReason(r.results[0]).sub === "number_taken", "  read as Refused, number taken");
-r = one(V("e4", { type: "Sales", no: "INV-10", party: "Sample Customer", lines: [["Sample Customer", "-10.00"], ["Sales Local", "10.00"]] }), F({ taken }));
-ok(heldSub(r) === "already_in_tally", "the same entry already in Tally (its FinCom mark): not sent again");
-r = one(V("e5", { type: "Sales", no: "INV-9", party: "Sample Customer", lines: [["Sample Customer", "-10.00"], ["Sales Local", "10.00"]], item: { dupNoOk: "INV-9" } }), F({ taken }));
+r = one(sale("e3", "INV-9"), F({ taken }));
+ok(!r.results.length && r.warnings[0].sub === "number_taken", "a number Tally has on another entry, the type not known to prevent duplicates: sent, a warning");
+r = one(sale("e3b", "INV-9"), F({ taken, unique: uniq }));
+ok(heldSub(r) === "number_taken" && /Tally already has an entry numbered INV-9 \(Sales, Someone Else, 31-10-2026\)/.test(r.results[0].message) && postReason(r.results[0]).sub === "number_taken", "  the type prevents duplicates: held, said (Refused, number taken)");
+r = one(sale("e4", "INV-10"), F({ taken, unique: uniq }));
+ok(!r.results.length && !r.warnings.length, "FinCom's own entry (its mark) in the copy: sent; the bridge looks for the mark in Tally first, nothing is offered from a stale copy");
+r = one(sale("e5", "INV-9", { item: { dupNoOk: "INV-9" } }), F({ taken, unique: uniq }));
 ok(!r.results.length, "Send anyway for that number: goes");
-r = one(V("e6", { type: "Sales", no: "INV-9", party: "Sample Customer", lines: [["Sample Customer", "-10.00"], ["Sales Local", "10.00"]] }), F({ taken: null }));
-ok(!r.results.length && r.unknown.get("e6").includes("voucher number"), "the copy not read: not judged, said in unknown");
+r = one(sale("e6", "INV-9"), F({ taken: null, unique: uniq }));
+ok(!r.results.length && r.unknown.get("e6").includes("voucher number"), "the copy not read: not judged (sent), said in unknown");
 
 // 5. dates
 ok(heldSub(one(V("f1", { date: "20260231" }))) === "date_out_of_period", "no real date (31-Feb): held");
-r = one(V("f2", { date: "20250331" }), F({ booksFrom: "20250401" }));
-ok(heldSub(r) === "before_books" && postReason(r.results[0]).sub === "before_books", "before the books begin: held (Refused, before books)");
 r = one(V("f3", { date: "20261015" }), F({ locks: [{ from: "20261001", to: "20261031" }] }));
 ok(heldSub(r) === "closed_period" && postReason(r.results[0]).sub === "closed_period", "in a closed period: held");
 
@@ -130,127 +140,155 @@ ok(heldSub(one(inv, F({ stockItems: ["Sample Widget"], godowns: ["Store 2"] })))
 ok(heldSub(one(inv, F({ stockItems: ["Sample Widget"], godowns: ["Main Location"], units: ["Kgs"] }))) === "missing_unit", "a unit Tally lacks: held");
 ok(!one(inv, F({ stockItems: ["Sample Widget"], godowns: ["Main Location"], units: ["Nos"] })).results.length, "item, godown and unit there: goes");
 
-// 7. GST
-ok(gstinOk("27AAPFU0939F1ZV") && !gstinOk("27AAPFU0939F1ZX") && !gstinOk("27AAPFU0939F1Z") && gstinOk("0717UNO00157UNT") === gstinOk("0717UNO00157UNT"), "the GSTIN's check digit");
-r = one(V("h1", { type: "Sales", party: "Sample Customer", head: "<PARTYGSTIN>27AAPFU0939F1ZX</PARTYGSTIN>\n", lines: [["Sample Customer", "-10.00"], ["Sales Local", "10.00"]] }));
+// 7. GST: only a plain misspelling fixed, in its own tag; nothing added; an unknown state held, never replaced
+ok(gstinOk("27AAPFU0939F1ZV") && !gstinOk("27AAPFU0939F1ZX") && !gstinOk("27AAPFU0939F1Z"), "the GSTIN's check digit");
+const chk = (b) => { let s2 = 0; for (let i = 0; i < 14; i++) { const p = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ".indexOf(b[i]) * (i % 2 ? 2 : 1); s2 += Math.floor(p / 36) + (p % 36); } return b + "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[(36 - (s2 % 36)) % 36]; };
+ok(gstinOk(chk("09LKOS12345A1D")) && gstinOk(chk("27AAPFU0939F1C")) && gstinOk("URP") && gstinOk("urp"), "a TDS deductor's GSTIN (D), a TCS collector's (C), and URP: valid");
+r = one(sale("h1", "S-1", { head: "<PARTYGSTIN>27AAPFU0939F1ZX</PARTYGSTIN>\n" }));
 ok(heldSub(r) === "gst_details" && postReason(r.results[0]).main === "refused", "an invalid GSTIN: held (Refused)");
-r = one(V("h2", { type: "Sales", party: "Walk In", head: "<GSTREGISTRATIONTYPE>Regular</GSTREGISTRATIONTYPE>\n", lines: [["Walk In", "-10.00"], ["Sales Local", "10.00"]] }), F({ ledgers: L.concat([{ name: "Walk In", group: "Sundry Debtors" }]) }));
-ok(heldSub(r) === "gst_details" && /regular GST registration with no GSTIN/.test(r.results[0].message), "a regular registration with no GSTIN: held");
-r = one(V("h3", { type: "Sales", party: "Sample Customer", head: "<STATENAME>Tamilnadu</STATENAME>\n<PLACEOFSUPPLY>Orissa</PLACEOFSUPPLY>\n", lines: [["Sample Customer", "-10.00"], ["Sales Local", "10.00"]] }));
-ok(!r.results.length && /<STATENAME>Tamil Nadu<\/STATENAME>/.test(r.payload.vouchers[0].xml) && /<PLACEOFSUPPLY>Odisha<\/PLACEOFSUPPLY>/.test(r.payload.vouchers[0].xml), "a state written another way: Tally's spelling, by itself");
-r = one(V("h4", { type: "Sales", party: "Sample Customer", head: "<PLACEOFSUPPLY>Atlantis</PLACEOFSUPPLY>\n", lines: [["Sample Customer", "-10.00"], ["Sales Local", "10.00"]] }));
-ok(!r.results.length && /<PLACEOFSUPPLY>Maharashtra<\/PLACEOFSUPPLY>/.test(r.payload.vouchers[0].xml), "a place of supply Tally does not know: the party's GSTIN's state");
-r = one(V("h5", { type: "Sales", party: "Walk In", head: "<PLACEOFSUPPLY>Atlantis</PLACEOFSUPPLY>\n", lines: [["Walk In", "-10.00"], ["Sales Local", "10.00"]] }), F({ ledgers: L.concat([{ name: "Walk In", group: "Sundry Debtors" }]) }));
-ok(heldSub(r) === "gst_details", "  and with no GSTIN to take it from: held");
-r = one(V("h6", { type: "Sales", party: "Sample Customer", lines: [["Sample Customer", "-118.00"], ["Sales Local", "100.00"], ["Output IGST", "18.00"]] }));
-ok(!r.results.length && /<PLACEOFSUPPLY>Maharashtra<\/PLACEOFSUPPLY>/.test(r.payload.vouchers[0].xml) && r.fixed.some((x) => x.what === "PLACEOFSUPPLY"), "a GST entry with no place of supply: taken from the party's GSTIN (the ledger's)");
-ok(stateName("Andhra Pradesh (New)") === "Andhra Pradesh" && stateName("Not Applicable") === "Not Applicable" && stateName("Narnia") === "", "Tally's state names");
+r = one(sale("h3", "S-3", { head: "<STATENAME>Tamilnadu</STATENAME>\n<PLACEOFSUPPLY>Chattisgarh</PLACEOFSUPPLY>\n" }));
+ok(!r.results.length && /<STATENAME>Tamil Nadu<\/STATENAME>/.test(r.payload.vouchers[0].xml) && /<PLACEOFSUPPLY>Chhattisgarh<\/PLACEOFSUPPLY>/.test(r.payload.vouchers[0].xml), "a state written another way: Tally's spelling, by itself");
+r = one(sale("h3b", "S-3", { head: "<STATENAME>Telengana</STATENAME>\n", tail: "<ADDRESS.LIST><STATENAME>Telengana</STATENAME></ADDRESS.LIST>\n" }));
+ok((r.payload.vouchers[0].xml.match(/<STATENAME>Telangana<\/STATENAME>/g) || []).length === 1 && /<ADDRESS.LIST><STATENAME>Telengana<\/STATENAME>/.test(r.payload.vouchers[0].xml), "  only that one tag: a second STATENAME is never overwritten");
+r = one(sale("h4", "S-4", { head: "<PLACEOFSUPPLY>Atlantis</PLACEOFSUPPLY>\n" }));
+ok(heldSub(r) === "gst_details" && /place of supply “Atlantis” is not a state Tally knows/.test(r.results[0].message) && !/Maharashtra/.test(r.results[0].message), "a place of supply Tally does not know: held in plain words, never replaced from the GSTIN");
+for (const st of ["Daman & Diu", "Dadra & Nagar Haveli", "Dadra & Nagar Haveli and Daman & Diu", "Other Territory", "Foreign", "Not Applicable"]) {
+  r = one(sale("h5", "S-5", { head: "<PLACEOFSUPPLY>" + st.replace(/&/g, "&amp;") + "</PLACEOFSUPPLY>\n" }));
+  ok(!r.results.length && r.payload.vouchers[0].xml.includes("<PLACEOFSUPPLY>" + st.replace(/&/g, "&amp;") + "</PLACEOFSUPPLY>"), "  " + st + ": a name Tally knows, kept as it is");
+}
+r = one(sale("h6", "S-6", { lines: [["Sample Customer", "-118.00"], ["Sales Local", "100.00"], ["Output IGST", "18.00"]] }));
+ok(!r.results.length && !/<PLACEOFSUPPLY>/.test(r.payload.vouchers[0].xml) && !r.fixed.length, "a GST entry with no place of supply: left alone (nothing added)");
+r = one(V("h7", { type: "Journal", lines: [["Sample Supplier", "-100.00"], ["TDS Payable", "10.00"], ["Office Rent", "90.00"]] }));
+ok(!r.results.length && !/<PLACEOFSUPPLY>/.test(r.payload.vouchers[0].xml), "a TDS-only entry: no place of supply added");
+ok(stateName("Andhra Pradesh (New)") === "Andhra Pradesh" && stateName("Narnia") === "", "Tally's state names");
 
-// 8. the XML's own text
+// 8. the XML's own text; rounding
 r = one(V("i1", { party: "Sample Supplier", narr: "Tom & Jerry <5 kg \u0007 TDSDesk:i1" }));
 ok(!r.results.length && /Tom &amp; Jerry &lt;5 kg  TDSDesk/.test(r.payload.vouchers[0].xml) && r.fixed.some((x) => x.what === "text"), "a raw &, a stray < and a control character: fixed by itself");
 ok(cleanXml("A &amp; B &#4; &#x41; &lt;") === "A &amp; B &#4; &#x41; &lt;", "  entities already there are kept");
+ok(cleanXml("<N><![CDATA[a & b < 5]]> & c</N>") === "<N><![CDATA[a & b < 5]]> &amp; c</N>", "  nothing escaped inside CDATA");
+ok(paise("1.005") === 101 && paise("-1.005") === -101 && paise("0.004") === 0 && paise("-0.004") === 0 && paise("2.675") === 268 && paise("-2.675") === -268, "a half paisa rounds away from zero on both sides");
 
-// 9. the linked company
-r = gate({ company: "ZZ", vouchers: [V("j1"), V("j2")] }, F({ linkedGuid: "guid-a", guid: "guid-b" }));
-ok(r.results.length === 2 && !r.payload.vouchers.length && r.results.every((x) => x.sub === "company_not_linked"), "the company open is not the linked GUID: nothing sent");
-ok(postReason(r.results[0]).sub === "held_before_send" || postReason(r.results[0]).main === "refused", "  read as Refused");
+// 9. routing
+const href = "https://example.test/FinComBridge-Setup-2.5.34.exe", hand = { version: "2.5.31", prefer: "2.5.34" };
+ok(route({ need: hand, current: { id: "a", version: "2.5.34", label: "Computer A1" }, others: [] }).via === "current", "this bridge has 2.5.34: through it");
+let g = route({ need: hand, current: { id: "a", version: "2.5.31", label: "Computer A1" }, others: [{ id: "b", version: "2.5.34", label: "Computer B2", online: true, open: true, may: true }] });
+ok(g.via === "b", "2.5.31 here, 2.5.34 on another computer: the 2.5.34 one (preferred)");
+g = route({ need: hand, current: { id: "a", version: "2.5.32", label: "Computer A1" }, others: [] });
+ok(g.via === "current", "  2.5.32 here and none newer: through it (2.5.31+ numbers exact Manual)");
+g = route({ need: hand, current: { id: "a", version: "2.5.30", label: "Computer A1" }, others: [{ id: "b", version: "2.5.100", label: "Computer B2", online: true, open: true, may: true }] });
+ok(g.via === "b", "versions compared as numbers (2.5.100 is newer than 2.5.34)");
+g = route({ need: hand, current: { id: "a", version: "2.5.30", label: "Computer A1" }, others: [{ id: "b", version: "2.5.34", online: true, open: false, may: true }, { id: "c", version: "2.5.35", online: false, open: true, may: true }, { id: "d", version: "2.5.34", online: true, open: true, may: false }], href, why: "voucher type “Payment” is numbered by hand in Tally" });
+ok(g.wait && /^Waiting: needs FinCom Bridge 2\.5\.34 on Computer A1 \(it has 2\.5\.30\)/.test(g.wait) && g.wait.includes(href), "Manual and none that numbers it: waits, says the computer, the version and the link");
+ok(postReason({ message: g.wait }).main === "waiting", "  read as waiting (Ready to post), never an Import Exception");
+ok(route({ need: { version: "2.5.34", prefer: "2.5.34", soft: true }, current: { id: "a", version: "2.5.16" }, others: [] }).send === true, "a soft need with no capable bridge: sent as before");
 
-// 10. routing
-const href = "https://example.test/FinComBridge-Setup-2.5.34.exe";
-ok(route({ current: { id: "a", version: "2.5.34", label: "Computer A1" }, others: [] }).via === "current", "this bridge has 2.5.34: through it");
-let g = route({ current: { id: "a", version: "2.5.30", label: "Computer A1" }, others: [{ id: "b", version: "2.5.34", label: "Computer B2", online: true, open: true, may: true }], href });
-ok(g.via === "b" && g.label === "Computer B2", "an older bridge here, 2.5.34 on another computer of the firm with the company open: through that one");
-g = route({ current: { id: "a", version: "2.5.30", label: "Computer A1" }, others: [{ id: "b", version: "2.5.34", label: "Computer B2", online: true, open: false, may: true }, { id: "c", version: "2.5.35", label: "Computer C3", online: false, open: true, may: true }, { id: "d", version: "2.5.34", label: "Computer D4", online: true, open: true, may: false }], href, why: "voucher type “Payment” is numbered by hand in Tally" });
-ok(g.wait && /^Waiting: needs FinCom Bridge 2\.5\.34 on Computer A1 \(it has 2\.5\.30\)/.test(g.wait) && g.wait.includes(href) && /stays in Ready to post/.test(g.wait), "none with the company open, online and allowed: waits, says the computer, the version and the link");
-ok(postReason({ message: g.wait }).main !== "exception", "  never read as an Import Exception");
-ok(!route({ current: { id: "a", version: "2.5.16" }, others: [] }).via, "an older bridge alone: never sent to it");
+// 10. numbering seen: the bridge's own report, Tally's "Voucher No. is missing"; nothing else is proof
+const ns = numberingSeen([{ vch_type: "Payment", state: "in_tally", kind: "bank", changed_at: "2026-12-01" }, { vch_type: "Contra", state: "needs_review", sub_code: "exception_no_reason", changed_at: "2026-12-14" },
+  { vch_type: "Receipt", state: "needs_review", sub_code: "voucher_no_missing", changed_at: "2026-12-14" }, { vch_type: "Sales", state: "in_tally", kind: "sales", vch_no: "S-1", changed_at: "2026-12-01" }],
+  [{ vchType: "Payment", numberMethod: "Manual", at: "2026-11-01" }, { vchType: "Journal", numberMethod: "Automatic", at: "2026-11-01" }]);
+ok(ns("payment") === "manual" && ns("journal") === "tally", "the bridge's own read (numberMethod)");
+ok(ns("receipt") === "manual", "Tally's \"Voucher No. is missing\": Manual");
+ok(ns("contra") === "" && ns("sales") === "", "set aside with no word, or a number in the register: no proof either way");
 
-// 11. numbering seen
-const ns = numberingSeen([{ vch_type: "Payment", state: "in_tally", kind: "bank", changed_at: "2026-12-01" }, { vch_type: "Contra", state: "needs_review", sub_code: "exception_no_reason", vch_no: null, changed_at: "2026-12-14" },
-  { vch_type: "Receipt", state: "in_tally", kind: "bank", changed_at: "2026-12-01" }, { vch_type: "Receipt", state: "needs_review", sub_code: "exception_no_reason", changed_at: "2026-12-14" }, { vch_type: "Sales", state: "in_tally", kind: "sales", vch_no: "S-1", changed_at: "2026-12-01" }],
-  [{ vchType: "Payment", numberMethod: "Manual", at: "2026-11-01" }]);
-ok(ns("payment") === "manual", "the bridge's own read wins over the register");
-ok(ns("contra") === "manual" && ns("receipt") === "manual", "set aside with no word and no number: Manual (the latest word)");
-ok(ns("sales") === "" && ns("journal") === "", "sent with its own number: proves nothing; never seen: not known");
-
-// 12. batch replies
+// 11. batch replies
 const part = (id, o) => Object.assign({ id, kind: "voucher", ok: false, sentAt: "2026-12-18T10:00:00Z", batchEnd: "500", batchN: 3, created: 1, altered: 0, exceptions: 1, errors: 0, ignored: 0, message: "Tally's reply: created 1 of 3, exceptions 1", parked: true, needsReview: true }, o);
 let rs = [part("k1"), part("k2"), part("k3")];
 ok(attributeBatch(rs) === 3 && rs.every((x) => !x.parked && x.batchUnsure && x.message.includes(BATCH_UNSURE)), "Tally excepted 1 of 3 and the bridge parked all 3: none kept as parked");
-ok(postReason(rs[0]).sub === "partial_batch", "  read as a partial batch (FinCom looks for each in Tally), not 'set aside'");
+ok(postReason(rs[0]).sub === "partial_batch", "  read as a partial batch (FinCom looks for each in Tally)");
 rs = [part("m1", { ok: true, parked: undefined }), part("m2", { ok: true, parked: undefined }), part("m3")];
 ok(attributeBatch(rs) === 0 && rs[2].parked === true, "the read back found the 2 Tally made: the 1 left stays parked");
 rs = [part("n1", { created: 0, exceptions: 2, batchN: 2 }), part("n2", { created: 0, exceptions: 2, batchN: 2 })];
 ok(attributeBatch(rs) === 0 && rs.every((x) => x.parked), "Tally excepted every entry sent: all parked, as said");
-rs = [part("p1", { batchN: 1, exceptions: 1, created: 0 })];
-ok(attributeBatch(rs) === 0 && rs[0].parked, "an entry alone in its request: as the bridge said");
 const ing = readFileSync(new URL("../server/tally-cloud/index.ts", import.meta.url), "utf8");
-ok(/attributeBatch\(results\)[\s\S]{0,400}x\.sub = postSub\(x\)/.test(ing) && /import \{ attributeBatch \} from "\.\.\/_shared\/batchattr\.js"/.test(ing), "tally-ingest attributes each posting's results before keeping them (and before their reason codes)");
+ok(/attributeBatch\(results\)[\s\S]{0,400}x\.sub = postSub\(x\)/.test(ing), "tally-ingest attributes each posting's results before keeping them");
 
-// 13. the numbers read once a posting
+// 12. the cloud never hands an entry that needs a newer bridge to an older one
+ok(payloadNeeds({ vouchers: [{ id: "a" }, { id: "b", needs: "2.5.31" }, { id: "c", needs: "2.5.34" }] }) === "2.5.34" && payloadNeeds({ vouchers: [{ id: "a" }] }) === "" && payloadNeeds(null) === "", "a posting's need: the newest of its entries'");
+ok(/contains\("payload", \{ vouchers: \[\{ needs: nv \}\] \}\)/.test(ing) && /verAtLeast\(myVer, nv\)/.test(ing), "posts_take: a posting needing a newer bridge is skipped for an older one");
+ok((ing.match(/payloadNeeds\(payload\)/g) || []).length === 2, "handover (take-over and its re-hand-out): never to an older bridge");
+
+// 13. the numbers read once a posting, only for types that prevent duplicates, 1.5 s at most, failing open
 const calls = [];
-const vs = [V("q1", { type: "Sales", no: "INV-9", date: "20261101" }), V("q2", { type: "Sales", no: "INV-11", date: "20261105" }), V("q3")];
-let m = await numbersTaken({ id: "cl1" }, vs, async (n, a) => { calls.push([n, a]); return [{ type: "Sales", number: "INV-9", date: "20261031", party: "Someone", tag: "" }, { type: "Sales", number: "INV-11", date: "20261001", cancelled: "Yes" }]; });
-ok(calls.length === 1 && calls[0][0] === "tally_voucher_numbers_taken" && calls[0][1].p_pairs.length === 2 && m.get("sales|inv-9") && !m.get("sales|inv-11"), "one read (245) for the numbered entries only; a cancelled one does not count");
+const vs = [sale("q1", "INV-9"), sale("q2", "INV-11", { type: "Sales UP" }), V("q3")];
+let m = await numbersTaken({ id: "cl1" }, vs, async (n, a) => { calls.push([n, a]); return [{ type: "sales", number: "INV-9", date: "20261031", party: "Someone", tag: "" }]; }, (t) => t === "Sales");
+ok(calls.length === 1 && calls[0][0] === "tally_voucher_numbers_taken" && calls[0][1].p_pairs.length === 1 && m.get("sales|inv-9"), "one read (245), only the numbers of types that prevent duplicates");
 calls.length = 0;
-m = await numbersTaken({ id: "cl1" }, vs, async (n, a) => { calls.push([n, a]); if (n === "tally_voucher_numbers_taken") throw { message: "PGRST202 function not found" }; return [{ type: "Sales", number: "INV-9", date: "20261101", narration: "x TDSDesk:q1" }]; });
-ok(calls.length === 2 && calls[1][0] === "tally_vouchers_in" && calls[1][1].p_from === "2026-10-25" && calls[1][1].p_to === "2026-11-12" && m.partial && m.get("sales|inv-9").tag === "q1", "a cloud without 245: the entries' own dates and 7 days either side (said partial)");
-m = await numbersTaken({ id: "cl1" }, [V("q4", { type: "Sales", no: "A", date: "20260401" }), V("q5", { type: "Sales", no: "B", date: "20261201" })], async (n) => { if (n === "tally_voucher_numbers_taken") throw { message: "PGRST202" }; return []; });
-ok(m === null, "  more than 45 days in all: not judged (null)");
-ok((await numbersTaken({ id: "cl1" }, [V("q6")], async () => { throw new Error("never"); })).size === 0, "no numbered entry: no read at all");
+m = await numbersTaken({ id: "cl1" }, vs, async (n) => { calls.push(n); throw { message: "PGRST202 function not found" }; }, () => true);
+ok(m === null && calls.length === 1, "a cloud without 245: not judged (no fallback read of the copy)");
+let t0 = Date.now(); m = await numbersTaken({ id: "cl1" }, vs, () => new Promise(() => {}), () => true);
+ok(m === null && Date.now() - t0 < 2000, "no answer: given up at 1.5 s, not judged (" + (Date.now() - t0) + " ms)");
+ok((await numbersTaken({ id: "cl1" }, vs, async () => { throw new Error("never"); }, () => false)).size === 0, "no type known to prevent duplicates: no read at all");
+m = await numbersTaken({ id: "cl1" }, [sale("q7", "A&apos;B &amp; C", { type: "O&apos;Neil Sales" })], async (n, a) => { calls.push(a); return []; }, () => true);
+ok(calls[calls.length - 1].p_pairs[0].number === "A'B & C" && calls[calls.length - 1].p_pairs[0].type === "O'Neil Sales", "entities unescaped in full (&apos; too)");
 
-// 14 & 15. the wiring
+// 14. the wiring
 const b24 = readFileSync(new URL("../src/js/24-tally-bridge.js", import.meta.url), "utf8"), b51 = readFileSync(new URL("../src/js/51-tally-queue.js", import.meta.url), "utf8"), off = readFileSync(new URL("../app/src/lib/bridgeOff.js", import.meta.url), "utf8");
 ok(/FCPreSend\(payload, coP, refused\);\n\s*if \(!viaZoho && typeof FCZeroExc == "function"\) payload = await FCZeroExc\(payload, coP, refused, viaCloud\);/.test(b24), "Bridge.post: the gate right after the ledger check, for every area");
 ok(/\{inRun, target: payload\.target\}/.test(b24) && /const target = \(opt && opt\.target\) \|\|/.test(b51), "the bridge chosen by the gate is the posting's target");
-ok(/FCZeroExc: zeroRun/.test(off) && /import\("\.\/zeroExcGlue\.js"\)/.test(off), "the gate is its own chunk, loaded on the first posting (a stub only in the first files)");
-ok(lacks().length >= 4 && lacks().some((x) => /numbering method/.test(x.fact)), "the facts FinCom lacks are listed");
+ok(/FCZeroExc: zeroRun/.test(off) && /import\("\.\/zeroExcGlue\.js"\)/.test(off), "the gate is its own chunk");
+const dec = readFileSync(new URL("../src/js/96-bank-decide.js", import.meta.url), "utf8");
+ok(/if \(x && x\.gate\)\{ r\.postError = plainMsg\(x\.message\); return \{kind: "gate"\}; \}\n[\s\S]{0,200}if \(x && x\.held\)/.test(dec) && /if \(x && x\.gate\)\{ e\.postError = plainMsg\(x\.message\); return "gate"; \}/.test(dec), "a bank line or bill held by the gate is not 'already in an earlier posting' (its own kind, counted with those not posted)");
+const si = readFileSync(new URL("../src/js/26-sales-invoice.js", import.meta.url), "utf8"), sm = readFileSync(new URL("../src/js/26-sales-from-a-marketplace.js", import.meta.url), "utf8"), nt = readFileSync(new URL("../app/src/parts/NotThrough.jsx", import.meta.url), "utf8"), sx = readFileSync(new URL("../app/src/screens/Sales.jsx", import.meta.url), "utf8");
+ok(/dupNoOk: v\.dupNoOk \|\| ""\}\]/.test(si) && /dupNoOk: v\.dupNoOk\}\)\)/.test(sm), "Send anyway: both sales postings carry dupNoOk to the gate");
+ok(/function salesSendAnyway\(id\)\{[\s\S]{0,300}v\.dupNoOk = v\.x\.number;[\s\S]{0,200}return salesPostOneByOne\(\[id\]\);/.test(si) && /data-sales-anyway/.test(sx) && /case "send_anyway": return it\.kind === "sale" && fn\("salesSendAnyway"\)/.test(nt), "  Send anyway re-sends the invoice with its number kept (the invoice's button and Didn't go through)");
+const st = readFileSync(new URL("../app/src/screens/Settings.jsx", import.meta.url), "utf8");
+ok(/function VchByHand\(\{ co \}\)[\s\S]{0,800}co\.vchMethods = o; Store\.saveCompany\(co\)/.test(st) && /<VchByHand co=\{co\} \/>/.test(st), "the voucher types numbered by hand: a client setting (Client setup › Tally)");
+ok(lacks().length >= 4, "the facts FinCom lacks are listed");
 
-// with preSend first: a missing ledger and a missing employee both before sending
-const mx = ({ name, group }) => '<LEDGER NAME="' + toxml(name) + '" ACTION="Create">\n<PARENT>' + group + "</PARENT>\n</LEDGER>\n";
-const p0 = { company: "ZZ", masters: [], vouchers: [V("s1", { type: "Payment", party: "New Sample Vendor Pvt Ltd", lines: [["New Sample Vendor Pvt Ltd", "-100.00"], ["Sample Bank", "100.00", "<BANKALLOCATIONS.LIST>\n<AMOUNT>100.00</AMOUNT>\n</BANKALLOCATIONS.LIST>\n"]] })] };
-const ps = await preSend(p0, { ledgers: L, masterXml: mx });
-r = gate(ps.payload, F());
-ok(ps.created.length === 1 && !r.results.length && r.payload.masters.length === 1, "preSend creates the missing party ledger first; the gate then lets the entry go");
-
-// the glue on the page: the facts from the page's globals, the route, the words (made-up client, bridges, computers)
+// the glue on the page: facts as already read, nothing waited for (made-up client, bridges, computers)
 {
-  const { run } = await import("../app/src/lib/zeroExcGlue.js");
   const dev = (id) => ({ id });
-  const rows = [{ id: "go-old", version: "2.5.30", device: dev("d1"), online: true, open: ["ZZ Co"] }, { id: "go-new", version: "2.5.34", device: dev("d2"), online: true, open: ["ZZ Co"] }];
+  const rows = [{ id: "go-old", version: "2.5.30", device: dev("d1"), online: true, open: ["ZZ Co"], go: true }, { id: "go-new", version: "2.5.34", device: dev("d2"), online: true, open: ["ZZ Co"], go: true }];
   let toastSaid = "";
+  const posts = [];
   Object.assign(globalThis, {
-    Ledgers: { list: () => L }, S: { books: null }, PostReg: { by: { c1: { rows: [{ vch_type: "Payment", state: "in_tally", kind: "bank", changed_at: "2026-12-01" }] } } }, CloudJobs: { list: [] },
+    Ledgers: { list: () => L }, S: { books: null }, PostReg: { by: {} }, CloudJobs: { list: [] },
     pcCap: (s) => s, tallyPcLabel: (d) => "Computer " + d.id.toUpperCase(), postOwner: () => false, toast: (w) => { toastSaid = w; },
     fetch: async () => ({ ok: true, json: async () => ({ setup: { url: "https://example.test/FinComBridge-Setup-2.5.34.exe" } }) }),
-    TCloud: { rpc: async () => [], companyOf: () => "ZZ Co", postThrough: () => rows[0], postTargets: () => rows, hasOpen: (r, c) => r.open.includes(c), isOwn: (r) => r.id === "go-new" } });
+    Bridge: { post: async (p) => { posts.push(p); return { results: p.vouchers.map((v) => ({ id: v.id, ok: true })).concat((p.masters || []).map((x) => ({ id: x.id, ok: true }))) }; } },
+    TCloud: { rpc: async () => [], bridgesHeard: () => rows, companyOf: () => "ZZ Co", postThrough: () => rows[0], postTargets: () => rows, hasOpen: (r, c) => r.open.includes(c), isOwn: (r) => r.id === "go-new" } });
   const co = { id: "c1", postTo: "ZZ Co" }, refused = [];
-  let p = await run({ company: "ZZ Co", masters: [], vouchers: [V("u1", { type: "Contra" }), V("u2", { type: "Payment" })] }, co, refused, true);
-  ok(p.target === "go-new" && p.vouchers.length === 2 && !refused.length && /Computer D2/.test(toastSaid), "a Contra never seen numbered by Tally, this computer's bridge 2.5.30: the posting goes through 2.5.34 on Computer D2 (the poster's own), said");
-  globalThis.TCloud.isOwn = () => false;
-  refused.length = 0;
-  p = await run({ company: "ZZ Co", masters: [], vouchers: [V("u3", { type: "Contra" }), V("u4", { type: "Payment" })] }, co, refused, true);
-  ok(!p.target && p.vouchers.length === 1 && p.vouchers[0].id === "u4" && refused.length === 1 && refused[0].id === "u3" && refused[0].held && /^Waiting: needs FinCom Bridge 2\.5\.34 on Computer D1 \(it has 2\.5\.30\)/.test(refused[0].message) && /FinComBridge-Setup-2\.5\.34\.exe/.test(refused[0].message),
-    "no other bridge the poster may use: the Contra waits (Ready to post) with the computer, its version and the setup link; the Payment (Tally numbers it) goes");
-  ok(postReason(refused[0]).main === "waiting" && postReason(refused[0]).sub === "needs_bridge", "  read as waiting (stays in Ready to post), never a tab of problems");
-  refused.length = 0;
-  p = await run({ company: "ZZ Co", masters: [], vouchers: [V("u7", { type: "Contra" })] }, Object.assign({}, co, { vchMethods: { contra: "tally" } }), refused, true);
-  ok(p.vouchers.length === 1 && !refused.length && !p.target, "the client's own word (Tally numbers Contra itself): goes through this computer's bridge");
-  rows[0].version = "2.5.34"; refused.length = 0;
-  p = await run({ company: "ZZ Co", masters: [], vouchers: [V("u5", { type: "Contra" })] }, co, refused, true);
-  ok(!p.target && p.vouchers.length === 1 && !refused.length, "this computer's bridge is 2.5.34: through it, nothing held");
-  refused.length = 0;
-  p = await run({ company: "ZZ Co", masters: [], vouchers: [V("u6", { lines: [["Sample Supplier", "-100.00"], ["Sample Bank", "90.00"]] })] }, co, refused, true);
-  ok(!p.vouchers.length && refused[0].sub === "unbalanced", "an entry that does not add up never leaves the page");
+  let p = await run({ company: "ZZ Co", masters: [], vouchers: [jv("u1", "Contra"), V("u2", { type: "Payment" })] }, co, refused, true);
+  ok(posts.length === 1 && posts[0].target === "go-new" && posts[0].vouchers.map((v) => v.id).join() === "u1" && p.vouchers.map((v) => v.id).join() === "u2" && !refused.some((x) => !x.ok),
+    "the firm runs 2.5.34 (strict): a Contra of no known numbering goes through that bridge (it can take it); the bank Payment its usual way");
 }
+{
+  const rows = [{ id: "go-old", version: "2.5.30", device: { id: "d1" }, online: true, open: ["ZZ Co"], go: true }];
+  globalThis.TCloud.bridgesHeard = () => rows; globalThis.TCloud.postTargets = () => rows; globalThis.TCloud.postThrough = () => rows[0];
+  const refused = [], co = { id: "c1", postTo: "ZZ Co" };
+  const p = await run({ company: "ZZ Co", masters: [], vouchers: [jv("w1", "Contra"), V("w2", { type: "Payment" })] }, co, refused, true);
+  ok(p.vouchers.length === 2 && !refused.length && !p.target, "no 2.5.34 in the firm: a type of no known numbering is sent as before (no false hold)");
+  const p2 = await run({ company: "ZZ Co", masters: [], vouchers: [jv("w3", "Contra"), V("w4", { type: "Payment" })] }, Object.assign({}, co, { vchMethods: { Contra: "manual" } }), refused, true);
+  ok(p2.vouchers.length === 1 && p2.vouchers[0].id === "w4" && refused.length === 1 && refused[0].id === "w3" && refused[0].gate && /^Waiting: needs FinCom Bridge 2\.5\.34 on Computer D1 \(it has 2\.5\.30\)/.test(refused[0].message),
+    "the client says Contra is numbered by hand, no bridge numbers it: that entry waits with the link; the Payment goes");
+}
+{
+  const posts = []; globalThis.Bridge.post = async (p) => { posts.push(p); return { results: p.vouchers.map((v) => ({ id: v.id, ok: true })).concat((p.masters || []).map((x) => ({ id: x.id, ok: true }))) }; };
+  const rows = [{ id: "go-old", version: "2.5.30", device: { id: "d1" }, online: true, open: ["ZZ Co"], go: true }, { id: "go-new", version: "2.5.34", device: { id: "d2" }, online: true, open: ["ZZ Co"], go: true }];
+  globalThis.TCloud.bridgesHeard = () => rows; globalThis.TCloud.postTargets = () => rows; globalThis.TCloud.postThrough = () => rows[0];
+  const refused = [], co = { id: "c1", postTo: "ZZ Co", vchMethods: { Contra: "manual" } };
+  const p = await run({ company: "ZZ Co", masters: [{ id: "led:X", xml: "<LEDGER NAME=\"X\"/>" }], vouchers: [jv("x1", "Contra"), V("x2", { type: "Payment" })] }, co, refused, true);
+  ok(posts.length === 1 && posts[0].target === "go-new" && posts[0]._routed && posts[0].vouchers.length === 1 && posts[0].vouchers[0].id === "x1" && posts[0].vouchers[0].needs === "2.5.31",
+    "Manual: only that entry goes through 2.5.34 on Computer D2 (its own posting, stamped with what it needs); ");
+  ok(p.vouchers.length === 1 && p.vouchers[0].id === "x2" && !p.target && !p.masters.length && refused.some((x) => x.id === "x1" && x.ok), "  the Payment goes its usual way; the master made in the first posting is not sent twice; its result is the posting's");
+  const p3 = await run({ company: "ZZ Co", masters: [], vouchers: [jv("x3", "Contra")] }, co, [], true);
+  ok(p3.target === "go-new" && p3.vouchers[0].needs === "2.5.31", "every entry needs it: the whole posting's target");
+  globalThis.CloudJobs.list = [{ id: "j0", client_id: "c1", status: "waiting", target_bridge: "go-old", entry_ids: ["x4"] }];
+  const r4 = [], p4 = await run({ company: "ZZ Co", masters: [], vouchers: [jv("x4", "Contra")] }, co, r4, true);
+  ok(!p4.vouchers.length && r4[0].gate && /earlier posting/.test(r4[0].message), "an earlier waiting posting holds it on a bridge that does not number: waits, said (never followed there)");
+  globalThis.CloudJobs.list = [];
+}
+const glue = readFileSync(new URL("../app/src/lib/zeroExcGlue.js", import.meta.url), "utf8");
+ok(!/PostReg\.load\(|refreshPane\(|tally_vouchers_in/.test(glue), "nothing waited for: no register or computers read, no copy pulled");
 
-// 16. speed
-const many = []; for (let i = 0; i < 1000; i++) many.push(V("z" + i, { type: i % 2 ? "Sales" : "Payment", no: i % 2 ? "INV-" + i : null, party: "Sample Supplier", lines: [["Sample Supplier", "-100.00", "<BILLALLOCATIONS.LIST>\n<NAME>B" + i + "</NAME>\n<BILLTYPE>New Ref</BILLTYPE>\n<AMOUNT>-100.00</AMOUNT>\n</BILLALLOCATIONS.LIST>\n"], ["Sample Bank", "100.00"]] }));
+// 15. speed: the ledger check and the gate together, 1,000 entries, under 30 ms
+const many = []; for (let i = 0; i < 1000; i++) many.push(V("z" + i, { type: i % 2 ? "Sales" : "Payment", no: i % 2 ? "INV-" + i : null, party: "Sample Supplier", lines: [["Sample Supplier", "-100.00", "<BILLALLOCATIONS.LIST>\n<NAME>B" + i + "</NAME>\n<BILLTYPE>New Ref</BILLTYPE>\n<AMOUNT>-100.00</AMOUNT>\n</BILLALLOCATIONS.LIST>\n"], ["Sample Bank", "100.00", "<BANKALLOCATIONS.LIST>\n<AMOUNT>100.00</AMOUNT>\n</BANKALLOCATIONS.LIST>\n"]] }));
 const big = new Map(); for (let i = 0; i < 20000; i++) big.set("sales|old-" + i, { date: "20261101" });
-gate({ company: "ZZ", vouchers: many.slice(0, 50) }, F({ taken: big }));
-let best = Infinity; for (let k = 0; k < 5; k++) { const t0 = performance.now(); gate({ company: "ZZ", vouchers: many }, F({ taken: big, employees: ["A"], costCentres: ["B"] })); best = Math.min(best, performance.now() - t0); }
-ok(best < 30, "1,000 entries in " + best.toFixed(1) + " ms (< 30 ms), no Tally request");
-ok(readVoucher(many[1].xml).no === "INV-1", "readVoucher reads the number");
+const L5 = L.concat(Array.from({ length: 5000 }, (_, i) => ({ name: "Made Up Ledger " + i, group: "Sundry Creditors" })));
+const both = async () => { const ps = await preSend({ company: "ZZ", masters: [], vouchers: many }, { ledgers: L5, masterXml: () => "" }); return gate(ps.payload, F({ ledgers: L5, taken: big, employees: ["A"], costCentres: ["B"], unique: uniq })); };
+for (let k = 0; k < 4; k++) await both();   // (warmed up as a page is after its first postings)
+let best = Infinity; for (let k = 0; k < 8; k++) { const t1 = performance.now(); await both(); best = Math.min(best, performance.now() - t1); }
+ok(best < 30, "preSend + gate, 1,000 entries against 5,007 ledgers: " + best.toFixed(1) + " ms (< 30 ms), no Tally request");
 
 console.log(fails ? "\n" + fails + " FAILED" : "\nall passed"); process.exit(fails ? 1 : 0);

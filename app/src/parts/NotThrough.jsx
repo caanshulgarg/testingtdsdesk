@@ -186,7 +186,9 @@ export function ntAction(it, page) {
     case "accept_in_tally": return settle() && G.PostReg && typeof PostReg.markPosted === "function" ? { label: ACT_WORDS.accept_in_tally, run: () => PostReg.markPosted(cid, stub(it)) } : null;
     case "edit_entry": return ["bank", "sale", "bill"].includes(it.kind) ? { label: ACT_WORDS.edit_entry, run: () => goEntry(it) } : null;
     case "move_posting": return fn("goState") ? { label: ACT_WORDS.move_posting, run: () => { ntClose(); goState("ready", "bills"); } } : null;
-    default: return null;   // create_employee, send_anyway: no function of FinCom does it from here (the words say how)
+    // (next-zero-exceptions) Send anyway: the invoice sent again as it is, its number kept (salesSendAnyway, src/js/26-sales-invoice.js)
+    case "send_anyway": return it.kind === "sale" && fn("salesSendAnyway") ? { label: ACT_WORDS.send_anyway, run: () => { sendNow([it.id]); return salesSendAnyway(it.id); } } : null;
+    default: return null;   // create_employee: no function of FinCom does it from here (the words say how)
   }
 }
 const closable = (it) => !!it && !!it.p && !it.p.closed && ["refused", "needs_review"].includes(it.p.reg.state) && !!it.p.reg.fincom_id;

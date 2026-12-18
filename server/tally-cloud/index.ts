@@ -272,7 +272,7 @@ import { autoLinkFor } from "../_shared/tallyname.js";
 import { postSub } from "../_shared/postreasons.js";   // next-no-exceptions: why an entry did not go in, as a stable code
 import { attributeBatch } from "../_shared/batchattr.js";   // next-zero-exceptions: a part's parked entries attributed only when Tally's count allows
 import { handoverSplit, handoverProof, handoverJudge, companyAlt, altBehind, HANDOVER_MOVED, HANDOVER_REFUSED, HANDOVER_GONE,
-  bridgeWatch, firstAway, verAtLeast, placeVerdict, ownerOk, ownerNeedOf, missActive, withMiss, HANDOVER_ASK_OWNER, HANDOVER_PLACE,
+  bridgeWatch, firstAway, verAtLeast, payloadNeeds, NEEDS_VERSIONS, placeVerdict, ownerOk, ownerNeedOf, missActive, withMiss, HANDOVER_ASK_OWNER, HANDOVER_PLACE,
   placeCheckRead, needLive, withoutOwnerWord, handoverSplitAny, unconfirmedParties, partyKey, copyVerdict, HANDOVER_COPY, HANDOVER_TAKEN,
   firstClear, bookProof, HANDOVER_NO_PROOF, HANDOVER_SILENT, pageAll } from "./handover.js";   // next-handover (the owner's "Yes" of 17-Dec-2026)
 import { firmGate, viaClient } from "../_shared/firmgate.ts";   // the console's switches: a paused firm, a switched-off company   // error reports to Sentry, staging only, scrubbed (docs/sentry.md)
@@ -6151,6 +6151,16 @@ Deno.serve(sentry.wrap(async (req) => {
             return !capable && !h.started && (x.seq === null || x.seq === undefined);
           }).map((x) => String(x.id)).slice(0, 100);
         }
+        // next-zero-exceptions: a posting with entries that need a newer bridge (a voucher type Tally numbers by hand,
+        // vouchers[].needs) is never handed to this one: left waiting for a bridge that has it (or a take-over by one)
+        {
+          const myVer = String(body?.version || (meB.entry as any).version || "");
+          for (const nv of NEEDS_VERSIONS) {
+            if (verAtLeast(myVer, nv) || skip.length >= 100) continue;
+            const { data: nd, error: ne } = await db.from("tally_post_jobs").select("id").eq("device_id", dev.id).eq("status", "waiting").contains("payload", { vouchers: [{ needs: nv }] }).limit(100);
+            if (!ne) for (const x of (nd || []) as any[]) if (!skip.includes(String(x.id)) && skip.length < 100) skip.push(String(x.id));
+          }
+        }
         let { data, error } = skip.length ? await db.rpc("tally_post_take_for", { p_device: dev.id, p_bridge: meT, p_main: main, p_skip: skip }) : await db.rpc("tally_post_take_for", { p_device: dev.id, p_bridge: meT, p_main: main });
         if (skip.length && error && (error.code === "PGRST202" || missingFn(String(error.message || "")))) return reply(200, { ok: true, job: null, held: skip[0] });
         if (error && (error.code === "PGRST202" || missingFn(String(error.message || "")))) ({ data, error } = main ? await db.rpc("tally_post_take", { p_device: dev.id }) : { data: [], error: null });
@@ -6192,6 +6202,7 @@ Deno.serve(sentry.wrap(async (req) => {
             if (!(body?.handover === true && handoverOn(body?.version || (meB.entry as any).version, meT))) return await fail("its FinCom Bridge must be 2.5.33 or later to finish it");
             const rec = await handoverRecord(firm, hx), payload = rec && await handoverPayload(hx);
             if (!rec || !payload) return await fail("FinCom could not read it just now");
+            { const nd = payloadNeeds(payload); if (nd && !verAtLeast(String(body?.version || (meB.entry as any).version || ""), nd)) return await fail("its FinCom Bridge must be " + nd + " or later to finish it"); }
             const full = { ...hx, payload };
             const split = handoverSplitAny(full, rec.ids, rec.reg, await handoverCloud(firm, hx, full, rec));
             console.log("tally-ingest: a taken-over posting handed out again as a take-over", hx.id, meT, split.send.length, "to send");
@@ -6236,6 +6247,8 @@ Deno.serve(sentry.wrap(async (req) => {
         }
         const rec = await handoverRecord(firm, j), payload = rec && await handoverPayload(j);
         if (!rec || !payload) return reply(500, { ok: false, error: "The posting could not be read; asked again later." });
+        // next-zero-exceptions: entries that need a newer bridge (a voucher type Tally numbers by hand) are never taken over by an older one
+        { const nd = payloadNeeds(payload); if (nd && !verAtLeast(String(body?.version || (meH.entry as any).version || ""), nd)) return reply(200, { ok: false, why: "version", error: "Not taken over: this posting needs FinCom Bridge " + nd + " or later on this computer." }); }
         const full = { ...j, payload }, proof = (await handoverProofFor(firm, j, full, rec, me)).proof;
         const found = (Array.isArray(body.found) ? body.found : []).slice(0, 5000).map((f: any) => ({ id: String(f?.id || "").slice(0, 200), guid: String(f?.guid || "").slice(0, 100), masterId: String(f?.masterId || "").slice(0, 30) }));
         const verdict = handoverJudge(proof, found, (Array.isArray(body.looked) ? body.looked : []).slice(0, 50).map(String));

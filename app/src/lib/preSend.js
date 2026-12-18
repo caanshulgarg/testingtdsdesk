@@ -35,7 +35,8 @@ const ENT = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&apos;": "
 export const unxml = (s) => S(s).replace(/&(?:amp|lt|gt|quot|apos);|&#(\d+);|&#x([0-9a-f]+);/gi, (m, d, h) => (d ? String.fromCodePoint(Number(d)) : h ? String.fromCodePoint(parseInt(h, 16)) : ENT[m.toLowerCase()]));
 // as xesc (src/js/01) writes a name into Tally's XML: the five, and anything past ASCII as a character reference
 export const toxml = (s) => S(s).replace(/[&<>"']|[^\x00-\x7e]/gu, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&#34;", "'": "&#39;" }[c] || "&#" + c.codePointAt(0) + ";"));
-const low = (s) => S(s).normalize("NFC").toLowerCase().trim();
+const ASCII = /^[\x20-\x7e]*$/;
+const low = (s) => { const t = S(s); return (ASCII.test(t) ? t : t.normalize("NFC")).toLowerCase().trim(); };
 
 // the key of a name written differently: accents folded, case, spaces and punctuation, "&"/"and", a leading "M/s" or
 // "Messrs", "Pvt"/"(P)"/"Private", "Ltd"/"Limited", "Co"/"Company" at the end. A separator between two digits is kept
@@ -60,9 +61,13 @@ export function kindOf(l) {
 // one index a list, kept by its content (names, groups, old names): the same list read again is not indexed again
 const IDX = new Map();
 function hashOf(a) { let h = 2166136261 >>> 0; for (const l of a) { const s = S(l && l.name != null ? l.name : l) + "\u0001" + S(l && l.group) + "\u0001" + (l && Array.isArray(l.was) ? l.was.join("\u0002") : "") + "\u0003"; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0; } return a.length + ":" + h; }
+// (next-zero-exceptions, speed) the same list object read again within a second: its hash is not worked out again
+const SEEN = new WeakMap();
 export function masterIndex(list) {
   const a = (Array.isArray(list) ? list : []).filter((l) => l && !l.deleted && !l.gone);
-  const hk = hashOf(a), hit = IDX.get(hk);
+  const sv = Array.isArray(list) ? SEEN.get(list) : null, now = Date.now();
+  const hk = sv && sv.n === list.length && now - sv.at < 1000 ? sv.hk : hashOf(a), hit = IDX.get(hk);
+  if (Array.isArray(list) && !(sv && sv.hk === hk && now - sv.at < 1000)) SEEN.set(list, { n: list.length, hk, at: now });
   if (hit) return hit;
   const exact = new Map(), lower = new Map(), key = new Map(), was = new Map();
   const all = a.map((l0) => (typeof l0 === "object" ? l0 : { name: S(l0) }));

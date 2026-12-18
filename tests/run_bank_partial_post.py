@@ -38,9 +38,6 @@ def ok(c, w):
 SETUP = r"""async () => {
   const G = "Zeta Advisory Services Pvt Ltd", BANK = "Zeta Bank", RCPT = "Sundry Receipts", PAY = "Sundry Payments";
   const c = newCompany({name: G, gstin: "09AAKFZ1234C1Z5"}); c.tallyName = G; c.bankAccounts = [{id: "a1", bank: "Zeta Bank", acct: "0001", ledger: BANK}];
-  // (next-zero-exceptions) the client's word that Tally numbers its bank voucher types itself (co.vchMethods): the made-up
-  // bridge here is older than 2.5.34, and a type FinCom never saw Tally number is not sent to it otherwise
-  c.vchMethods = {Receipt: "tally", Payment: "tally", Contra: "tally"};
   choiceConfirm(c, "bank:a1", BANK); choiceConfirm(c, "postTo", G);
   S.companies[c.id] = c; S.coId = c.id; S.view = "company"; S.tab = "bank";
   S.data[c.id] = S.data[c.id] || {entries: {}}; S.data[c.id].entries = S.data[c.id].entries || {}; S.data[c.id].loaded = true;
