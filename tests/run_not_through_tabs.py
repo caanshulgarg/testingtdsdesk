@@ -249,6 +249,22 @@ with sync_playwright() as p:
     before = len([1 for f, a in E("window.__rpc") if f == "tally_post_register_close"])
     pg.click('#app [data-nt-row="s1-0"] [data-nt-reopen]'); pg.wait_for_timeout(500)
     ok(len([1 for f, a in E("window.__rpc") if f == "tally_post_register_close"]) == before and any(t.startswith("Not reopened: the line of ") for t in E("window.__t")), "Reopen refused: the copy uploaded again is live (%s)" % E("window.__t")[-1:])
+    # (re-review 1) the usual case: the statement uploaded again as a SEPARATE statement (s3), opened alone: the deleted
+    # lines come in Ready and go once with the bridge's release; a line whose record was closed as a duplicate stays held
+    sep = E("""async () => { const b = S.bank, s1 = b.rows.filter(r => /^s1-/.test(r.id)), r4 = s1.find(r => r.id === 's1-4');
+      const g4 = window.__reg.find(x => x.entry_id === 's1-4'); g4.closed_at = new Date().toISOString(); g4.closed_as = 'duplicate'; g4.closed_note = 'Same as Receipt 3397 (by hand)'; await PostReg.load(S.coId, true);
+      const list = s1.slice(0, 3).map((r, i) => ({date: r.date, debit: r.debit, credit: r.credit, balance: null, narr: 'demo line ' + i}));
+      const o = bankNewRows(list, {id: 'a1'}, b.keys, b.stmts, 's3', 'Demo');
+      b.stmts.push({id: 's3', acctId: 'a1', bank: 'Demo Bank', acct: '0001', from: '2026-12-01', to: '2026-12-31'}); b.cur = 's3';
+      const x4 = Object.assign({}, r4, {id: 's3-9', ntDel: undefined});
+      b.rows = o.rows.concat([x4]); b.rows.forEach(r => { const src = s1.find(q => q.fp === r.fp); r.ledger = src.ledger; r.state = 'ready'; r.userSet = true; r.balOk = true; });
+      PostStep.memo = null; render(); await new Promise(r => setTimeout(r, 300));
+      const n0 = b.rows.find(r => r.fp === s1[0].fp), ids = FCGone.bankPostIds(b) || b.rows.filter(r => r.state === 'ready').map(r => r.id);
+      return {added: o.rows.map(r => r.id), tab: n0 && bankTabOf(n0), why: n0 && bankSendWhy(n0, b), sends: ids.filter(i => i === (n0 && n0.id)).length, rel: postReleased(b.rows).map(x => x.id),
+        dupTab: bankTabOf(x4), dupSends: ids.includes('s3-9'), readyN: tabCounts(bankRangeRows()).ready}; }""")
+    ok(sep["added"] == ["s3-0", "s3-1"] and sep["tab"] == "ready" and sep["why"] in ("", "vch") and sep["sends"] == 1 and sep["rel"] == ["s3-0", "s3-1"],
+       "uploaded again as a separate statement: the 2 deleted lines in Ready, Post sends each once, with the bridge's release (%s)" % sep)
+    ok(sep["dupTab"] == "closed" and not sep["dupSends"], "a line closed as a duplicate, in the separate statement: held, never sent (%s)" % sep)
     ctx.close()
 
     # ------------------------------------------------------------------ Credit cards (Purchase › Credit cards: the Bank page)
@@ -287,6 +303,11 @@ with sync_playwright() as p:
     ok(not ob["banner"] and "No invoice refused in a batch is waiting" in ob["said"], "Post one by one: not offered, nothing sent for an invoice under the tab (%s)" % ob)
     nd = E("() => { const v = Object.assign({}, S.sales.list[3], {id: 'svz', ntDel: 'x'}); const was = PostReg.readable; PostReg.readable = false; const h = postRegHeld(S.coId, v); PostReg.readable = was; return h; }")
     ok(nd is True, "an invoice deleted from the list is held, the register not read")
+    nc = E("""async () => { const v = {id: 'svc', status: 'review', needsCheck: true, customerLedger: 'Demo Buyer sv4', hash: 'h-svc', x: Object.assign({}, S.sales.list[3].x, {number: 'INV-9'})}; S.sales.list.push(v);
+      const g = Object.assign({}, window.__reg.find(x => x.fincom_id === 'sv3'), {fincom_id: 'svc', entry_id: 'svc'}); window.__reg.push(g); await PostReg.load(S.coId, true); PostStep.memo = null;
+      const a = postRegHeld(S.coId, v); g.closed_at = new Date().toISOString(); g.closed_as = 'superseded'; g.closed_note = 'Deleted from FinCom demo'; await PostReg.load(S.coId, true); PostStep.memo = null;
+      const b = postRegHeld(S.coId, v); window.__reg.pop(); await PostReg.load(S.coId, true); return [a, b]; }""")
+    ok(nc == [False, True], "an invoice not confirmed: its Try again goes (it looks in Tally first); closed, held (%s)" % nc)
     pg.click('#app [data-nt-row="sv1"] [data-nt-del]'); confirm(pg)
     re_up = E("""() => { const v = S.sales.list.find(x => x.id === 'sv1'); return {ntDel: !!v.ntDel, hash: v.hash, st: salesSt(v), same: S.sales.list.some(x => x.hash === 'h-sv1' && !x.ntDel), twin: S.sales.list.some(x => !x.ntDel && x.x.number === 'INV-1')}; }""")
     ok(re_up["ntDel"] and re_up["hash"] == "" and re_up["st"] == "closed" and not re_up["same"] and not re_up["twin"], "sales deleted: the same file and number are not 'already uploaded' (%s)" % re_up)
@@ -362,6 +383,12 @@ with sync_playwright() as p:
     print("    render (ms):", json.dumps(t))
     ok(t["rows"] == 200 and t["n"] > 400 and t["tab"] < 3000 and t["readyAgain"] < 3000, "1,000 lines: Ready to post drawn in %.0f ms (again %.0f ms), the tab (%d of %d rows drawn) in %.0f ms" % (t["ready"], t["readyAgain"], t["rows"], t["n"], t["tab"]))
     ok(len(E("window.__regAsked")) == asked0, "no read of the register per row or per drawing (%d reads)" % len(E("window.__regAsked")))
+    E("() => { S.notThrough = {page: 'bank', cid: S.coId}; render(); }"); pg.wait_for_timeout(800)
+    pg.click("#app [data-nt-all]"); pg.wait_for_timeout(500)
+    pg.click("#app [data-nt-del-sel]"); pg.wait_for_selector("#confirmBox")
+    hid = E("() => { const h = document.querySelector('#confirmBox [data-nt-hidden-n]'); return {n: h ? +h.getAttribute('data-nt-hidden-n') : 0, list: document.querySelectorAll('#confirmBox [data-nt-all-list] li').length, sel: +document.querySelector('#app [data-nt-del-sel]').getAttribute('data-nt-del-sel')}; }")
+    ok(hid["n"] > 0 and hid["list"] == hid["sel"] and hid["sel"] - hid["n"] <= 200, "Select all beyond the 200 drawn: the confirm says how many are not shown and lists them all (%s)" % hid)
+    pg.click('#confirmBox [data-cbx="no"]') if pg.locator('#confirmBox [data-cbx="no"]').count() else None
     ctx.close()
     ok(not errors, "no page error (%s)" % errors[:3])
     br.close()

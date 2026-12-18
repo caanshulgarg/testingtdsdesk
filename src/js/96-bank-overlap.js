@@ -109,12 +109,12 @@ const BankOverlap = (() => {
     // the earlier lines: the statements holding the skipped lines, and the same account's statements whose dates overlap
     const want = new Set(skipped.map(r => ctx.keys[r.fp]).filter(Boolean));
     ctx.stmts.forEach(s => { if (s.acctId === acc.id && s.from && s.to && !(s.to < lo && days(s.to, lo) > 2) && !(s.from > hi && days(s.from, hi) > 2)) want.add(s.id); });
-    const earlier = [], pool = [], lists = [all], near = e => e && e.id && e.date && !bankAside(e) && !e.ntDel && !(e.date < lo && days(e.date, lo) > 2) && !(e.date > hi && days(e.date, hi) > 2);
+    const earlier = [], pool = [], lists = [all], gone = e => !!(e && (e.ntDel || (window.postRegDelTag && postRegDelTag(e)))), near = e => e && e.id && e.date && !bankAside(e) && !gone(e) && !(e.date < lo && days(e.date, lo) > 2) && !(e.date > hi && days(e.date, hi) > 2);
     for (const s of ctx.stmts) if (want.has(s.id)){ const l = await rowsOf(ctx.cid, s.id); lists.push(l); l.forEach(e => { earlier.push(e); if (s.acctId === acc.id && near(e)) pool.push(e); }); }
     many = manyOf(lists); own = String(acc.acct || "").replace(/\D/g, "").replace(/^0+/, "");
     const byFp = new Map(), used = new Set(), dupIds = [];
     // (next-problem-tabs) a line deleted from FinCom's list (ntDel: Didn't go through › Delete) is not "already here"
-    earlier.forEach(e => { if (e && e.fp && !e.ntDel && !byFp.has(e.fp)) byFp.set(e.fp, e); });
+    earlier.forEach(e => { if (e && e.fp && !gone(e) && !byFp.has(e.fp)) byFp.set(e.fp, e); });
     skipped.forEach(r => { const e = byFp.get(r.fp); if (e && !used.has(e)){ used.add(e); dupIds.push(e.id); } });
     // near-matches only among the same account's lines (pool): an earlier statement of another account is never compared
     // a held line stays among the lines (in its place, ignored, marked): its own state says it is held (bankAside)

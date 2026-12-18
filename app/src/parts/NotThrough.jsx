@@ -13,7 +13,7 @@ import { useState } from "react";
 import "../../../src/js/98-post-register.js";
 import { problem, isGone, waitLine, sendNow, PROBLEM, ACT_WORDS, installHolds, postRowsAll, billGone, postKind, bridgeOf, verLess } from "../lib/notThrough.js";
 import { goTallyPage } from "./HomeLink.jsx";
-/* global revOf, BANK_REV, SALES_REV, ENTRY_REV, CloudJobs, PostChecks, PostFlags, postRegTag, D, Store, whoAmI, curStmt, bankUntag, unapply, softDeleteEntry, billRestore, saveBank, saveSales, refreshStats, S, B, SL, CO, render, fmtDate, money, num, toast, askConfirm, esc, TCloud, PostReg, postRegShow, postRegSales, postRegOf, postRegOn, bankRangeRows, bankTabOf, bankAside,
+/* global cardStmtIs, revOf, BANK_REV, SALES_REV, ENTRY_REV, CloudJobs, PostChecks, PostFlags, postRegTag, D, Store, whoAmI, curStmt, bankUntag, unapply, softDeleteEntry, billRestore, saveBank, saveSales, refreshStats, S, B, SL, CO, render, fmtDate, money, num, toast, askConfirm, esc, TCloud, PostReg, postRegShow, postRegSales, postRegOf, postRegOn, bankRangeRows, bankTabOf, bankAside,
    salesSt, salesOld, postBankToTally, salesPostOneByOne, postAllToTally, txnGo, openCreateLedger, postOwner, postCanSettle, goState, goStep, bankTabGo, salesTabGo */
 
 const G = globalThis;
@@ -101,11 +101,13 @@ function ntListNow(page, cid) {
       const name = (r.dec && r.dec.name) || "";
       put({ key: "bank:" + r.id, id: String(r.id), kind: "bank", date: r.date, party: [r.ledger || name, String(r.narr || "").slice(0, 80)].filter(Boolean).join(" · "), amount: num(r.debit) || num(r.credit), dr: !!num(r.debit), p: problem(g, cid, Date.now(), [r.ledger].concat((r.splits || []).map((x) => x && x.ledger)).filter(Boolean)), x: r });
     });
-    // (the Bank page: the client's other statements too, from the register alone; a card's statements are its own page)
-    if (!S.cardTab && fn("postRegOn") && postRegOn(cid)) {
-      const ids = new Set(b.rows.map((r) => String(r.id)));
+    // (the client's other statements too, from the register alone: a line's id is its statement's id and its place, so a
+    // card's statements count on Purchase › Credit cards and a bank account's on Bank; a statement no longer here: Bank)
+    if (fn("postRegOn") && postRegOn(cid)) {
+      const ids = new Set(b.rows.map((r) => String(r.id))), co = fn("CO") ? CO(cid) : null;
+      const isCard = (g) => { const st = (b.stmts || []).find((x) => String(g.entry_id || "").startsWith(x.id + "-")); return !!st && fn("cardStmtIs") && !!cardStmtIs(co, st); };
       PostReg.by[cid].rows.forEach((g) => {
-        if (g.kind !== "bank" || ids.has(String(g.entry_id)) || tags.has(String(g.fincom_id))) return;
+        if (g.kind !== "bank" || ids.has(String(g.entry_id)) || tags.has(String(g.fincom_id)) || isCard(g) !== !!S.cardTab) return;
         put({ key: "bankx:" + g.fincom_id, id: String(g.entry_id || g.fincom_id), kind: "bankOther", date: g.vch_date, party: [g.vch_type, g.vch_no].filter(Boolean).join(" ") + " · another statement", amount: num(g.amount), p: problem(g, cid), x: { reg: g } });
       });
     }
@@ -255,7 +257,7 @@ const e1 = (t) => (fn("esc") ? esc(t) : String(t));
 // in Tally is touched; Closed (n) lists them with Reopen. One Tally may hold (in review) asks the person's own word, once,
 // naming them; one whose outcome is not known is not offered until Tally was checked. Payroll: "close this copy" (a month
 // is made again from its sheet, never by uploading a file again)
-export async function deleteItems(items) {
+export async function deleteItems(items, notShown) {
   const list = items.filter((it) => ["safe", "held"].includes(delKind(it)));
   if (!list.length) { toast("Nothing to delete: only an entry Tally refused, or one Tally was checked for, can be taken off the list."); return; }
   const held = list.filter((it) => delKind(it) === "held"), one = list.length === 1, pay = list.every((it) => it.kind === "payroll");
@@ -265,6 +267,8 @@ export async function deleteItems(items) {
       : '<p class="note">The entry moves to Closed, where Reopen brings it back. To post it afresh, upload the statement, sheet or invoice again.</p>') +
       (held.length ? '<p><b>Tally may hold ' + (held.length === 1 ? "this entry" : "these " + held.length + " entries") + ' in its Import Exceptions:</b></p><ul data-nt-held-list="">' + held.map((it) => "<li>" + e1(what(it)) + "</li>").join("") + "</ul>" +
         '<label class="chk"><input type="checkbox" id="ntSure"> ' + e1(SURE) + "</label>" : "") +
+      (notShown > 0 ? '<p data-nt-hidden-n="' + notShown + '"><b>Including ' + notShown + " not shown on the page.</b> See the list:</p>" : "") +
+      (list.length > 1 ? '<details data-nt-all-list=""' + (notShown > 0 ? " open" : "") + "><summary>All " + list.length + " entries</summary><ul>" + list.map((it) => "<li>" + e1(what(it)) + "</li>").join("") + "</ul></details>" : "") +
       '<div class="bk-form one"><label><span>Why (optional)</span><input id="ntDelWhy" maxlength="200" placeholder="Uploaded twice"></label></div>',
     read: () => ({ why: ((document.getElementById("ntDelWhy") || {}).value || "").trim(), sure: !!(document.getElementById("ntSure") || {}).checked }),
     validate: (d) => (held.length && !(d && d.sure) ? "Tick that you checked Tally and deleted its copy from Import Exceptions." : "") });
@@ -360,7 +364,7 @@ export function NotThroughPanel({ page }) {
   const lim = (S.notThrough && S.notThrough.limit) || 200, shown = list.length > lim ? list.slice(0, lim) : list;
   return <section className="nt" data-nt-panel={page} data-nt-n={l.rows.length} data-nt-closed-n={l.closed.length} role="tabpanel">
     <p className="note nt-help">{showClosed ? "Entries deleted from FinCom's list, or closed by an owner as a duplicate or superseded: nothing of them goes to Tally. Reopen brings one back." : HELP}</p>
-    {can.length > 0 && <div className="nt-bar" data-nt-bar=""><button type="button" className="btn small danger" data-nt-del-sel={sel.size} disabled={!sel.size} onClick={() => deleteItems(can.filter((it) => sel.has(it.key)))}>{"Delete selected (" + sel.size + ")"}</button>
+    {can.length > 0 && <div className="nt-bar" data-nt-bar=""><button type="button" className="btn small danger" data-nt-del-sel={sel.size} disabled={!sel.size} onClick={() => { const pick2 = can.filter((it) => sel.has(it.key)), vis = new Set(shown.map((it) => it.key)); deleteItems(pick2, pick2.filter((it) => !vis.has(it.key)).length); }}>{"Delete selected (" + sel.size + ")"}</button>
       <span className="note">{sel.size ? "" : "Tick entries to delete them from FinCom's list (nothing in Tally is touched)."}</span></div>}
     {list.length ? <div className="tblwrap"><table className="data nt-table" data-nt-table="">
       <thead><tr>{tick && <th className="nt-tick"><input type="checkbox" aria-label="Select all" data-nt-all="" checked={all} disabled={!can.length} onChange={(ev) => pick(can.map((it) => it.key), ev.target.checked)} /></th>}

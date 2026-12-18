@@ -315,18 +315,16 @@ function postRegRow(cid, s, b, r, tag){
   const g = postRegGet(cid, s, postRegTag(r)); if (!g) return undefined;
   // (next-problem-tabs) a record DELETED from FinCom's list (postRegAfresh) never speaks for ANOTHER line of the same
   // fingerprint: the statement uploaded again after the delete is posted afresh. One closed as a duplicate still holds it
-  if (String(g.entry_id || "") !== String(r.id) && postRegAfresh(g, b)) return undefined;
+  if (String(g.entry_id || "") !== String(r.id) && postRegAfresh(g)) return undefined;
   const ni = b && b.hist && b.hist.notIn && r.fp ? b.hist.notIn[r.fp] : "";
   return ni && !(String(g.changed_at || "") > String(ni)) ? undefined : g;
 }
 // (next-problem-tabs) a record a person deleted from FinCom's list (Didn't go through › Delete: closed as superseded, its
-// note "Deleted from FinCom…", its line here marked ntDel): the same line uploaded again is posted afresh; never a record
-// closed as a duplicate (Tally has the entry)
-function postRegAfresh(g, b){
-  if (!g || !g.closed_at || g.closed_as !== "superseded" || !/^Deleted from FinCom/.test(String(g.closed_note || ""))) return false;
-  const o = b && b.rows ? b.rows.find(x => String(x.id) === String(g.entry_id)) : null;
-  return !!(o && o.ntDel);
-}
+// note "Deleted from FinCom…"), by the record alone (its line may be in a statement not open): the same line uploaded
+// again, in any statement, is posted afresh; never a record closed as a duplicate (Tally has it) or a payroll copy closed
+function postRegAfresh(g){ return !!(g && g.closed_at && g.closed_as === "superseded" && /^Deleted from FinCom/.test(String(g.closed_note || ""))); }
+// a bank line whose fingerprint's record was deleted from the list (the statement upload's checks: not "already here")
+function postRegDelTag(r){ const cid = S.bank && S.bank.cid, s = cid && PostReg.by[cid]; if (!s || !r || !(r.fp || r.id)) return false; const g = s.m.get(String(postRegTag(r))); return !!g && String(g.entry_id || "") !== String(r.id) && postRegAfresh(g); }
 // made ready again on purpose: the register's "in Tally" is not laid on it
 function postRegKept(r){ return !!(r.goneFromTally || r.copyGone || r.release || r.notTally || (r.goneSent && r.goneSent.ok)); }
 const REG_SHOW = {
@@ -498,6 +496,8 @@ function postRegHeld(cid, v){
   if (v.ntDel) return true;
   const t = v.status === "ready" || (v.status === "review" && v.refused) ? postRegSt(v) : "";
   if (t === "closed" || (t === "gone" && !FCGone.sendingNow(v.id))) return true;
+  // (re-review) an invoice not confirmed (needsCheck): its Try again looks in Tally first, never held by a record in review
+  if (v.status === "review" && v.needsCheck && !v.refused){ const own = postRegOf(cid, v.id); return !!(own && own.closed_at); }
   const g = postRegSales(cid, v); return !!g && g.k !== "refused";
 }
 // the same for an approved bill not yet marked posted (its own record, or the deleted bill's it was uploaded again from)
@@ -683,5 +683,5 @@ async function postRegStep(cid, o){
   }
   return n;
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {PostReg, postRegOn, postRegOf, postRegJob, postRegStates, postRegBucket, postRegResult, postRegMark, postRegLine, postRegStatus, postRegBank, postRegShow, postRegSales, postRegHeld, postRegExcHeld, postRegBill, postRegStep, postRegStepSoon, postRegTwins, postRegSalesTwins, postRegTab, postRegSt, postRegReady, postRegMine, postRegSending, postRegMemo, postRegNotThis, postRegOtherOk, PostStep, postRegGone, postRegWait, postRegTag, postRegAfresh});
+if (typeof globalThis === "object") Object.assign(globalThis, {PostReg, postRegOn, postRegOf, postRegJob, postRegStates, postRegBucket, postRegResult, postRegMark, postRegLine, postRegStatus, postRegBank, postRegShow, postRegSales, postRegHeld, postRegExcHeld, postRegBill, postRegStep, postRegStepSoon, postRegTwins, postRegSalesTwins, postRegTab, postRegSt, postRegReady, postRegMine, postRegSending, postRegMemo, postRegNotThis, postRegOtherOk, PostStep, postRegGone, postRegWait, postRegTag, postRegAfresh, postRegDelTag});
 /* @react-lazy: end */

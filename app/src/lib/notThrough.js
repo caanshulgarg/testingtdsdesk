@@ -167,7 +167,7 @@ export function installHolds() {
           if (!x || have.has(String(x.id)) || !x.fp || typeof G.postRegTag !== "function" || !G.PostReg || !G.PostReg.by[cid]) return;
           const g = G.PostReg.by[cid].m.get(String(G.postRegTag(x)));
           // only a record DELETED from the list (never one closed as a duplicate: Tally has it), for another line than its own
-          if (g && String(g.entry_id || "") !== String(x.id) && typeof G.postRegAfresh === "function" && G.postRegAfresh(g, typeof G.B === "function" ? G.B() : null)) out.push({ id: x.id, at: String(g.closed_at), by: "", why: "Deleted from FinCom's list (" + String(g.closed_note || "closed").slice(0, 200) + "); uploaded again" });
+          if (g && String(g.entry_id || "") !== String(x.id) && typeof G.postRegAfresh === "function" && G.postRegAfresh(g)) out.push({ id: x.id, at: String(g.closed_at), by: "", why: "Deleted from FinCom's list (" + String(g.closed_note || "closed").slice(0, 200) + "); uploaded again" });
         });
       } catch (e) { /* as before */ }
       return out;
@@ -179,9 +179,13 @@ export function installHolds() {
   const nr = G.bankNewRows;
   if (typeof nr === "function" && !nr.ntHold) {
     const f = G.bankNewRows = function (list, acc, keys) {
-      const b = typeof G.B === "function" ? G.B() : null, del = b && b.rows ? b.rows.filter((r) => r && r.ntDel && r.fp) : [];
-      if (!del.length || !keys) return nr.apply(this, arguments);
+      // (the line deleted may be in any statement, open or not: by the register's records deleted from the list, by tag)
+      const b = typeof G.B === "function" ? G.B() : null, s = b && G.PostReg && G.PostReg.by[b.cid], dt = new Set();
+      if (s && typeof G.postRegAfresh === "function") s.rows.forEach((g) => { if (G.postRegAfresh(g)) dt.add(String(g.fincom_id)); });
+      const del = b && b.rows ? b.rows.filter((r) => r && r.ntDel && r.fp) : [];
+      if ((!del.length && !dt.size) || !keys) return nr.apply(this, arguments);
       const k2 = Object.assign({}, keys); del.forEach((r) => { delete k2[r.fp]; });
+      if (dt.size && typeof G.fpHash === "function") Object.keys(k2).forEach((fp) => { if (dt.has(String(G.fpHash(fp)))) delete k2[fp]; });
       const a = Array.prototype.slice.call(arguments); a[2] = k2;
       const o = nr.apply(this, a);
       // (the keys kept for the statement: the new line's, the deleted one's only where no new line took it)
