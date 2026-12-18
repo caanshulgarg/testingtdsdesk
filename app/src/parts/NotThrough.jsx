@@ -303,6 +303,8 @@ const CSS = ".nt{margin:4px 0 12px;min-width:0;max-width:100%}.nt .tblwrap{overf
 // the trigger beside the row of states (parts/StateBar.jsx loads this file when a posting page shows)
 export function NotThroughTab({ page, className, nClass }) {
   const n = ntCount(page), on = ntOn(page);
+  // (as Errors: shown only while it has entries or is open; the row of states stays one row on the usual day)
+  if (!n && !on) return null;
   return <button type="button" role="tab" aria-selected={on} className={className + (on ? " nt-on" : "")} data-state="notthrough" data-nt-tab={page}
     data-state-active={on ? "" : undefined} onClick={() => (on ? null : ntOpen(page))}>
     Didn’t go through <span className={nClass + (n ? " attn" : "")} data-nt-count="">{n}</span>
