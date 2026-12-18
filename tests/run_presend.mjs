@@ -101,6 +101,20 @@ const run = (vs, extra = {}) => preSend({ masters: extra.masters || [], vouchers
   ok(/<PARTYGSTIN>27AAAAA0000A1Z5<\/PARTYGSTIN>/.test(px) && /<LEDSTATENAME>Maharashtra<\/LEDSTATENAME>/.test(px), "a purchase's new supplier: its GSTIN from the bill and the state from the GSTIN's first two digits");
   ok(stateOfGstin("07AAAAA0000A1Z5") === "Delhi" && stateOfGstin("XX") === "", "the state of a GSTIN");
 }
+// 4c. (the third review) a business name with an expense word is asked, never made under Indirect Expenses; a loan,
+// finance, EMI or interest name always asked; the look-alike question preselects "Use" only when its group is unknown
+{
+  const biz = ["Office Depot India Pvt Ltd", "Star Health Insurance Co Ltd", "Ogilvy Advertising Pvt Ltd", "Khaitan Legal Associates", "Shree Printing Press"];
+  const r = await run([vch("b1", "Journal", "", biz), vch("b2", "Journal", "", ["Rajesh Kumar Interest", "Bajaj Finance EMI"]), vch("b3", "Purchase", "Bajaj Finance Made Up", ["Unit 12"])]);
+  const q = Object.fromEntries(r.ask.map((a) => [a.name, a.group]));
+  ok(biz.every((n) => n in q) && !r.created.some((c) => biz.includes(c.name)), "business names with an expense word: asked, never made silently: " + JSON.stringify(q));
+  ok("Rajesh Kumar Interest" in q && "Bajaj Finance EMI" in q && "Bajaj Finance Made Up" in q && q["Bajaj Finance EMI"] === "Loans (Liability)", "interest, EMI, finance, loan names: always asked (even a purchase's party)");
+  const la = await run([vch("u1", "Receipt", "Axis Sample Bank Ltd", ["HDFC Sample Bank"], { bank: "HDFC Sample Bank" }), vch("u2", "Payment", "plain no-group", ["HDFC Sample Bank"], { bank: "HDFC Sample Bank" })],
+    { ctx: { ledgers: L.concat([{ name: "Plain No Group" }]) } });
+  const U = Object.fromEntries(la.ask.map((a) => [a.name, a.useFirst]));
+  ok(U["Axis Sample Bank Ltd"] === "" && U["plain no-group"] === "Plain No Group", "Use preselected only for a look-alike of unknown group; a bank ledger offered for a receipt's party: Create new preselected");
+  ok(stateOfGstin("28AAAAA0000A1Z5") === "Andhra Pradesh" && stateOfGstin("97AAAAA0000A1Z5") === "Other Territory" && stateOfGstin("99AAAAA0000A1Z5") === "", "GST state codes 28 and 97; 99 (Centre) left blank");
+}
 // 5. refresh; deleted ledgers; the index kept by content
 {
   let calls = 0;

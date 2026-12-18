@@ -149,12 +149,18 @@ function linesOf(x) {
 const RISKY = /\b(bank|cash|loan|capital|drawings?|suspense|receivables?|advances?|prepaid|deposits?|claims?|refund|sales?|purchases?|gst|cgst|sgst|igst|utgst|cess|tds|tcs|duty|duties|tax|taxes|od|cc|payable)\b/i;
 const INCOME = /\b(income|received|receipts?|earned|discount received|commission received|interest received|rent received|dividend|gain|profit on)\b/i;
 const EXPENSE = /\b(expenses?|exp|charges?|salary|salaries|wages|bonus|rent|electricity|telephone|mobile|internet|courier|freight|cartage|postage|repairs?|maintenance|conveyance|travel(l?ing)?|printing|stationery|insurance|depreciation|fees|commission|staff welfare|office|advertisement|advertising|legal|audit)\b/i;
-export const nameSays = (n) => (INCOME.test(S(n)) ? "income" : EXPENSE.test(S(n)) && !RISKY.test(S(n)) ? "expense" : "");
+// a name that reads like a business (a party), not an account head: never made silently under an expense group
+const BUSINESS = /\b(pvt|private|ltd|limited|llp|associates|co|company|corporation|corp|enterprises?|press|services|traders?|trading|industries|agency|agencies|solutions|consultants?|india|international|works|stores?|mart|studio|labs?|group|bros|brothers|sons|inc)\b|&\s*co\b/i;
+// a name about borrowing or interest: always asked (a loan, its interest or EMI is never guessed)
+const LOANISH = /\b(interest|emi|finance|financiers?|loan|loans)\b/i;
+export const nameSays = (n) => (LOANISH.test(S(n)) ? "" : INCOME.test(S(n)) ? "income" : EXPENSE.test(S(n)) && !RISKY.test(S(n)) && !BUSINESS.test(S(n)) ? "expense" : "");
 export function groupFor(name, role, guess) {
   const n = S(name), g = typeof guess === "function" ? guess(n) : "", says = nameSays(n);
+  if (LOANISH.test(n)) return { group: g || "Loans (Liability)", sure: false, why: "its name reads like a loan, finance, EMI or interest ledger" };
   if (role.party && (role.base === "sale" || role.base === "purchase")) return RISKY.test(n) ? { group: role.base === "sale" ? "Sundry Debtors" : "Sundry Creditors", sure: false, why: "its name reads like a bank, cash, loan, tax or similar ledger" }
     : { group: role.base === "sale" ? "Sundry Debtors" : "Sundry Creditors", sure: true };
   if (says === "income") return { group: "Indirect Incomes", sure: false, why: "its name reads like an income" };
+  if (BUSINESS.test(n) && !(role.party && role.base !== "journal" && role.base)) return { group: g || "Indirect Expenses", sure: false, why: "its name reads like a business, not an expense head" };
   if (g === "Indirect Expenses" || (says === "expense" && !g)) return { group: "Indirect Expenses", sure: true, expense: true };
   if (RISKY.test(n) || g) return { group: g || (role.party && (role.base === "sale" || role.base === "receipt") ? "Sundry Debtors" : role.party && (role.base === "purchase" || role.base === "payment") ? "Sundry Creditors" : "Suspense A/c"), sure: false,
     why: "its name reads like a bank, cash, loan, tax or similar ledger" };
@@ -166,7 +172,8 @@ export function groupFor(name, role, guess) {
 const GST_STATE = { "01": "Jammu & Kashmir", "02": "Himachal Pradesh", "03": "Punjab", "04": "Chandigarh", "05": "Uttarakhand", "06": "Haryana", "07": "Delhi", "08": "Rajasthan", "09": "Uttar Pradesh",
   "10": "Bihar", "11": "Sikkim", "12": "Arunachal Pradesh", "13": "Nagaland", "14": "Manipur", "15": "Mizoram", "16": "Tripura", "17": "Meghalaya", "18": "Assam", "19": "West Bengal", "20": "Jharkhand",
   "21": "Odisha", "22": "Chhattisgarh", "23": "Madhya Pradesh", "24": "Gujarat", "25": "Daman & Diu", "26": "Dadra & Nagar Haveli and Daman & Diu", "27": "Maharashtra", "29": "Karnataka", "30": "Goa",
-  "31": "Lakshadweep", "32": "Kerala", "33": "Tamil Nadu", "34": "Puducherry", "35": "Andaman & Nicobar Islands", "36": "Telangana", "37": "Andhra Pradesh", "38": "Ladakh" };
+  "28": "Andhra Pradesh", "31": "Lakshadweep", "32": "Kerala", "33": "Tamil Nadu", "34": "Puducherry", "35": "Andaman & Nicobar Islands", "36": "Telangana", "37": "Andhra Pradesh", "38": "Ladakh", "97": "Other Territory" };
+// (99, the Centre's jurisdiction, has no state: the state is left blank on purpose)
 export const stateOfGstin = (g) => (/^\d{2}[A-Z0-9]{13}$/i.test(S(g).trim()) ? GST_STATE[S(g).trim().slice(0, 2)] || "" : "");
 const tagOf = (x, t) => unxml((S(x).match(new RegExp("<" + t + ">([^<]*)</" + t + ">")) || [])[1] || "").trim();
 const typeOf = (x) => unxml((S(x).match(/^\s*<VOUCHER\b[^>]*\bVCHTYPE="([^"]*)"/) || S(x).match(/<VOUCHERTYPENAME>([^<]*)</) || [])[1] || "");
@@ -227,7 +234,7 @@ export async function preSend(payload, ctx = {}) {
   seen.missing.forEach((m) => {
     if (!mk) return;
     const g = groupFor(m.name, m.role, ctx.groupGuess);
-    if (m.alike) { ask.push({ name: m.name, group: g.group, why: "Tally has a ledger with a name like it: " + m.alike.map((l) => l.name + (l.group ? " (" + l.group + ")" : "")).join(", "), alike: m.alike.map((l) => l.name), ids: m.ids.slice(), gstin: m.gstin, state: m.state, xml: (group) => xmlOf(m, group) }); return; }
+    if (m.alike) { ask.push({ name: m.name, group: g.group, why: "Tally has a ledger with a name like it: " + m.alike.map((l) => l.name + (l.group ? " (" + l.group + ")" : "")).join(", "), alike: m.alike.map((l) => l.name), useFirst: m.alike.find((l) => !l.group) ? m.alike.find((l) => !l.group).name : "", ids: m.ids.slice(), gstin: m.gstin, state: m.state, xml: (group) => xmlOf(m, group) }); return; }
     if (g.sure) { add.push({ id: "led:" + m.name, xml: xmlOf(m, g.group), auto: true }); created.push(Object.assign({ name: m.name, group: g.group }, g.expense ? { note: indirectWord(m.name) } : {})); }
     else ask.push({ name: m.name, group: g.group, why: g.why, ids: m.ids.slice(), gstin: m.gstin, state: m.state, xml: (group) => xmlOf(m, group) });
   });

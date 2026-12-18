@@ -30,13 +30,15 @@ async function askGroups(ask, company, cid) {
   const e = typeof esc === "function" ? esc : (t) => String(t), gs = groupsOf(cid);
   // (the re-review) a look-alike Tally has: offered first (preselected), a new ledger only when chosen
   const opt = (v, t, on) => '<option value="' + e(v) + '"' + (on ? " selected" : "") + ">" + e(t) + "</option>";
-  const sel = (a, i) => '<select data-ask-group="' + i + '">' + (a.alike || []).map((n, k) => opt("use:" + n, "Use “" + n + "” (in Tally)", k === 0)).join("") +
-    Array.from(new Set([a.group].concat(gs))).map((g) => opt(g, (a.alike && a.alike.length ? "Create new under " : "") + g, !(a.alike && a.alike.length) && g === a.group)).join("") + "</select>";
+  // (the third review) "Use" preselected only for a look-alike whose group FinCom does not know (it may be the one); a
+  // look-alike of a group that does not fit the line (a bank ledger as a receipt's party, a creditor for a sale): "Create new"
+  const sel = (a, i) => '<select data-ask-group="' + i + '">' + (a.alike || []).map((n) => opt("use:" + n, "Use “" + n + "” (in Tally)", !!a.useFirst && n === a.useFirst)).join("") +
+    Array.from(new Set([a.group].concat(gs))).map((g) => opt(g, (a.alike && a.alike.length ? "Create new under " : "") + g, !a.useFirst && g === a.group)).join("") + "</select>";
   const r = await askConfirm({ title: "Tally doesn't have " + (ask.length === 1 ? "this ledger" : "these " + ask.length + " ledgers") + " by this name", ok: "Post", wide: true,
     body: '<div data-ask-ledgers="' + ask.length + '">' + ask.map((a, i) => '<p style="margin:0 0 8px">Ledger <b>' + e(a.name) + "</b> under " + sel(a, i) + (company ? " in <b>" + e(company) + "</b>" : "") + ' <span class="note">(' + e(a.why) + ")</span></p>").join("") +
       '<p class="note" style="margin:10px 0 0">Use the ledger Tally has, or create a new one under the group chosen (FinCom suggests one). Nothing is sent to Tally until you press the button.</p></div>',
     read: () => ask.map((a, i) => { const el = document.querySelector('#confirmBox [data-ask-group="' + i + '"]'); return (el && el.value) || a.group; }) });
-  return r && r.ok ? (r.data || ask.map((a) => (a.alike && a.alike.length ? "use:" + a.alike[0] : a.group))) : null;
+  return r && r.ok ? (r.data || ask.map((a) => (a.useFirst ? "use:" + a.useFirst : a.group))) : null;
 }
 const employeesOf = (cid) => { try { const b = S.books, p = b && b.cid === cid && b.payroll; return p && Array.isArray(p.employees) ? p.employees.filter((e) => e && e.name && !e.group && !e.gone) : null; } catch (e) { return null; } };
 export async function run(payload, co, refused) {
@@ -57,7 +59,7 @@ export async function run(payload, co, refused) {
       r.ask.forEach((a, i) => {
         const g = groups[i] || a.group;
         if (/^use:/.test(g)) {      // the ledger Tally has: the entries naming this one are sent with it
-          const to = g.slice(4), re = new RegExp("<(LEDGERNAME|PARTYLEDGERNAME)>" + toxml(a.name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "</\\1>", "g"), ids = new Set(a.ids);
+          const to = g.slice(4), re = new RegExp("<(LEDGERNAME|PARTYLEDGERNAME)>\\s*" + toxml(a.name.trim()).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*</\\1>", "g"), ids = new Set(a.ids);
           out = Object.assign({}, out, { vouchers: out.vouchers.map((v) => (ids.has(v.id) ? Object.assign({}, v, { xml: String(v.xml).replace(re, (m, t) => "<" + t + ">" + toxml(to) + "</" + t + ">") }) : v)) });
           r.mapped.push({ from: a.name, to, how: "chosen" });
           return;
