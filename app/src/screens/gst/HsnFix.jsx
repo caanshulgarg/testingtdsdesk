@@ -2,43 +2,50 @@
 // put hsn here only for single as well as multiple invoices... so that error can be resolved").
 //   - By sales ledger: the invoices with no HSN grouped by the ledger of their value lines (the sales ledger, or the one
 //     inside each item), so one code fixes every invoice of that ledger ("1,755 invoices use 3 sales ledgers: fill 3
-//     codes"). Kept as b.map[ledger].hsnFix = {code, by, at}: the ledger map is one of BOOKS_KEYS (saved with the client's
-//     books, synced, and in the gst-run function's ctx) and Books.mapLedgers keeps it when the books are read again.
+//     codes"). Kept as b.map[ledger].hsnFix = {code, by, at, amend}: the ledger map is one of BOOKS_KEYS (saved with the
+//     client's books, synced, and in the gst-run function's ctx) and Books.mapLedgers keeps it when the books are read
+//     again; the ledger page's Undo leaves it as it is (LedPage.restore, src/js/99).
 //   - By invoice: tick one, many, or Select all (of the filter), type the code, Apply: b.gstPosFix[id].hsn, beside the
 //     entry's place of supply and B2C summary mark (PosPick.jsx).
-//   - Books.hsnFix (server/_shared/gst3b.js) gives a value line with no HSN from Tally the entry's code, else its
-//     ledger's; Tally's own HSN, when the books read again carry one, always wins. GSTR-1 table 12 is worked out with it.
+//   - Books.hsnFix (server/_shared/gst3b.js) uses them only on an entry with no HSN from Tally on any line (Books.hsnNone:
+//     the entries this list shows), and only on a line of the code's kind (a goods HSN never on a Services line, a SAC
+//     never on a Goods line); Tally's own HSN, when the books read again carry one, always wins. GSTR-1 table 12 uses it.
 //   - The code is checked: digits only; HSN of 4, 6 or 8 digits whose first two (the chapter) are 01 to 98, not 77; SAC
-//     of 6 digits starting 99; and at least 6 digits when the turnover of the year before was above Rs 5 crore
-//     (notification 78/2020), 4 otherwise or when it is not known.
+//     of 6 digits starting 99; and at least 6 digits unless last year's turnover is known to be up to Rs 5 crore
+//     (notification 78/2020). A ledger's code serves every year: a code shorter than a later year needs is listed again
+//     under "HSN too short for turnover" (GSTR.checksMonth), where the same boxes replace it.
+//   - A month whose GSTR-1 is filed, of any registration the change reaches: asked first (GSTLock), and the months are
+//     kept on the fix (amend) and said: the change belongs in the next return's amendment, which FinCom does not make
+//     for table 12 yet.
 //   - The code suggested is the one Tally gives most often on the same ledger's other sales.
 //   - Nothing is written to Tally: no approved bridge request alters a ledger's or stock item's HSN (fixalter.go alters a
 //     ledger's GST registration or PAN and a voucher's number, place of supply or GSTIN only). Each fix says so.
-// Fast on thousands of rows: the grouping is one pass over the month's rows, the suggestions one pass over the books
-// (kept while the entries are the same), the table shows 100 rows a page, and nothing calls the server.
-/* global S, Books, GSTLock, GSTF, EINV, saveBooks, render, whoAmI, Cloud, INR, r2, num, fmtDate, tallyDate */
-import { useState } from "react";
+// Fast on thousands of rows: the rows and groups are worked out once per change of the books (useMemo), the suggestions
+// once per entries, Find waits for typing to pause, 100 rows a page, and nothing calls the server.
+/* global S, Books, GSTLock, GSTR, GSTF, EINV, saveBooks, render, whoAmI, Cloud, INR, r2, num, fmtDate, tallyDate */
+import { useState, useMemo, useEffect } from "react";
 
 export const HSN_MISSING = "Outward invoices with no HSN";
+export const HSN_SHORT = "HSN too short for turnover";
 const PAGE = 100;
 const money = (v) => "₹" + INR.format(r2(v || 0));
 const day = (d) => (d ? fmtDate(tallyDate(d)) : "");
 const plural = (n, w) => n.toLocaleString("en-IN") + " " + w + (n === 1 ? "" : "s");
 const amountOf = (d) => (d.total != null ? d.total : num(d.taxable) + num(d.igst) + num(d.cgst) + num(d.sgst) + num(d.cess));
 const who = () => (typeof whoAmI === "function" ? whoAmI() : (typeof Cloud === "object" && Cloud.st && Cloud.st.email) || "");
+const isServ = (t) => /serv/i.test(String(t || ""));
 
-// the least number of digits the return needs: 6 when the turnover of the year before was above Rs 5 crore, else 4
-// (not known: 4, said so)
+// the least number of digits the return needs: 4 only when last year's turnover is known to be up to Rs 5 crore, else 6
 export function hsnMinDigits(ym) {
   try {
     const fy = GSTF.fyOf(String(ym));
     const v = typeof EINV === "object" && EINV.aato ? num(EINV.aato(fy)) : num((GSTF.aato(fy) || {}).v);
-    return { min: v > 5e7 ? 6 : 4, known: v > 0, aato: v };
-  } catch (e) { return { min: 4, known: false, aato: 0 }; }
+    return { min: v > 0 && v <= 5e7 ? 4 : 6, known: v > 0, aato: v };
+  } catch (e) { return { min: 6, known: false, aato: 0 }; }
 }
 
 // an HSN or SAC code as typed: {ok, code, sac} or {ok: false, why}
-export function hsnCheck(typed, min) {
+export function hsnCheck(typed, min, known) {
   const c = String(typed == null ? "" : typed).replace(/[\s.]/g, "");
   if (!c) return { ok: false, why: "Type the HSN or SAC code." };
   if (!/^\d+$/.test(c)) return { ok: false, why: "An HSN or SAC code is digits only." };
@@ -49,23 +56,25 @@ export function hsnCheck(typed, min) {
   if (![4, 6, 8].includes(c.length)) return { ok: false, why: "An HSN code is 4, 6 or 8 digits." };
   const ch = +c.slice(0, 2);
   if (ch < 1 || ch > 98 || ch === 77) return { ok: false, why: "The first two digits are the chapter: 01 to 98 (77 is not used)." };
-  if (c.length < (min || 4)) return { ok: false, why: "Turnover last year was above ₹5 crore, so the return needs at least " + min + " digits." };
+  if (c.length < (min || 6)) return { ok: false, why: known === false ? "Last year's turnover is not known, so at least 6 digits. Enter last year's turnover in GST settings to allow 4." : "Turnover last year was above ₹5 crore, so the return needs at least " + min + " digits." };
   return { ok: true, code: c, sac: false };
 }
 
-// the ledgers of an entry's value lines that have no HSN from Tally and none typed here (the sales ledger, or the one
-// inside each item): as GSTR's lines read them (Books.linesNow): no tax, TDS, TCS, bank or round-off ledger, not the party
+// the value lines of an entry that a code typed here would serve, as GSTR's lines read them (Books.linesNow): not the
+// party, no tax, TDS, TCS, bank or round-off ledger, and not an ineligible-credit ledger (those lines never carry an
+// HSN); only on an entry with no HSN from Tally at all (Books.hsnNone). withFix: also the lines already served by one
+const valLines = (v) => {
+  if (!Books.hsnNone(v)) return [];
+  const pe = new Set(Books.partyEnts(v));
+  return (v.ent || []).filter((e) => !pe.has(e) && !e.h && !Books.ledgerOf(e.l).kind);
+};
 export function hsnLedgers(v, withFix) {
-  const pe = new Set(Books.partyEnts(v)), out = [];
-  (v.ent || []).forEach((e) => {
-    if (pe.has(e) || e.h || out.includes(e.l)) return;
-    const k = Books.ledgerOf(e.l).kind;
-    if (k && k !== "ineligible") return;
-    if (!withFix && Books.hsnFix(v, e.l)) return;
-    out.push(e.l);
-  });
+  const out = [];
+  valLines(v).forEach((e) => { if (!out.includes(e.l) && (withFix || !Books.hsnFix(v, e))) out.push(e.l); });
   return out;
 }
+// the type of each value line (Goods, Services, or "" when Tally gives none)
+const lineTypes = (v) => valLines(v).map((e) => e.sp || v.supply || "");
 
 // the code Tally gives most often on each ledger's sales: {ledger: [[code, invoices], ...]}, kept while the entries are
 // the same array
@@ -86,90 +95,136 @@ export function hsnSuggest(b) {
   return s;
 }
 
-// (an entry in a month whose GSTR-1 or 3B is filed: asked, with a reason, GSTLock.gate in src/js/47)
-const gate = (ids, what, go) => (typeof GSTLock === "object" ? GSTLock.gate(S.gstReg || "", GSTLock.months(ids), ["r1", "r3b"], what, go) : go());
-// the sales of the books with a line of this ledger and no HSN from Tally (what a ledger's code changes, in any month)
-const ledgerIds = (l) => ((S.books || {}).vouchers || []).filter((v) => v && Books.isSale(v) && (v.ent || []).some((e) => e.l === l && !e.h)).map((v) => v.id);
+// the GSTR-1 months already filed among these entries, of every registration they are of: [{reg, ym}]
+export function hsnFiled(vs) {
+  if (typeof GSTLock !== "object" || !GSTLock.filed) return [];
+  const seen = new Set(), out = [];
+  vs.forEach((v) => {
+    const reg = (typeof GSTR === "object" && GSTR.regOf ? GSTR.regOf(v) : "") || "", ym = String(v.date || "").slice(0, 6), k = reg + "|" + ym;
+    if (!ym || seen.has(k)) return; seen.add(k);
+    try { if (GSTLock.filed(reg, ym, "r1")) out.push({ reg, ym }); } catch (e) { /* not known: open */ }
+  });
+  return out.sort((a, c) => (a.reg + a.ym).localeCompare(c.reg + c.ym));
+}
+const filedWords = (f) => f.map((x) => GSTR.label(x.ym) + (x.reg ? " (" + x.reg + ")" : "")).join(", ");
+// asked once for every filed month the change reaches; go(amend) with those months, to be kept on the fix
+function gate(vs, what, go) {
+  const f = hsnFiled(vs);
+  if (!f.length) return go([]);
+  const w = "GSTR-1 is filed for " + filedWords(f) + ". The filed return is not changed: this change belongs in the next return's amendment (table 12), which FinCom does not make for HSN yet, so add it there yourself.";
+  GSTLock.ask(f[0].reg, f.map((x) => x.ym), ["r1"], what, w).then((y) => { if (y) go(f); });
+}
+// the entries a ledger's code reaches: sales and sales notes (Books.isSale: credit notes and a debit note raised on a
+// customer) with no HSN from Tally and a value line of that ledger, in every month and registration
+const ledgerVs = (l) => ((S.books || {}).vouchers || []).filter((v) => v && !v.cancel && Books.isSale(v) && valLines(v).some((e) => e.l === l));
+const byIds = (ids) => { const s = new Set(ids); return ((S.books || {}).vouchers || []).filter((v) => v && s.has(v.id)); };
+const stamp = (code, amend) => Object.assign({ code: String(code), by: who(), at: new Date().toISOString() }, amend && amend.length ? { amend } : {});
 
-export function hsnSaveLedger(l, code, sure) {
-  const b = S.books; if (!b || !l || !code) return;
-  if (!sure) return gate(ledgerIds(l), "HSN/SAC " + code + " for " + l, () => hsnSaveLedger(l, code, true));
-  b.map = Object.assign({}, b.map || {});
-  b.map[l] = Object.assign({ n: 0 }, b.map[l] || {}, { hsnFix: { code: String(code), by: who(), at: new Date().toISOString() } });
-  b.mapV = (b.mapV || 0) + 1; saveBooks(); render();
+export function hsnSaveLedger(l, code) {
+  if (!S.books || !l || !code) return;
+  gate(ledgerVs(l), "HSN/SAC " + code + " for " + l, (amend) => {
+    const b = S.books; b.map = Object.assign({}, b.map || {});
+    b.map[l] = Object.assign({ n: 0 }, b.map[l] || {}, { hsnFix: stamp(code, amend) });
+    b.mapV = (b.mapV || 0) + 1; saveBooks(); render();
+  });
 }
-export function hsnClearLedger(l, sure) {
-  const b = S.books; if (!b || !b.map || !b.map[l] || !b.map[l].hsnFix) return;
-  if (!sure) return gate(ledgerIds(l), "HSN/SAC cleared for " + l, () => hsnClearLedger(l, true));
-  b.map = Object.assign({}, b.map); const m = (b.map[l] = Object.assign({}, b.map[l])); delete m.hsnFix;
-  b.mapV = (b.mapV || 0) + 1; saveBooks(); render();
+export function hsnClearLedger(l) {
+  const b0 = S.books; if (!b0 || !b0.map || !b0.map[l] || !b0.map[l].hsnFix) return;
+  gate(ledgerVs(l), "HSN/SAC cleared for " + l, () => {
+    const b = S.books; b.map = Object.assign({}, b.map); const m = (b.map[l] = Object.assign({}, b.map[l])); delete m.hsnFix;
+    b.mapV = (b.mapV || 0) + 1; saveBooks(); render();
+  });
 }
-export function hsnSaveEntries(ids, code, sure) {
-  const b = S.books; if (!b || !ids.length || !code) return;
-  if (!sure) return gate(ids, "HSN/SAC " + code, () => hsnSaveEntries(ids, code, true));
-  const fx = (b.gstPosFix = Object.assign({}, b.gstPosFix || {})), at = new Date().toISOString(), by = who();
-  ids.forEach((id) => { if (id) fx[id] = Object.assign({}, fx[id] || {}, { hsn: { code: String(code), by, at } }); });
-  saveBooks(); render();
+export function hsnSaveEntries(ids, code) {
+  if (!S.books || !ids.length || !code) return;
+  gate(byIds(ids), "HSN/SAC " + code, (amend) => {
+    const b = S.books, fx = (b.gstPosFix = Object.assign({}, b.gstPosFix || {})), one = stamp(code, amend);
+    ids.forEach((id) => { if (id) fx[id] = Object.assign({}, fx[id] || {}, { hsn: one }); });
+    saveBooks(); render();
+  });
 }
-export function hsnClearEntries(ids, sure) {
-  const b = S.books; if (!b || !b.gstPosFix) return;
-  if (!sure) return gate(ids, "HSN/SAC cleared", () => hsnClearEntries(ids, true));
-  const fx = (b.gstPosFix = Object.assign({}, b.gstPosFix));
-  ids.forEach((id) => { if (!fx[id] || !fx[id].hsn) return; const o = Object.assign({}, fx[id]); delete o.hsn; if (o.pos || o.b2cs) fx[id] = o; else delete fx[id]; });
-  saveBooks(); render();
+export function hsnClearEntries(ids) {
+  if (!S.books || !S.books.gstPosFix) return;
+  gate(byIds(ids), "HSN/SAC cleared", () => {
+    const b = S.books, fx = (b.gstPosFix = Object.assign({}, b.gstPosFix));
+    ids.forEach((id) => { if (!fx[id] || !fx[id].hsn) return; const o = Object.assign({}, fx[id]); delete o.hsn; if (o.pos || o.b2cs) fx[id] = o; else delete fx[id]; });
+    saveBooks(); render();
+  });
 }
 
 const TALLY_NOT = "FinCom cannot write an HSN to Tally yet: correct it there too when convenient, so the books match.";
 
+// the lines a code would not serve, for a warning: a goods HSN on Services lines, a SAC on Goods lines
+function mismatch(types, code) {
+  if (!code) return 0;
+  const sac = /^99/.test(code);
+  return types.filter((t) => t && isServ(t) !== sac).length;
+}
+
 // a code box with its check and Apply: one ledger's, or the ticked invoices'
-function CodeBox({ min, label, sugg, onApply, data, small }) {
+function CodeBox({ md, label, sugg, onApply, data, small, types }) {
   const [t, setT] = useState("");
-  const c = t ? hsnCheck(t, min) : null;
+  const c = t ? hsnCheck(t, md.min, md.known) : null;
+  const off = c && c.ok ? mismatch(types || [], c.code) : 0;
   const apply = () => { if (c && c.ok) { onApply(c.code); setT(""); } };
   return <div className={"hsn-box" + (small ? " sm" : "")} data-hsn-box={data}>
     <label className="hsn-l">{label}
-      <input type="text" inputMode="numeric" className="hsn-q" data-hsn-q={data} value={t} placeholder={min > 4 ? "6 or 8 digits, e.g. 851712" : "e.g. 8517 or 998314"} autoComplete="off" maxLength={10}
+      <input type="text" inputMode="numeric" className="hsn-q" data-hsn-q={data} value={t} placeholder={md.min > 4 ? "6 or 8 digits, e.g. 851712" : "e.g. 8517 or 998314"} autoComplete="off" maxLength={10}
         aria-invalid={c && !c.ok ? "true" : "false"} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); apply(); } }} /></label>
     <button type="button" className="btn primary" data-hsn-apply={data} disabled={!c || !c.ok} onClick={apply}>Apply</button>
     {sugg && sugg.length > 0 && <span className="hsn-sug" data-hsn-sug={data}>Used on this ledger's other sales:{" "}
       {sugg.slice(0, 3).map(([code, n]) => <button key={code} type="button" className="linkbtn" data-hsn-use={code} title={"In Tally on " + plural(n, "sale")} onClick={() => setT(code)}>{code} <small>({n})</small></button>)}</span>}
     {c && !c.ok && <span className="hsn-bad" role="alert" data-hsn-why="">{c.why}</span>}
     {c && c.ok && <span className="hsn-ok note" data-hsn-okmsg="">{c.sac ? "SAC (services)" : "HSN (goods)"} {c.code}</span>}
+    {off > 0 && <span className="hsn-bad" role="alert" data-hsn-kind={off}>{off === 1 ? "1 line is" : off + " lines are"} marked {c.sac ? "Goods" : "Services"} in Tally: a {c.sac ? "SAC" : "goods HSN"} is not used for {off === 1 ? "it" : "them"}, so {off === 1 ? "it stays" : "they stay"} on this list. Give {off === 1 ? "it" : "them"} a {c.sac ? "goods HSN" : "SAC"} too.</span>}
   </div>;
 }
 
-// the group's body: the ledgers, then the invoices with ticks, a filter and pages
-export function HsnFix({ c, ym, docOf, openDoc }) {
+// Find, applied once typing pauses (250 ms)
+function useSettled(v, ms) {
+  const [s, setS] = useState(v);
+  useEffect(() => { const t = setTimeout(() => setS(v), ms); return () => clearTimeout(t); }, [v, ms]);
+  return s;
+}
+
+// the group's body: the ledgers, then the invoices with ticks, a filter and pages. short: the "HSN too short for
+// turnover" group (the codes typed before, replaced the same way)
+export function HsnFix({ c, ym, docOf, openDoc, short }) {
   const [tick, setTick] = useState(() => new Set());
   const [q, setQ] = useState(""), [led, setLed] = useState(""), [pg, setPg] = useState(0);
-  const b = S.books || {}, byId = new Map();
-  (b.vouchers || []).forEach((v) => { if (v && v.id) byId.set(v.id, v); });
-  const rows = (c.all || c.rows).map((x) => { const d = docOf(x), v = d.id ? byId.get(d.id) : null; return { x, d, v, leds: v ? hsnLedgers(v) : [] }; });
-  // by ledger
-  const g = new Map();
-  rows.forEach((r) => r.leds.forEach((l) => { const o = g.get(l) || { l, ids: [], amt: 0 }; o.ids.push(r.d.id); o.amt += amountOf(r.d); g.set(l, o); }));
-  const groups = Array.from(g.values()).sort((a, z) => z.ids.length - a.ids.length);
-  const none = rows.filter((r) => !r.leds.length).length;
-  const sug = hsnSuggest(b), md = hsnMinDigits(ym);
-  // the invoices, filtered
-  const t = q.trim().toLowerCase();
-  const shown = rows.filter((r) => (!led || r.leds.includes(led)) && (!t || [r.d.no, r.d.party, r.leds.join(" ")].some((s) => String(s || "").toLowerCase().includes(t))));
+  const qs = useSettled(q, 250);
+  const b = S.books || {}, all = c.all || c.rows;
+  const { rows, groups, none } = useMemo(() => {
+    const byId = new Map();
+    (b.vouchers || []).forEach((v) => { if (v && v.id) byId.set(v.id, v); });
+    const rows = all.map((x) => { const d = docOf(x), v = d.id ? byId.get(d.id) : null; return { x, d, v, leds: v ? hsnLedgers(v, short) : [], types: v ? lineTypes(v) : [] }; });
+    const g = new Map();
+    rows.forEach((r) => r.leds.forEach((l) => { const o = g.get(l) || { l, ids: [], amt: 0, types: [] }; o.ids.push(r.d.id); o.amt += amountOf(r.d); valLines(r.v).forEach((e) => { if (e.l === l) o.types.push(e.sp || r.v.supply || ""); }); g.set(l, o); }));
+    return { rows, groups: Array.from(g.values()).sort((a, z) => z.ids.length - a.ids.length), none: rows.filter((r) => !r.leds.length).length };
+    // the books' entries, ledger map and corrections: a change of any is a new object (saveBooks)
+  }, [b.vouchers, b.map, b.gstPosFix, all, short]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sug = hsnSuggest(b), md = useMemo(() => hsnMinDigits(ym), [ym, b.gstAato, b.vouchers]); // eslint-disable-line react-hooks/exhaustive-deps
+  const t = qs.trim().toLowerCase();
+  const shown = useMemo(() => rows.filter((r) => (!led || r.leds.includes(led)) && (!t || [r.d.no, r.d.party, r.leds.join(" ")].some((s) => String(s || "").toLowerCase().includes(t)))), [rows, led, t]);
   const ids = new Set(rows.map((r) => r.d.id).filter(Boolean));
   const ticked = Array.from(tick).filter((id) => ids.has(id));
+  const tickTypes = rows.filter((r) => tick.has(r.d.id)).flatMap((r) => r.types);
   const shownIds = shown.map((r) => r.d.id).filter(Boolean), allOn = shownIds.length > 0 && shownIds.every((id) => tick.has(id));
   const pages = Math.max(1, Math.ceil(shown.length / PAGE)), p = Math.min(pg, pages - 1), page = shown.slice(p * PAGE, p * PAGE + PAGE);
   const setOne = (id, on) => { const s = new Set(tick); if (on) s.add(id); else s.delete(id); setTick(s); };
   const setAll = (on) => { const s = new Set(tick); shownIds.forEach((id) => { if (on) s.add(id); else s.delete(id); }); setTick(s); };
-  return <div className="hsn-fix" data-hsn-fix="" data-hsn-min={md.min}>
+  const turn = md.known ? (md.min > 4 ? "Turnover last year above ₹5 crore: 6 digits at least." : "Turnover last year up to ₹5 crore: 4 digits at least.") : "Last year's turnover not known: 6 digits at least. Enter it in GST settings to allow 4.";
+  return <div className="hsn-fix" data-hsn-fix={short ? "short" : ""} data-hsn-min={md.min}>
     <h4 className="hsn-h">Fix here</h4>
-    <p className="note" data-hsn-summary="">{plural(rows.length, "invoice")} {groups.length === 1 ? "use 1 sales ledger" : "use " + groups.length + " sales ledgers"} with no HSN: {groups.length === 1 ? "fill 1 code" : "fill " + groups.length + " codes"} to fix them all.</p>
-    {none > 0 && <p className="note" data-hsn-none={none}>{plural(none, "invoice")} with no sales ledger: tick them below and give them a code.</p>}
-    <p className="note">Or tick invoices below and give them a code of their own. {md.known ? (md.min > 4 ? "Turnover last year above ₹5 crore: 6 digits at least." : "Turnover last year up to ₹5 crore: 4 digits at least.") : "Turnover last year not known: 4 digits at least."}</p>
+    {short ? <p className="note" data-hsn-summary="">{plural(rows.length, "invoice")} carry a code typed in FinCom that is shorter than this year needs: give {groups.length === 1 ? "the ledger" : "each ledger"} a longer code.</p>
+      : <p className="note" data-hsn-summary="">{plural(rows.length, "invoice")} {groups.length === 1 ? "use 1 sales ledger" : "use " + groups.length + " sales ledgers"} with no HSN: {groups.length === 1 ? "fill 1 code" : "fill " + groups.length + " codes"} to fix them all.</p>}
+    {none > 0 && !short && <p className="note" data-hsn-none={none}>{plural(none, "invoice")} with no sales ledger a code can go on: tick them below and give them a code.</p>}
+    <p className="note" data-hsn-turn="">Or tick invoices below and give them a code of their own. {turn}</p>
     {groups.length > 0 && <div className="bk-tablewrap"><table className="bk-table tg-fit hsn-led" data-hsn-ledgers="">
       <thead><tr><th>Sales ledger</th><th className="n">Invoices</th><th className="n">Amount</th><th>HSN/SAC for all its invoices</th></tr></thead>
       <tbody>{groups.map((o) => <tr key={o.l} data-hsn-ledger={o.l} data-n={o.ids.length}>
         <td>{o.l}</td><td className="n">{o.ids.length.toLocaleString("en-IN")}</td><td className="n">{money(o.amt)}</td>
-        <td><CodeBox min={md.min} small data={"led:" + o.l} label={"Code for " + o.l} sugg={sug[o.l]} onApply={(code) => hsnSaveLedger(o.l, code)} /></td></tr>)}</tbody>
+        <td><CodeBox md={md} small data={"led:" + o.l} label={"Code for " + o.l} sugg={sug[o.l]} types={o.types} onApply={(code) => hsnSaveLedger(o.l, code)} /></td></tr>)}</tbody>
     </table></div>}
     <div className="hsn-inv">
       <div className="hsn-filter" data-hsn-filter="">
@@ -178,7 +233,7 @@ export function HsnFix({ c, ym, docOf, openDoc }) {
           <option value="">All</option>{groups.map((o) => <option key={o.l} value={o.l}>{o.l} ({o.ids.length})</option>)}</select></label>}
         <label className="pos-all"><input type="checkbox" data-hsn-all="" checked={allOn} onChange={(e) => setAll(e.target.checked)} /> Select all {plural(shownIds.length, "invoice")}{t || led ? " found" : ""}</label>
       </div>
-      {ticked.length > 0 && <CodeBox min={md.min} data="tick" label={"HSN/SAC for " + plural(ticked.length, "ticked invoice")} onApply={(code) => { hsnSaveEntries(ticked, code); setTick(new Set()); }} />}
+      {ticked.length > 0 && <CodeBox md={md} data="tick" types={tickTypes} label={"HSN/SAC for " + plural(ticked.length, "ticked invoice")} onApply={(code) => { hsnSaveEntries(ticked, code); setTick(new Set()); }} />}
       <div className="bk-tablewrap"><table className="bk-table tg-fit" data-statement="" data-hsn-rows={shown.length}>
         <thead><tr><th className="dt">Date</th><th>Number</th><th>Party</th><th>Sales ledger</th><th className="n">Amount</th><th>Open</th></tr></thead>
         <tbody>{page.map(({ x, d, leds }, i) => <tr key={d.id || i} data-fix-row="" data-id={d.id || ""}>
@@ -195,27 +250,36 @@ export function HsnFix({ c, ym, docOf, openDoc }) {
   </div>;
 }
 
+// a fix's filed months, said: the change belongs in the next return's amendment
+const Amend = ({ f }) => (f && f.amend && f.amend.length ? <span className="hsn-bad" data-hsn-amend={f.amend.length}> GSTR-1 already filed for {filedWords(f.amend)}: add this to the next return's amendment yourself (FinCom does not carry it there yet).</span> : null);
+
 // what was fixed here, for the month: the ledgers' codes (used by its invoices) and the invoices' own, each with Clear
 export function HsnFixed({ out }) {
-  const b = S.books || {}, m = b.map || {}, fx = b.gstPosFix || {}, byId = new Map();
-  if (!Object.keys(m).some((l) => m[l] && m[l].hsnFix) && !Object.keys(fx).some((id) => fx[id] && fx[id].hsn)) return null;
-  (b.vouchers || []).forEach((v) => { if (v && v.id) byId.set(v.id, v); });
-  const led = {}, own = [];
-  out.forEach((r) => {
-    const v = r.id && byId.get(r.id); if (!v) return;
-    if (fx[r.id] && fx[r.id].hsn && hsnLedgers(v, true).length) own.push(r);
-    else hsnLedgers(v, true).forEach((l) => { if (m[l] && m[l].hsnFix) (led[l] = led[l] || []).push(r); });
-  });
-  const ls = Object.keys(led).sort();
+  const b = S.books || {}, m = b.map || {}, fx = b.gstPosFix || {};
+  const any = Object.keys(m).some((l) => m[l] && m[l].hsnFix) || Object.keys(fx).some((id) => fx[id] && fx[id].hsn);
+  const { ls, led, own } = useMemo(() => {
+    const led = {}, own = [];
+    if (!any) return { ls: [], led, own };
+    const byId = new Map();
+    (b.vouchers || []).forEach((v) => { if (v && v.id) byId.set(v.id, v); });
+    out.forEach((r) => {
+      const v = r.id && byId.get(r.id); if (!v) return;
+      const ls = hsnLedgers(v, true);
+      if (!ls.length) return;
+      if (fx[r.id] && fx[r.id].hsn) own.push(r);
+      ls.forEach((l) => { if (m[l] && m[l].hsnFix) (led[l] = led[l] || []).push(r); });
+    });
+    return { ls: Object.keys(led).sort(), led, own };
+  }, [out, m, fx, b.vouchers, any]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!ls.length && !own.length) return null;
   return <div className="pos-fixed hsn-fixed" data-hsn-fixed={ls.length + own.length}>
     <h4>HSN/SAC set in FinCom</h4>
     <div className="hsn-st"><span className="hsn-tag ok" data-hsn-done="fincom">Fixed for GSTR-1 in FinCom</span> <span className="hsn-tag no" data-hsn-tally="no">Not changed in Tally</span></div>
     <p className="note">{TALLY_NOT}</p>
     <p className="note">If Tally later has an HSN on the entry, Tally's is used.</p>
-    <ul>{ls.map((l) => <li key={l} data-hsn-fixed-ledger={l}>Sales ledger <b>{l}</b>: <b>{m[l].hsnFix.code}</b> on {plural(led[l].length, "invoice")} this month{" "}
-      <button type="button" className="linkbtn pos-btn" data-hsn-clear-ledger={l} onClick={() => hsnClearLedger(l)}>Clear</button></li>)}
+    <ul>{ls.map((l) => <li key={l} data-hsn-fixed-ledger={l} data-n={led[l].length}>Sales ledger <b>{l}</b>: <b>{m[l].hsnFix.code}</b> on {plural(led[l].length, "invoice")} this month{" "}
+      <button type="button" className="linkbtn pos-btn" data-hsn-clear-ledger={l} onClick={() => hsnClearLedger(l)}>Clear</button><Amend f={m[l].hsnFix} /></li>)}
       {own.map((r) => <li key={r.id} data-hsn-fixed-row={r.id}>{day(r.date)} · {r.no || "—"} · {r.party || "—"} · <b>{fx[r.id].hsn.code}</b>{" "}
-        <button type="button" className="linkbtn pos-btn" data-hsn-clear={r.id} onClick={() => hsnClearEntries([r.id])}>Clear</button></li>)}</ul>
+        <button type="button" className="linkbtn pos-btn" data-hsn-clear={r.id} onClick={() => hsnClearEntries([r.id])}>Clear</button><Amend f={fx[r.id].hsn} /></li>)}</ul>
   </div>;
 }

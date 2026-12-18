@@ -19,7 +19,7 @@
 // No AI here: M2B.aiLinks only reads the pairs the gst-2b-match function already stored for the year.
 // GST3B_SRC: this file's and names.js's text (this value left out), hashed (tests/run_gst_cloud.js keeps it so): a 3B the
 // cloud worked out carries it, and the 3B page uses the cloud's only when its own is the same (app/src/screens/gst/cloud3b.js)
-const GST3B_SRC = "s93d981e9de66d44f";
+const GST3B_SRC = "s7370e842bf7ef5d0";
 function num(v){ if (typeof v === "number") return isFinite(v) ? v : 0; const n = parseFloat(String(v == null ? "" : v).replace(/[^0-9.\-]/g, "")); return isFinite(n) ? n : 0; }
 function r2(n){ return Math.round((n + Number.EPSILON) * 100) / 100; }
 const INR = new Intl.NumberFormat("en-IN", {minimumFractionDigits:2, maximumFractionDigits:2});
@@ -408,10 +408,17 @@ const Books = {
   // (partyEnts; TDS.led, src/js/09)
   sundry(e){ return (e.b && e.b.length) || ledGroupPath(S.books || {}, e.l).some(g => /^\s*sundry\s+(debtors|creditors)\s*$/i.test(g)); },
   // GST › What to fix › Missing HSN (next-gst-fixhere, the owner, 18-Dec-2026: "option to put hsn here only for single as
-  // well as multiple invoices"): FinCom's own HSN/SAC for a value line Tally gives none: the entry's (b.gstPosFix[id].hsn)
-  // else its ledger's (b.map[ledger].hsnFix, kept by mapLedgers). Both are with the client's books (synced, and in the
-  // gst-run function's ctx); Tally's own HSN, when the books read again carry one, always wins. Nothing is written to Tally
-  hsnFix(v, l){ const b = S.books || {}, f = ((b.gstPosFix || {})[v.id] || {}).hsn || ((b.map || {})[l] || {}).hsnFix; return f && f.code || ""; },
+  // well as multiple invoices"): FinCom's own HSN/SAC for a value line of an entry Tally gives no HSN at all (hsnNone: a
+  // taxable sale or sales note with no HSN on any line, the very entries "Outward invoices with no HSN" lists; never a
+  // line of an entry where Tally has an HSN on another line): the entry's (b.gstPosFix[id].hsn) else its ledger's
+  // (b.map[ledger].hsnFix, kept by mapLedgers); a code of the other kind than the line's type is not used (a goods HSN on
+  // a Services line, a SAC on a Goods line). Both are with the client's books (synced, and in the gst-run function's ctx:
+  // its GSTR-1 shares carry table 12); Tally's own HSN, when the books read again carry one, always wins. Nothing is
+  // written to Tally
+  hsnNone(v){ return !(v.hsn || []).length && !v.ent.some(e => e.h) && this.isSale(v) && this.supplyClass(v) === "taxable"; },
+  hsnFix(v, e){ const b = S.books || {}, t = e.sp || v.supply, a = ((b.gstPosFix || {})[v.id] || {}).hsn, c = ((b.map || {})[e.l] || {}).hsnFix,
+    ok = f => f && (!t || /serv/i.test(t) === /^99/.test(f.code)) ? f.code : "";
+    return (a || c) && this.hsnNone(v) ? ok(a) || ok(c) : ""; },
   linesNow(v){
     const out = {taxable: 0, tax: {CGST: 0, SGST: 0, IGST: 0, CESS: 0}, tds: [], tdsPaid: [], tcs: [], tcsPaid: [], party: 0, rates: {}, roundoff: 0}, vals = [];
     const pe = new Set(this.partyEnts(v));
@@ -455,7 +462,7 @@ const Books = {
       if (m.kind === "bank" || m.kind === "tds_receivable") return;
       out.taxable = r2(out.taxable + amt);
       if (e.r){ const key = String(r2(e.r * 2)); out.rates[key] = r2((out.rates[key] || 0) + amt); }
-      vals.push({amt, h: e.h || this.hsnFix(v, e.l), gr: e.gr, sp: e.sp || "", hd: e.hd || "", q: num(e.q), u: e.u || ""});
+      vals.push({amt, h: e.h || this.hsnFix(v, e), gr: e.gr, sp: e.sp || "", hd: e.hd || "", q: num(e.q), u: e.u || ""});
     });
     out.total = r2(out.taxable + out.tax.CGST + out.tax.SGST + out.tax.IGST + out.tax.CESS + out.roundoff);
     out.parts = this.parts(vals, out, v);

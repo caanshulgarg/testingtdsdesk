@@ -23,6 +23,10 @@ Object.assign(GSTR, {
     add("Outward invoices with no place of supply", out.filter(r => !r.posCode && r.kind !== "NIL"), "Set the place of supply on the voucher in Tally, or choose the state here (Set place of supply).");
     add("Tax type that does not match the place of supply", out.filter(r => r.posBad && r.kind !== "NIL"), "CGST and SGST are for a sale within your state; IGST for a sale to another state. Correct the tax ledgers or the place of supply on the invoice in Tally.");
     add("Outward invoices with no HSN", out.filter(r => !r.hsn && r.cls === "taxable"), "HSN is needed in the GSTR-1 summary.");
+    // next-gst-fixhere: an HSN typed in FinCom (the entry has none from Tally) shorter than the year's turnover asks: 6
+    // digits when last year's was above Rs 5 crore or is not known (EINV.aato: typed in GST settings, else the books)
+    const hm = typeof EINV === "object" && EINV.aato(GSTF.fyOf(ym)) <= 5e7 && EINV.aato(GSTF.fyOf(ym)) ? 4 : 6, hv = new Map(this.vIn(ym).map(v => [v.id, v]));
+    add("HSN too short for turnover", out.filter(r => hv.has(r.id) && !(hv.get(r.id).hsn || []).length && r.parts.some(q => q.hsn && q.hsn.length < hm)), "Give a code of " + hm + " digits or more, or type last year's turnover in GST settings.");
     add("Tax that does not fit the taxable value", out.filter(r => r.taxable && this.partsOf([r]).some(q => !Books.GST_RATES.includes(q.rate))), "Check the rate on these invoices.");
     if (typeof GSTF === "object" && (!h || h.cn !== false)) add("Credit notes issued after 30 November following the invoice\u2019s year", GSTF.lateCn(ym, reg).map(x => ({no: x.no + " (for " + x.orig + ")", party: x.party, doc: x})), "Section 34(2): these cannot reduce your tax. Keep them out of 3.1(a) or issue them as financial credit notes without GST.");
     if (typeof GSTF === "object" && (!h || h.irn !== false)){ const e = GSTF.einv(ym, reg);

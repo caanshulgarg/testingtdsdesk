@@ -5,7 +5,7 @@
 // Tally; each document opens in Look up, found and opened. FixTop is the same count on top of the return's other tabs.
 import { useState } from "react";
 import { PosSet, PosCell, PosFixed } from "./PosPick.jsx";
-import { HsnFix, HsnFixed, HSN_MISSING } from "./HsnFix.jsx";
+import { HsnFix, HsnFixed, HSN_MISSING, HSN_SHORT } from "./HsnFix.jsx";
 const POS_MISSING = "Outward invoices with no place of supply";
 // the invoice-number checks: a B2C large row in them can be marked a summary of many B2C sales (B2CS, no number)
 const NUM_CHECKS = /^Invoice numbers (longer than|with characters|used twice)/;
@@ -29,6 +29,7 @@ const SAY = {
   "Outward invoices with no place of supply": ["Place of supply missing", "invoice", "GSTR-1 needs the state each sale is made to. These charge IGST to a buyer with no GSTIN and no state in Tally, so the state cannot be known from the books.", "In Tally: open the invoice (Alt+A) › Party details › Place of Supply. Or tick the invoices here and choose the state (Set place of supply): FinCom keeps it with the client's books; Tally's, if entered later, is used instead."],
   "Tax type that does not match the place of supply": ["Tax type does not match the place of supply", "invoice", "CGST and SGST are charged on a sale to another state, or IGST on a sale within your own state (the state from Tally's place of supply or the buyer's GSTIN).", "In Tally: open the invoice (Alt+A) and check the GST ledgers (IGST for another state, CGST and SGST for your own) and Party details › Place of Supply."],
   "Outward invoices with no HSN": ["Missing HSN", "invoice", "The HSN summary (table 12) needs the HSN or SAC code of what was sold.", "Fix here: give each sales ledger its code (one code fixes all its invoices), or tick invoices and give them one; FinCom keeps it with the client's books and uses it in GSTR-1. In Tally too, when convenient: Alter the stock item (or the sales ledger, for services) › Statutory details / HSN/SAC details › HSN/SAC; Tally's, once read, is used instead."],
+  "HSN too short for turnover": ["HSN typed in FinCom too short for the turnover", "invoice", "The code typed in FinCom has fewer digits than this year's return needs: 6 when last year's turnover was above ₹5 crore or is not known (notification 78/2020).", "Fix here: give the ledger (or the invoices) a longer code, or enter last year's turnover in GST settings if it was up to ₹5 crore."],
   "Tax that does not fit the taxable value": ["Tax does not match a GST rate", "invoice", "The tax on the invoice does not work out to a GST rate of its taxable value.", "In Tally: open the invoice (Alt+A) and check the GST rate on the stock item or sales ledger and the tax lines."],
   "Credit notes issued after 30 November following the invoice’s year": ["Credit note too late to reduce tax", "credit note", "A credit note after 30 November of the next year cannot reduce output tax (section 34(2)).", "In Tally: re-enter it as a financial credit note without GST (no GST ledgers on the note)."],
   "Invoices to registered customers without an e-invoice (IRN)": ["E-invoice (IRN) missing", "invoice", "Where e-invoicing applies, an invoice without an IRN is not a valid tax invoice.", "In Tally: open the invoice › e-Invoice › generate the IRN (send for e-invoicing), then read the books again."],
@@ -69,7 +70,7 @@ function Group({ c, k, find, r3b }) {
   const st = (S.gstFix = S.gstFix || {}), open = !!st[k], all = !!st[k + "|all"];
   const [label, word, why, tally] = sayOf(c);
   // Missing HSN: fixed on the page, by sales ledger or by invoice (HsnFix.jsx), its own table with pages
-  const hsn = c.what === HSN_MISSING && !r3b;
+  const hsn = (c.what === HSN_MISSING || c.what === HSN_SHORT) && !r3b;
   const rows = open && !hsn ? (c.all || c.rows).slice(0, all ? undefined : SHOW).map((x) => [x, docOf(x, find)]) : [];
   const toggle = () => { st[k] = !open; render(); };
   // the invoices with no place of supply: ticked ones get a state at once (next-gst-pos)
@@ -86,7 +87,7 @@ function Group({ c, k, find, r3b }) {
       {why && <p className="note" data-fix-why="">{why}</p>}
       <p className="note" data-fix-how=""><b>What to do:</b> {c.how}</p>
       {tally && <p className="fx-tally" data-fix-tally="">{tally}</p>}
-      {hsn ? <HsnFix c={c} ym={k.slice(0, 6)} docOf={(x) => docOf(x, find)} openDoc={openDoc} /> : <>
+      {hsn ? <HsnFix c={c} short={c.what === HSN_SHORT} ym={k.slice(0, 6)} docOf={(x) => docOf(x, find)} openDoc={openDoc} /> : <>
       {pos && <div className="pos-bulk" data-pos-bulk="">
         <label className="pos-all"><input type="checkbox" data-pos-all="" checked={allOn} onChange={(e) => tickAll(e.target.checked)} /> Select all {plural(ids.length, "invoice")} in this group</label>
         {ticked.length > 0 && <PosSet ids={ticked} label={"Set place of supply"} onDone={() => tickAll(false)} />}
