@@ -128,6 +128,15 @@ try:
     done(j8)
     beat(DB, "made-up-b", BB, "2.5.34", folder="\\\\made-up-nas\\tally\\Other")
     ok(place(DB, BB) == "unconfirmed", "9. another share: not the same data")
+    # 9b. (248 review F1) a "UNC" path to this computer's own disk is not a shared folder: the same computer is needed
+    for k, loc_ in enumerate(["\\\\localhost\\c$\\Tally\\Data", "\\\\127.0.0.1\\c$\\Tally\\Data", "\\\\?\\C:\\Tally\\Data", "\\\\.\\C:\\Tally\\Data", "\\\\SRV9\\Tally\\Data"]):
+        beat(DA, "made-up-a", BA, "2.5.34", folder=loc_)
+        l9 = json.loads(db.one("select tally_link_loc(%s::uuid, %s, %s)::text" % (q(DA), q(BA), q(CO))))["loc"]
+        db.sql("update tally_links set data_loc = %s, data_folder = %s, computer = 'SRV9'" % (q(l9), q(loc_)))
+        beat(DB, "made-up-b", BB, "2.5.34", folder=loc_)
+        ok(place(DA, BA) == "ok" and place(DB, BB) == "unconfirmed", "9b. %s: the linked computer ok, PC2 with the same path not confirmed (%s)" % (loc_, place(DB, BB)))
+    beat(DA, "made-up-a", BA, "2.5.34", folder=UNC)
+    db.sql("update tally_links set data_loc = %s, data_folder = %s" % (q(loc), q(UNC)))
     # 10. an entry's need that is not a version: that posting to no bridge; an ordinary posting as ever
     beat(DA, "made-up-a", BA, "2.5.100", folder=UNC)
     bad = []

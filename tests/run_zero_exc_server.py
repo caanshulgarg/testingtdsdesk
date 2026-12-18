@@ -178,6 +178,26 @@ try:
     time.sleep(0.5)
     ok(any("migration 248 not run" in l for l in log), "final 2. and said loudly in the log: migration 248 not run")
     F.NO_248[0] = False
+    # 248 review F2: an error asking whether 248 is there (not a missing function): not kept; that call fails closed
+    # (p_skip), the next asks again and, 248 answering, takes with 248's own check (nothing in p_skip)
+    fn.terminate(); fn.wait(10)
+    for j in F.T["tally_post_jobs"]: j["status"] = "done"
+    job("j-f2", "d-a", BA["id"], "2026-12-18T16:00:00Z")
+    F.FAIL_RPC["tally_post_needs_ok"] = {"message": "made-up statement timeout", "code": "57014"}
+    fn = subprocess.Popen([DENO, "run", "--allow-net", "--allow-env", "--allow-read", os.path.join(HERE, "..", "server", "tally-cloud", "index.ts")], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    threading.Thread(target=lambda: [log.append(l) for l in fn.stdout], daemon=True).start()
+    for i in range(240):
+        try: urllib.request.urlopen("http://127.0.0.1:8000/", timeout=1)
+        except urllib.error.HTTPError: break
+        except Exception: time.sleep(0.5)
+    n0 = len(F.ARGS.get("tally_post_take_for", [])); nlog = len(log)
+    c, r = call(KA, take(BA)); a1 = F.ARGS.get("tally_post_take_for", [])[n0:]
+    ok(r.get("job") is None and a1 and "j-f2" in (a1[0].get("p_skip") or []), "248 F2. asking for 248 failed (not missing): that call keeps the posting from the older bridge itself (p_skip)")
+    F.FAIL_RPC.pop("tally_post_needs_ok", None)
+    n0 = len(F.ARGS.get("tally_post_take_for", []))
+    c, r = call(KA, take(BA)); a2 = F.ARGS.get("tally_post_take_for", [])[n0:]
+    ok(r.get("job") is None and a2 and not (a2[0].get("p_skip") or []) and J("j-f2")["status"] == "waiting", "248 F2. asked again (not kept after that error): 248 there, its own check keeps it (nothing in p_skip)")
+    ok(not any("migration 248 not run" in l for l in log[nlog:]), "248 F2. an error is never taken for 248 missing")
 finally:
     fn.terminate()
     try: fn.wait(10)

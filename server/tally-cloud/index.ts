@@ -272,7 +272,7 @@ import { autoLinkFor } from "../_shared/tallyname.js";
 import { postSub } from "../_shared/postreasons.js";   // next-no-exceptions: why an entry did not go in, as a stable code
 import { attributeBatch } from "../_shared/batchattr.js";   // next-zero-exceptions: a part's parked entries attributed only when Tally's count allows
 import { handoverSplit, handoverProof, handoverJudge, companyAlt, altBehind, HANDOVER_MOVED, HANDOVER_REFUSED, HANDOVER_GONE,
-  bridgeWatch, firstAway, verAtLeast, payloadNeeds, NEEDS_VERSIONS, needsWords, needsStuck, needsTakenWords, copyWords, unconfirmedWords, NEEDS_BAD, placeVerdict, ownerOk, ownerNeedOf, missActive, withMiss, HANDOVER_ASK_OWNER, HANDOVER_PLACE,
+  bridgeWatch, firstAway, verAtLeast, payloadNeeds, NEEDS_VERSIONS, needsWords, needsStuck, needsTakenWords, copyWords, unconfirmedWords, noFolderWords, NEEDS_BAD, placeVerdict, ownerOk, ownerNeedOf, missActive, withMiss, HANDOVER_ASK_OWNER, HANDOVER_PLACE,
   placeCheckRead, needLive, withoutOwnerWord, handoverSplitAny, unconfirmedParties, partyKey, copyVerdict, HANDOVER_COPY, HANDOVER_TAKEN,
   firstClear, bookProof, HANDOVER_NO_PROOF, HANDOVER_SILENT, pageAll } from "./handover.js";   // next-handover (the owner's "Yes" of 17-Dec-2026)
 import { firmGate, viaClient } from "../_shared/firmgate.ts";   // the console's switches: a paused firm, a switched-off company   // error reports to Sentry, staging only, scrubbed (docs/sentry.md)
@@ -1851,7 +1851,7 @@ async function needsSay(firm: string, dev: any, me: string, ver: string) {
           else if (x.device_id === dev.id && x.target_bridge === me && lk && lk.loc) {
             const sv = await db.rpc("tally_bridge_serves", { p_device: dev.id, p_bridge: me, p_company: c, p_guid: lk.guid || null });
             // ("a separate copy" only when this very computer opens another folder; another computer FinCom cannot confirm: said so)
-            if (!sv.error && sv.data === true) { const pl = await placeOf(lk, dev.id, me, c); w = pl === "copy" ? copyWords(c) : pl === "unconfirmed" ? unconfirmedWords(c) : ""; }
+            if (!sv.error && sv.data === true) { const pl = await placeOf(lk, dev.id, me, c); w = pl === "copy" ? copyWords(c) : pl === "unconfirmed" ? (await noFolder(dev.id, me, c) ? noFolderWords(c) : unconfirmedWords(c)) : ""; }
           }
           if (w && String(x.message || "") !== w) await db.from("tally_post_jobs").update({ message: w }).eq("id", x.id).eq("status", "waiting");
         }
@@ -1881,12 +1881,24 @@ async function skipNeeds(firm: string, dev: any, ver: string, skip: string[]): P
 // migration 248 there (its tally_post_needs_ok): looked for once an isolate; missing, said loudly (deploy 248 first).
 // (248 reads the bridge's version from its last beat, so an update or a downgrade counts from its next beat: accepted)
 let needs248: boolean | null = null;
+// (248 review F2) kept only when known: true after an answer, false when the function is missing; any other error is
+// not kept, and that call goes as without 248 (skipNeeds: fails closed)
 async function has248(): Promise<boolean> {
   if (needs248 !== null) return needs248;
   const { error } = await db.rpc("tally_post_needs_ok", { p_job: "00000000-0000-0000-0000-000000000000", p_device: "00000000-0000-0000-0000-000000000000", p_bridge: "" });
-  needs248 = !(error && (error.code === "PGRST202" || missingFn(String(error.message || ""))));
-  if (!needs248) { console.error("tally-ingest: migration 248 not run: a posting whose entries need a newer FinCom Bridge is not kept from an older one (run 248)"); fail("migration 248", new Error("migration 248 not run"), "posts_take"); }
-  return needs248;
+  if (!error) return (needs248 = true);
+  if (error.code === "PGRST202" || missingFn(String(error.message || ""))) {
+    needs248 = false;
+    console.error("tally-ingest: migration 248 not run: a posting whose entries need a newer FinCom Bridge is not kept from an older one (run 248)"); fail("migration 248", new Error("migration 248 not run"), "posts_take");
+    return false;
+  }
+  console.error("tally-ingest: whether migration 248 is there not known now; this call keeps such postings from an older bridge itself", String(error.message || "").slice(0, 200));
+  return false;
+}
+// the bridge reports no real folder for the company (Tally's "Data:"): its words say so
+async function noFolder(devId: string, bridge: string, company: string): Promise<boolean> {
+  const r = await db.rpc("tally_link_loc", { p_device: devId, p_bridge: bridge, p_company: company });
+  return !r.error && !!r.data && !r.data.folder;
 }
 // (4): postings queued for a bridge that cannot take them (needsStuck), moved to this one when it may post them: it has
 // the linked books open (booksHere) and no check waits on the posting. Oldest first, a page at a time, so a firm with many

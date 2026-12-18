@@ -74,7 +74,13 @@ returns text language sql stable security definer set search_path = public, pg_t
     when (select v ->> 'loc' from x) = (select data_loc from l) then 'ok'
     when public.tally_folder_norm((select v ->> 'folder' from x)) is not null
      and public.tally_folder_norm((select v ->> 'folder' from x)) = public.tally_folder_norm((select data_folder from l))
-     and (left(public.tally_folder_norm((select data_folder from l)), 2) = '\\' or (select device_id from l) = p_device) then 'ok'
+     and (((select data_folder from l) is not null and left(public.tally_folder_norm((select data_folder from l)), 2) = '\\'
+           -- a shared folder only on a real host: never \\?\, \\.\, localhost, 127.*, ::1, nor the computer's own name
+           and split_part(substr(public.tally_folder_norm((select data_folder from l)), 3), '\', 1) not in ('?', '.', 'localhost', '::1', '[::1]', '')
+           and split_part(substr(public.tally_folder_norm((select data_folder from l)), 3), '\', 1) !~ '^127\.'
+           and split_part(substr(public.tally_folder_norm((select data_folder from l)), 3), '\', 1) <> lower(btrim(coalesce((select v ->> 'computer' from x), '')))
+           and split_part(substr(public.tally_folder_norm((select data_folder from l)), 3), '\', 1) <> lower(btrim(coalesce((select computer from l), ''))))
+          or (select device_id from l) = p_device) then 'ok'
     when public.tally_folder_norm((select v ->> 'folder' from x)) is not null
      and ((select device_id from l) = p_device or lower(btrim(coalesce((select v ->> 'computer' from x), ''))) = lower(btrim(coalesce((select computer from l), '-')))) then 'copy'
     else 'unconfirmed'

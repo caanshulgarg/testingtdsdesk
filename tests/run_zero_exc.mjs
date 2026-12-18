@@ -347,6 +347,13 @@ globalThis.LinkRec = { st: { rows: [{ book_id: "bk1", client_id: "c1", state: "l
   x = await go(mk(), L({}));
   ok(!x.p._away && x.refused.length === 1 && /linked to its data on Computer D1; Computer D2 opens it from a folder FinCom can't confirm is the same data, so it isn't posted there/.test(x.refused[0].message) && !/separate copy/.test(x.refused[0].message),
     "final 1(b). a local path on another computer: not chosen, the words say FinCom can't confirm it is the same data, never 'separate copy' (" + (x.refused[0] || {}).message + ")");
+  for (const loc of ["\\\\localhost\\c$\\Tally\\Data", "\\\\127.0.0.1\\c$\\Tally\\Data", "\\\\?\\C:\\Tally\\Data", "\\\\.\\C:\\Tally\\Data", "\\\\SRV9\\Tally\\Data"]) {
+    x = await go(mk({ f1: loc, f2: loc }), L({ data_folder: loc }));
+    ok(!x.p._away && x.refused.length === 1, "248 F1. " + loc + " is this computer's own disk, not a shared folder: another computer not chosen");
+  }
+  x = await go(mk({ f2: "Data:" }), L({}));
+  ok(!x.p._away && /FinCom Bridge on Computer D2 can't tell which folder Tally's data is in \(it reports Data:\) \u2014 so it can't confirm it is the linked data/.test(x.refused[0].message) && !/another computer/.test(x.refused[0].message.split("(it has")[1] || ""),
+    "248 review. a bridge that reports Data: is said as such (" + (x.refused[0] || {}).message + ")");
   x = await go(mk({ c2: "PC2-RENAMED" }), L({ device_id: "d2", computer: "PC2" }));
   ok(x.p._away && x.p._away["go-new"].join() === "m1", "final 1. the linked computer renamed (the same computer key, the same folder): still chosen");
   x = await go(mk({ f2: "D:\\Made Up Copy" }), L({ device_id: "d2", computer: "PC2" }));

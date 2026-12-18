@@ -568,6 +568,8 @@ export const needsTakenWords = (v) => "Needs FinCom Bridge " + v + " or later \u
 // copy sharing its GUID): never posted there
 // (final review of 9c60e3a37, item 1) another computer opens the linked company from a folder FinCom cannot prove is the
 // same data (a local path or a mapped drive letter on another computer, or none known): never "a separate copy"
+// (248 review) the bridge reports Tally's "Data:" (no folder): it cannot be confirmed as the linked data
+export const noFolderWords = (company) => "Not posted yet: FinCom Bridge can't tell which folder Tally's data is in (it reports Data:) \u2014 so it can't confirm it is the linked data of " + String(company || "the company") + ".";
 export const unconfirmedWords = (company) => "Not posted yet: " + String(company || "the company") + " is linked to its data on another computer of the firm; the computer it was sent to opens it from a folder FinCom can't confirm is the same data, so it isn't posted there. Open it on the linked computer, or the firm's owner can choose this computer's data on the Tally page.";
 export const copyWords = (company) => "Not posted yet: " + String(company || "the company") + " is open on the computer it was sent to from another data folder than the linked one (a separate copy). Open the linked company there, or on another computer of the firm with FinCom Bridge 2.5.31 or later.";
 // a waiting posting queued for a bridge that cannot take it may be moved to a bridge that can (tally-ingest needsTake):

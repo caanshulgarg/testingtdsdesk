@@ -94,10 +94,18 @@ function linkPlace(co, company) {
 // UNC folder from any computer; the link's folder on the computer key it was made from, renamed or not), "copy" (the same
 // computer, another folder), "unconfirmed" (another computer on a local path or a mapped drive, or no folder known)
 const fkey = (f) => (typeof LinkRec === "object" && LinkRec.folderKey ? LinkRec.folderKey(f) : "");
+// (248 review F1) a UNC folder is shared only on a real host: never \\?\, \\.\, localhost, 127.*, ::1, nor the computer's
+// own name (those are this computer's own disk: the same computer is needed), as migration 248's tally_post_place
+export function sharedOn(lf, r, at) {
+  if (!lf || !lf.startsWith("\\\\")) return false;
+  const host = lf.slice(2).split("\\")[0];
+  return !!host && !["?", ".", "localhost", "::1", "[::1]"].includes(host) && !/^127\./.test(host) && host !== lc(r && r.computer) && host !== lc(at && at.computer);
+}
 export function placeOf(r, at) {
   if (!at || at.none || !at.loc) return "ok";
   const f = fkey(r && r.dataFolder), lf = fkey(at.folder), sameKey = !!at.device && !!(r && r.device) && r.device.id === at.device;
-  if (f && f === lf && (eqi(r.computer, at.computer) || lf.startsWith("\\\\") || sameKey)) return "ok";
+  if (f && f === lf && (eqi(r.computer, at.computer) || sharedOn(lf, r, at) || sameKey)) return "ok";
+  if (!f) return "nofolder";
   if (f && (sameKey || eqi(r && r.computer, at.computer))) return "copy";
   return "unconfirmed";
 }
@@ -232,6 +240,7 @@ export async function run(payload, co, refused, viaCloud) {
   // (final review of 9c60e3a37) a computer of the version with the company open, but not from the linked place: said why
   const refusedAt = (br.others || []).filter((r) => r.online && r.may && r.place && r.place !== "ok");
   const placeWhy = refusedAt.map((r) => r.place === "copy" ? r.label + " has a separate copy of " + br.company + " open (another data folder on that computer)"
+    : r.place === "nofolder" ? "FinCom Bridge on " + r.label + " can't tell which folder Tally's data is in (it reports Data:) \u2014 so it can't confirm it is the linked data"
     : "this company is linked to its data on " + br.linkedLabel + "; " + r.label + " opens it from a folder FinCom can't confirm is the same data, so it isn't posted there").join("; ");
   r.needs.forEach((n, id) => go.set(id, Object.assign({ n }, route({ need: n, current: br.current, others: br.others, href, why: n.why + (placeWhy ? " (" + placeWhy + ")" : "") }))));
   // an entry an earlier posting still waiting holds (the cloud follows that posting, never queues it twice) on a bridge

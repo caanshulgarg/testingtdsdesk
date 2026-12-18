@@ -178,7 +178,9 @@ def _place(firm, company, device, bridge):
     x = PLACE.get((device, bridge)) or {}
     if x.get("loc") == lk.get("data_loc"): return "ok"
     f, lf = _fnorm(x.get("folder")), _fnorm(lk.get("data_folder"))
-    if f and f == lf and (lf.startswith("\\\\") or lk.get("device_id") == device): return "ok"
+    host = lf.lstrip("\\").split("\\")[0] if lf and lf.startswith("\\\\") else ""
+    shared = bool(host) and host not in ("?", ".", "localhost", "::1", "[::1]") and not host.startswith("127.") and host not in (str(x.get("computer") or "").strip().lower(), str(lk.get("computer") or "").strip().lower())
+    if f and f == lf and (shared or lk.get("device_id") == device): return "ok"
     if f and (lk.get("device_id") == device or str(x.get("computer") or "").strip().lower() == str(lk.get("computer") or "-").strip().lower()): return "copy"
     return "unconfirmed"
 def rpc(fn, a):
