@@ -324,7 +324,9 @@ export function liveCopy(it) {
   return "";
 }
 async function reopen(it) {
-  const live = liveCopy(it);
+  // (review L5) the live-copy guard is for an entry deleted from FinCom's list and uploaded again; a close as a duplicate
+  // (by a person, or by FinCom from Tally's books) rests on its twin being live: Reopen is the person's word that it is not
+  const live = /^Deleted from FinCom/.test(String(it.p.closedNote || "")) ? liveCopy(it) : "";
   if (live) { toast("Not reopened: " + live + " is the live copy now. Reopening this one could post the entry twice."); return; }
   const a = await askConfirm({ title: "Reopen " + (it.party || it.id) + "?", ok: "Reopen",
     body: '<p>It comes back under Didn\'t go through, as Tally left it.</p><div class="bk-form one"><label><span>Why</span><input id="ntWhy" maxlength="400" placeholder="Not a duplicate after all"></label></div>',
@@ -371,22 +373,62 @@ const quickClose = async (it, note) => {
   await afterClose();
 };
 
+// (review M2) Post again on an entry that may have been closed in the background (FinCom's cloud, another browser): the
+// register read afresh first; closed: said, and nothing is sent
+function guarded(it, run) {
+  return async () => {
+    const cid = S.coId, fid = String(it.p.reg.fincom_id);
+    try { await PostReg.load(cid, true); } catch (e) { /* the read as it was */ }
+    const s = G.PostReg && PostReg.by[cid], g = s ? s.rows.find((r) => String(r.fincom_id) === fid) : null;
+    if (g && g.closed_at) { toast("Not sent: this entry was just closed as a duplicate (" + String(g.closed_note || "").slice(0, 140) + "). It is under Closed; Reopen it first if it is not in Tally."); render(); return; }
+    return run();
+  };
+}
+// (review M1) Close selected as duplicates: entries in Tally under another bank ledger named in a confirm first; then one
+// call each, the real count said, and each one not closed with its reason
+async function closeDups(sel) {
+  const list = sel.filter((x) => x.dupNote);
+  if (!list.length) { toast("None of the ticked entries has a match in Tally."); return; }
+  const other = list.filter((x) => x.dupLedgers);
+  if (other.length) {
+    const a = await askConfirm({ title: "Close " + list.length + (list.length === 1 ? " entry" : " entries") + " as duplicates?", ok: "Close " + list.length, danger: true,
+      body: "<p>" + e1(other.length === 1 ? "This entry's match in Tally is under another bank ledger:" : "These entries' matches in Tally are under another bank ledger:") + "</p><ul data-nt-ledgers=\"\">" +
+        other.map((x) => "<li>" + e1([day(x.date), x.party, amt(x.amount)].filter(Boolean).join(" · ") + ": in Tally under " + x.dupLedgers[1] + ", not " + x.dupLedgers[0]) + "</li>").join("") + "</ul>" +
+        "<p class=\"note\">" + e1("Close them only if the entry was moved to that ledger on purpose. A different ledger may be a different payment, and closing it would hide an entry missing from Tally.") + "</p>" });
+    if (!a || !a.ok) return;
+  }
+  let n = 0; const bad = [];
+  for (const x of list) {
+    const o = await closeIds([String(x.it.p.reg.fincom_id)], "duplicate", x.dupNote + " (" + meName() + ", " + nowWords() + ")", false);
+    if (o.closed) n += o.closed;
+    else bad.push((x.party || x.no || x.it.id) + ": " + (o.error || (o.skipped[0] && o.skipped[0].why) || "not closed"));
+  }
+  toast((n === 1 ? "1 entry closed as a duplicate." : n + " entries closed as duplicates.") + (bad.length ? " Not closed (" + bad.length + "): " + bad.join("; ") + "." : ""));
+  await afterClose();
+}
+
 // one row of the table: the columns, the main reason (FinCom's proof first), what to do, the one button and the menu
 function rowOf(it, page, own) {
   const p = it.p, g = p.reg, cid = S.coId, v = PostDup.of(cid, g.fincom_id), k = delKind(it), can = own && closable(it);
-  let main = p.main, sub = p.sub, todo = shortFix(p.fix), primary = null, dupNote = "";
+  let main = p.main, sub = p.sub, todo = shortFix(p.fix), primary = null, dupNote = "", dupLedgers = null;
   const act = it.stale ? null : ntAction(it, page);
-  const actBtn = act ? { label: act.label, run: act.run, attr: { "data-nt-act": p.action } } : null;
+  const actBtn = act ? { label: act.label, run: p.action === "resend" || p.action === "retake" ? guarded(it, act.run) : act.run, attr: { "data-nt-act": p.action } } : null;
   const tw = !v && PostDup.off ? twinOf(it) : null;
   if (it.stale) {
     main = "duplicate"; sub = "stale"; todo = "This month is already in Tally as " + it.stale.vch + ": delete this copy from Tally's Import Exceptions, don't accept it.";
     if (can) primary = { label: "Close this copy", run: () => closeAs(it, "This month is already in Tally as " + it.stale.vch + "; this copy is stale", "superseded"), attr: { "data-nt-sug-stale": it.id } };
+  } else if (v && v.verdict === "twin_gone") {
+    // (migration 247, H2) FinCom closed it as a duplicate, then the twin left Tally: this entry is not in Tally
+    sub = "twin_gone";
+    todo = "The entry FinCom matched it with was deleted in Tally, so this entry is not in Tally. Post again if it belongs in the books.";
+    const again = ntAgain(it);
+    if (again) primary = { label: "Post again", run: guarded(it, again.run), attr: { "data-nt-post-again": it.id } };
   } else if (v && v.verdict === "deleted") {
     // posted, then deleted in Tally: nothing of it is in Tally now; FinCom never posts it again by itself
     sub = "deleted";
     todo = "Posted" + (v.deleted_vno ? " as " + (g.vch_type || "voucher") + " " + v.deleted_vno : "") + ", then deleted in Tally" + (v.deleted_at ? " on " + day(String(v.deleted_at).slice(0, 10)) : "") + ". Post again only if it belongs in the books.";
     const again = ntAgain(it);
-    if (again) primary = { label: "Post again", run: again.run, attr: { "data-nt-post-again": it.id } };
+    if (again) primary = { label: "Post again", run: guarded(it, again.run), attr: { "data-nt-post-again": it.id } };
   } else if ((v && v.verdict === "possible") || tw || (it.sug && it.sug.kind === "one")) {
     main = "duplicate";
     const t = v ? { type: v.vch_type, no: v.vch_no, date: v.vch_date, n: v.n || 1 } : tw || { type: it.sug.t.type, no: it.sug.t.no, date: it.sug.t.date, n: 1, party: it.sug.t.party };
@@ -398,6 +440,8 @@ function rowOf(it, page, own) {
     todo = other ? "Possible duplicate — the same entry is in Tally under " + v.twin_ledger + ", not " + v.own_ledger + " (" + w + "). Close it if that was a correction."
       : t.n > 1 ? t.n + " entries in Tally look like it (" + w + " …): check which one, then close it." : "Looks like " + w + " in Tally: close it if it is the same.";
     if (other) sub = "other_ledger";
+    else if (v && v.why === "stale") todo = "Looks like " + w + " in Tally, but Tally's books for that day were read before this entry was last sent; FinCom checks again after the next read. Close it if it is the same.";
+    dupLedgers = other ? [v.own_ledger, v.twin_ledger] : null;
     if (can) primary = { label: "Close as duplicate", run: () => quickClose(it, dupNote), attr: { "data-nt-sug-close": it.id } };
   } else if (it.sug && it.sug.kind === "many") {
     main = "duplicate"; sub = "many"; todo = it.sug.n + " possible matches in Tally; check which one it is before you close or post it.";
@@ -407,7 +451,7 @@ function rowOf(it, page, own) {
   } else if (p.sub === "duplicate_guard") {
     main = "duplicate";
   }
-  if (!primary && actBtn && !(v && v.verdict === "deleted")) primary = actBtn;
+  if (!primary && actBtn && !(v && (v.verdict === "deleted" || v.verdict === "twin_gone"))) primary = actBtn;
   // the rest, in the menu
   const menu = [];
   if (actBtn && primary !== actBtn && !(v && v.verdict === "deleted" && (p.action === "resend" || p.action === "retake"))) menu.push(actBtn);
@@ -424,7 +468,7 @@ function rowOf(it, page, own) {
   const vt = it.vt || g.vch_type || "";
   return {
     key: it.key, it, date: it.date, vtype: vt, party: it.who || (it.kind === "journal" ? "Journal entry" : it.party), narr: it.narr || "", no: it.no || "", amount: it.amount, dr: it.kind === "bank" ? !!it.dr : null,
-    tag: it.kind === "journal" ? "journal" : "", main, subWords: subWords(sub, p.words), todo, primary, menu, dupNote,
+    tag: it.kind === "journal" ? "journal" : "", main, subWords: subWords(sub, p.words), todo, primary, menu, dupNote, dupLedgers,
     tick: own && closable(it) && (k === "safe" || k === "held"),
     search: [p.words, g.tally_words, it.party].join(" "),
     details: [["Tally's words", String(g.tally_words || "").trim() || p.raw || ""], ["What happened", p.words], ["Sent", [sentWords(g), pcOf(g) ? "from " + pcOf(g) : ""].filter(Boolean).join(" ")],
@@ -457,10 +501,7 @@ export function NotThroughPanel({ page }) {
   const anyDup = items.some((x) => x.dupNote && x.tick);
   const bulk = own && !showClosed ? [
     { label: (n) => "Delete selected (" + n + ")", danger: true, attr: (n) => ({ "data-nt-del-sel": n }), run: (sel, notShown) => deleteItems(sel.map((x) => x.it), notShown) },
-    anyDup && { label: (n) => "Close selected as duplicates (" + n + ")", attr: (n) => ({ "data-nt-close-sel": n }), run: async (sel) => {
-      const list = sel.filter((x) => x.dupNote); if (!list.length) { toast("None of the ticked entries has a match in Tally."); return; }
-      for (const x of list) await closeIds([String(x.it.p.reg.fincom_id)], "duplicate", x.dupNote + " (" + meName() + ", " + nowWords() + ")", false);
-      toast(list.length + (list.length === 1 ? " entry closed as a duplicate." : " entries closed as duplicates.")); await afterClose(); } }] : null;
+    anyDup && { label: (n) => "Close selected as duplicates (" + n + ")", attr: (n) => ({ "data-nt-close-sel": n }), run: (sel) => closeDups(sel) }] : null;
   const foot = <>
     {!own && !showClosed && l.rows.some(closable) && <p className="note" data-nt-owner-only="">Deleting an entry from the list, and closing it as a duplicate, is for the firm's owner.</p>}
     {(l.closed.length > 0 || showClosed) && <p className="note nt-foot"><button type="button" className="linkbtn" data-nt-closed-link="" onClick={toggle}>{showClosed ? "← Didn't go through (" + l.rows.length + ")" : "Closed (" + l.closed.length + ")"}</button></p>}

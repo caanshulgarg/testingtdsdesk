@@ -1,15 +1,26 @@
 """python3 run_migration247.py - migration 247 (next-problem-table): what FinCom proves of the posting register by itself,
 on a throwaway PostgreSQL (pg_stand; nothing of a real database is touched). Made-up firm, client, entries and vouchers.
-  - 243, 244 and 247, then 247 again (idempotent);
-  - (a) a refused / in-review record whose twin (same client, kind, type, book, date and amount; the same bank line) is in
-    Tally and live: closed as 'duplicate' with "Duplicate — already in Tally as Receipt 3403 dated 05-Dec-2026", kept in
-    the history; a second call changes nothing;
-  - strict: a bank twin in another bank / card ledger, or whose own ledger is not known -> 'possible' (both ledgers named);
-    two twins in Tally -> 'possible'; one voucher two open records point at -> both 'possible'; the amount or the
-    date off -> 'possible' (a near match), never closed; another bank line -> not a twin; a twin deleted in Tally -> not a twin;
-  - (b) its own voucher live in Tally (by FinCom id): In Tally from the Day Book, Tally's number;
-  - (c) its own voucher deleted in Tally and no twin: 'deleted', left open, its state unchanged, never queued or sent;
-  - a person's close stands; a stranger is refused; resolve_all is the service role's; another signature stops 247."""
+The rule (review of fe7308505): FinCom closes an entry by itself ONLY when its own data (the voucher it sent, in its
+posting's payload) and exactly one live voucher in Tally agree on (a) a sales invoice's number, party, date and amount, or
+(b) a bank line's narration, bank ledger, date and amount; and the Day Book copy of that date was read after the entry was
+last sent or refused. Checked here:
+  - 243, 244 and 247, then 247 again (idempotent); lock_timeout in the functions;
+  - closed: the bank line (same line and ledger, its first copy deleted in Tally) and the sales invoice (number, party);
+  - never closed, "possible" only (H1): a purchase bill with no number whose date and amount match another vendor's bill;
+    a journal; payroll parts of one month; a sales invoice with no number of its own, or another party; a bank twin in
+    another bank ledger (both ledgers named); a bank entry with no payload of its own; two twins; one twin two entries
+    point at; a near match; a stale Day Book copy (read before the entry was last refused);
+  - optional vouchers (H3): a twin optional in Tally is no twin; its own voucher optional is not "in Tally";
+  - a twin in another Tally book is no twin;
+  - (H2) FinCom's own close checked again each run: its twin deleted, cancelled or optional in Tally -> reopened, with the
+    history line "Twin deleted in Tally — this entry is not in Tally", shown as twin_gone; a person's close never touched;
+  - (b) its own voucher live by FinCom id: In Tally from the Day Book; (c) its own voucher deleted, no twin: 'deleted',
+    left open, never queued or sent;
+  - (M2) a record closed as a duplicate is never queued or released (the trigger refuses it, release says so); a
+    superseded close (244's), an open record and a record found in Tally: as before;
+  - (M4) resolve_all carries on past one client's error and reports it;
+  - a person's reopen is never closed again by FinCom; a stranger is refused; resolve_all is the service role's; another
+    signature stops 247."""
 import sys, os, re, json
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -17,115 +28,165 @@ import pg_stand
 MIG = lambda n: os.path.join(HERE, "..", "server", "tally-cloud", n)
 M111, M243, M244, M247 = MIG("migration-111-post-register.sql"), MIG("migration-243-post-register-close.sql"), MIG("migration-244-post-register-claim.sql"), MIG("migration-247-post-register-resolve.sql")
 F, O, U, X = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222", "33333333-3333-3333-3333-333333333333", "44444444-4444-4444-4444-444444444444"
-BK = "55555555-5555-5555-5555-555555555555"
+BK, BK2 = "55555555-5555-5555-5555-555555555555", "66666666-6666-6666-6666-666666666666"
 fails = []
 def ok(c, w): print(("  ok   " if c else "  FAIL ") + w); (None if c else fails.append(w))
-# migration 111's helpers that 247 calls (rank, book, put), as written there
 t111 = open(M111).read()
 def fn111(name):
     m = re.search(r"create or replace function public\.%s\(.*?\n\$fn\$;" % re.escape(name), t111, re.S)
     if not m: raise SystemExit("migration 111 has no " + name)
     return m.group(0)
 db = pg_stand.start(int(os.environ.get("PG247_PORT") or 55747))
+CO, CO2 = "Contour Demo Pvt Ltd", "Contour Demo Two"
+N = [0]
+def jid():
+    N[0] += 1; return "00000000-0000-0000-0000-%012d" % N[0]
 try:
     db.sql("""create or replace function auth.role() returns text language sql stable as $$ select nullif(current_setting('fincom.role', true), '') $$;
       do $$ begin if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role; end if; end $$;
       alter table tally_vouchers add column if not exists deleted_at timestamptz, add column if not exists fincom_id text;
       create table tally_companies (firm_id uuid, company text, book_id uuid, last_seen timestamptz);
+      create table tally_period_days (book_id uuid, firm_id uuid, day date, counted_at timestamptz, done_at timestamptz, upload_at timestamptz, primary key (book_id, day));
+      create table tally_post_jobs (id uuid primary key, firm_id uuid, client_id text, company text, status text, payload jsonb, created_by uuid, created_at timestamptz default now());
       create table tally_post_register (id bigserial primary key, firm_id uuid, client_id text, fincom_id text, entry_id text, kind text, company text, book_id uuid, state text not null check (state in ('queued','sent','in_tally','refused','needs_review','released')),
         master_id text, id_inferred boolean default false, vch_type text, vch_no text, vch_date date, amount numeric, tally_words text, job_id uuid, source text, changed_by uuid, changed_at timestamptz default now(),
         queued_by uuid, queued_at timestamptz, sent_at timestamptz, settled_at timestamptz, sub_code text, unique (firm_id, fincom_id));
       create table tally_post_register_history (id bigserial, register_id bigint, firm_id uuid, fincom_id text, by_user uuid, source text, from_state text, to_state text, job_id uuid, master_id text, id_inferred boolean, words text, note text, at timestamptz default now());
       create table records (firm_id uuid, kind text, id text, client_id text, data jsonb, deleted boolean default false);
+      create table tally_post_checks (job_id uuid, entry_id text, state text);
+      create function tally_post_id_match(a text, b text, c text) returns boolean language sql as $$ select a = c $$;
+      create function tally_post_settle_ask(j uuid, i text, w text) returns jsonb language sql as $$ select '{"ok": true}'::jsonb $$;
+      create function tally_post_id_release_owner(j uuid, i text, w text) returns jsonb language sql as $$ select '{"ok": true}'::jsonb $$;
       insert into firms values ('%s', 'Demo'); insert into members values ('%s', '%s', 'Owner', 'owner', true), ('%s', '%s', 'Staff', 'staff', true);
-      insert into tally_books (book_id, firm_id, client_id, company) values ('%s', '%s', 'c1', 'Contour Demo Pvt Ltd');""" % (F, O, F, U, F, BK, F))
+      insert into tally_books (book_id, firm_id, client_id, company) values ('%s', '%s', 'c1', '%s'), ('%s', '%s', 'c1', '%s');""" % (F, O, F, U, F, BK, F, CO, BK2, F, CO2))
     db.sql("\n".join(fn111(n) for n in ("tally_post_register_rank", "tally_post_register_book", "tally_post_register_put")))
+    # (111's Not in Tally: 247 writes it again, the same with a duplicate's close refused; a stand-in here before 247)
+    db.sql("create function public.tally_post_register_release(p_fincom_id text, p_why text) returns jsonb language sql as $$ select '{}'::jsonb $$;")
     db.sql(open(M243).read()); db.sql(open(M244).read())
     db.sql(open(M247).read()); db.sql(open(M247).read())
     ok(True, "243, 244, then 247 twice (idempotent)")
-    CO = "Contour Demo Pvt Ltd"
-    def reg(fid, state, amt, day="2026-12-05", kind="bank", vt="Receipt", no=None, sub=None, words="x"):
-        db.sql("insert into tally_post_register (firm_id, client_id, fincom_id, entry_id, kind, company, book_id, state, vch_type, vch_no, vch_date, amount, tally_words, source, sub_code) values ('%s', 'c1', '%s', '%s', '%s', '%s', '%s', '%s', '%s', %s, '%s', %s, '%s', 'reply', %s)"
-               % (F, fid, fid, kind, CO, BK, state, vt, "'%s'" % no if no else "null", day, amt, words, "'%s'" % sub if sub else "null"))
-    def vch(fid, vno, amt_day="2026-12-05", line="NEFT CR DEMO BUYER", deleted=False, party="Demo Bank", vt="Receipt"):
-        db.sql("insert into tally_vouchers (book_id, firm_id, guid, day, vtype, vno, party, narration, cancelled, fincom_id, deleted_at) values ('%s', '%s', 'g-%s', '%s', '%s', '%s', '%s', 'TDSDesk:%s | %s', false, '%s', %s)"
-               % (BK, F, fid + vno, amt_day, vt, vno, party, fid, line, fid, "now() - interval '6 days'" if deleted else "null"))
-    # (a) the shape seen on staging, made up: the first copy posted and deleted in Tally, sent again and refused by the guard; the copy
-    # uploaded again in Tally
+    cfg = {r["proname"]: r["cfg"] or "" for r in db.rows("select proname, array_to_string(proconfig, ',') cfg from pg_proc where proname in ('tally_post_register_resolve', 'tally_post_register_resolve_for', 'tally_post_register_resolve_all')")}
+    ok(len(cfg) == 3 and all("lock_timeout=5s" in c for c in cfg.values()), "(M4) the three functions carry lock_timeout 5 s (%s)" % cfg)
+
     G1 = "already sent from this computer on 11-12-2026 (Tally id 99001), job 00000000-0000-0000-0000-000000000001"
-    reg("old1", "needs_review", 5546.13, sub="duplicate_guard", words=G1); vch("old1", "3384", deleted=True)
+    def xml_bank(fid, line, bank, cp="Demo Buyer"):
+        return ("<VOUCHER VCHTYPE=\"Receipt\"><DATE>20261205</DATE><NARRATION>%s | TDSDesk:%s</NARRATION><PARTYLEDGERNAME>%s</PARTYLEDGERNAME>"
+                "<ALLLEDGERENTRIES.LIST><LEDGERNAME>%s</LEDGERNAME><BANKALLOCATIONS.LIST><AMOUNT>-1</AMOUNT></BANKALLOCATIONS.LIST></ALLLEDGERENTRIES.LIST>"
+                "<ALLLEDGERENTRIES.LIST><LEDGERNAME>%s</LEDGERNAME></ALLLEDGERENTRIES.LIST></VOUCHER>") % (line, fid, cp, bank, cp)
+    def xml_doc(fid, no, party, vt="Sales"):
+        return "<VOUCHER VCHTYPE=\"%s\"><DATE>20261205</DATE>%s<PARTYLEDGERNAME>%s</PARTYLEDGERNAME><NARRATION>TDSDesk:%s</NARRATION></VOUCHER>" % (vt, "<VOUCHERNUMBER>%s</VOUCHERNUMBER>" % no if no else "", party, fid)
+    def reg(fid, state, amt, day="2026-12-05", kind="bank", vt="Receipt", no=None, xml=None, words="x", sub=None, co=CO, bk=BK):
+        j = jid()
+        if xml is not None:
+            db.sql("insert into tally_post_jobs (id, firm_id, client_id, company, status, payload) values ('%s', '%s', 'c1', '%s', 'failed', %s::jsonb)"
+                   % (j, F, co, "'" + json.dumps({"vouchers": [{"id": fid, "xml": xml}]}).replace("'", "''") + "'"))
+        db.sql("insert into tally_post_register (firm_id, client_id, fincom_id, entry_id, kind, company, book_id, state, vch_type, vch_no, vch_date, amount, tally_words, source, sub_code, job_id, settled_at) values ('%s', 'c1', '%s', '%s', '%s', '%s', '%s', '%s', '%s', %s, '%s', %s, '%s', 'reply', %s, '%s', now())"
+               % (F, fid, fid, kind, co, bk, state, vt, "'%s'" % no if no else "null", day, amt, words, "'%s'" % sub if sub else "null", j))
+    def vch(fid, vno, day="2026-12-05", line="NEFT CR DEMO BUYER", deleted=False, party="Demo Bank", vt="Receipt", optional=False, cancelled=False, bk=BK):
+        db.sql("insert into tally_vouchers (book_id, firm_id, guid, day, vtype, vno, party, narration, cancelled, optional, fincom_id, deleted_at) values ('%s', '%s', 'g-%s', '%s', '%s', '%s', '%s', 'TDSDesk:%s | %s', %s, %s, '%s', %s)"
+               % (bk, F, fid + vno, day, vt, vno, party, fid, line, cancelled, optional, fid, "now() - interval '6 days'" if deleted else "null"))
+    L = "NEFT CR DEMO BUYER"
+    # ---- closed: (b) the bank line, (a) the sales invoice
+    reg("old1", "needs_review", 5546.13, sub="duplicate_guard", words=G1, xml=xml_bank("old1", L, "Demo Bank")); vch("old1", "3384", deleted=True, party="Old Bank")
     reg("new1", "in_tally", 5546.13); vch("new1", "3403")
-    # strict: two twins
-    reg("old2", "refused", 700); reg("tw2a", "in_tally", 700); vch("tw2a", "3501"); reg("tw2b", "in_tally", 700); vch("tw2b", "3502")
-    # one voucher, two open records
-    reg("old3a", "refused", 810); reg("old3b", "needs_review", 810); reg("tw3", "in_tally", 810); vch("tw3", "3601")
-    # near: the amount off by 0.50 the same day; the same amount two days later
-    reg("old4", "refused", 920); reg("tw4", "in_tally", 920.5); vch("tw4", "3701")
-    reg("old5", "refused", 1030, day="2026-12-01"); reg("tw5", "in_tally", 1030, day="2026-12-03"); vch("tw5", "3801", amt_day="2026-12-03")
-    # another bank line: not a twin (and no near match either)
-    reg("old6", "refused", 1140); vch("old6", "3900", line="NEFT CR DEMO BUYER A", deleted=True); reg("tw6", "in_tally", 1140); vch("tw6", "3901", line="NEFT CR DEMO BUYER B")
-    # a twin whose voucher was deleted in Tally: not a twin
-    reg("old7", "refused", 1250); reg("tw7", "in_tally", 1250); vch("tw7", "4001", deleted=True)
-    # (b) its own voucher live
-    reg("own8", "needs_review", 1360, sub="duplicate_guard", words=G1); vch("own8", "4101")
-    # (c) deleted in Tally, no twin
-    reg("del9", "needs_review", 1470, sub="duplicate_guard", words=G1); vch("del9", "4201", deleted=True)
-    # a sales invoice: the same number, party, date and amount in Tally -> duplicate; another number -> not a twin
-    reg("s10", "refused", 2360, kind="sales", vt="Sales", no="DEMO/0010"); reg("s10b", "in_tally", 2360, kind="sales", vt="Sales", no="DEMO/0010"); vch("s10b", "DEMO/0010", party="Demo Buyer", vt="Sales")
-    reg("s11", "refused", 2470, kind="sales", vt="Sales", no="DEMO/0011"); reg("s11b", "in_tally", 2470, kind="sales", vt="Sales", no="DEMO/0099"); vch("s11b", "DEMO/0099", party="Demo Buyer", vt="Sales")
-    # (the owner's rule) a bank twin in ANOTHER bank ledger, the same line, date and amount: possible, naming both ledgers;
-    # a bank record whose own voucher FinCom never saw (its ledger unknown): possible
-    reg("old13", "needs_review", 3690, sub="duplicate_guard", words=G1); vch("old13", "4401", deleted=True, party="Demo Bank A")
+    reg("s10", "refused", 2360, kind="sales", vt="Sales", no="DEMO/0010", xml=xml_doc("s10", "DEMO/0010", "Demo Buyer")); reg("s10b", "in_tally", 2360, kind="sales", vt="Sales", no="DEMO/0010"); vch("s10b", "DEMO/0010", party="Demo Buyer", vt="Sales")
+    # ---- H1: never closed
+    reg("billA", "refused", 11800, kind="bill", vt="Purchase", xml=xml_doc("billA", None, "Demo Vendor A", "Purchase")); reg("billB", "in_tally", 11800, kind="bill", vt="Purchase"); vch("billB", "", party="Demo Vendor B", vt="Purchase")
+    reg("jA", "refused", 5000, kind="journal", vt="Journal", xml=xml_doc("jA", None, "Rent", "Journal")); reg("jB", "in_tally", 5000, kind="journal", vt="Journal"); vch("jB", "", party="Rent", vt="Journal")
+    reg("dc-tp-202611-c1-p2", "refused", 42000, day="2026-11-30", kind="voucher", vt="Payroll", xml=xml_doc("dc-tp-202611-c1-p2", None, "Salary Payable", "Payroll"))
+    reg("dc-tp-202611-c1-p1", "in_tally", 42000, day="2026-11-30", kind="voucher", vt="Payroll"); vch("dc-tp-202611-c1-p1", "P1", day="2026-11-30", party="Salary Payable", vt="Payroll")
+    reg("s11", "refused", 2470, kind="sales", vt="Sales", xml=xml_doc("s11", None, "Demo Buyer")); reg("s11b", "in_tally", 2470, kind="sales", vt="Sales", no="DEMO/0099"); vch("s11b", "DEMO/0099", party="Demo Buyer", vt="Sales")
+    reg("s12", "refused", 2580, kind="sales", vt="Sales", no="DEMO/0012", xml=xml_doc("s12", "DEMO/0012", "Demo Buyer")); reg("s12b", "in_tally", 2580, kind="sales", vt="Sales", no="DEMO/0012"); vch("s12b", "DEMO/0012", party="Another Buyer", vt="Sales")
+    reg("ob13", "needs_review", 3690, sub="duplicate_guard", words=G1, xml=xml_bank("ob13", L, "Demo Bank A")); vch("ob13", "4401", deleted=True, party="Demo Bank A")
     reg("tw13", "in_tally", 3690); vch("tw13", "4402", party="Demo Bank B")
-    reg("old14", "refused", 3800); reg("tw14", "in_tally", 3800); vch("tw14", "4501")
-    # a person's close stands
-    reg("p12", "refused", 2580); reg("tw12", "in_tally", 2580); vch("tw12", "4301")
+    reg("np14", "refused", 3800); reg("tw14", "in_tally", 3800); vch("tw14", "4501")
+    reg("two2", "refused", 700, xml=xml_bank("two2", L, "Demo Bank")); reg("tw2a", "in_tally", 700); vch("tw2a", "3501"); reg("tw2b", "in_tally", 700); vch("tw2b", "3502")
+    reg("sh3a", "refused", 810, xml=xml_bank("sh3a", L, "Demo Bank")); reg("sh3b", "needs_review", 810, xml=xml_bank("sh3b", L, "Demo Bank")); reg("tw3", "in_tally", 810); vch("tw3", "3601")
+    reg("near4", "refused", 920, xml=xml_bank("near4", L, "Demo Bank")); reg("tw4", "in_tally", 920.5); vch("tw4", "3701")
+    reg("st15", "refused", 1500, day="2026-12-06", xml=xml_bank("st15", L, "Demo Bank")); reg("tw15", "in_tally", 1500, day="2026-12-06"); vch("tw15", "4601", day="2026-12-06")
+    # ---- H3 and another book
+    reg("optA", "needs_review", 777, xml=xml_bank("optA", L, "Demo Bank")); vch("optA", "5001", deleted=True); reg("optB", "in_tally", 777); vch("optB", "5002", optional=True)
+    reg("ownOpt", "needs_review", 888, xml=xml_bank("ownOpt", L, "Demo Bank")); vch("ownOpt", "5101", optional=True)
+    reg("bkA", "needs_review", 999, xml=xml_bank("bkA", L, "Demo Bank")); vch("bkA", "5201", deleted=True); reg("bkB", "in_tally", 999, co=CO2, bk=BK2); vch("bkB", "5202", bk=BK2)
+    # ---- (b) own voucher live; (c) deleted, no twin
+    reg("own8", "needs_review", 1360, sub="duplicate_guard", words=G1); vch("own8", "4101")
+    reg("del9", "needs_review", 1470, sub="duplicate_guard", words=G1); vch("del9", "4201", deleted=True)
+    # ---- H2: proven duplicates whose twin is then deleted, or cancelled
+    reg("eA", "needs_review", 1234, xml=xml_bank("eA", L, "Demo Bank")); vch("eA", "5301", deleted=True); reg("eB", "in_tally", 1234); vch("eB", "5302")
+    reg("cA", "needs_review", 1345, xml=xml_bank("cA", L, "Demo Bank")); vch("cA", "5401", deleted=True); reg("cB", "in_tally", 1345); vch("cB", "5402")
+    # ---- a person's close
+    reg("p12", "refused", 2690, xml=xml_bank("p12", L, "Demo Bank")); reg("tw12", "in_tally", 2690); vch("tw12", "4301")
     db.sql("select tally_post_register_close(array['p12'], 'superseded', 'Deleted from FinCom''s list by Owner', false)", O)
+    # the Day Book copies: read after every refusal above, but 06-Dec read a day ago (before st15 was refused)
+    db.sql("""insert into tally_period_days (book_id, firm_id, day, done_at) select '%s', '%s', d::date, now() + interval '1 minute' from generate_series('2026-11-25'::date, '2026-12-10'::date, '1 day') d;
+      update tally_period_days set done_at = now() - interval '1 day' where day = '2026-12-06';
+      insert into tally_period_days (book_id, firm_id, day, done_at) values ('%s', '%s', '2026-12-05', now() + interval '1 minute');""" % (BK, F, BK2, F))
     before = {r["fincom_id"]: r["state"] for r in db.rows("select fincom_id, state from tally_post_register")}
     v = {r["fincom_id"]: r for r in db.rows("select * from tally_post_register_dup_verdicts('%s', 'c1')" % F)}
-    ok(v["old1"]["verdict"] == "duplicate" and v["old1"]["vch_no"] == "3403" and v["old1"]["match_fincom_id"] == "new1", "(a) the copy deleted in Tally whose bank line is in Tally again: duplicate of Receipt 3403 (%s)" % v.get("old1"))
-    ok(v["old2"]["verdict"] == "possible" and v["old2"]["n"] == "2", "two twins in Tally: possible, 2 (%s)" % v.get("old2"))
-    ok(v["old3a"]["verdict"] == "possible" and v["old3b"]["verdict"] == "possible", "one voucher, two open records: both possible")
-    ok(v["old4"]["verdict"] == "possible" and v["old5"]["verdict"] == "possible", "the amount 0.50 off, or the date 2 days off: possible, never a duplicate")
-    ok(v["old6"]["verdict"] == "deleted" and v["old7"].get("verdict") is None if "old7" in v else v["old6"]["verdict"] == "deleted", "another bank line: no twin (its own copy deleted: 'deleted'); a twin deleted in Tally: no twin (%s, %s)" % (v.get("old6"), v.get("old7")))
-    ok(v["own8"]["verdict"] == "in_tally" and v["own8"]["vch_no"] == "4101", "(b) its own voucher live in Tally: in_tally, 4101")
-    ok(v["del9"]["verdict"] == "deleted" and v["del9"]["deleted_vno"] == "4201", "(c) deleted in Tally, no twin: deleted (4201)")
-    ok(v["s10"]["verdict"] == "duplicate" and "s11" not in v, "a sales invoice: the same number in Tally is a duplicate; another number is not a twin")
+    V = lambda k: (v.get(k) or {}).get("verdict")
+    ok(V("old1") == "duplicate" and v["old1"]["vch_no"] == "3403" and v["old1"]["own_ledger"] == v["old1"]["twin_ledger"] == "Demo Bank", "(b) the bank line again in Tally, the same line and bank ledger (its own, from the voucher it sent): duplicate of 3403 (%s)" % v.get("old1"))
+    ok(V("s10") == "duplicate", "(a) the sales invoice: the same number, party, date and amount: duplicate")
+    ok(V("billA") == "possible" and V("jA") == "possible" and V("dc-tp-202611-c1-p2") == "possible", "(H1) a purchase bill with no number, a journal, a payroll part: possible only, never closed (%s, %s, %s)" % (V("billA"), V("jA"), V("dc-tp-202611-c1-p2")))
+    ok(V("s11") == "possible" and V("s12") == "possible", "(H1) a sales invoice with no number of its own, or another party in Tally: possible only (%s, %s)" % (V("s11"), V("s12")))
+    ok(V("ob13") == "possible" and v["ob13"]["why"] == "other_ledger" and v["ob13"]["own_ledger"] == "Demo Bank A" and v["ob13"]["twin_ledger"] == "Demo Bank B", "a bank twin in another bank ledger: possible, both ledgers named (%s)" % v.get("ob13"))
+    ok(V("np14") == "possible" and v["np14"]["why"] == "not_proven", "a bank entry with no voucher of its own (no payload): possible (%s)" % v.get("np14"))
+    ok(V("two2") == "possible" and v["two2"]["why"] == "many" and V("sh3a") == "possible" and V("sh3b") == "possible", "two twins; one twin two entries point at: possible")
+    ok(V("near4") == "possible" and v["near4"]["why"] == "near", "a near match (Rs 0.50 off): possible")
+    ok(V("st15") == "possible" and v["st15"]["why"] == "stale", "(H2 freshness) the Day Book copy of the date read before the entry was last refused: possible, never closed (%s)" % v.get("st15"))
+    ok(V("optA") in ("deleted", None) and V("ownOpt") != "in_tally", "(H3) a twin optional in Tally is no twin; its own voucher optional is not 'in Tally' (%s, %s)" % (V("optA"), V("ownOpt")))
+    ok(V("bkA") == "deleted", "a twin in another Tally book is no twin (%s)" % V("bkA"))
+    ok(V("own8") == "in_tally" and V("del9") == "deleted" and v["del9"]["deleted_vno"] == "4201", "(b) its own voucher live: in_tally; (c) deleted, no twin: deleted")
     ok("p12" not in v, "a record a person closed is not judged")
-    ok(v["old13"]["verdict"] == "possible" and v["old13"]["own_ledger"] == "Demo Bank A" and v["old13"]["twin_ledger"] == "Demo Bank B" and v["old13"]["vch_no"] == "4402",
-       "a bank twin in another bank ledger: possible, never closed, both ledgers named (%s)" % v.get("old13"))
-    ok(v["old14"]["verdict"] == "possible", "a bank twin when the entry's own ledger is not known: possible (%s)" % v.get("old14"))
-    ok(v["old1"]["own_ledger"] == v["old1"]["twin_ledger"] == "Demo Bank", "the duplicate: the same bank ledger on both")
     r = json.loads(db.one("select tally_post_register_resolve('c1')", U))
-    ok(r["closed"] == 2 and r["settled"] == 1, "resolve (a member): 2 closed as duplicates, 1 marked In Tally (%s)" % {k: r[k] for k in ("closed", "settled")})
-    items = {x["fincom_id"]: x["verdict"] for x in r["items"]}
-    ok(items.get("del9") == "deleted" and items.get("old2") == "possible" and items.get("old4") == "possible" and items.get("old13") == "possible", "the page is told the possible and deleted ones (%s)" % items)
-    g = db.rows("select state, closed_as, closed_note from tally_post_register where fincom_id = 'old1'")[0]
-    ok(g["closed_as"] == "duplicate" and g["closed_note"].startswith("Duplicate — already in Tally as Receipt 3403 dated 05-Dec-2026") and g["state"] == "needs_review",
-       "closed_note: %s" % g["closed_note"][:90])
-    h = db.rows("select source, note, by_user from tally_post_register_history where fincom_id = 'old1'")
-    ok(len(h) == 1 and h[0]["source"] == "fincom" and h[0]["note"].startswith("closed as duplicate: Duplicate"), "kept in the history, by FinCom (%s)" % h)
-    g = db.rows("select state, vch_no, source from tally_post_register where fincom_id = 'own8'")[0]
-    ok(g == {"state": "in_tally", "vch_no": "4101", "source": "daybook"} or (g["state"] == "in_tally" and g["source"] == "daybook"), "(b) In Tally from the Day Book (%s)" % g)
-    after = {r["fincom_id"]: r["state"] for r in db.rows("select fincom_id, state from tally_post_register")}
-    moved = {k: (before[k], after[k]) for k in after if before[k] != after[k]}
-    ok(moved == {"own8": ("needs_review", "in_tally")}, "no state changed but (b)'s; nothing queued or sent, the deleted one untouched (%s)" % moved)
-    ok(db.one("select count(*) from tally_post_register where state in ('queued', 'sent')") == "0", "nothing queued or sent: FinCom never posts again by itself")
-    ok(db.one("select coalesce(closed_at::text, '-') from tally_post_register where fincom_id = 'del9'") == "-", "(c) the deleted one stays open (Post again is a person's)")
-    r2 = json.loads(db.one("select tally_post_register_resolve('c1')", U))
-    ok(r2["closed"] == 0 and r2["settled"] == 0, "a second call changes nothing (%s)" % {k: r2[k] for k in ("closed", "settled")})
-    ok(db.one("select closed_note from tally_post_register where fincom_id = 'p12'").startswith("Deleted from FinCom"), "a person's close stands")
-    db.sql("select tally_post_register_close(array['old1'], null, 'not a duplicate after all', true)", O)
-    ok(db.one("select coalesce(closed_at::text, '-') from tally_post_register where fincom_id = 'old1'") == "-", "Reopen (243) works on a record FinCom closed")
+    closed = sorted(x["fincom_id"] for x in db.rows("select fincom_id from tally_post_register where closed_as = 'duplicate'"))
+    ok(closed == ["cA", "eA", "old1", "s10"] and r["settled"] == 1, "resolve: closed only the proven ones (%s), 1 marked In Tally" % closed)
+    g = db.rows("select closed_note, closed_twin_guid from tally_post_register where fincom_id = 'old1'")[0]
+    ok(g["closed_note"].startswith("Duplicate — already in Tally as Receipt 3403 dated 05-Dec-2026. Closed by FinCom: the same bank line, bank ledger, date and amount") and g["closed_twin_guid"] == "g-new13403", "closed_note and the twin it rests on (%s)" % g)
+    h = db.rows("select source, note from tally_post_register_history where fincom_id = 'old1'")
+    ok(len(h) == 1 and h[0]["source"] == "fincom", "kept in the history, by FinCom")
+    after = {x["fincom_id"]: x["state"] for x in db.rows("select fincom_id, state from tally_post_register")}
+    ok({k: (before[k], after[k]) for k in after if before[k] != after[k]} == {"own8": ("needs_review", "in_tally")}, "no state changed but (b)'s; nothing queued or sent")
+    ok(json.loads(db.one("select tally_post_register_resolve('c1')", U))["closed"] == 0, "a second call closes nothing more")
+    # ---- H2: the twin deleted (eB), cancelled (cB) in Tally -> reopened, said
+    db.sql("update tally_vouchers set deleted_at = now() where guid = 'g-eB5302'; update tally_vouchers set cancelled = true where guid = 'g-cB5402'")
+    r = json.loads(db.one("select tally_post_register_resolve('c1')", U))
+    st = {x["fincom_id"]: x for x in db.rows("select fincom_id, coalesce(closed_at::text, '') closed_at from tally_post_register where fincom_id in ('eA', 'cA', 'old1')")}
+    hh = db.rows("select note from tally_post_register_history where fincom_id = 'eA' and note like 'reopened by FinCom:%'")
+    items = {x["fincom_id"]: x for x in r["items"]}
+    ok(r["reopened"] == 2 and not st["eA"]["closed_at"] and not st["cA"]["closed_at"] and st["old1"]["closed_at"], "(H2) the twin deleted or cancelled in Tally: FinCom's close reopened (%s); the others kept" % r["reopened"])
+    ok(hh and "Twin deleted in Tally — this entry is not in Tally" in hh[0]["note"] and items.get("eA", {}).get("verdict") == "twin_gone", "(H2) the history says 'Twin deleted in Tally — this entry is not in Tally'; the page is told (%s)" % items.get("eA"))
+    db.sql("update tally_vouchers set optional = true where guid = 'g-new13403'")
+    r = json.loads(db.one("select tally_post_register_resolve('c1')", U))
+    ok(r["reopened"] == 1 and not db.one("select coalesce(closed_at::text, '') from tally_post_register where fincom_id = 'old1'"), "(H2, H3) the twin made optional in Tally: reopened too")
+    db.sql("update tally_vouchers set optional = false where guid = 'g-new13403'")
+    ok(db.one("select closed_note from tally_post_register where fincom_id = 'p12'").startswith("Deleted from FinCom"), "a person's close is never touched")
+    # ---- (M2) a record closed as a duplicate is never queued, sent or released
+    json.loads(db.one("select tally_post_register_resolve('c1')", U))
+    ok(db.one("select closed_as from tally_post_register where fincom_id = 'old1'") == "duplicate", "old1 closed again (its twin live again)")
+    try: db.sql("update tally_post_register set state = 'queued' where fincom_id = 'old1'"); ok(False, "queued again refused")
+    except Exception as e: ok("was closed as a duplicate" in str(e), "(M2) queued again: refused while closed as a duplicate")
+    rel = json.loads(db.one("select tally_post_register_release('old1', 'not in the Day Book')", U))
+    ok(rel.get("ok") is False and rel.get("closed") is True and db.one("select state from tally_post_register where fincom_id = 'old1'") == "needs_review", "(M2) Not in Tally (release): refused in words, nothing changed (%s)" % rel.get("error", "")[:80])
+    db.sql("update tally_post_register set state = 'queued' where fincom_id = 'p12'")
+    ok(db.one("select state || '|' || coalesce(closed_at::text, '-') from tally_post_register where fincom_id = 'p12'") == "queued|-", "(M2) a superseded close (244's deleted entry posted afresh): queued as before, the close ended by 243")
+    db.sql("update tally_post_register set state = 'queued' where fincom_id = 'del9'")
+    ok(db.one("select state from tally_post_register where fincom_id = 'del9'") == "queued", "(M2) an open record: queued as before")
+    db.sql("update tally_post_register set state = 'needs_review' where fincom_id = 'del9'; update tally_post_register set state = 'in_tally' where fincom_id = 'old1'")
+    ok(db.one("select state || '|' || coalesce(closed_at::text, '-') from tally_post_register where fincom_id = 'old1'") == "in_tally|-", "(M2) found in Tally (in_tally): allowed, the close ends (243)")
+    # ---- a person's reopen; strangers; resolve_all
+    db.sql("select tally_post_register_close(array['s10'], null, 'not a duplicate after all', true)", O)
+    json.loads(db.one("select tally_post_register_resolve('c1')", U))
+    ok(not db.one("select coalesce(closed_at::text, '') from tally_post_register where fincom_id = 's10'"), "a person's reopen: never closed again by FinCom")
     try: db.one("select tally_post_register_resolve('c1')", X); ok(False, "a stranger refused")
     except Exception as e: ok("only a member" in str(e), "someone not of the firm: refused")
     try: db.sql("set fincom.role = 'authenticated'; select tally_post_register_resolve_all();"); ok(False, "resolve_all refused to a member")
     except Exception as e: ok("service role only" in str(e), "resolve_all: not for a signed-in member")
+    # (M4) one client's error: reported, the run carries on
+    db.sql("""insert into tally_post_register (firm_id, client_id, fincom_id, entry_id, kind, company, book_id, state, vch_type, vch_date, amount, source) values ('%s', 'cbad', 'bad1', 'bad1', 'bank', 'X', null, 'refused', 'Receipt', '2026-12-05', 1, 'reply');
+      create or replace function public.tally_post_register_book(p_firm uuid, p_company text) returns uuid language plpgsql stable as $f$ begin if p_company = 'X' then raise exception 'demo failure'; end if;
+        return (select b.book_id from tally_books b where b.firm_id = p_firm and lower(b.company) = lower(p_company) limit 1); end $f$;""" % F)
     r3 = json.loads(db.one("select tally_post_register_resolve_all()"))
-    ok(r3["ok"] is True and r3["closed"] == 0 and db.one("select coalesce(closed_at::text, '-') from tally_post_register where fincom_id = 'old1'") == "-",
-       "resolve_all (service role): a record a person reopened is never closed again by FinCom (%s)" % r3)
-    r4 = json.loads(db.one("select tally_post_register_resolve('c1')", U))
-    ok({x["fincom_id"]: x["verdict"] for x in r4["items"]}.get("old1") == "possible", "it is shown as a possible duplicate instead")
+    ok(r3["ok"] is True and r3["clients"] >= 1 and [e["client"] for e in r3["errors"]] == ["cbad"] and "demo failure" in r3["errors"][0]["error"], "(M4) resolve_all: one client's error reported, the others resolved (%s)" % {k: r3[k] for k in ("clients", "errors")})
     db.sql("drop function tally_post_register_resolve(text); create function tally_post_register_resolve(a text, b text) returns jsonb language sql as $$ select '{}'::jsonb $$;")
     try: db.sql(open(M247).read()); ok(False, "the signature guard stops 247")
     except Exception as e: ok("another function named tally_post_register_resolve exists" in str(e), "another tally_post_register_resolve signature: 247 stops, nothing changed")

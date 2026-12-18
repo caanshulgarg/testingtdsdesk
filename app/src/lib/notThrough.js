@@ -13,7 +13,7 @@
 //   table as the register's sub_code (migration 240). Only the register's refused and needs_review records, and a queued or
 //   sent one whose words say it is stuck (or, with no words, sent and silent for 2 hours), are a problem.
 // Nothing here asks the cloud, Tally or the bridge; each record's answer is worked out once a read (WeakMap).
-/* global S, TCloud */
+/* global S, TCloud, PostPayloads */
 // Pure apart from the globals it reads when they are there (PcName, CloudJobs, TLight); tests: tests/not_through_test.mjs.
 import { entryReason } from "./postReasons.js";
 import { stuckOf, waitingSince } from "./postStuck.js";
@@ -174,7 +174,15 @@ export function installHolds() {
       // line, a sales invoice or a payroll voucher is on its own page's tab (a client's Purchase page listed 38 bank Receipts:
       // each line twice, once under its first upload's posting and once under the upload again's)
       const sid = tab === "errors" ? salesIdSet() : null;
-      const keep = (x) => !billGone(x, cid) && (tab !== "errors" || moduleOf(x, sid) === "bills");
+      // (review L4) ...but never one no page would show: an entry another page lists is one with a register record (by its
+      // posting's entry id, or by the FinCom id the posting kept: tally_post_ids), a bank line of the statement open here,
+      // or a sales invoice here; any other (a failed posting FinCom has no record of) stays here, never invisible
+      const reg = G.PostReg && G.PostReg.by[cid];
+      const has = (f) => !!(f && reg && reg.m && reg.m.has(String(f)));
+      // (the FinCom tag of the voucher the posting sent, when its payload is read: "TDSDesk:<id>" in its narration)
+      const tagOf = (x) => { try { const v = x.job && typeof PostPayloads === "object" ? PostPayloads.voucher(x.job.id, x.id) : null; const m = v && String(v.narration || "").match(/TDSDesk:([A-Za-z0-9_-]+)/); return m ? m[1] : ""; } catch (e) { return ""; } };
+      const elsewhere = (x) => !!x.reg || has(x.ids && x.ids.fincom_id) || has(tagOf(x)) || x.kind === "bank" || !!(sid && sid.has(String(x.id)));
+      const keep = (x) => !billGone(x, cid) && (tab !== "errors" || moduleOf(x, sid) === "bills" || !elsewhere(x));
       return Object.assign({}, o, { shown: o.shown.filter(keep), hidden: o.hidden.filter(keep), removed: o.removed.filter(keep) });
     };
     f.ntHold = true;

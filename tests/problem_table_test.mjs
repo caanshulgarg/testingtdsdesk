@@ -54,6 +54,16 @@ ok(L.regTwins([g, R(), R()], g).length === 2, "two alike: both (the page says po
 const sv = { fincom_id: "s1", kind: "sales", vch_type: "Sales", vch_no: "INV-1", vch_date: "2026-12-05", amount: 1180, state: "refused" };
 ok(L.regTwins([sv, R({ kind: "sales", vch_type: "Sales", vch_no: "INV-2", amount: 1180 })], sv).length === 0 && L.regTwins([sv, R({ kind: "sales", vch_type: "Sales", vch_no: "INV-1", amount: 1180 })], sv).length === 1, "a sales invoice: its number must agree");
 
+// (review M3) memoised: 2,000 entries asked against 7,400 records in one register read, at most once indexed
+const big = [];
+for (let i = 0; i < 7400; i++) big.push({ fincom_id: "f" + i, state: i < 2000 ? "refused" : "in_tally", kind: "bank", vch_type: "Receipt", vch_date: "2026-12-" + String(1 + (i % 28)).padStart(2, "0"), amount: 1000 + (i % 500), vch_no: null });
+let t0 = Date.now(), nn = 0;
+for (let i = 0; i < 2000; i++) nn += L.regTwins(big, big[i]).length;
+const t1 = Date.now() - t0;
+t0 = Date.now(); for (let i = 0; i < 2000; i++) L.regTwins(big, big[i]); const t2 = Date.now() - t0;
+ok(t1 < 300 && t2 < 100 && nn > 0, "(M3) 2,000 entries against 7,400 records: " + t1 + " ms, again " + t2 + " ms (" + nn + " twins)");
+ok(L.regTwins(big, big[0]).every((c) => c.state === "in_tally" && c.vch_date === big[0].vch_date && c.amount === big[0].amount), "the index gives the same answer as the rule");
+
 console.log("5. PostDup (migration 247)");
 const calls = [];
 globalThis.render = () => {};
@@ -66,6 +76,14 @@ ok(L.PostDup.of("cdemo", "p1").verdict === "possible" && L.PostDup.of("cdemo", "
 await L.PostDup.load("cdemo");
 ok(calls.length === 1, "asked again within a minute: not asked");
 ok(calls.every((x) => x[0] === "tally_post_register_resolve"), "a 'deleted' verdict sends nothing: no posting, no release, no queue (only the resolve was called)");
+// (review L3) any other error: said in plain words and reported; never "off"
+const said = [], rep = [];
+globalThis.toast = (m) => said.push(String(m)); globalThis.window = { __fincomReport: (e, g) => rep.push([String(e && e.message), g]) };
+globalThis.TCloud = { rpc: async () => { throw new Error("canceling statement due to lock timeout (55P03)"); } };
+await L.PostDup.load("cerr", true);
+ok(L.PostDup.off === false && said.length === 1 && /could not check these entries against Tally's books just now \(the cloud was busy\)/.test(said[0]) && rep.length === 1 && rep[0][1] === "tally_post_register_resolve",
+  "(L3) a resolve error that is not 'missing': said in plain words, reported to Sentry, still on (" + said[0] + ")");
+delete globalThis.window;
 globalThis.TCloud = { rpc: async () => { throw new Error("PGRST202: Could not find the function public.tally_post_register_resolve"); } };
 await L.PostDup.load("cother", true);
 ok(L.PostDup.off === true && (await L.PostDup.load("cother2", true)) === null, "a cloud without migration 247: off, never asked again");

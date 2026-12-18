@@ -13,7 +13,7 @@
 //   regTwins    without migration 247: the register's own records alike (same kind, type, date and amount, in Tally):
 //               a possible duplicate only, never closed by itself
 //   moduleOf    the page an entry of Post to Tally belongs to (Purchase lists only its own)
-/* global TCloud, S, render */
+/* global TCloud, S, render, toast */
 
 export const MAIN = {
   duplicate: { words: "Duplicate of an entry already in Tally", short: "Duplicate", tone: "warn" },
@@ -38,7 +38,7 @@ export const SUB = {
   tally_said: "Tally's own words", bridge_off: "FinCom Bridge was off", tally_closed: "Tally was closed", company_not_open: "Company not open in Tally",
   posting_off: "Posting switched off", still_waiting: "No computer had Tally open", not_sent_yet: "Not sent yet", being_sent: "Being sent",
   // FinCom's own, from its read of Tally (migration 247) and its copy of the client's Tally
-  possible: "Possible duplicate", other_ledger: "Possible duplicate (other bank ledger)", deleted: "Deleted in Tally after posting", stale: "A later part of this month is in Tally",
+  possible: "Possible duplicate", twin_gone: "Twin deleted in Tally — not in Tally", other_ledger: "Possible duplicate (other bank ledger)", deleted: "Deleted in Tally after posting", stale: "A later part of this month is in Tally",
   by_hand: "Possible duplicate (entered by hand)", many: "Several alike in Tally", made: "Tally most likely made it"
 };
 export const subWords = (code, fallback) => SUB[code] || String(fallback || code || "").replace(/_/g, " ");
@@ -83,6 +83,8 @@ export function viewOf(items, o) {
 export const PostDup = {
   by: {}, busy: {}, off: false, MIN_MS: 60000,
   of(cid, fid) { const s = this.by[cid]; return s && fid != null ? s.m.get(String(fid)) || null : null; },
+  // the words a person reads when FinCom's cloud could not check the entries against Tally's books
+  words(m) { return "FinCom could not check these entries against Tally's books just now" + (/timeout|57014|lock/i.test(String(m)) ? " (the cloud was busy)" : /fetch|network|failed to/i.test(String(m)) ? " (no connection)" : "") + ". Nothing was changed; it tries again by itself."; },
   missing(m) { return /\b(42883|PGRST202)\b|tally_post_register_resolve|does not exist|schema cache/i.test(String(m || "")); },
   // -> the answer, or null (not asked: off, busy, asked under a minute ago). onClosed(n): the register to be read again
   async load(cid, force, onChanged) {
@@ -99,8 +101,14 @@ export const PostDup = {
       else if (typeof render === "function") render();
       return this.by[cid];
     } catch (e) {
-      if (this.missing((e && e.message) || e)) this.off = true;
-      else this.by[cid] = { at: Date.now(), m: (s && s.m) || new Map(), err: String((e && e.message) || e) };
+      const msg = String((e && e.message) || e);
+      if (this.missing(msg)) this.off = true;
+      else {
+        // (review L3) any other error: said to the person in plain words (once a client a while), and reported
+        this.by[cid] = { at: Date.now(), m: (s && s.m) || new Map(), err: msg };
+        try { if (typeof window === "object" && typeof window.__fincomReport === "function") window.__fincomReport(e instanceof Error ? e : new Error(msg), "tally_post_register_resolve"); } catch (e2) { /* never in the way */ }
+        try { if (typeof toast === "function") toast(this.words(msg)); } catch (e3) { /* never in the way */ }
+      }
       return null;
     } finally { delete this.busy[cid]; }
   }
@@ -109,10 +117,22 @@ export const PostDup = {
 // ---- without migration 247: the register's own records alike, in Tally (a possible duplicate, never closed by itself)
 const same = (a, b) => String(a == null ? "" : a).trim().toLowerCase() === String(b == null ? "" : b).trim().toLowerCase();
 const amt = (v) => Math.round((Number(v) || 0) * 100);
+// (review M3) the records in Tally indexed once for each list of rows (by kind, type, date and amount): 2,000 rows asked
+// against 7,400 took 1.38 s a drawing; now each is one look-up
+const TWIN_IX = new WeakMap();
+const twinKey = (r) => [String(r.kind == null ? "" : r.kind).trim().toLowerCase(), String(r.vch_type == null ? "" : r.vch_type).trim().toLowerCase(), String(r.vch_date), amt(r.amount)].join("|");
+function twinIndex(rows) {
+  let ix = TWIN_IX.get(rows);
+  if (!ix) {
+    ix = new Map();
+    rows.forEach((c) => { if (c && c.state === "in_tally" && !c.closed_at && c.vch_date && c.amount != null) { const k = twinKey(c); (ix.get(k) || ix.set(k, []).get(k)).push(c); } });
+    TWIN_IX.set(rows, ix);
+  }
+  return ix;
+}
 export function regTwins(rows, g) {
-  if (!g || !g.vch_date || g.amount == null) return [];
-  return (rows || []).filter((c) => c && c !== g && c.state === "in_tally" && !c.closed_at && String(c.fincom_id) !== String(g.fincom_id)
-    && same(c.kind, g.kind) && same(c.vch_type, g.vch_type) && String(c.vch_date) === String(g.vch_date) && amt(c.amount) === amt(g.amount)
+  if (!g || !g.vch_date || g.amount == null || !Array.isArray(rows)) return [];
+  return (twinIndex(rows).get(twinKey(g)) || []).filter((c) => c !== g && String(c.fincom_id) !== String(g.fincom_id)
     && (g.kind === "bank" || !c.vch_no || !g.vch_no || same(c.vch_no, g.vch_no)));
 }
 

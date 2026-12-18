@@ -558,7 +558,7 @@ function errItem(co, x, canPost, flags, view, owner) {
   const sentence = shortFix(st.todo, 170);
   const kind = st.action && st.action.kind === "ledger" ? "ledger" : KIND[st.code];
   return {
-    key: x.key, x, date: d.date ? postIsoOf(d.date) || d.date : "", dateWords: dateOf(d.date), vtype: d.vchType || (x.reg && x.reg.vch_type) || "", party: d.found ? d.party : "bill details not found", narr: d.found ? "" : x.id,
+    key: x.key, x, date: d.date ? postIsoOf(d.date) || d.date : "", dateWords: dateOf(d.date), vtype: d.vchType || (x.reg && x.reg.vch_type) || "", party: d.found ? d.party : "bill details not found", narr: d.found ? "" : "FinCom has no copy of this entry's details",
     no: d.found ? d.no || "" : "", amount: d.amount, dr: null, main, subWords: sub,
     todo: <>{sentence}{rm ? <span className="pt-note" data-removed-by="">{" Removed by " + (memberName(rm.by) || "a member") + " on " + fmtIST(rm.at) + (rm.why ? ": " + rm.why : "")}</span> : null}{notes.length ? <span className="pt-note"> {notes}</span> : null}</>,
     search: [st.todo, st.words, d.party, d.no, raw].join(" "),
@@ -566,7 +566,7 @@ function errItem(co, x, canPost, flags, view, owner) {
     tick: flags && view !== "removed",
     details: [["Status", st.words], ["Tally's answer", typeof postReplySentence === "function" ? postReplySentence(x.r || (e && e.tally && e.tally.reply) || null, at) : ""], ["Tally's reply", raw && !hideRaw ? <pre className="pe-raw" data-reply-raw="">{raw}</pre> : ""], ["What happened", st.todo !== sentence ? st.todo : ""],
       ["Sent to Tally", [at ? "on " + fmtIST(at) : "", job && job.created_by ? "by " + memberName(job.created_by) : "", pcLabel(job) ? "from " + pcLabel(job) : "", job && job.company ? "company " + job.company : ""].filter(Boolean).join(" · ")],
-      ["Tally id", st.id && st.id.vch ? String(st.id.vch) : st.id && st.id.batchEnd ? "batch ending " + st.id.batchEnd : ""], ["Posting", job ? job.id : ""]],
+      ["Tally id", st.id && st.id.vch ? String(st.id.vch) : st.id && st.id.batchEnd ? "batch ending " + st.id.batchEnd : ""], ["Posting", job ? job.id : ""], ["FinCom id", d.found ? "" : x.id]],
     detAttrs: raw && !hideRaw ? { "data-show-reply": "" } : undefined,
     rowAttrs: { "data-entry-row": "", "data-row-key": x.key, "data-status": st.code, "data-job": job ? job.id : undefined, "data-entries": job ? x.id : undefined, "data-reg": x.reg ? x.reg.state : undefined,
       "data-attn-kind": kind, "data-attn-state": st.reason ? st.reason.id : undefined, "data-bill-row": x.kind === "bill" ? x.id : undefined, "data-post-released": x.st.released || (x.ids && x.ids.released_at) ? "" : undefined },
