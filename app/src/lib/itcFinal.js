@@ -45,9 +45,16 @@ const nz = (o) => !!o && H.some((k) => Math.abs(N(o[k])) >= 0.005);
 const heads = (x, f = 1) => add(z(), x, f);
 const bkey = (d) => "B|" + (d.gstin || d.party) + "|" + d.noN + "|" + d.dir;
 const pkey = (p) => "P|" + p.gstin + "|" + p.noN + "|" + p.dir;
-// which decisions a line may take
+// which decisions a line may take. Review of 2ba5ac184: a supplier's credit note (cn) always reduces the credit in the
+// month it is taken (Take now, or a later month: never reversed, held or ineligible); a line 2B says is not available (na:
+// 16(4), place of supply) is never claimed (it is in 4(D)(2)). CN0, allow0: the lists before, for the months filed (credit)
 const ALLOW = { pair: ["now", "later", "booksnow", "follow", "correct", "reverse"], books: ["now", "booksnow", "later", "follow", "correct", "reverse"],
-  "2b": ["now", "later", "follow", "correct", "reverse", "book"], cn: ["now", "reverse", "follow"], rej: ["now", "follow", "correct", "reverse"], fixed: ["follow", "correct"] };
+  "2b": ["now", "later", "follow", "correct", "reverse", "book"], cn: ["now", "later"], na: ["follow", "correct", "reverse"], rej: ["now", "follow", "correct", "reverse"], fixed: ["follow", "correct"] };
+const CN0 = ["now", "reverse", "follow"];
+// why a decision is not a choice for the line, in words
+export const NOTE_WHY = "a credit note always reduces the credit in the month it is taken: it cannot be ineligible or reversed (choose Take now, or a later month)";
+export const NA_WHY = "2B says this credit is not available (section 16(4) or place of supply): it cannot be claimed, it stays in 4(D)(2)";
+export const whyNot = (r, code) => (r.cn ? NOTE_WHY : r.na ? NA_WHY : (DEC_LABEL[code] || code) + " is not a choice for this line");
 const who = () => { try { return (Cloud.st && Cloud.st.email) || ((Cloud.sess && Cloud.sess()) || {}).email || ""; } catch (e) { return ""; } };
 const lab = (ym) => (ym && typeof GSTR === "object" ? GSTR.label(ym) : ym || "");
 
@@ -128,8 +135,15 @@ function build(reg) {
     r.full = r.lower = r.laterAmt = r.defAmt = docs.reduce((a, d) => add(a, d, d.dir || 1), z()); r.def = r.def2 = "";
     rows.push(r);
   });
+  // two bills of one supplier with the same number (review of 2ba5ac184): each its own line, its key with its date (and
+  // its first document, if that is the same too); the key they shared stays one to read (oldKey: decisions kept before)
+  const kc = new Map(); rows.forEach((r) => kc.set(r.key, (kc.get(r.key) || 0) + 1));
+  const dk = new Map(); rows.forEach((r) => { if (kc.get(r.key) < 2) return; r.oldKey = r.key; r.alt = [r.key].concat(r.alt); r.key += "|" + (r.date || ""); dk.set(r.key, (dk.get(r.key) || 0) + 1); });
+  rows.forEach((r) => { if (dk.get(r.key) > 1) r.key += "|" + r.tagKeys[0]; });
   rows.forEach((r) => {
-    r.home = [r.bm, r.tm].filter(Boolean).sort()[0] || ""; r.allow = ALLOW[r.fixed ? "fixed" : r.cn ? "cn" : r.kind];
+    r.reg = reg; r.b2 = choice === "2b";
+    r.home = [r.bm, r.tm].filter(Boolean).sort()[0] || ""; r.allow = ALLOW[r.fixed ? "fixed" : r.cn ? "cn" : r.na ? "na" : r.kind];
+    r.allow0 = r.cn ? CN0 : r.na ? ALLOW.pair : r.allow;
     // eligibility (next-itc-excel-edit): as the books have it (a bill marked ineligible, section 17(5), in Tally; a 5% tour
     // operator's bill) unless a person says otherwise (ITCDec el: eligible, ineligible, notours); blkBy: what GSTR.threeBm
     // already reverses in 4(B)(1) for the line's bills marked in Tally, month by month
@@ -145,21 +159,35 @@ function build(reg) {
 // ---------- a line's decision and its credit month
 export const ELIG = [["eligible", "Eligible"], ["ineligible", "Ineligible 17(5)"], ["notours", "Not ours"]];
 export const ELIG_LABEL = Object.fromEntries(ELIG);
-// the line's eligibility: a person's (s.el), else as the books have it
-export const eligOf = (r, s) => (r.fixed ? "" : (s && ELIG_LABEL[s.el] ? s.el : r.defE || "eligible"));
+// the line's eligibility: a person's (s.el), else as the books have it (a credit note: never set by a person)
+export const eligOf = (r, s, old) => (r.fixed ? "" : (s && ELIG_LABEL[s.el] && (old || !r.cn) ? s.el : r.defE || "eligible"));
+// the rules of the review of 2ba5ac184 (ALLOW above; Take now kept on a pair, k, whose 2B match is gone: FinCom's proposal,
+// drop; a later month: taken only once the line is in 2B and in the books by then, else pending, hold) never change a
+// month whose GSTR-3B is filed: there the line's credit stays as the rules before had it (kept)
+const filedM = (reg, m) => !!m && typeof GSTLock === "object" && !!GSTLock.filed && GSTLock.any(reg) && !!GSTLock.filed(reg, m, "r3b");
 export function credit(r, s) {
-  const allowed = r.allow || [];
-  const d = s && s.d && allowed.includes(s.d) ? s.d : "";
-  if (r.fixed) return { code: d, C: "", amt: z(), auto: !d };
-  const el = eligOf(r, s);
-  if (el === "notours") return { code: d, C: "", amt: z(), auto: !d, el };
-  if (!d) return { code: "", C: (el === "eligible" ? r.def2 : r.def) || "", amt: r.defAmt, auto: true, el };
-  const c = credit0(r, s, d, el === "eligible" ? r.def2 : r.def); c.el = el; return c;
+  const c = credit1(r, s);
+  if (!c.chg) return c;
+  const o = credit1(r, s, 1);
+  return [o.C, c.C].some((m) => filedM(r.reg, m)) ? Object.assign(o, { kept: 1 }) : c;
 }
-function credit0(r, s, d, dm) {
+function credit1(r, s, old) {
+  let d = s && s.d && (old ? r.allow0 || r.allow : r.allow || []).includes(s.d) ? s.d : "", drop = 0;
+  let chg = !!(s && s.d && !d && (r.allow0 || []).includes(s.d)) || !!(r.cn && s && s.el);
+  if (!old && d === "now" && s.k === "pair" && r.kind !== "pair") { d = ""; chg = true; drop = 1; }
+  if (r.fixed) return { code: d, C: "", amt: z(), auto: !d, chg };
+  const el = eligOf(r, s, old);
+  if (el === "notours") return { code: d, C: "", amt: z(), auto: !d, el, chg };
+  if (!d) return { code: "", C: (el === "eligible" ? r.def2 : r.def) || "", amt: r.defAmt, auto: true, el, chg, drop };
+  const c = credit0(r, s, d, el === "eligible" ? r.def2 : r.def, old); c.el = el; c.chg = c.chg || chg; return c;
+}
+function credit0(r, s, d, dm, old) {
   const own = r.bm || r.tm || "";
   if (d === "now") return { code: d, C: (s.ym || own), amt: r.lower };
   if (d === "booksnow") return { code: d, C: (s.ym || own), amt: r.full };
+  if (d === "later" && !old && r.cn) return { code: d, C: s.ym || dm || own, amt: r.laterAmt, chg: !s.ym };
+  if (d === "later" && !old && s.ym && r.b2 && !(r.tm && r.tm <= s.ym && r.bm && r.bm <= s.ym))
+    return { code: d, C: "", amt: z(), chg: true, hold: (!r.tm ? "not in 2B" : !r.bm ? "not in the books" : "in 2B only from " + lab(r.tm)) + ": pending until it is in 2B and the books" };
   if (d === "later") return { code: d, C: s.ym || (r.kind === "pair" ? dm : ""), amt: r.laterAmt };
   if (d === "follow" || d === "correct") return r.kind === "pair" ? { code: d, C: dm, amt: r.defAmt } : { code: d, C: "", amt: z() };
   return { code: d, C: "", amt: z() };
@@ -368,8 +396,8 @@ const toYm = (...a) => ITCLock.toYm(...a), lockW = (reg, r, s1) => ITCLock.w(reg
 export const ITCF = {
   DECS, DEC_LABEL, LINES, LINE_LABEL, CHIPS, HEADS, ELIG, ELIG_LABEL, credit, shown, effect, revEffect,
   // the line a bill of the books is decided on (the input register's Eligible?), and its eligibility set by a person
-  lineOfDoc(reg, id) { const m = model(reg); return m ? m.rows.find((r) => !r.fixed && (r.docs || []).some((d) => d.id === id)) || null : null; },
-  setElig(reg, r, el) { const w = lockW(reg, r, withS(r, { el: el === r.defE ? "" : el })); if (w) { toast(w); return false; } ITCDec.setEl(reg, r.key, el === r.defE ? "" : el, r.s); return true; },
+  lineOfDoc(reg, id) { const m = model(reg); if (!m) return null; if (!m.byDoc) { m.byDoc = new Map(); m.rows.forEach((r) => { if (!r.fixed) (r.docs || []).forEach((d) => { if (!m.byDoc.has(d.id)) m.byDoc.set(d.id, r); }); }); } return m.byDoc.get(id) || null; },
+  setElig(reg, r, el) { if (r.cn && el !== r.defE) { toast(NOTE_WHY); return false; } const w = lockW(reg, r, withS(r, { el: el === r.defE ? "" : el })); if (w) { toast(w); return false; } ITCDec.setEl(reg, r.key, el === r.defE ? "" : el, r.s); return true; },
   rows(reg) { const m = model(reg); return m ? m.rows : []; },
   month(reg, M) { return month(reg, M); },
   rowByTagKey(reg, k) { const m = model(reg); return m ? m.byTag.get(k) || null : null; },
@@ -384,7 +412,14 @@ export const ITCF = {
   },
   // a line's decision, set from the screen or the Excel (M: the month on screen; "Take now": toYm above). A line whose
   // credit is in a filed 3B, or that would go into one, is left as it is: lock says why (GSTLock, src/js/47)
-  decide(reg, rows, code, ym, M) { return ITCLock.decide(reg, rows, code, ym, M, (keys, to) => ITCDec.set(reg, keys, code, to)); },
+  // (each kept with the line's kind, k: a Take now on a pair whose match is gone is FinCom's proposal again; why: the words)
+  decide(reg, rows, code, ym, M) {
+    const k = {}; rows.forEach((r) => { k[r.key] = r.kind; });
+    const x = ITCLock.decide(reg, rows, code, ym, M, (keys, to) => ITCDec.set(reg, keys, code, to, k)), r0 = x.refused.find((r) => code && !(r.allow || []).includes(code));
+    if (r0) x.why = whyNot(r0, code);
+    return x;
+  },
+  whyNot,
   logSent(reg, key) { if (typeof ITCT !== "object") return; const st = ITCT.store(reg); st.sent[key] = (st.sent[key] || []).concat([ITCT.today()]); saveBooks(); },
   // ---- the Excel's data (the workbook itself is screens/gst/itcExcel.js, with ExcelJS)
   months(M) { const all = GSTR.months(), out = new Set(all); for (let i = 0, y = +M.slice(0, 4), m = +M.slice(4); i < 15; i++) { out.add(y + String(m).padStart(2, "0")); m++; if (m > 12) { m = 1; y++; } } return Array.from(out).sort(); },
@@ -426,7 +461,7 @@ export const ITCF = {
     const decide = (r, code, ym, where) => {
       if (code === null) return "“" + where + "” is not one of the choices";
       if (ym === null) return "the month is not a month";
-      if (code && !(r.allow || []).includes(code)) return DEC_LABEL[code] + " is not a choice for this line";
+      if (code && !(r.allow || []).includes(code)) return whyNot(r, code);
       if (code === "later" && ym && ym <= M && r.show.code !== "later") return "Take in a later month: the month " + lab(ym) + " is not after " + lab(M);
       return "";
     };
@@ -439,7 +474,7 @@ export const ITCF = {
       if (why) refused.push({ r, why });
       else { w.code = code === "later" && !ym ? "later" : code; w.ym = code === "later" ? ym : ""; w.from2b.dec = w.code !== curOf(r).code || w.ym !== curOf(r).ym; }
       if (y.note != null) { w.note = String(y.note || ""); w.from2b.note = w.note !== curOf(r).note; }
-      if (y.elig != null && !r.fixed) { const el = elOf(y.elig); if (el === null) refused.push({ r, why: "“" + y.elig + "” is not Eligible, Ineligible 17(5) or Not ours" }); else { w.el = el || r.defE; w.from2b.el = w.el !== curOf(r).el; } }
+      if (y.elig != null && !r.fixed) { const el = elOf(y.elig); if (el === null) refused.push({ r, why: "“" + y.elig + "” is not Eligible, Ineligible 17(5) or Not ours" }); else if (r.cn && (el || r.defE) !== r.defE) refused.push({ r, why: NOTE_WHY }); else { w.el = el || r.defE; w.from2b.el = w.el !== curOf(r).el; } }
     });
     (x.inreg || []).forEach((y) => {
       if (!y.key) return;
@@ -497,7 +532,7 @@ export const ITCF = {
     pv.changes.forEach(({ r, to }) => {
       const id = (reg || "") + "|" + r.key, was = b.itcDec[id] || {};
       const ym = toYm(reg, r, to.code, to.ym, M);
-      b.itcDec[id] = Object.assign({}, was, { d: to.code || "", ym, at, by, from: "excel" });
+      b.itcDec[id] = Object.assign({}, was, { d: to.code || "", ym, at, by, from: "excel", k: r.kind });
       if (was.note == null && r.s && r.s.note) b.itcDec[id].note = r.s.note;
     });
     pv.notes.forEach(({ r, note }) => {

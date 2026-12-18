@@ -141,9 +141,9 @@ export default function InputRegister({ b, purch }) {
         {notTaken.length > 0 && <a className="gf-chip warn" href="#inreg2b">{"Credit in 2B not taken "}<b>{notTaken.length}</b>{" · " + dirTax(notTaken)}</a>}
       </div>
       <TieOut R={R} />
-      {/* the one list table (spec K6) */}
-      <ListTable name="inreg" className="bk-table compact fixed" rows={list} rowKey={(r, i) => r.ym + ":" + r.id + ":" + i} unit={["document", "documents"]} of={all.n} limit={gfN(5000)}
-        more={<p className="note">The first 5,000 are shown; the Excel has all {list.length}.</p>} cols={inregCols(cess, purch)}
+      {/* the one list table (spec K6): drawn as it is scrolled (ListTable's rows grow; 5,000 rows drawn at once took 1 s) */}
+      <ListTable name="inreg" className="bk-table compact fixed" rows={list} rowKey={(r, i) => r.ym + ":" + r.id + ":" + i} unit={["document", "documents"]} of={all.n}
+        cols={inregCols(cess, purch)}
         empty="No document here. Choose Every document above, or another month." />
       {R.only2b.length > 0 && (!f || f === "Not in 2B") && <>
         <h3 id="inreg2b" style={{ marginTop: 14 }}>In 2B, not in the books</h3>

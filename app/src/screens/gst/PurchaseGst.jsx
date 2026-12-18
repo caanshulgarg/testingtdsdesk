@@ -126,31 +126,58 @@ function TwoBTab({ reg, M }) {
 }
 
 // ---------------------------------------------------------------- Reconciliation
-// redo: the matching again (GST2B.run's memo let go: the rules at once; the automatic run, M2B, after). Each person's
-// decision stays with its line (books.itcDec, by the line's key). Each line's status and amounts are noted when the tab is
-// first drawn and after each run (S.purchFp); a decided line whose status or amount moved since, or that is no longer
-// there, is listed to check
+// redo: the matching again (GST2B.run's memo let go: the rules at once; the automatic run, M2B, after: awaited, the flags
+// worked out once it has landed). Each person's decision stays with its line (books.itcDec, by the line's key). The status
+// and amounts of each decided line are noted when the tab is drawn and after each run, kept with the client's books
+// (reco2b.fp: what was noted survives a reload); a decided line whose status or amount moved since, or that is no longer
+// there, is listed to check, and so is a line whose decision no longer applies (Take now on a pair whose 2B match is gone:
+// FinCom's proposal again; a later month it is not in 2B and the books by: pending)
 const fpOf = (r) => r.chip + "|" + tot(r.bTax) + "|" + tot(r.pTax);
-const linesFp = (reg, M) => { const m = {}; ITCF.month(reg, M).rows.forEach((r) => { m[r.key] = { fp: fpOf(r), party: r.party, no: r.no || r.bookNo }; }); return m; };
-function noteLines(reg, M) { const k = reg + "|" + M; S.purchFp = S.purchFp || {}; if (!S.purchFp[k]) S.purchFp[k] = linesFp(reg, M); }
-function redo(reg, M) {
-  const k = reg + "|" + M; S.purchFp = S.purchFp || {};
-  const old = S.purchFp[k] || linesFp(reg, M), dec = (S.books && S.books.itcDec) || {};
-  GST2B._memo = null; if (S.books) S.books.reco = null;
-  try { if (typeof m2bAgain === "function") m2bAgain(reg); } catch (e) { /* the rules' matching stands */ }
-  const rows = ITCF.month(reg, M).rows, have = new Set(rows.flatMap((r) => [r.key].concat(r.alt || [])));
-  const mine = rows.filter((r) => r.s && r.s.src === "you" && (r.s.d || r.s.el));
-  const flags = mine.filter((r) => old[r.key] && old[r.key].fp !== fpOf(r)).map((r) => ({ key: r.key, party: r.party, no: r.no || r.bookNo, dec: r.show.code, why: "its status or amount changed: check the decision" }))
-    .concat(Object.keys(old).filter((x) => !have.has(x) && dec[reg + "|" + x]).map((x) => ({ key: x, party: old[x].party, no: old[x].no, dec: dec[reg + "|" + x].d, why: "no longer a line of " + lab(M) + ": its decision is kept, with nothing to apply to" })));
-  S.purchFp[k] = linesFp(reg, M);
-  const kept = mine.length - flags.filter((f) => have.has(f.key)).length;
-  S.purchRedo = { reg, M, at: new Date().toISOString(), kept, flags };
-  toast("Reconciliation run again" + (mine.length ? ": " + kept + " decision" + (kept === 1 ? "" : "s") + " kept" + (flags.length ? ", " + flags.length + " to check" : "") : "") + ".");
-  render();
+const fpStore = () => { const st = GST2B.state(); st.fp = st.fp || {}; return st.fp; };
+const mineOf = (rows) => rows.filter((r) => r.s && r.s.src === "you" && (r.s.d || r.s.el));
+// the decided lines not noted yet: noted now (kept with the books when any is new)
+function noteLines(reg, M) {
+  const k = reg + "|" + M, all = fpStore(), o = all[k] = all[k] || {};
+  let n = 0; mineOf(ITCF.month(reg, M).rows).forEach((r) => { if (!o[r.key]) { o[r.key] = { f: fpOf(r), p: r.party || "", n: r.no || r.bookNo || "" }; n++; } });
+  if (n) saveBooks();
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function redo(reg, M) {
+  if (S.purchRedoBusy) return;
+  const k = reg + "|" + M, all = fpStore(), old = all[k] || {}, dec = (S.books && S.books.itcDec) || {};
+  S.purchRedoBusy = true; render();
+  try {
+    GST2B._memo = null; if (S.books) S.books.reco = null;
+    try {
+      if (typeof M2B === "object" && M2B.sync) {
+        const st = () => M2B.st[M2B.key(reg, M2B.fyNow())] || {};
+        for (let i = 0; i < 600 && st().busy; i++) await sleep(100);   // a run already going: its result first
+        await M2B.sync(reg, "match again", true);
+        for (let i = 0; i < 600 && st().busy; i++) await sleep(100);
+      } else if (typeof m2bAgain === "function") await m2bAgain(reg);
+    } catch (e) { /* the rules' matching stands */ }
+    GST2B._memo = null; if (S.books) S.books.reco = null;
+    const rows = ITCF.month(reg, M).rows, have = new Set(rows.flatMap((r) => [r.key].concat(r.alt || []))), mine = mineOf(rows), seen = new Set();
+    const flag = (r, why) => { if (seen.has(r.key)) return null; seen.add(r.key); return { key: r.key, party: r.party, no: r.no || r.bookNo, dec: r.s && r.s.d, why }; };
+    const flags = rows.filter((r) => r.e && (r.e.drop || r.e.hold)).map((r) => flag(r, r.e.drop ? "its 2B match is gone, so Take now no longer applies: FinCom's proposal is used, check it" : r.e.hold))
+      .concat(mine.filter((r) => old[r.key] && old[r.key].f !== fpOf(r)).map((r) => flag(r, "its status or amount changed: check the decision")))
+      .concat(Object.keys(old).filter((x) => !have.has(x) && dec[reg + "|" + x]).map((x) => ({ key: x, party: old[x].p, no: old[x].n, dec: dec[reg + "|" + x].d, why: "no longer a line of " + lab(M) + ": its decision is kept, with nothing to apply to" })))
+      .filter(Boolean);
+    all[k] = {}; mine.forEach((r) => { all[k][r.key] = { f: fpOf(r), p: r.party || "", n: r.no || r.bookNo || "" }; });
+    saveBooks();
+    const kept = mine.length - flags.filter((f) => have.has(f.key) && mine.some((r) => r.key === f.key)).length;
+    S.purchRedo = { reg, M, at: new Date().toISOString(), kept, flags };
+    toast("Reconciliation run again" + (mine.length || flags.length ? ": " + kept + " decision" + (kept === 1 ? "" : "s") + " kept" + (flags.length ? ", " + flags.length + " to check" : "") : "") + ".");
+  } finally { S.purchRedoBusy = false; render(); }
 }
 function RedoNote({ reg, M }) {
   const x = S.purchRedo;
-  if (!x || x.reg !== reg || x.M !== M) return null;
+  if (!x || x.reg !== reg || x.M !== M) {
+    // before any run: the decisions that no longer apply as made, to check
+    const c = ITCF.month(reg, M).rows.filter((r) => r.e && (r.e.drop || r.e.hold));
+    return c.length ? <div className="note pg-warn" data-purch-check={c.length} role="status">{c.length + " decision" + (c.length === 1 ? "" : "s") + " to check:"}
+      <ul>{c.slice(0, 10).map((r) => <li key={r.key}>{(r.party || "") + " " + (r.no || r.bookNo || "") + ": " + (r.e.drop ? "its 2B match is gone, so Take now no longer applies: FinCom's proposal is used" : r.e.hold)}</li>)}</ul></div> : null;
+  }
   return <div className={"note" + (x.flags.length ? " pg-warn" : "")} data-purch-redo-note={x.flags.length} role="status">
     {"Run again " + fmtDateTime(x.at) + ": " + x.kept + " decision" + (x.kept === 1 ? "" : "s") + " kept"}{x.flags.length ? ", " + x.flags.length + " to check:" : "."}
     {x.flags.length > 0 && <ul>{x.flags.slice(0, 10).map((f) => <li key={f.key} data-purch-redo-flag={f.key}>{(f.party || "") + " " + (f.no || "") + " (" + (ITCF.DEC_LABEL[f.dec] || "decided") + "): " + f.why}</li>)}</ul>}
@@ -187,7 +214,7 @@ function BySupplier({ reg, M }) {
   </section>;
 }
 function RecoTab({ reg, M }) {
-  noteLines(reg, M);
+  useEffect(() => noteLines(reg, M));
   const view = S.purchView === "bill" ? "bill" : "supplier", has2b = GST2B.all2b(reg).some((t) => t.ym === M);
   const more = [["GST reco: B2B, CDNR, ITC taken but not in 2B, in 2B not in books, suppliers", () => done(gstRecoExcel(reg, M)), { "data-xl-item": "gstReco" }],
     ["2B reconciliation, bill by bill, with formulas", () => done(billRecoExcel(reg, M)), { "data-xl-item": "billReco" }]];
@@ -199,7 +226,7 @@ function RecoTab({ reg, M }) {
         <button aria-selected={view === "bill"} data-purch-view="bill" onClick={() => { S.purchView = "bill"; render(); }}>Bill by bill</button></nav>
       {view === "bill" && party && <button type="button" className="linkbtn" data-purch-sup-clear="" onClick={() => { S.icF = Object.assign({}, S.icF, { party: "" }); render(); }}>{"Every supplier (now: " + party + ")"}</button>}
       <span className="pg-grow" />
-      <button type="button" className="btn small primary" data-purch-redo="" title="Match 2B against the books again (after a change in Tally or a fresh 2B): each decision stays with its line" onClick={() => redo(reg, M)}>Redo reconciliation</button>
+      <button type="button" className="btn small primary" data-purch-redo="" disabled={!!S.purchRedoBusy} title="Match 2B against the books again (after a change in Tally or a fresh 2B): each decision stays with its line" onClick={() => redo(reg, M)}>{S.purchRedoBusy ? "Running…" : "Redo reconciliation"}</button>
       <ExcelBar reg={reg} M={M} more={more} />
     </div>
     <RedoNote reg={reg} M={M} />
@@ -223,7 +250,7 @@ export function claimOf(reg, M) {
     ["reclaimed", "Reclaimed (4(D)(1))", L["4D1"], "credit reversed earlier under 4(B)(2), taken back"]] };
 }
 function ItcTab({ b, reg, M }) {
-  noteLines(reg, M);
+  useEffect(() => noteLines(reg, M));
   const C = claimOf(reg, M);
   return <>
     <div className="pg-tools" data-purch-itc-tools="">

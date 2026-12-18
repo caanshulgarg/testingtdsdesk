@@ -42,7 +42,7 @@ export const ITCDec = {
     const b = S.books || {}, mine = b.itcDec || {}, tags = ((b.reco2b || {}).tag) || {}, dec = (((b.itcTrack || {})[reg || ""]) || {}).dec || {};
     let best = null, note = "";
     const take = (c) => { if (!best || c.t > best.t) best = c; };
-    keys.forEach((k) => { const x = mine[(reg || "") + "|" + k]; if (x) take({ d: x.d || "", ym: x.ym || "", note: x.note, t: ms(x.at) + 1, at: x.at, by: x.by, src: "you" }); });
+    keys.forEach((k) => { const x = mine[(reg || "") + "|" + k]; if (x) take({ d: x.d || "", ym: x.ym || "", note: x.note, t: ms(x.at) + 1, at: x.at, by: x.by, src: "you", k: x.k }); });
     (tagKeys || []).forEach((k) => { const t = tags[k]; if (t && TAG_DEC[t.tag]) take({ d: TAG_DEC[t.tag], ym: "", t: ms(t.at), at: t.at, src: "remark", was: t.tag }); });
     keys.forEach((k) => { const x = dec[k]; if (!x) return; if (x.note && !note) note = x.note; const d = x.act && (ACT_DEC[k[0]] || {})[x.act]; if (d) take({ d, ym: "", t: decAt(x), at: x.ts || x.at, src: "follow-up", was: x.act }); });
     if (best && best.note == null) best.note = note;
@@ -52,11 +52,11 @@ export const ITCDec = {
     if (el) { if (!best) best = { d: "", ym: "", note: "", t: 0, src: "you" }; best = Object.assign({}, best, { el }); }
     return best;
   },
-  // set the decision of one or more lines (keys: each line's own key); d "" takes it off
-  set(reg, keys, d, ym) {
+  // set the decision of one or more lines (keys: each line's own key); d "" takes it off; kinds: each line's kind (k)
+  set(reg, keys, d, ym, kinds) {
     const b = S.books, at = new Date().toISOString(), by = who();
     b.itcDec = Object.assign({}, b.itcDec || {});
-    keys.forEach((k) => { const id = (reg || "") + "|" + k, was = b.itcDec[id] || {}; b.itcDec[id] = Object.assign({}, was, { d: d || "", ym: d === "later" || d === "now" || d === "booksnow" ? ym || "" : "", at, by }); });
+    keys.forEach((k) => { const id = (reg || "") + "|" + k, was = b.itcDec[id] || {}; b.itcDec[id] = Object.assign({}, was, { d: d || "", ym: d === "later" || d === "now" || d === "booksnow" ? ym || "" : "", at, by, k: (kinds || {})[k] }); });
     saveBooks();
   },
   // the line's eligibility: "eligible", "ineligible" (section 17(5)), "notours"; "" as the books have it. A record made

@@ -12,8 +12,8 @@
 // "books only" rows becomes one row (Matched or Probable match). Nothing here changes an amount or decides credit;
 // Accept on such a row is the existing link by hand (r2Link), Reject the existing "not the same" (r2Unlink).
 
-export const STATUS = { matched: "Matched", mismatch: "Mismatch", probable: "Probable match", books: "In books only", "2b": "In 2B only" };
-export const STATUS_ORDER = ["mismatch", "probable", "books", "2b", "matched"];
+export const STATUS = { matched: "Matched", mismatch: "Mismatch", probable: "Probable match", books: "In books only", "2b": "In 2B only", rejected: "Rejected in IMS", noyear: "2B not brought in" };
+export const STATUS_ORDER = ["mismatch", "probable", "books", "2b", "rejected", "noyear", "matched"];
 export const AUTO = { "matched-rules": "Matched by rules", "matched-ai": "Matched by AI", probable: "Probable match (AI)" };
 const N = (v) => num(v);
 const R = (v) => r2(v);
@@ -25,10 +25,13 @@ function side2b(p, counted) {
   return { key: p.key, no: p.no, date: p.date, ym: p.ym, sec: p.sec, dir: p.dir || 1, itcavl: p.itcavl, rcm: !!p.rcm, ims: p.ims || "", ...signed(p, p.dir || 1),
     itc: counted && p.itcavl !== "N" ? R(tx(p) * (p.dir || 1)) : 0, counted, notAvl: p.itcavl === "N", p };
 }
+// a bill Tally marks as blocked credit (section 17(5)) or booked as ineligible: its tax is no credit (blk: that tax)
+const blkOf = (d) => !!(d.blocked || d.ineligible);
 function sideBooks(list, inSpan) {
   const dir = (list[0] || {}).dir || 1, s = sumOf(list), cnt = list.filter((d) => inSpan(d.ym));
   return { ids: list.map((d) => d.id), no: list.map((d) => d.no).join(", "), date: (list[0] || {}).date, ym: (list[0] || {}).ym, voucher: list.map((d) => d.voucher).join(", "), dir, ...signed(s, dir),
-    itc: R(cnt.reduce((a, d) => a + tx(d) * (d.dir || 1), 0)), counted: cnt.length === list.length, part: cnt.length > 0 && cnt.length < list.length, list };
+    itc: R(cnt.filter((d) => !blkOf(d)).reduce((a, d) => a + tx(d) * (d.dir || 1), 0)), blk: R(cnt.filter(blkOf).reduce((a, d) => a + tx(d) * (d.dir || 1), 0)),
+    counted: cnt.length === list.length, part: cnt.length > 0 && cnt.length < list.length, list };
 }
 // which fields of a pair differ: taxable, tax, the heads (IGST against CGST + SGST), date, number, GSTIN
 export function diffsOf(p, books, tol) {
@@ -58,6 +61,10 @@ export function recoRows(sc, months, st, tol) {
   });
   sc.only2b.forEach((p) => rows.push({ key: p.key, status: "2b", party: p.party || "", gstin: p.gstin || "", twoB: side2b(p, inSpan(p.ym)), books: null, diffs: [], issues: [], tag: (tags[p.key] || {}).tag || "", p }));
   sc.onlyBooks.forEach((d) => rows.push({ key: d.id, status: "books", party: d.party || "", gstin: d.gstin || "", twoB: null, books: sideBooks([d], inSpan), diffs: [], issues: [], tag: (tags[d.id] || {}).tag || "", d }));
+  // rejected in IMS (no credit from 2B: the 2B side's ITC nil) and bills of a year whose 2B is not brought in, labelled
+  (sc.rejected || []).forEach((x) => rows.push({ key: "R|" + x.p.key, status: "rejected", party: x.p.party || (x.books[0] || {}).party || "", gstin: x.p.gstin || "", twoB: Object.assign(side2b(x.p, inSpan(x.p.ym)), { itc: 0 }),
+    books: x.books.length ? sideBooks(x.books, inSpan) : null, diffs: [], issues: [], tag: (tags[x.p.key] || {}).tag || "", p: x.p }));
+  (sc.noYear || []).forEach((d) => rows.push({ key: d.id, status: "noyear", party: d.party || "", gstin: d.gstin || "", twoB: null, books: sideBooks([d], inSpan), diffs: [], issues: [], tag: (tags[d.id] || {}).tag || "", d }));
   rows.forEach((r) => { r.itcBooks = r.books ? r.books.itc : 0; r.itc2b = r.twoB ? r.twoB.itc : 0; r.gap = R(r.itc2b - r.itcBooks); r.kind = r.status === "mismatch" ? mismatchKind(r) : ""; });
   return rows;
 }
@@ -108,11 +115,12 @@ export async function recoExcel(rows, title) {
     ws[A(0, y)] = s(STATUS[r.status] + (r.kind ? " (" + r.kind + ")" : "") + (r.auto ? " · " + AUTO[r.auto.status] : ""));
     ws[A(1, y)] = s(r.party); ws[A(2, y)] = s(r.gstin);
     if (b) { ws[A(3, y)] = s(b.no); ws[A(4, y)] = s(d(b.date)); ["taxable", "igst", "cgst", "sgst", "cess"].forEach((k, j) => { ws[A(5 + j, y)] = n(b[k]); });
-      ws[A(10, y)] = b.counted ? f("SUM(G" + Rn + ":J" + Rn + ")", r.itcBooks) : n(r.itcBooks); }
+      ws[A(10, y)] = b.counted && !b.blk ? f("SUM(G" + Rn + ":J" + Rn + ")", r.itcBooks) : n(r.itcBooks); }
     if (t) { ws[A(11, y)] = s(t.no); ws[A(12, y)] = s(d(t.date)); ["taxable", "igst", "cgst", "sgst", "cess"].forEach((k, j) => { ws[A(13 + j, y)] = n(t[k]); });
-      ws[A(18, y)] = t.counted && !t.notAvl ? f("SUM(O" + Rn + ":R" + Rn + ")", r.itc2b) : n(r.itc2b); }
+      ws[A(18, y)] = t.counted && !t.notAvl && r.status !== "rejected" ? f("SUM(O" + Rn + ":R" + Rn + ")", r.itc2b) : n(r.itc2b); }
     ws[A(19, y)] = f("S" + Rn + "-K" + Rn, r.gap);
-    ws[A(20, y)] = s([r.diffs.map((k) => DIFF_WORD[k]).join(", "), t && t.notAvl ? "ITC not available in 2B" : "", t && !t.counted ? "2B of another month, not counted" : "", b && !b.counted ? "booked in another month, not counted" : "", r.tag].filter(Boolean).join("; "));
+    ws[A(20, y)] = s([r.diffs.map((k) => DIFF_WORD[k]).join(", "), t && t.notAvl ? "ITC not available in 2B" : "", t && !t.counted ? "2B of another month, not counted" : "", b && !b.counted ? "booked in another month, not counted" : "", b && b.blk ? "blocked credit, section 17(5): " + R(b.blk) + " not taken" : "",
+      r.status === "rejected" ? "rejected in IMS: no credit" : "", r.status === "noyear" ? "2B of its year not brought in" : "", r.tag].filter(Boolean).join("; "));
   });
   const T = rows.length + 2, last = rows.length + 2;
   ws[A(1, T)] = s("Total: " + rows.length + " invoices");

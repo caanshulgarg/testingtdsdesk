@@ -16,13 +16,14 @@ export default function FinalXl({ reg, M, more }) {
   const down = () => { setBusy("down"); mod().then((m) => m.download(reg, M)).then(() => toast("Downloaded."), (e) => toast("Could not make the Excel: " + ((e && e.message) || e))).finally(() => setBusy("")); };
   const up = (f) => {
     if (!f) return; setBusy("up");
+    // the file's client, registration, GSTIN and month are checked by plan() itself (its About cells needed)
     mod().then((m) => m.read(f).then((x) => {
-      if ((x.meta.reg && x.meta.reg !== reg) || (x.meta.month && x.meta.month !== M)) { toast("This Excel is for " + (x.meta.gstin || x.meta.reg) + ", " + GSTR.label(x.meta.month || "") + ": open that month and GSTIN first."); return; }
-      if (x.meta.cid && S.coId && x.meta.cid !== S.coId) { toast("This Excel is another client's: open that client first."); return; }
-      setLib(m); setP(m.plan(reg, M, x));
+      const q = m.plan(reg, M, x);
+      if (q.stop) { toast(q.stop); return; }
+      setLib(m); setP(q);
     })).catch((e) => toast("Could not read the Excel: " + ((e && e.message) || e))).finally(() => setBusy(""));
   };
-  const apply = () => { const n = lib.apply(reg, M, p); setP(null); toast(n ? "Applied from the Excel: GSTR-3B table 4 now reads these decisions." : "Nothing to change."); render(); };
+  const apply = () => { const x = lib.apply(reg, M, p); setP(null); toast(x.stop || (x.n ? "Applied from the Excel: GSTR-3B table 4 now reads these decisions." : "Nothing to change.")); render(); };
   const L = lib ? lib.T4_LABEL : {};
   return <>
     <ExcelTools busy={busy} down={more ? [["Final ITC: decide each line, bring it back", down, { "data-fx-item": "final" }]].concat(more) : down} up={() => file.current && file.current.click()}
@@ -30,8 +31,10 @@ export default function FinalXl({ reg, M, more }) {
     <input ref={file} type="file" hidden accept=".xlsx" aria-label="Upload the Final ITC Excel" data-fx-upload="" onChange={(ev) => { const f = ev.target.files && ev.target.files[0]; ev.target.value = ""; up(f); }} />
     <Pop open={!!p} onClose={() => setP(null)} id="fx-import" title={"Final ITC Excel brought back · " + GSTR.label(M)} description={p ? p.rows + " row" + (p.rows === 1 ? "" : "s") + " read · " + p.n + " change" + (p.n === 1 ? "" : "s") + " to apply" : ""}>
       {p && <div data-fx-preview="" data-fx-rows={p.rows} data-fx-n={p.n}>
-        {p.refused.length > 0 && <div className="bad" data-fx-refused={p.refused.length}>{p.refused.length} refused:<ul>{p.refused.slice(0, 10).map((x, i) => <li key={i}>{x.why}</li>)}</ul>{p.refused.length > 10 && <p>and {p.refused.length - 10} more.</p>}</div>}
-        {p.unknown.length > 0 && <p className="bad" data-fx-unknown={p.unknown.length}>{p.unknown.length} row{p.unknown.length === 1 ? "" : "s"} not found in {GSTR.label(M)}: {p.unknown.slice(0, 5).map((y) => (y.gstin || "") + " " + (y.no || "") + " (row " + y.row + ")").join(", ")}{p.unknown.length > 5 ? "…" : ""}.</p>}
+        {/* every row refused, each with its reason (nothing refused is applied, not its remark either) */}
+        {p.refused.length > 0 && <div className="bad" data-fx-refused={p.refused.length} data-fx-unknown={p.unknown.length}>{p.refused.length} refused, nothing of them applied:
+          <ul style={{ maxHeight: 220, overflow: "auto" }}>{p.refused.map((x, i) => <li key={i} data-fx-why="">{x.why}</li>)}</ul></div>}
+        {p.warns.length > 0 && <div className="note pg-warn" data-fx-warns={p.warns.length}><b>To note:</b><ul>{p.warns.map((w, i) => <li key={i} data-fx-warn="">{w}</li>)}</ul></div>}
         {p.amtFlags.length > 0 && <div className="note" data-fx-amt={p.amtFlags.length}><b>{p.amtFlags.length} row{p.amtFlags.length === 1 ? " has" : "s have"} amounts changed in the file: not used</b> (the amounts are the books' and 2B's):
           <ul>{p.amtFlags.slice(0, 8).map((x, i) => <li key={i}>{(x.r.party || "") + " " + (x.r.no || x.r.bookNo || "")}: {x.fields.join(", ")}</li>)}</ul></div>}
         <h4 data-fx-changes={p.pv.changes.length} data-fx-eligs={p.pv.eligs.length} data-fx-notes={p.pv.notes.length}>{p.pv.changes.length} decision{p.pv.changes.length === 1 ? "" : "s"}, {p.pv.eligs.length} eligibilit{p.pv.eligs.length === 1 ? "y" : "ies"} and {p.pv.notes.length} remark{p.pv.notes.length === 1 ? "" : "s"} changed</h4>

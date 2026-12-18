@@ -6,21 +6,26 @@
 //               supplier's GSTIN and name, invoice and date, taxable value, IGST, CGST, SGST, cess (locked); the status in
 //               2B; what FinCom proposes (Claim now · Defer · Reverse · Ineligible, with the reason: 17(5), reverse charge,
 //               16(4), not in 2B …); what is in force now; and to fill: Decision (the four, or blank: left as it is), Defer
-//               to month, Remarks. A hidden Key ties the row to its line.
+//               to month, Remarks. A hidden Key ties the row to its line; a hidden Check holds its 2B status and amounts
+//               at the download (a file older than 2B or the books now is refused row by row: download again).
 //   Table 4     GSTR-3B table 4 of the month as FinCom has it at the download: 4(A)(1)-(5), 4(A), 4(B)(1), 4(B)(2), 4(C),
 //               4(D)(1), 4(D)(2)
 //   About       the client, GSTIN and month (a file of another month or GSTIN is refused)
 //
-// Brought back (plan): each row is matched to its line by the Key, and the line's GSTIN, invoice number and date must be
-// the file's (a row without a Key is found by those three); a decision must be one of the four (and one the line may
-// take); amounts changed in the file are flagged and never used; nothing changed, nothing written (a second upload of
-// the same file changes nothing). The plan is the 2B reconciliation's own Excel import (ITCF.preview, ITCF.applyImport:
+// Brought back (plan): the About sheet's month, registration, client and GSTIN must be this one's (blank: refused); each
+// row is matched to its line by the Key, and the line's GSTIN, invoice number and date must be the file's (a row without
+// a Key is found by those three, when only one line has them); a decision must be one of the four (and one the line may
+// take); a blank Decision is FinCom's proposal; amounts changed in the file are flagged and never used; every row refused
+// says why (the review of 2ba5ac184: a note never Ineligible or Reversed; 2B's "not available" never claimed; Defer needs
+// its month, and a month needs Defer; the same line twice with different decisions; 2B changed since the download);
+// nothing changed, nothing written (a second upload of the same file changes nothing). The plan is the 2B reconciliation's own Excel import (ITCF.preview, ITCF.applyImport:
 // the decisions are the lines' decisions, books.itcDec, kept per client and line, so GSTR-3B table 4 reads them), with
 // table 4 now and after the changes, worked out before anything is kept.
 //   make(reg, M) -> {buffer, name, data}   download(reg, M)   read(file|buffer) -> {meta, rows}   plan(reg, M, x)   apply(reg, M, plan)
 const G = globalThis;
 const H = ["igst", "cgst", "sgst", "cess"];
-export const VERSION = "fincom-final-itc-1";
+export const VERSION = "fincom-final-itc-2";
+const READS = ["fincom-final-itc-1", VERSION];
 export const SH = { lines: "Final ITC", t4: "Table 4", about: "About", lists: "Lists" };
 export const CHOICES = ["Claim now", "Defer", "Reverse", "Ineligible"];
 const STATUS = { matched: "Matched", diff: "Mismatched", "2b": "Only in 2B", books: "Only in books", ims: "Rejected/pending in IMS", cf: "Carried forward" };
@@ -29,10 +34,12 @@ const T4 = [["4A1", "4(A)(1) Import of goods"], ["4A2", "4(A)(2) Import of servi
   ["4C", "4(C) Net ITC available, (A) less (B)"], ["4D1", "4(D)(1) ITC reclaimed"], ["4D2", "4(D)(2) Ineligible ITC: section 16(4) and place of supply"]];
 export const T4_LABEL = Object.fromEntries(T4);
 // the columns of the Final ITC sheet
-const C = {}; ["key", "gstin", "party", "no", "date", "taxable", "igst", "cgst", "sgst", "cess", "tax", "status", "propose", "why", "now", "dec", "defer", "remarks"].forEach((k, i) => { C[k] = i + 1; });
+const C = {}; ["key", "gstin", "party", "no", "date", "taxable", "igst", "cgst", "sgst", "cess", "tax", "status", "propose", "why", "now", "dec", "defer", "remarks", "fp", "was"].forEach((k, i) => { C[k] = i + 1; });
 const NF = "#,##0.00;[Red]-#,##0.00";
 const n2 = (v) => Math.round((+v || 0) * 100) / 100;
 const tot = (o) => n2(H.reduce((a, k) => a + (+((o || {})[k]) || 0), 0));
+// the line as 2B and the books have it (Check): its status and its tax in each
+const fpOf = (r) => (STATUS[r.chip] || "") + "|" + tot(r.bTax) + "|" + tot(r.pTax);
 const lab = (ym) => (ym ? GSTR.label(ym) : "");
 const day = (d) => (/^\d{8}$/.test(String(d || "")) ? d.slice(6, 8) + "-" + d.slice(4, 6) + "-" + d.slice(0, 4) : String(d || ""));
 const normNo = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^0+/, "");
@@ -67,6 +74,7 @@ export function wordsOf(r, e, M) {
   if (e.el === "ineligible") return ["Ineligible", "section 17(5)" + (r.defE === "ineligible" ? " (as the books have it)" : "")];
   if (e.el === "notours") return ["Reverse", "not our purchase"];
   if (r.noItc && !e.C) return ["Ineligible", r.noItc];
+  if (e.hold) return ["Defer", e.hold];
   if (e.C === M) return ["Claim now", r.kind === "books" ? "taken though not in 2B" : r.status === "diff" ? "the lower of the books and 2B (section 16(2)(aa))" : "in 2B"];
   if (e.C && e.C > M) return ["Defer", "credit in " + lab(e.C) + (r.tm && r.tm > M ? ": in " + lab(r.tm) + "'s 2B" : "")];
   if (e.C && e.C < M) return ["Claim now", "taken in " + lab(e.C)];
@@ -79,9 +87,8 @@ export function wordsOf(r, e, M) {
 // the person's decision on the line in the four words ("" none: FinCom's rule); and its month for Defer
 export function decOf(r) {
   if (r.fixed) return { dec: "", ym: "" };
-  const s = r.s || {};
-  if (s.el === "ineligible") return { dec: "Ineligible", ym: "" };
-  const d = s.d || "";
+  const s = r.s || {}, d = s.d && (r.allow || []).includes(s.d) && !(r.e && r.e.drop) ? s.d : "";
+  if (s.el === "ineligible" && !r.cn && (!d || d === "now" || d === "booksnow")) return { dec: "Ineligible", ym: "" };
   if (!d) return { dec: "", ym: "" };
   if (d === "now" || d === "booksnow") return { dec: "Claim now", ym: "" };
   if (d === "reverse") return { dec: "Reverse", ym: "" };
@@ -93,7 +100,7 @@ export function data(reg, M) {
   const mo = ITCF.month(reg, M), T = ITCF.table4(reg, M);
   const rows = mo.rows.slice().sort((a, c) => String(a.party || "").localeCompare(String(c.party || "")) || String(a.date || "").localeCompare(String(c.date || ""))).map((r) => {
     const [propose, why] = wordsOf(r, ITCF.credit(r, null), M), [now] = wordsOf(r, r.e, M), d = decOf(r);
-    return { key: r.key, gstin: r.gstin || "", party: r.party || "", no: r.no || r.bookNo || "", date: r.date || "", amt: lineAmt(r), status: STATUS[r.chip] || "", propose, why, now, dec: d.dec, defer: lab(d.ym), remarks: (r.s && r.s.note) || "", fixed: !!r.fixed };
+    return { key: r.key, gstin: r.gstin || "", party: r.party || "", no: r.no || r.bookNo || "", date: r.date || "", amt: lineAmt(r), status: STATUS[r.chip] || "", propose, why, now, dec: d.dec, defer: lab(d.ym), remarks: (r.s && r.s.note) || "", fixed: !!r.fixed, fp: fpOf(r), was: d.dec + "|" + lab(d.ym) };
   });
   const co = (typeof CO === "function" && CO()) || {};
   return { reg, M, label: lab(M), gstin: (GSTR.gstins(S.books) || []).find((x) => x.slice(0, 2) === reg) || "", client: co.name || "", cid: S.coId || "", rows, table4: T.lines,
@@ -111,8 +118,8 @@ export async function build(ExcelJS, d) {
   const open = (c) => { c.protection = { locked: false }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFBE6" } }; };
   const wl = wb.addWorksheet(SH.lines);
   head(wl, ["Key (do not change)", "Supplier GSTIN", "Supplier", "Invoice no.", "Invoice date", "Taxable value", "IGST", "CGST", "SGST", "Cess", "Total tax", "2B status", "FinCom proposes", "Reason", "In force now",
-    "Decision (Claim now, Defer, Reverse, Ineligible; blank: as it is)", "Defer to month", "Remarks"], [6, 17, 30, 16, 12, 14, 12, 12, 12, 10, 13, 20, 15, 44, 13, 24, 14, 30]);
-  wl.getColumn(C.key).hidden = true;
+    "Decision (Claim now, Defer, Reverse, Ineligible; blank: FinCom's proposal)", "Defer to month", "Remarks", "Check (do not change)", "As downloaded (do not change)"], [6, 17, 30, 16, 12, 14, 12, 12, 12, 10, 13, 20, 15, 44, 13, 24, 14, 30, 6, 6]);
+  wl.getColumn(C.key).hidden = true; wl.getColumn(C.fp).hidden = true; wl.getColumn(C.was).hidden = true;
   ["taxable", "igst", "cgst", "sgst", "cess", "tax"].forEach((k) => { wl.getColumn(C[k]).numFmt = NF; });
   const nm = Math.max(1, d.months.length);
   d.rows.forEach((x, j) => {
@@ -120,11 +127,11 @@ export async function build(ExcelJS, d) {
     v[C.key] = x.key; v[C.gstin] = x.gstin; v[C.party] = x.party; v[C.no] = x.no; v[C.date] = day(x.date);
     ["taxable", "igst", "cgst", "sgst", "cess"].forEach((k) => { v[C[k]] = x.amt[k]; });
     v[C.tax] = { formula: "SUM(G" + r + ":J" + r + ")", result: tot(x.amt) };
-    v[C.status] = x.status; v[C.propose] = x.propose; v[C.why] = x.why; v[C.now] = x.now; v[C.dec] = x.dec; v[C.defer] = x.defer; v[C.remarks] = x.remarks;
+    v[C.status] = x.status; v[C.propose] = x.propose; v[C.why] = x.why; v[C.now] = x.now; v[C.dec] = x.dec; v[C.defer] = x.defer; v[C.remarks] = x.remarks; v[C.fp] = x.fp; v[C.was] = x.was;
     const row = wl.addRow(v.slice(1));
     if (x.fixed) return;
     [C.dec, C.defer, C.remarks].forEach((i) => open(row.getCell(i)));
-    row.getCell(C.dec).dataValidation = { type: "list", allowBlank: true, formulae: ["'" + SH.lists + "'!$A$1:$A$4"], showErrorMessage: true, errorTitle: "Decision", error: "Claim now, Defer, Reverse or Ineligible (blank: left as it is)." };
+    row.getCell(C.dec).dataValidation = { type: "list", allowBlank: true, formulae: ["'" + SH.lists + "'!$A$1:$A$4"], showErrorMessage: true, errorTitle: "Decision", error: "Claim now, Defer, Reverse or Ineligible (blank: FinCom's proposal)." };
     row.getCell(C.defer).dataValidation = { type: "list", allowBlank: true, formulae: ["'" + SH.lists + "'!$B$1:$B$" + nm], showErrorMessage: true, errorTitle: "Defer to month", error: "Choose a month after " + d.label + "." };
   });
   const last = d.rows.length + 1, tr = wl.getRow(last + 1);
@@ -179,67 +186,125 @@ export async function read(src) {
   const ab = wb.getWorksheet(SH.about), wl = wb.getWorksheet(SH.lines);
   if (!ab || !wl) throw new Error("this is not FinCom's Final ITC Excel (its “Final ITC” or “About” sheet is missing)");
   const meta = {}; ab.eachRow((r) => { const k = txt(r.getCell(1)), v = txt(r.getCell(2)); if (k === "Month code") meta.month = v; if (k === "Registration") meta.reg = v; if (k === "GSTIN") meta.gstin = v; if (k === "Client id") meta.cid = v; if (k === "Format") meta.format = v; });
-  if (meta.format !== VERSION) throw new Error("this is not FinCom's Final ITC Excel, or one made by another version (" + (meta.format || "no format") + "): download it again");
+  if (!READS.includes(meta.format)) throw new Error("this is not FinCom's Final ITC Excel, or one made by another version (" + (meta.format || "no format") + "): download it again");
   const rows = [];
   wl.eachRow((r, i) => {
     if (i === 1) return;
     const g = (k) => txt(r.getCell(C[k])), key = g("key"), gstin = g("gstin"), no = g("no");
     if (!key && !gstin && !no) return;
     const amt = {}; ["taxable"].concat(H).forEach((k) => { const v = val(r.getCell(C[k])); amt[k] = v == null || v === "" ? null : n2(v); });
-    rows.push({ row: i, key, gstin, party: g("party"), no, date: normDay(g("date")), amt, dec: g("dec"), defer: g("defer"), remarks: g("remarks") });
+    rows.push({ row: i, key, gstin, party: g("party"), no, date: normDay(g("date")), amt, status: g("status"), fp: meta.format === VERSION ? g("fp") : "", was: meta.format === VERSION ? g("was") : null, dec: g("dec"), defer: g("defer"), remarks: g("remarks") });
   });
   return { meta, rows };
 }
 
 // ---------- what the file changes
 const t4Of = (reg, M) => Object.fromEntries(ITCF.table4(reg, M).lines.map(([k, v]) => [k, H.reduce((o, h) => { o[h] = n2(v[h]); return o; }, {})]));
+// the words of a row refused (each says why), and of a row kept with a warning
+export const WHY = {
+  stale: "2B has changed since this file was downloaded — download again",
+  moved: "the books or 2B have changed since this file was downloaded — download again",
+  noMonth: "pick the month to defer to",
+  note: "a credit note always reduces the credit in the month it is taken, so it cannot be Ineligible or Reversed: choose Claim now, or Defer with the month",
+  notDefer: "“Defer to month” is filled but the Decision is not Defer: clear the month, or choose Defer",
+  blocked: "Tally marks this as blocked credit (17(5)) — claiming it anyway",
+};
+const gstinOf = (reg) => (GSTR.gstins(S.books) || []).find((x) => x.slice(0, 2) === reg) || "";
+// the file is this client's, registration's, GSTIN's and month's ("" yes; else the words): the About sheet's cells needed
+export function check(reg, M, meta) {
+  const m = meta || {}, miss = [!m.month && "month", !m.reg && "registration", !m.cid && "client"].filter(Boolean), g = gstinOf(reg);
+  if (miss.length) return "The About sheet of this file has no " + miss.join(", ") + ": download the file again from FinCom.";
+  if (m.cid !== String(S.coId || "")) return "This file is another client's: open that client first.";
+  if (m.reg !== reg || m.month !== M) return "This file is for " + (m.gstin || m.reg) + ", " + lab(m.month) + ": open that month and GSTIN first.";
+  if (g && String(m.gstin || "").toUpperCase() !== g.toUpperCase()) return "This file is for GSTIN " + (m.gstin || "(none)") + ", not this client's " + g + ": download the file again from FinCom.";
+  return "";
+}
 export function plan(reg, M, x) {
-  const mo = ITCF.month(reg, M), byKey = new Map(mo.rows.map((r) => [r.key, r]));
+  const stop = check(reg, M, x.meta);
+  if (stop) return { stop, n: 0, rows: 0, refused: [], warns: [], amtFlags: [], unknown: [], dup: [], missing: [], before: {}, after: {}, pv: { changes: [], eligs: [], notes: [], refused: [] }, xr: [], wanted: 0 };
+  const mo = ITCF.month(reg, M), byKey = new Map(mo.rows.map((r) => [r.key, r])), byOld = new Map(), byId = new Map();
   const idOf = (g, no, dt) => String(g || "").toUpperCase() + "|" + normNo(no) + "|" + String(dt || "");
-  const byId = new Map(); mo.rows.forEach((r) => { const k = idOf(r.gstin, r.no || r.bookNo, r.date); if (!byId.has(k)) byId.set(k, r); });
+  const put = (m, k, r) => { const a = m.get(k); if (a) a.push(r); else m.set(k, [r]); };
+  mo.rows.forEach((r) => { if (r.oldKey) put(byOld, r.oldKey, r); put(byId, idOf(r.gstin, r.no || r.bookNo, r.date), r); });
   const months = new Map(ITCF.months(M).filter((m) => m > M).map((m) => [lab(m).toLowerCase(), m]));
-  const seen = new Set(), refused = [], amtFlags = [], unknown = [], rows2 = [], dup = [];
+  const refused = [], warns = [], amtFlags = [], unknown = [], dup = [], groups = new Map();
+  const at = (y, r) => "row " + y.row + " (" + [(r && r.party) || y.party, (r && (r.no || r.bookNo)) || y.no].filter(Boolean).join(" ") + ")";
+  const no = (y, why, r) => { refused.push({ y, why: at(y, r) + ": " + why }); };
   (x.rows || []).forEach((y) => {
-    let r = y.key ? byKey.get(y.key) : null;
     const same = (z) => String(z.gstin || "").toUpperCase() === String(y.gstin || "").toUpperCase() && normNo(z.no || z.bookNo) === normNo(y.no) && String(z.date || "") === y.date;
-    if (r && !same(r)) { refused.push({ y, why: "row " + y.row + ": its GSTIN, invoice number or date is not the line's (" + (r.gstin || "") + " " + (r.no || r.bookNo || "") + " " + day(r.date) + ")" }); return; }
-    if (!r) r = byId.get(idOf(y.gstin, y.no, y.date)) || null;
-    if (!r) { unknown.push(y); return; }
-    if (seen.has(r.key)) { dup.push(y); refused.push({ y, why: "row " + y.row + ": the same line twice (" + (y.no || "") + ")" }); return; }
-    seen.add(r.key);
-    const a = lineAmt(r), moved = ["taxable"].concat(H).filter((k) => y.amt[k] != null && Math.abs(y.amt[k] - a[k]) >= 0.01);
-    if (moved.length) amtFlags.push({ r, y, fields: moved.map((k) => (k === "taxable" ? "Taxable" : k === "cess" ? "Cess" : k.toUpperCase()) + " " + y.amt[k] + " (FinCom " + a[k] + ")") });
-    rows2.push({ r, y });
+    let r = y.key ? byKey.get(y.key) || null : null;
+    // a file made before two bills of one supplier with one number were told apart: its key, when the date says which
+    if (!r && y.key && byOld.has(y.key)) {
+      const c = byOld.get(y.key).filter(same);
+      if (c.length !== 1) { no(y, "its Key is shared by two bills (the same invoice number from the same supplier) and its date does not say which: download the file again"); return; }
+      r = c[0];
+    }
+    if (r && !same(r)) { no(y, "its GSTIN, invoice number or date is not the line's (" + (r.gstin || "") + " " + (r.no || r.bookNo || "") + " " + day(r.date) + ")"); return; }
+    if (!r && !y.key) {
+      const c = byId.get(idOf(y.gstin, y.no, y.date)) || [];
+      if (c.length > 1) { no(y, "two lines have this GSTIN, invoice number and date: download the file again (its hidden Key tells them apart)"); return; }
+      r = c[0] || null;
+    }
+    if (!r) { unknown.push(y); no(y, "not a line of " + lab(M) + " here"); return; }
+    put(groups, r.key, { r, y });
+  });
+  // a line on two rows: the same decision, month and remark is one; different ones: every copy refused
+  const rows2 = [], sig = (y) => [String(y.dec || "").trim().toLowerCase(), String(y.defer || "").trim().toLowerCase(), String(y.remarks || "").trim()].join("|");
+  groups.forEach((list) => {
+    if (list.some((z) => sig(z.y) !== sig(list[0].y))) { list.forEach((z) => { dup.push(z.y); no(z.y, "the same line is on rows " + list.map((q) => q.y.row).join(", ") + " with different decisions: keep one", z.r); }); return; }
+    rows2.push(list[0]);
   });
   // the decisions, as the 2B reconciliation's Excel would bring them (ITCF.preview: the choices a line may take, the
-  // months filed, locked): a row left as it is passes the line's own decision, so nothing changes
-  const xr = [], wantOf = new Map();
+  // months filed, locked). A row refused brings nothing (not its remark either)
+  const xr = [], wantOf = new Map(), E = ITCF.ELIG_LABEL;
   rows2.forEach(({ r, y }) => {
-    if (r.fixed) { if (y.dec && y.dec !== decOf(r).dec) refused.push({ y, why: "row " + y.row + ": " + (r.fixed || "taken as booked") + ": no decision here" }); return; }
+    if (y.status && y.status !== (STATUS[r.chip] || "")) return no(y, WHY.stale, r);
+    if (y.fp && y.fp !== fpOf(r)) return no(y, WHY.moved, r);
+    const a = lineAmt(r), moved = ["taxable"].concat(H).filter((k) => y.amt[k] != null && Math.abs(y.amt[k] - a[k]) >= 0.01);
+    if (moved.length) amtFlags.push({ r, y, fields: moved.map((k) => (k === "taxable" ? "Taxable" : k === "cess" ? "Cess" : k.toUpperCase()) + " " + y.amt[k] + " (FinCom " + a[k] + ")") });
+    if (r.fixed) { if (y.dec && y.dec !== decOf(r).dec) no(y, (r.fixed || "taken as booked") + ": no decision here", r); return; }
     const dec = String(y.dec || "").trim(), cur = decOf(r), word = CHOICES.find((c) => c.toLowerCase() === dec.toLowerCase());
     const ym = y.defer ? months.get(String(y.defer).toLowerCase()) || (/^\d{6}$/.test(y.defer) && y.defer > M ? y.defer : null) : "";
+    if (dec && !word) return no(y, "“" + dec + "” is not Claim now, Defer, Reverse or Ineligible", r);
+    if (ym === null) return no(y, "“" + y.defer + "” is not a month after " + lab(M), r);
+    if (ym && word !== "Defer") return no(y, WHY.notDefer, r);
     const row = { key: r.key, dec: DEC_LABEL(r.show.code), takeIn: r.show.ym ? lab(r.show.ym) : "", note: y.remarks, elig: null };
-    if (dec && !word) { refused.push({ y, why: "row " + y.row + ": “" + dec + "” is not Claim now, Defer, Reverse or Ineligible" }); xr.push(row); return; }
-    if (ym === null) { refused.push({ y, why: "row " + y.row + ": “" + y.defer + "” is not a month after " + lab(M) }); xr.push(row); return; }
     const want = { dec: word || "", ym: word === "Defer" ? ym : "" };
-    if (!want.dec || (want.dec === cur.dec && (want.dec !== "Defer" || (want.ym || "") === (cur.ym || "")))) { xr.push(row); return; }
-    const el = r.el || r.defE || "eligible";
-    if (want.dec === "Claim now") { row.dec = DEC_LABEL(r.kind === "books" ? "booksnow" : "now"); row.takeIn = ""; if (el !== "eligible") row.elig = ITCF.ELIG_LABEL.eligible; }
-    else if (want.dec === "Defer") { row.dec = DEC_LABEL(want.ym || r.kind === "pair" ? "later" : "follow"); row.takeIn = want.ym ? lab(want.ym) : ""; }
-    else if (want.dec === "Reverse") { row.dec = DEC_LABEL("reverse"); row.takeIn = ""; if (el === "ineligible") row.elig = ITCF.ELIG_LABEL[r.defE || "eligible"]; }
-    // Ineligible (section 17(5)): the credit stays in 4(A) and is reversed in 4(B)(1), as GSTR-3B asks (the line's month as it is)
-    else { row.elig = ITCF.ELIG_LABEL.ineligible; }
+    // the Decision as downloaded (not touched in the file): nothing to change, whatever was decided since in FinCom
+    if (y.was != null && y.was === (word || "") + "|" + (ym ? lab(ym) : "")) { xr.push(row); return; }
+    if (want.dec === cur.dec && (want.dec !== "Defer" || (want.ym || "") === (cur.ym || ""))) { xr.push(row); return; }
+    if (r.cn && (want.dec === "Ineligible" || want.dec === "Reverse")) return no(y, WHY.note, r);
+    if (r.na && (want.dec === "Claim now" || want.dec === "Defer")) return no(y, ITCF.whyNot(r), r);
+    if (want.dec === "Defer" && !want.ym) return no(y, WHY.noMonth, r);
+    const el = r.el || r.defE || "eligible", nowC = r.kind === "books" ? "booksnow" : "now";
+    // blank: FinCom's proposal (the person's decision and eligibility taken off)
+    if (!want.dec) { row.dec = ""; row.takeIn = ""; if (el !== (r.defE || "eligible")) row.elig = E[r.defE || "eligible"]; }
+    else if (want.dec === "Claim now") {
+      row.dec = DEC_LABEL(nowC); row.takeIn = "";
+      if (el !== "eligible") row.elig = E.eligible;
+      if (r.defE === "ineligible") warns.push(at(y, r) + ": " + (Object.keys(r.blkBy || {}).length ? WHY.blocked : (r.noItc || "no credit as booked") + " — claiming it anyway"));
+    } else if (want.dec === "Defer") {
+      row.dec = DEC_LABEL("later"); row.takeIn = lab(want.ym);
+      const c = ITCF.credit(r, Object.assign({}, r.s || {}, { d: "later", ym: want.ym, k: r.kind }));
+      if (c.hold) warns.push(at(y, r) + ": deferred to " + lab(want.ym) + ", but " + c.hold);
+    }
+    // Reverse: the credit is not taken at all (out of 4(A)), as before; not reversed in 4(B)
+    else if (want.dec === "Reverse") { row.dec = DEC_LABEL("reverse"); row.takeIn = ""; if (el === "ineligible") row.elig = E[r.defE || "eligible"]; }
+    // Ineligible on a line 2B says is not available: FinCom's proposal (4(D)(2))
+    else if (r.na) { row.dec = ""; row.takeIn = ""; }
+    // Ineligible (section 17(5)): the credit in 4(A) and reversed in 4(B)(1), in the month, whatever was decided before
+    else { row.elig = E.ineligible; if (r.e.C !== M) { row.dec = DEC_LABEL(nowC); row.takeIn = ""; } }
     wantOf.set(r.key, want);
     xr.push(row);
   });
   const pv = ITCF.preview(reg, M, { rows: xr, inreg: [], adj: [] });
   pv.adj = { add: [], edit: [], del: [], bad: [] };
-  pv.refused.forEach((x) => refused.push({ y: { row: "" }, why: ((x.r && (x.r.party || "")) + " " + ((x.r && (x.r.no || x.r.bookNo)) || "")).trim() + ": " + x.why }));
+  pv.refused.forEach((z) => refused.push({ y: { row: "" }, why: ((z.r && (z.r.party || "")) + " " + ((z.r && (z.r.no || z.r.bookNo)) || "")).trim() + ": " + z.why }));
   const before = t4Of(reg, M);
   let after = before;
   const n = pv.changes.length + pv.notes.length + pv.eligs.length;
   if (n) after = simulate(reg, M, pv);
-  return { pv, n, rows: rows2.length, refused, amtFlags, unknown, dup, missing: mo.rows.filter((r) => !seen.has(r.key)), before, after, wanted: wantOf.size };
+  return { pv, xr, n, rows: Array.from(groups.values()).reduce((k, l) => k + l.length, 0), refused, warns, amtFlags, unknown, dup, missing: mo.rows.filter((r) => !groups.has(r.key)), before, after, wanted: wantOf.size };
 }
 const DEC_LABEL = (c) => ITCF.DEC_LABEL[c] || "";
 // table 4 after the changes, worked out on a copy: the decisions put in, the table read, the decisions as they were
@@ -248,5 +313,13 @@ function simulate(reg, M, pv) {
   G.saveBooks = () => Promise.resolve();
   try { ITCF.applyImport(reg, M, pv); return t4Of(reg, M); } finally { b.itcDec = keep; G.saveBooks = sv; }
 }
-export function apply(reg, M, p) { if (p.n) ITCF.applyImport(reg, M, p.pv); return p.n; }
-if (typeof window !== "undefined") window.FinalItcXl = { make, download, read, plan, apply, data, wordsOf, decOf, CHOICES };
+// Apply: the months filed or locked checked again (one filed since the preview: nothing kept, the words why)
+export function apply(reg, M, p) {
+  if (!p.n) return { n: 0 };
+  const pv = ITCF.preview(reg, M, { rows: p.xr, inreg: [], adj: [] });
+  if (pv.refused.length > p.pv.refused.length) return { n: 0, stop: "Nothing was changed: " + pv.refused[pv.refused.length - 1].why.replace(/\.$/, "") + ". Upload the file again." };
+  pv.adj = { add: [], edit: [], del: [], bad: [] };
+  ITCF.applyImport(reg, M, pv);
+  return { n: pv.changes.length + pv.notes.length + pv.eligs.length };
+}
+if (typeof window !== "undefined") window.FinalItcXl = { make, download, read, plan, apply, check, data, wordsOf, decOf, CHOICES, WHY };

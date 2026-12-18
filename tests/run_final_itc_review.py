@@ -1,0 +1,213 @@
+"""python3 run_final_itc_review.py - the review of 2ba5ac184 (Purchase › Final ITC Excel and the 2B reconciliation), each
+finding on the made-up books of itc_books.py (registration 09, April and May 2026; worked out by hand: April 4(A)(5) 8,280,
+4(B)(1) 360 (Kappa K/1, 17(5) in Tally), 4(C) 7,920). The owner's rules: Ineligible keeps the credit in 4(A) and reverses
+it in 4(B)(1); a blank Decision is FinCom's proposal; filed or locked months are never changed; plain words; every row
+refused says why in the preview.
+  1. a credit note (Sigma CN/1, -180): Ineligible and Reverse refused with the reason, in the file and on the screen;
+     table 4 unmoved; Defer with a month moves its reduction to that month
+  2. 2B says "not available" (B/7 itcavl N): Claim now refused (file and screen), 4(D)(2) and 4(A)(5) unmoved
+  3. a stale file (B/7 left April's 2B; D/9's 2B amended to match): refused "2B has changed since this file was downloaded
+     — download again", never "amounts changed in the file"; Take now on a pair whose match is gone: FinCom's proposal,
+     listed to check before and after Redo; the Redo baseline is kept with the client's books (a reload keeps it)
+  4. one supplier, one invoice number, two bills (E/1 on 18 and 25 April): each its own line and decision; an old file's
+     key read only where its date says which bill
+  5. Defer with no month: refused "pick the month to defer to"
+  6. Defer to June of a bill only in the books (E/1) or a line only in 2B (O/5): pending, not claimed in June, and said so
+  7. the About sheet's month, registration and client needed; another GSTIN refused (plan itself, not only the screen)
+  8. Ineligible from Reverse: 4(A) 8,280 and 4(B)(1) +3,600; Claim now on K/1 (17(5) in Tally): allowed with the warning
+  9. a refused row's remark not applied; the same line twice: exact copies fine, different ones all refused; a month with
+     another Decision refused; Apply checks the filed months again; the bill-by-bill sheet: K/1's credit blocked, a
+     document rejected in IMS listed; Reverse on a filed month's old decision on a note: the filed month as it was
+ 10. the Purchase register with 5,000 more bills draws in under 500 ms (rows drawn as scrolled)"""
+import os, sys, json, threading, functools, http.server
+os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+import itc_books as IB
+from playwright.sync_api import sync_playwright
+SITE = os.environ.get("TDSDESK_SITE", os.path.join(HERE, "..", "app", "dist-test"))
+PORT = int(os.environ.get("STAB_PORT") or os.environ.get("FIR_PORT") or 8398)
+fails, errors = [], []
+def ok(c, w):
+    print(("  ok   " if c else "  FAIL ") + w)
+    if not c: fails.append(w)
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+srv = http.server.ThreadingHTTPServer(("localhost", PORT), functools.partial(Quiet, directory=SITE)); threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+# helpers in the page: the Final ITC Excel made, edited with ExcelJS as a person would, read and planned
+LIB = """() => {
+  const reg = '09', M = '202604', b = () => S.books;
+  const tt = (o) => Math.round(['igst','cgst','sgst','cess'].reduce((a,k)=>a+(+((o||{})[k])||0),0)*100)/100;
+  const T4 = (m) => Object.fromEntries(ITCF.table4(reg, m || M).lines.map(([k,v]) => [k, tt(v)]));
+  const dirty = () => { const x = b(); x.mapV = (x.mapV||0)+1; x.reco = null; GSTR._carry = null; GST2B._memo = null; };
+  const line = (no, m) => ITCF.month(reg, m || M).rows.find(r => (r.no || r.bookNo) === no);
+  async function edit(buf, edits, mut) {
+    const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf); const ws = wb.getWorksheet('Final ITC');
+    ws.eachRow((r, i) => { if (i < 2) return; const no = r.getCell(4).value, d = r.getCell(5).value, e = edits[no + '@' + d] || edits[no];
+      if (e) { if (e.dec != null) r.getCell(16).value = e.dec; if (e.defer != null) r.getCell(17).value = e.defer; if (e.rem != null) r.getCell(18).value = e.rem; } });
+    if (mut) mut(wb); return wb.xlsx.writeBuffer();
+  }
+  const sum = (p) => ({ stop: p.stop || '', n: p.n, refused: p.refused.map(r => r.why), warns: p.warns || [], amt: p.amtFlags.map(f => f.fields), notes: p.pv.notes.map(c => [c.r.no || c.r.bookNo, c.note]),
+    changes: p.pv.changes.map(c => [c.r.no||c.r.bookNo, c.r.date, c.to.code, c.to.ym]), eligs: p.pv.eligs.map(c=>[c.r.no||c.r.bookNo,c.to]),
+    delta: Object.fromEntries(Object.keys(p.before).filter(k => tt(p.before[k]) !== tt(p.after[k])).map(k => [k, [tt(p.before[k]), tt(p.after[k])]])) });
+  async function rt(edits, mut, buf) { const X = window.FinalItcXl; buf = buf || (await X.make(reg, M)).buffer; const p = X.plan(reg, M, await X.read(await edit(buf, edits, mut))); return { p, s: sum(p) }; }
+  window.__R = { reg, M, T4, dirty, line, edit, sum, rt, tt };
+}"""
+def E(pg, js, arg=None): return pg.evaluate(js, arg) if arg is not None else pg.evaluate(js)
+
+with sync_playwright() as p:
+    br = p.chromium.launch(); ctx = br.new_context(viewport={"width": 1440, "height": 950})
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+    IB.setup(pg, PORT)
+    IB.open_part(pg, "r3b", "202604")
+    pg.evaluate("() => { S.tab = 'books'; S.booksTab = 'purch-itc'; render(); }"); pg.wait_for_timeout(2500)
+    pg.evaluate("() => loadScriptOnce('exceljs.min.js')")
+    fx = [f for f in os.listdir(os.path.join(SITE, "assets")) if f.startswith("finalExcel-")][0]
+    pg.evaluate("(f) => import('./assets/' + f)", fx)
+    pg.evaluate(LIB)
+    base = E(pg, "() => __R.T4()")
+    ok(base["4A5"] == 8280 and base["4B1"] == 360 and base["4C"] == 7920, "April as worked out by hand: 4(A)(5) 8,280, 4(B)(1) 360, 4(C) 7,920 (%s)" % base)
+
+    print("1. a credit note")
+    s = E(pg, "async () => (await __R.rt({'CN/1': {dec: 'Ineligible'}})).s")
+    ok(s["n"] == 0 and len(s["refused"]) == 1 and "credit note always reduces" in s["refused"][0] and not s["delta"], "Ineligible on CN/1 refused, with the reason (%s)" % s["refused"])
+    s = E(pg, "async () => (await __R.rt({'CN/1': {dec: 'Reverse'}})).s")
+    ok(s["n"] == 0 and len(s["refused"]) == 1 and "credit note" in s["refused"][0] and not s["delta"], "Reverse on CN/1 refused; 4(A)(5) unmoved (%s)" % s["delta"])
+    x = E(pg, "() => { const r = __R.line('CN/1'), a = ITCF.decide('09', [r], 'reverse', '', '202604'), e = ITCF.setElig('09', __R.line('CN/1'), 'ineligible'); return {why: a.why, refused: a.refused.length, el: e, t4: __R.T4()}; }")
+    ok(x["refused"] == 1 and "credit note" in (x["why"] or "") and x["el"] is False and x["t4"] == base, "on the screen too: Reverse and Ineligible on the note refused, with the reason (%s)" % x["why"])
+    s = E(pg, "async () => (await __R.rt({'CN/1': {dec: 'Defer', defer: GSTR.label('202605')}})).s")
+    ok(s["n"] == 1 and s["delta"].get("4A5") == [8280, 8460], "Defer the note to May: April + 180 (its reduction in May) (%s)" % s["delta"])
+
+    print("2. 2B says not available")
+    E(pg, "() => { S.books.twoBs['%s|042026'].rows.find(r => r.no === 'B/7').itcavl = 'N'; __R.dirty(); }" % IB.CMP)
+    b2 = E(pg, "() => __R.T4()")
+    s = E(pg, "async () => (await __R.rt({'B/7': {dec: 'Claim now'}})).s")
+    ok(s["n"] == 0 and len(s["refused"]) == 1 and "not available" in s["refused"][0] and not s["delta"], "Claim now on B/7 (itcavl N) refused; 4(A)(5) %s and 4(D)(2) %s unmoved (%s)" % (b2["4A5"], b2["4D2"], s["refused"]))
+    x = E(pg, "() => { const a = ITCF.decide('09', [__R.line('B/7')], 'now', '', '202604'); return {why: a.why, n: a.refused.length, allow: __R.line('B/7').allow, t4: __R.T4()}; }")
+    ok(x["n"] == 1 and "not available" in (x["why"] or "") and "now" not in x["allow"] and x["t4"] == b2, "on the screen: Take now not offered, refused with the reason (%s)" % x["allow"])
+    E(pg, "() => { S.books.twoBs['%s|042026'].rows.find(r => r.no === 'B/7').itcavl = 'Y'; S.books.itcDec = {}; __R.dirty(); }" % IB.CMP)
+
+    print("3. a stale file; a pair whose match is gone")
+    s = E(pg, """async () => { const X = FinalItcXl, m = await X.make(__R.reg, __R.M), t = S.books.twoBs['%s|042026'], keep = JSON.stringify(t.rows);
+      t.rows = t.rows.filter(r => r.no !== 'B/7'); __R.dirty();
+      const a = (await __R.rt({'B/7': {dec: 'Claim now'}}, null, m.buffer)).s;
+      t.rows = JSON.parse(keep); t.rows.find(r => r.no === 'D/9').cgst = 2700; t.rows.find(r => r.no === 'D/9').sgst = 2700; __R.dirty();
+      const c = (await __R.rt({'D/9': {dec: 'Claim now'}}, null, m.buffer)).s;
+      t.rows = JSON.parse(keep); __R.dirty(); return {a, c}; }""" % IB.CMP)
+    ok(s["a"]["n"] == 0 and s["a"]["refused"] == ["row 3 (Beta Traders B/7): 2B has changed since this file was downloaded — download again"], "B/7 left 2B after the download: refused, download again (%s)" % s["a"]["refused"])
+    ok(s["c"]["n"] == 0 and any("2B has changed since this file was downloaded — download again" in w for w in s["c"]["refused"]) and not s["c"]["amt"], "D/9's 2B amended after the download: refused the same way, not as amounts changed in the file (%s)" % s["c"])
+    x = E(pg, """async () => { const reg = '09', M = '202604', t = S.books.twoBs['%s|042026'], keep = JSON.stringify(t.rows);
+      ITCF.decide(reg, [__R.line('B/7')], 'now', '', M); const t0 = __R.T4()['4C'];
+      S.purchRedo = null; S.tab = 'books'; S.booksTab = 'purch-reco'; render(); await new Promise(r => setTimeout(r, 1200));
+      const noted = Object.keys((S.books.reco2b.fp || {})['09|202604'] || {});
+      t.rows = t.rows.filter(r => r.no !== 'B/7'); __R.dirty(); render(); await new Promise(r => setTimeout(r, 600));
+      const r = __R.line('B/7'), live = (document.querySelector('[data-purch-check]') || {}).textContent || '';
+      document.querySelector('[data-purch-redo]').click();
+      for (let i = 0; i < 50 && (!S.purchRedo || S.purchRedoBusy); i++) await new Promise(q => setTimeout(q, 100));
+      const out = {t0, t1: __R.T4()['4C'], kind: r.kind, code: r.show.code, C: r.e.C, noted, live, redo: S.purchRedo && S.purchRedo.flags.map(f => f.no + ': ' + f.why)};
+      t.rows = JSON.parse(keep); S.books.itcDec = {}; __R.dirty(); await saveBooks(); return out; }""" % IB.CMP)
+    ok(x["t0"] == 7920 and x["t1"] == 4320 and x["kind"] == "books" and not x["C"], "Take now kept on B/7, its match gone: not claimed any more (4(C) %s → %s), FinCom's proposal (%s)" % (x["t0"], x["t1"], x["code"]))
+    ok("B|09AABCB2222B1Z2|B7|1" in x["noted"], "the decided line noted with the client's books when the tab is drawn (reco2b.fp: %s)" % x["noted"])
+    ok("B/7" in x["live"] and "match is gone" in x["live"], "listed to check before any Redo (%s)" % x["live"][:120])
+    ok(x["redo"] and any(f.startswith("B/7: its 2B match is gone") for f in x["redo"]), "and under Redo, to check (%s)" % x["redo"])
+    # the baseline survives a reload: kept with the books (saved), read back
+    pg.wait_for_timeout(800)
+    pg.reload(); pg.wait_for_timeout(2500)
+    IB.open_part(pg, "r3b", "202604")
+    kept = E(pg, "() => Object.keys(((S.books.reco2b || {}).fp || {})['09|202604'] || {})")
+    ok("B|09AABCB2222B1Z2|B7|1" in kept, "after a reload the Redo baseline is still there (%s)" % kept)
+    pg.evaluate("() => loadScriptOnce('exceljs.min.js')"); pg.evaluate("(f) => import('./assets/' + f)", fx); pg.evaluate(LIB)
+    E(pg, "() => { S.books.itcDec = {}; S.books.reco2b.fp = {}; __R.dirty(); }")
+
+    print("4. one supplier, one number, two bills")
+    x = E(pg, """async () => { const b = S.books, keepV = b.vouchers, e2 = JSON.parse(JSON.stringify(b.vouchers.find(v => v.id === 'e1'))); e2.id = 'e2'; e2.date = '20260425'; e2.voucher = 'PUR-99';
+      b.vouchers = b.vouchers.concat([e2]); __R.dirty();
+      const lines = ITCF.month('09', '202604').rows.filter(r => r.bookNo === 'E/1').map(r => [r.key, r.oldKey, r.date]);
+      const m = await FinalItcXl.make('09', '202604');
+      const a = await __R.rt({'E/1@25-04-2026': {dec: 'Claim now'}}, null, m.buffer);
+      FinalItcXl.apply('09', '202604', a.p);
+      const after = ITCF.month('09', '202604').rows.filter(r => r.bookNo === 'E/1').map(r => [r.date, r.show.code]);
+      // an old file: its Key the one they shared, the date says which
+      const old = async (d) => (await __R.rt({}, (wb) => { const ws = wb.getWorksheet('Final ITC'); ws.eachRow((r, i) => { if (i > 1 && r.getCell(4).value === 'E/1') { r.getCell(1).value = 'B|09AABCE6666F1Z7|E1|1'; if (r.getCell(5).value === '18-04-2026') { r.getCell(16).value = 'Reverse'; if (d) r.getCell(5).value = '19-04-2026'; } } }); }, m.buffer)).s;
+      const o1 = await old(false), o2 = await old(true);
+      b.vouchers = keepV; b.itcDec = {}; __R.dirty(); return {lines, s: a.s, after, o1, o2}; }""")
+    ok(len(x["lines"]) == 2 and x["lines"][0][0] != x["lines"][1][0] and all(l[1] == "B|09AABCE6666F1Z7|E1|1" for l in x["lines"]), "two lines, each its key with its date (%s)" % x["lines"])
+    ok(x["s"]["n"] == 1 and not x["s"]["refused"] and x["s"]["changes"] == [["E/1", "20260425", "booksnow", ""]], "Claim now on the 25 April bill alone; the other row untouched, not refused (%s)" % x["s"])
+    ok(sorted(x["after"]) == [["20260418", "follow"], ["20260425", "booksnow"]], "applied to that bill only (%s)" % x["after"])
+    ok(x["o1"]["n"] == 1 and x["o1"]["changes"] == [["E/1", "20260418", "reverse", ""]], "an old file's shared key: read where the date says which bill; the row untouched in the file changes nothing (%s)" % x["o1"]["changes"])
+    ok(x["o2"]["n"] == 0 and any("shared by two bills" in w and "date does not say which" in w for w in x["o2"]["refused"]), "and refused, with the reason, where it does not (%s)" % x["o2"]["refused"])
+
+    print("5. Defer with no month")
+    s = E(pg, "async () => (await __R.rt({'B/7': {dec: 'Defer'}})).s")
+    ok(s["n"] == 0 and s["refused"] == ["row 3 (BETA TRADERS B/7): pick the month to defer to"], "refused: pick the month to defer to (%s)" % s["refused"])
+
+    print("6. Defer to a month: the 2B check there")
+    x = E(pg, """async () => { const a = await __R.rt({'E/1': {dec: 'Defer', defer: GSTR.label('202606')}, 'O/5': {dec: 'Defer', defer: GSTR.label('202606')}});
+      FinalItcXl.apply('09', '202604', a.p); const j = __R.T4('202606'), e = __R.line('E/1', '202606'), o = __R.line('O/5', '202606');
+      const out = {s: a.s, jun: j['4A5'], e: e && [e.e.C, e.e.hold, e.open], o: o && [o.e.C, o.e.hold, o.open]}; S.books.itcDec = {}; __R.dirty(); return out; }""")
+    ok(x["jun"] == 0 and x["e"] and not x["e"][0] and "not in 2B" in (x["e"][1] or "") and x["o"] and not x["o"][0] and "not in the books" in (x["o"][1] or ""), "E/1 (books only) and O/5 (2B only) deferred to June: not claimed in June, pending (%s, %s)" % (x["e"], x["o"]))
+    ok(len(x["s"]["warns"]) == 2 and all("pending until it is in 2B and the books" in w for w in x["s"]["warns"]), "the preview says so (%s)" % x["s"]["warns"])
+
+    print("7. the About sheet")
+    x = E(pg, """async () => { const out = {};
+      const blank = (k) => (wb) => { wb.getWorksheet('About').eachRow((r) => { if (r.getCell(1).value === k) r.getCell(2).value = ''; }); };
+      const setv = (k, v) => (wb) => { wb.getWorksheet('About').eachRow((r) => { if (r.getCell(1).value === k) r.getCell(2).value = v; }); };
+      for (const k of ['Month code', 'Registration', 'Client id']) out[k] = (await __R.rt({'E/1': {dec: 'Claim now'}}, blank(k))).s;
+      out.gstin = (await __R.rt({'E/1': {dec: 'Claim now'}}, setv('GSTIN', '09AAACZ9999A1Z5'))).s;
+      out.month = (await __R.rt({'E/1': {dec: 'Claim now'}}, setv('Month code', '202605'))).s;
+      out.client = (await __R.rt({'E/1': {dec: 'Claim now'}}, setv('Client id', 'someoneelse'))).s;
+      return out; }""")
+    ok(all(x[k]["n"] == 0 and "has no" in x[k]["stop"] for k in ("Month code", "Registration", "Client id")), "a blank month, registration or client: refused by plan() (%s)" % x["Month code"]["stop"])
+    ok(x["gstin"]["n"] == 0 and "GSTIN 09AAACZ9999A1Z5" in x["gstin"]["stop"], "another GSTIN refused (%s)" % x["gstin"]["stop"])
+    ok(x["month"]["n"] == 0 and x["month"]["stop"] and x["client"]["n"] == 0 and "another client" in x["client"]["stop"], "another month, another client refused")
+
+    print("8. Ineligible; Claim now on 17(5)")
+    x = E(pg, """async () => { ITCF.decide('09', [__R.line('B/7')], 'reverse', '', '202604'); const a = await __R.rt({'B/7': {dec: 'Ineligible'}}); S.books.itcDec = {}; __R.dirty();
+      const c = await __R.rt({'B/7': {dec: 'Ineligible'}}); const k = await __R.rt({'K/1': {dec: 'Claim now'}}); return {a: a.s, c: c.s, k: k.s}; }""")
+    ok(x["a"]["delta"] == {"4A5": [4680, 8280], "4A": [4680, 8280], "4B1": [360, 3960]}, "Ineligible on B/7 set to Reverse: 4(A) back to 8,280, 4(B)(1) + 3,600 (%s)" % x["a"]["delta"])
+    ok(x["c"]["delta"] == {"4B1": [360, 3960], "4C": [7920, 4320]}, "and from FinCom's proposal: the same table 4 after (%s)" % x["c"]["delta"])
+    ok(x["k"]["n"] == 1 and len(x["k"]["warns"]) == 1 and x["k"]["warns"][0].endswith("(KAPPA CATERERS K/1): Tally marks this as blocked credit (17(5)) — claiming it anyway"), "Claim now on K/1: allowed, with the warning (%s)" % x["k"]["warns"])
+
+    print("9. the rest")
+    x = E(pg, """async () => { const out = {};
+      out.rem = (await __R.rt({'E/1': {dec: 'Maybe', rem: 'not to keep'}, 'B/7': {rem: 'keep this'}})).s;
+      const copy = (dec) => (wb) => { const ws = wb.getWorksheet('Final ITC'); let src; ws.eachRow((r) => { if (r.getCell(4).value === 'E/1') src = r; }); const v = src.values.slice(1); v[15] = dec; ws.addRow(v); };
+      out.same = (await __R.rt({'E/1': {dec: 'Claim now'}}, copy('Claim now'))).s;
+      out.diff = (await __R.rt({'E/1': {dec: 'Claim now'}}, copy('Reverse'))).s;
+      out.mon = (await __R.rt({'E/1': {dec: 'Claim now', defer: GSTR.label('202606')}})).s;
+      // Apply: April filed since the preview: nothing kept
+      const p = (await __R.rt({'E/1': {dec: 'Claim now'}})).p;
+      S.books.portalFiled = Object.assign({}, S.books.portalFiled || {}, {'09|r3b|202604': {arn: 'AA0904260000001', dof: '20-05-2026'}}); __R.dirty();
+      out.apply = FinalItcXl.apply('09', '202604', p); out.applyT4 = __R.T4(); out.code = __R.line('E/1').show.code;
+      // a filed month keeps an old decision as it was: Reverse on CN/1 kept from before (+180), April filed
+      S.books.itcDec = {'09|P|09AABCS7777G1Z8|CN1|-1': {d: 'reverse', ym: '', at: '2026-05-01T00:00:00Z', by: 'x'}}; __R.dirty();
+      out.filedCn = __R.T4()['4A5'];
+      delete S.books.portalFiled['09|r3b|202604']; __R.dirty(); out.openCn = __R.T4()['4A5'];
+      S.books.itcDec = {}; __R.dirty(); return out; }""")
+    ok(x["rem"]["notes"] == [["B/7", "keep this"]] and len(x["rem"]["refused"]) == 1, "a refused row's remark is not applied; a kept row's is (%s)" % x["rem"]["notes"])
+    ok(x["same"]["n"] == 1 and not x["same"]["refused"], "the same line twice, the same decision: fine (%s)" % x["same"]["refused"])
+    ok(x["diff"]["n"] == 0 and len(x["diff"]["refused"]) == 2 and all("with different decisions" in w for w in x["diff"]["refused"]), "different decisions: every copy refused (%s)" % x["diff"]["refused"])
+    ok(x["mon"]["n"] == 0 and "the Decision is not Defer" in " ".join(x["mon"]["refused"]), "a month with Claim now: refused (%s)" % x["mon"]["refused"])
+    ok(x["apply"]["n"] == 0 and "filed" in (x["apply"].get("stop") or "") and x["applyT4"] == base and x["code"] == "follow", "Apply after April was filed: nothing kept, the words why (%s)" % x["apply"])
+    ok(x["filedCn"] == 8460 and x["openCn"] == 8280, "an old Reverse on the note: kept as it was in filed April (%s), FinCom's rule once April is open again (%s)" % (x["filedCn"], x["openCn"]))
+    x = E(pg, """async () => { await ensureXlsx(); const R = window.GSTReco, sc = GST2B.scope('09', ['202604']);
+      const rows = R.recoRows(sc, ['202604'], GST2B.state(), 1), k = rows.find(r => r.books && r.books.no === 'K/1');
+      return {k: k && [k.itcBooks, k.books.blk], st: Object.keys(R.STATUS)}; }""")
+    ok(x["k"] == [0, 360] and "rejected" in x["st"] and "noyear" in x["st"], "bill by bill: K/1's 360 blocked (17(5)), not ITC; rejected in IMS and 2B not brought in labelled (%s)" % x)
+
+    print("10. the Purchase register, 5,000 bills more")
+    x = E(pg, """async () => { const b = S.books, base = b.vouchers.find(v => v.id === 'b1'), t2 = b.twoBs['%s|042026'], vs = [], rows = [];
+      for (let i = 0; i < 5000; i++) { const g = '09AAB' + String.fromCharCode(65 + (i %% 26)) + String(1000 + (i %% 900)).padStart(4, '0') + 'Q1Z' + (i %% 10);
+        const v = JSON.parse(JSON.stringify(base)); v.id = 'x' + i; v.no = 'INV/' + i; v.gstin = g; v.party = 'Sup ' + (i %% 900); v.date = '202604' + String(1 + (i %% 28)).padStart(2, '0'); vs.push(v);
+        if (i %% 5) rows.push(Object.assign({}, t2.rows[0], { no: v.no, noN: 'INV' + i, gstin: g, party: v.party.toUpperCase(), date: v.date, key: '042026|b2b|' + g + '|' + v.no + '|' + v.date })); }
+      for (let k = 0; k < 900; k++) b.under['Sup ' + k] = 'Sundry Creditors';
+      b.vouchers = b.vouchers.concat(vs); t2.rows = t2.rows.concat(rows); __R.dirty();
+      S.inregScope = 'month'; S.tab = 'books'; S.booksTab = 'purch-register'; render(); await new Promise(r => setTimeout(r, 2500));
+      const ts = []; for (let i = 0; i < 5; i++) { const t = performance.now(); render(); await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0))); ts.push(Math.round(performance.now() - t)); }
+      return {ts, rows: document.querySelectorAll('[data-purch-page=register] table.bk-table tbody tr').length}; }""" % IB.CMP)
+    ok(sorted(x["ts"])[2] < 500 and x["rows"] < 1000, "drawn again in %s ms (the middle one under 500; %d rows drawn, the rest as scrolled)" % (x["ts"], x["rows"]))
+    br.close()
+
+ok(not errors, "no error on the page (%s)" % errors[:3])
+print("\n%d failed" % len(fails) if fails else "\nall passed")
+sys.exit(1 if fails else 0)
