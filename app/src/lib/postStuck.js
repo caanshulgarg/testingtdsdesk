@@ -108,6 +108,25 @@ export function stuckOf(job, devs, now = Date.now(), label = () => "") {
   const head = n + (n === 1 ? " entry" : " entries") + " for " + co + " waiting since " + whenWords(since) + " (" + ageWords(base.age) + ").";
   return { ...base, why, line, head, ask, confirmed };
 }
+// stable codes for the "Stuck waiting" problem of the per-area "Not gone through" tab (next-no-exceptions' reason module):
+// why -> {code, action}. The words are x.line; the actions: retake (nothing to press: FinCom puts it back by itself),
+// resend_when_back / take_back (tally_post_confirm_old true / false), open_bridge_help (how to start FinCom Bridge, open Tally)
+export const STUCK_CODES = {
+  sending: { code: "being_sent", action: "" },
+  silent: { code: "claimed_no_answer", action: "retake" },
+  off: { code: "bridge_offline", action: "open_bridge_help" },
+  closed: { code: "tally_closed", action: "open_bridge_help" },
+  notopen: { code: "company_not_open", action: "open_bridge_help" },
+  queued: { code: "never_claimed", action: "open_bridge_help" },
+};
+export function stuckCode(x) {
+  if (!x) return null;
+  const c = STUCK_CODES[x.why] || STUCK_CODES.queued;
+  // a posting once taken that waits with nothing known of its bridge: pinned to that computer
+  const code = x.why === "queued" && x.once ? "waiting_for_own_computer" : c.code;
+  const actions = [c.action].concat(x.ask ? ["resend_when_back", "take_back"] : []).filter(Boolean);
+  return { code, actions, confirmed: !!x.confirmed };
+}
 // the card's two answers (both tally_post_confirm_old, migration 228)
 export const SEND_LATER = "Send again when Tally is back";
 export const TAKE_BACK = "Take these back";

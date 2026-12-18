@@ -72,5 +72,11 @@ ok(all.every((y) => !/asha|PC-DEMO|DEMO\\/.test(y.line + y.head)), "no Windows n
 for (const s of [{ status: "done" }, { status: "failed" }, { status: "cancelled" }, { stop_reason: "x" }, { dismissed_at: iso(NOW) }]) ok(L.stuckOf(Object.assign({}, jobA, s), offDevs, NOW, label) === null, "says nothing: " + JSON.stringify(s));
 ok(L.ageWords(90 * 60000) === "90 minutes" && L.ageWords(5 * H) === "5 hours" && L.ageWords(25 * 24 * H) === "25 days", "age words");
 
+console.log("G. stable codes");
+ok(L.stuckCode(L.stuckOf(jobA, offDevs, NOW, label)).code === "bridge_offline" && L.stuckCode(L.stuckOf(jobA, offDevs, NOW, label)).actions.join() === "open_bridge_help,resend_when_back,take_back", "A: bridge_offline + the card's two");
+ok(L.stuckCode(L.stuckOf(jobB, onDevs, NOW, label)).code === "company_not_open", "B: company_not_open");
+ok(L.stuckCode(L.stuckOf(jobC, offDevs, NOW, label)).code === "claimed_no_answer" && L.stuckCode(L.stuckOf(jobC, offDevs, NOW, label)).actions.join() === "retake", "C: claimed_no_answer, retake only");
+ok(L.stuckCode(L.stuckOf(jobD, offDevs, NOW, label)).code === "never_claimed", "D: never_claimed");
+ok(L.stuckCode(L.stuckOf(jobB, [dev("dev-b", "go-bbb222", { at: iso(NOW - 20000), tallyState: "open", open: ["Demo Traders"] })], NOW, label)).code === "waiting_for_own_computer", "once taken, nothing known: waiting_for_own_computer");
 console.log(fails ? fails + " of " + n + " FAILED" : "all " + n + " passed");
 process.exit(fails ? 1 : 0);
