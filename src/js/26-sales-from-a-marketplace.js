@@ -62,12 +62,12 @@ async function uploadSales(files){
     say("Reading " + file.name + of + "\u2026");
     try {
       const fh = await fileHash(file), hash = fh + (it.pages ? "p" + it.pages.join(",") : "");
-      const same = (await kept()).find(v => v.hash === hash);
+      const same = (await kept()).find(v => v.hash === hash && !v.ntDel);
       if (same){ if (!told.has(file)) toast(file.name + " was already uploaded" + (it.of ? "" : " (invoice " + (same.x.number || "?") + ")") + "."); told.add(file); continue; }
       const r = await readSalesFile(file, cid, m => say(file.name + of + ": " + m + "\u2026"), it.pages);
       // the same invoice arriving inside another file is not added twice
       const no = normInv(r.x && r.x.number);
-      const twin = no && (await kept()).find(v => normInv(v.x.number) === no && (!v.x.date || !r.x.date || v.x.date === r.x.date));
+      const twin = no && (await kept()).find(v => !v.ntDel && normInv(v.x.number) === no && (!v.x.date || !r.x.date || v.x.date === r.x.date));
       if (twin){ toast("Invoice " + r.x.number + " is already in Sales; not added again."); continue; }
       const v = newInvoice(r.x, "upload", {hash, fileName: file.name + (it.pages ? " \u00b7 page" + (it.pages.length > 1 ? "s " + it.pages[0] + "\u2013" + it.pages[it.pages.length - 1] : " " + it.pages[0]) : ""), method: r.method, trace: r.trace});
       if (it.pages) v.pages = it.pages;

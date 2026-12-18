@@ -42,6 +42,12 @@ import AutoMastersWords from "../parts/AutoMastersWords.jsx";
 import OldPostAsk from "../parts/OldPostAsk.jsx";
 // next-handover (review of 8880c3ee6): the owner's one word for a posting another computer of the firm could finish
 import HandoverAsk from "../parts/HandoverAsk.jsx";
+// next-stuck-queue: every waiting posting says why, since when, on which computer, and what to do; after 12 hours a posting
+// once taken asks "Send again when Tally is back" or "Take these back"
+import StuckPostAsk from "../parts/StuckPostAsk.jsx";
+// next-problem-tabs: Didn't go through (n) (bills, and the journals and other entries posted from here), and the grey line
+// of a bill that waits for Tally
+import { NotThroughPanel, WaitLine, ntOn } from "../parts/NotThrough.jsx";
 // next-fix-stuck-postings: a posting the cloud failed after 6 hours waiting for a bridge: its words, and Send again
 import { offFailed, offReason } from "../lib/bridgeOff.js";
 offReason();
@@ -128,7 +134,7 @@ function Ready({ co, bills, canPost, more, into }) {
       <tbody>{bills.ready.map((e) => { const cp = closed(e);
         return <tr key={e.id} data-post-row={e.id} data-bill-row={e.id} data-kind="bill">
           <td>{fmtDate(e.x.invoiceDate)}{cp.length > 0 && <> <span className="tag warn cp-tag" title={"Closed period: " + cp.join("; ")}>closed period</span></>}</td>
-          <td>{e.x.vendorName}{e.noteKind && <> <span className="tag">{e.noteKind === "credit" ? "credit note" : "debit note"}</span></>}</td>
+          <td>{e.x.vendorName}{e.noteKind && <> <span className="tag">{e.noteKind === "credit" ? "credit note" : "debit note"}</span></>}<WaitLine g={typeof postRegOf === "function" ? postRegOf(cid, e.id) : null} co={co} /></td>
           <td>{e.x.invoiceNo || ""}{e.x.testCopy === true && <> <span className="tag" data-test-copy="">test copy</span></>}</td><td className="n">{money(num(e.x.total))}</td>
           <td className="led" data-ledgers="">{postLedgerLine(e)}</td>
           <td className="ac" style={{ whiteSpace: "nowrap" }}>
@@ -414,7 +420,7 @@ function EntryRow({ co, x, tab, canPost, flags, picked, pick, view }) {
         <span className={"pe-st " + (TONE[st.code] || "")} data-pe-status={st.code} data-matched={st.code === 2 ? "" : undefined}>{st.words}</span>
         {d.found ? <>
           <span className="pe-no" data-pe-no="">{d.no || "no bill no."}{e && e.x && e.x.testCopy === true && <> <span className="tag" data-test-copy="">test copy</span></>}</span>
-          <span className="pe-party" data-pe-party="">{d.party}</span>
+          <span className="pe-party" data-pe-party="">{d.party}</span>{tab === "topost" && x.reg && <WaitLine g={x.reg} co={co} />}
           <span className="pe-amt" data-pe-amount="">{d.amount ? money(d.amount) : ""}</span>
           <span data-pe-date="">{dateOf(d.date)}</span>
           <span data-pe-vtype="">{d.vchType}</span>
@@ -600,7 +606,9 @@ export function PostStep() {
       <RunLine co={co} />
       <OldPostAsk co={co} />
       <HandoverAsk co={co} />
-      {tab === "topost" && <div data-post-panel="topost" role="tabpanel">
+      <StuckPostAsk co={co} />
+      {ntOn("bills") && <NotThroughPanel page="bills" />}
+      {tab === "topost" && !ntOn("bills") && <div data-post-panel="topost" role="tabpanel">
         <Ready co={co} bills={bills} canPost={canPost} more={more} into={status.company} />
         <TestCopies co={co} bills={bills} />
         {(nb > 0 || ns > 0) && <p className="note" data-post-others="" style={{ margin: "8px 0 0" }}>{"Also ready, posted from their own pages: "}
@@ -609,9 +617,9 @@ export function PostStep() {
         {steps && <ImportSteps co={co} ledgers={ledgers} />}
       </div>}
       {/* upload-pages: Purchase → In Tally is this list (it was a page of its own, Done.jsx, which counted another way) */}
-      {tab === "posted" && <div data-post-panel="posted" role="tabpanel" data-in-tally=""><AutoRuns co={co} /><History co={co} canPost={canPost} />
+      {tab === "posted" && !ntOn("bills") && <div data-post-panel="posted" role="tabpanel" data-in-tally=""><AutoRuns co={co} /><History co={co} canPost={canPost} />
         <HomeLink id="sent" text={"Everything sent to Tally for " + co.name + ", with who sent it and when, is on the Tally page."} link="Everything sent to Tally" go={() => goTallyPage("sent")} /></div>}
-      {tab === "errors" && <div data-post-panel="errors" role="tabpanel"><OwnerRelease co={co} /><Attention co={co} canPost={canPost} /></div>}
+      {tab === "errors" && !ntOn("bills") && <div data-post-panel="errors" role="tabpanel"><OwnerRelease co={co} /><Attention co={co} canPost={canPost} /></div>}
       <OldPosted kind="bills" />
     </section>
   );

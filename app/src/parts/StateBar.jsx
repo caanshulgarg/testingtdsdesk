@@ -24,24 +24,28 @@ const STEP = { review: "review", ready: "post", intally: "done" };
 // Purchase: Ready to post, Errors and In Tally are Post to Tally's three lists (data-post-tab, as its tabs were)
 const POST = { ready: "topost", errors: "errors", intally: "posted" };
 
+// next-problem-tabs: "Didn't go through (n)" is its own file (parts/NotThrough.jsx), fetched when a posting page shows
+let NT = null, ntAsk = 0;
+const ntGet = () => { if (!NT && !ntAsk) { ntAsk = 1; import("./NotThrough.jsx").then((m) => { NT = m; render(); }, () => { ntAsk = 0; }); } return NT; };
 const sendingOf = (id, page) => (id === "ready" && page !== "bills" && typeof postRegSending === "function" ? Math.min(postRegSending(page), 1e9) : 0);
 export function StateBar() {
   const page = typeof uploadPage === "function" ? uploadPage() : "";
   if (!page) return null;
-  const states = pageStates(page);
+  const states = pageStates(page), nt = ntGet(), ntOn = !!nt && nt.ntOn(page);
   // Bank and Sales with nothing yet: the page is its empty state ("No bank statement yet"), with its one next step, and no
   // row of noughts; Purchase keeps its row (To review's empty state is under it)
   const help = <span className="statebar-help"><HelpButton page small /></span>;
-  if (!states.length || (page !== "bills" && states.every(([, , n]) => !n))) return <div className="sbar-band statebar-none" data-states={page} data-states-none="">{help}</div>;
+  if (!states.length || (page !== "bills" && states.every(([, , n]) => !n) && !(nt && (ntOn || nt.ntCount(page))))) return <div className="sbar-band statebar-none" data-states={page} data-states-none="">{help}</div>;
   const now = pageState(page), bills = page === "bills", nl = newLook();
   return <div className="sbar-band"><nav className="sbar statebar" aria-label="Status" data-states={page} data-post-tabs={bills ? "" : undefined} data-bill-filters={bills ? "" : undefined}>
-    <Tabs value={now || ""} onValueChange={() => {}} activationMode="manual"><TabsPrimitive.List aria-label="Status" className={tabs.list}>
+    <Tabs value={(!ntOn && now) || ""} onValueChange={() => {}} activationMode="manual"><TabsPrimitive.List aria-label="Status" className={tabs.list}>
       {states.map(([id, words, n]) => { const sn = sendingOf(id, page); return <TabsPrimitive.Trigger key={id} value={id} className={tabs.trigger + (id === "errors" ? " st-errors" : "")} data-state={id}
-        data-step={STEP[id]} data-post-tab={bills ? POST[id] : undefined} onClick={() => FinComNav.go(() => goState(id, page))}>
+        data-step={STEP[id]} data-post-tab={bills ? POST[id] : undefined} onClick={() => FinComNav.go(() => { S.notThrough = null; goState(id, page); })}>
         {(nl && NL_STATE[id]) || words} <span className={"sbar-n" + (id === "errors" ? " attn" : "")} data-state-n="" data-step-n={STEP[id] ? "" : undefined} data-tab-n={bills && POST[id] ? "" : undefined}>{n - sn}</span>
         {/* next-fix-posted-marks: the Ready lines already on their way to Tally (src/js/98 postRegSending): listed here, not counted to post */}
         {sn > 0 && <span className="sbar-n" data-state-sending=""> · {sn} sending</span>}
       </TabsPrimitive.Trigger>; })}
+      {nt && <nt.NotThroughTab page={page} className={tabs.trigger} nClass="sbar-n" />}
     </TabsPrimitive.List></Tabs>
     {help}
   </nav></div>;

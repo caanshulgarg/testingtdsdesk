@@ -726,6 +726,11 @@ run_legacy_room.py                    600  TDSDESK_SITE=../app/dist-test
 # Posting never stuck (next-posting-never-stuck, 23-Nov-2026): the Post page's words for a posting that waits (Tally closed,
 # the company not open, the Tally computer off; never a computer or Windows user named), and the cloud's waiting words
 post_wait_test.mjs                    60
+post_stuck_test.mjs                   60
+# Didn't go through (next-problem-tabs, 18-Dec-2026): refused, held in Import Exceptions, stuck, one tab a page; the waits in
+# Ready to post with their grey line; Delete (one, many) and the same file uploaded again; the suggestions
+not_through_test.mjs                  60
+run_not_through_tabs.py               300  TDSDESK_SITE=../app/dist-test
 run_post_wait_ui.py                   240  TDSDESK_SITE=../app/dist-test
 run_post_retry_words.py               240  TDSDESK_SITE=../app/dist-test
 run_post_wait_words_ingest.py         300

@@ -35,6 +35,7 @@ import { leftOutSig, keyOf as loKey } from "../../../../server/_shared/payrollle
 import * as PR from "../../lib/payrollRun.js";
 import { inputOf, payrollNowCall, UPDATED } from "../daily/again.js";
 import "./payroll.css";
+import { NotThroughBlock, ntOn } from "../../parts/NotThrough.jsx";
 /* global S, CO, Store, saveBooks, openBooks, toast, Payroll, whoAmI, Cloud, navHome, BookSync, BookItems, SheetImport, SheetFmt, registersLoad, askConfirm, esc, TCloud */
 
 const rs = PS.inr;
@@ -1378,6 +1379,9 @@ function PayrollFor({ co }) {
   ];
   const erAmt = rows ? rows.some((r) => Number(r.pfEr) || Number(r.esiEr)) : false;
   return <div className="pr" data-payroll="" data-preview={s1 && method ? (tally ? "tally" : "journal") : undefined}>
+    {/* next-problem-tabs: the payroll vouchers that did not go into Tally, with the problem, why and what to do */}
+    <NotThroughBlock page="payroll" />
+    {!ntOn("payroll") && <>
     {!manual && <div className="pr-top"><label className="pr-inline pr-month" data-sheet-month="">Month <input type="month" value={(month || ym).slice(0, 4) + "-" + (month || ym).slice(4)} onChange={(ev) => pickMonth(ev.target.value)} aria-label="Month of the salary sheet" /></label></div>}
     <Steps now={now} items={items} />
     {st && st.fincomNote && st.step !== "read" && <p className="pr-line note" data-fincom-note="">{st.fincomNote}</p>}
@@ -1414,5 +1418,6 @@ function PayrollFor({ co }) {
       onUpdated={(m) => { const x = keptMonths(books().salary).find((k) => k.ym === m); if (x) openKept(m, x.rows); }}
       onNext={(m) => { setSt(null); setKept(false); setManual(false); setCopied(null); setOpen1(false); setOpen2(false); setSaved(0); setSure(false); setYm(m); try { window.scrollTo(0, 0); } catch (e) { /* stays */ } }} />}
     {kept0.length > 0 && !manual && !(st && st.step === "map") && <KeptMonths list={kept0} onOpen={openKept} onEdit={(m, r) => openManual(m, r)} />}
+    </>}
   </div>;
 }

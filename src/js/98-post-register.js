@@ -13,6 +13,10 @@
 const PostReg = {
   by: {}, readable: null, busy: {}, missingAt: 0, GIVE_UP: 30000,
   COLS: "fincom_id,entry_id,kind,company,state,master_id,id_inferred,vch_type,vch_no,vch_date,amount,tally_words,job_id,source,changed_by,changed_at,queued_at,sent_at,settled_at",
+  // (next-problem-tabs) the reason's code (migration 240) and an owner's close (migration 243), in the same one read; a cloud
+  // without them: read without them (MORE off for the page), nothing else changes
+  // (and migration 244's claimed_by: the one line uploaded again that may post a deleted entry afresh)
+  MORES: [",sub_code,closed_at,closed_as,closed_note,claimed_by", ",sub_code,closed_at,closed_as,closed_note", ""], moreLvl: 0,
   // the client's postings as this page knows them: a new posting, or a posting's change, reads the register again
   key(cid){ return (typeof CloudJobs === "object" ? CloudJobs.forClient(cid) : []).map(j => j.id + ":" + j.status + ":" + (j.updated_at || "")).join(","); },
   missing(m){ return /\b(42P01|PGRST205|PGRST202|404)\b|does not exist|schema cache/i.test(String(m || "")); },
@@ -25,7 +29,13 @@ const PostReg = {
     if (!force && s && s.key === key && (Date.now() - s.at < SLOW_MS || !pollOk())) return;
     const mine = this.busy[cid] = Date.now();
     try {
-      const rows = [].concat(await TCloud.restAll("tally_post_register?select=" + this.COLS + "&client_id=eq." + encodeURIComponent(cid) + "&order=changed_at.desc") || []);
+      const ask = lvl => TCloud.restAll("tally_post_register?select=" + this.COLS + this.MORES[lvl] + "&client_id=eq." + encodeURIComponent(cid) + "&order=changed_at.desc");
+      let got;
+      for (;;){
+        try { got = await ask(this.moreLvl); break; }
+        catch (e0){ if (this.moreLvl >= this.MORES.length - 1 || !/42703|sub_code|closed_(at|as|note)|claimed_by/i.test(String((e0 && e0.message) || e0))) throw e0; this.moreLvl++; }
+      }
+      const rows = [].concat(got || []);
       // (re-check 3, N3) a read given up and answered late never writes over the read made after it
       if (this.busy[cid] !== mine) return;
       const m = new Map();
@@ -130,12 +140,19 @@ function postRegStates(cid){
 function postRegBucket(e, js){
   const r = js.reg;
   if (js.other) return "review";   // (in another Tally company: under Errors with its words and Post it here)
+  if (e.ntDel || (r.closed_at && (r.state === "refused" || r.state === "needs_review"))) return "closed";   // (next-problem-tabs: never posted from a list)
   if (r.state === "in_tally") return "intally";
   if (r.state === "queued" || r.state === "sent") return "sending";
   if (r.state === "needs_review") return "review";
-  if (r.state === "refused" && String(r.queued_at || "") >= String(e.approvedAt || "")) return "refused";
+  if (r.state === "refused" && String(r.queued_at || "") >= String(e.approvedAt || "")) return postRegWait(r) && !e.exportedAt ? "ready" : "refused";
   return null;
 }
+// (next-problem-tabs) what the posting register's record says of its entry: "gone" (Didn't go through: refused, held in
+// Tally's Import Exceptions, stuck), "closed" (an owner closed it as a duplicate or superseded: in no tab), "" as before
+// (app/src/lib/notThrough.js FCGone, loaded with the pages; without it: as before)
+function postRegGone(g, cid){ return g && typeof FCGone === "object" ? FCGone.tabOf(g, cid || S.coId) : ""; }
+// a refusal that is a wait (the bridge off, Tally or the company not open): its entry stays under Ready to post
+function postRegWait(g){ const p = g && typeof FCGone === "object" ? FCGone.problem(g, S.coId) : null; return !!p && !p.closed && p.main === "waiting"; }
 // a result shaped as the bridge's, from a record in Tally (postReconcile marks the bill or bank line with it)
 function postRegResult(r){
   const own = !r.id_inferred && r.master_id ? r.master_id : "";
@@ -156,7 +173,7 @@ function postRegMark(cid, id){
 // one line for a bank line not in Tally by the register: "" when there is no record (or it is in Tally: the stamp says it)
 function postRegLine(cid, id){
   const r = id && typeof id === "object" ? postRegBank(cid, id) : postRegOf(cid, id);
-  if (!r || r.state === "in_tally") return "";
+  if (!r || r.state === "in_tally" || (r.state === "refused" && postRegWait(r))) return "";   // (a wait: its grey line says it)
   const w = typeof postReasonText === "function" ? postReasonText(r.tally_words) : String(r.tally_words || "");
   return {queued: "Waiting to be sent to Tally", sent: "With the Tally computer now", needs_review: "Needs review: " + (w || "the outcome in Tally is not known") + " · settle it on Post to Tally",
     refused: "Refused by Tally: " + (w || "Tally did not take it"), released: "Not in Tally (released" + (w ? ": " + w : "") + ")"}[r.state] || "";
@@ -299,8 +316,42 @@ function postRegGet(cid, s, id){ return s.m.get(String(id)); }
 function postRegRow(cid, s, b, r, tag){
   const own = postRegGet(cid, s, r.id); if (own || !tag) return own;
   const g = postRegGet(cid, s, postRegTag(r)); if (!g) return undefined;
+  // (next-problem-tabs) a record DELETED from FinCom's list (postRegAfresh) never speaks for ANOTHER line of the same
+  // fingerprint: the statement uploaded again after the delete is posted afresh. One closed as a duplicate still holds it
+  // ONE line only: the one that claimed it (migration 244's claimed_by, else the account's fingerprint index b.keys: the
+  // statement it names); any other copy is held with the record (closed)
+  if (String(g.entry_id || "") !== String(r.id) && postRegAfresh(g) && postRegClaims(g, r, b)) return undefined;
   const ni = b && b.hist && b.hist.notIn && r.fp ? b.hist.notIn[r.fp] : "";
   return ni && !(String(g.changed_at || "") > String(ni)) ? undefined : g;
+}
+// (next-problem-tabs) a record a person deleted from FinCom's list (Didn't go through › Delete: closed as superseded, its
+// note "Deleted from FinCom…"), by the record alone (its line may be in a statement not open): the same line uploaded
+// again, in any statement, is posted afresh; never a record closed as a duplicate (Tally has it) or a payroll copy closed
+function postRegAfresh(g){ return !!(g && g.closed_at && g.closed_as === "superseded" && /^Deleted from FinCom/.test(String(g.closed_note || ""))); }
+// a bank line whose fingerprint's record was deleted from the list (the statement upload's checks: not "already here")
+// the statement a line id names ("<statement id>-<n>")
+function postRegSidOf(b, id){ const st = b && (b.stmts || []).find(x => String(id || "").startsWith(x.id + "-")); return st ? st.id : ""; }
+// the line r may post the deleted entry g afresh: g claimed by r (cloud), or not claimed and the account's fingerprint
+// index names r's own statement (the first upload again took it; a later upload finds that copy "already here")
+function postRegClaims(g, r, b){
+  if (g.claimed_by) return String(g.claimed_by) === String(r.id);
+  const k = b && b.keys && r.fp ? b.keys[r.fp] : "";
+  return !k || k === postRegSidOf(b, r.id);
+}
+// the line deleted from the list itself (its record's line, or marked ntDel), while no copy uploaded again holds its
+// fingerprint: an upload's checks do not count it as "already here" (src/js/96-bank-overlap.js)
+function postRegDelTag(r){
+  const b = S.bank, s = b && PostReg.by[b.cid]; if (!s || !r || !(r.fp || r.id)) return false;
+  const g = s.m.get(String(postRegTag(r))); if (!g || !postRegAfresh(g) || !(r.ntDel || String(g.entry_id || "") === String(r.id))) return false;
+  if (g.claimed_by && String(g.claimed_by) !== String(r.id)) return false;
+  const k = b.keys && r.fp ? b.keys[r.fp] : "";
+  return !k || k === postRegSidOf(b, r.id) || !(b.stmts || []).some(x => x.id === k);
+}
+// a line that posts a deleted entry afresh: the record, or null (lib/notThrough.js: its bridge release, its claim)
+function postRegAfreshFor(r){
+  const b = S.bank, s = b && b.cid && PostReg.by[b.cid]; if (!s || !r || !r.fp) return null;
+  const g = s.m.get(String(postRegTag(r)));
+  return g && String(g.entry_id || "") !== String(r.id) && postRegAfresh(g) && postRegClaims(g, r, b) ? g : null;
 }
 // made ready again on purpose: the register's "in Tally" is not laid on it
 function postRegKept(r){ return !!(r.goneFromTally || r.copyGone || r.release || r.notTally || (r.goneSent && r.goneSent.ok)); }
@@ -337,7 +388,12 @@ function postRegShown(cid, x, g){
   if ((g.state === "in_tally" || g.state === "needs_review") && (postRegKept(x) || postOld(x, postRegJobOnce(cid, g)))) return null;
   // (N2: a record's words and its status once a record, shared by every drawing while the read stands)
   let w = REG_WORDS.get(g);
-  if (!w) REG_WORDS.set(g, w = {k: d[0], old: d[1], nl: d[2], line: postRegWords(g), bad: g.state === "refused" || g.state === "needs_review", reg: g});
+  if (!w){
+    w = {k: d[0], old: d[1], nl: d[2], line: postRegWords(g), bad: g.state === "refused" || g.state === "needs_review", reg: g};
+    // (next-problem-tabs) Tally was not reached (the bridge off, Tally or the company not open): a wait, not a refusal
+    if (g.state === "refused" && postRegWait(g)) Object.assign(w, {old: ["warn", "Waiting for Tally"], nl: ["nl-ready", "Ready · waiting for Tally"], bad: false, wait: true});
+    REG_WORDS.set(g, w);
+  }
   return w;
 }
 // what the register says of a bank line still open here (no ledger, suggested, ready): null when it says nothing, else
@@ -426,15 +482,24 @@ function postRegSalesTwins(cid){
 // agree: in review -> To review; waiting, with the Tally computer or in Tally -> Done; else "" (its own state's tab)
 // (re-check M-b) one waiting or with the Tally computer stays under Ready (never counted as posted), labelled Sending, and
 // the Ready tab says how many are sending (postRegSending, parts/StateBar.jsx), so the tab and the button agree in words
-function postRegTab(r){ const b = typeof B === "function" ? B() : null, g = b && r.state === "ready" ? postRegShow(b.cid, r) : null; return g && (g.k === "review" || g.k === "other") ? "review" : ""; }
-function postRegSt(v){ const s = typeof SL === "function" ? SL() : null, g = s && v.status === "ready" ? postRegSales(s.cid, v) : null; return g && (g.k === "review" || g.k === "other") ? "review" : ""; }
+// (next-problem-tabs) a line or invoice whose record did not go through is under Didn't go through ("gone"), one closed by an
+// owner under none ("closed"); a record of another Tally company stays where it was
+function postRegTab(r){ if (r.ntDel && r.state !== "sent" && r.state !== "intally") return "closed"; const b = typeof B === "function" ? B() : null, g = b && r.state === "ready" ? postRegShow(b.cid, r) : null; if (g && !g.other){ const t = postRegGone(g.reg, b.cid); if (t) return t; } return g && (g.k === "review" || g.k === "other") ? "review" : ""; }
+function postRegSt(v){
+  if (v.ntDel && (v.status === "ready" || v.status === "review")) return "closed";   // (deleted from FinCom's list: Closed)
+  const s = typeof SL === "function" ? SL() : null;
+  if (s && v.status === "review" && v.refused && typeof FCGone === "object"){ const h = postRegHere(s.cid), own = h && postRegGet(s.cid, h, v.id); if (own && postRegMine(s.cid, own)){ const t = postRegGone(own, s.cid); if (t) return t; } return ""; }
+  const g = s && v.status === "ready" ? postRegSales(s.cid, v) : null;
+  if (g && !g.other){ const t = postRegGone(g.reg, s.cid); if (t) return t; }
+  return g && (g.k === "review" || g.k === "other") ? "review" : "";
+}
 // the Ready lines of the page (bank | sales) that are on their way to Tally (waiting, with the Tally computer, or in
 // Tally and about to be marked): listed under Ready, not sent by Post
 function postRegSending(page){ return typeof perRender === "function" ? perRender(postRegSending, page + "|" + (typeof BANK_REV === "number" ? BANK_REV : 0) + "|" + (typeof SALES_REV === "number" ? SALES_REV : 0), () => postRegSendingNow(page)) : postRegSendingNow(page); }
 function postRegSendingNow(page){
   const held = g => !!g && (g.k === "sending" || g.k === "posted");
-  if (page === "bank"){ const b = typeof B === "function" ? B() : null; return b && !b.loading ? bankRangeRows().filter(r => r.state === "ready" && !bankAside(r) && held(postRegShow(b.cid, r))).length : 0; }
-  if (page === "sales"){ const s = typeof SL === "function" ? SL() : null; return s && !s.loading ? s.list.filter(v => v.status === "ready" && held(postRegSales(s.cid, v))).length : 0; }
+  if (page === "bank"){ const b = typeof B === "function" ? B() : null; return b && !b.loading ? bankRangeRows().filter(r => r.state === "ready" && !bankAside(r) && held(postRegShow(b.cid, r)) && !postRegTab(r)).length : 0; }
+  if (page === "sales"){ const s = typeof SL === "function" ? SL() : null; return s && !s.loading ? s.list.filter(v => v.status === "ready" && held(postRegSales(s.cid, v)) && !postRegSt(v)).length : 0; }
   return 0;
 }
 // (review M2) asked by a Post press before it chooses what to send: the lines brought in step with the register. Only
@@ -452,7 +517,17 @@ async function postRegReady(cid, b){
   if (PostReg.readable === true && PostReg.by[cid]) await postRegStep(cid, {quiet: true, run: true, b: b || (typeof B === "function" ? B() : null)});
 }
 // an invoice the Post press leaves out: the register has it waiting, with the Tally computer, in Tally or in review
-function postRegHeld(cid, v){ const g = postRegSales(cid, v); return !!g && g.k !== "refused"; }
+// (next-problem-tabs) nor one under Didn't go through (sent only by its own Send again) or closed by an owner
+// (next-problem-tabs) nor one deleted from the list (ntDel: also when the register is not read), closed, or under Didn't go
+// through (sent only by its own Send again)
+function postRegHeld(cid, v){
+  if (v.ntDel) return true;
+  const t = v.status === "ready" || (v.status === "review" && v.refused) ? postRegSt(v) : "";
+  if (t === "closed" || (t === "gone" && !FCGone.sendingNow(v.id))) return true;
+  // (re-review) an invoice not confirmed (needsCheck): its Try again looks in Tally first, never held by a record in review
+  if (v.status === "review" && v.needsCheck && !v.refused){ const own = postRegOf(cid, v.id); return !!(own && own.closed_at); }
+  const g = postRegSales(cid, v); return !!g && g.k !== "refused";
+}
 // the same for an approved bill not yet marked posted (its own record, or the deleted bill's it was uploaded again from)
 function postRegBill(cid, e){
   if (!e || e.status !== "approved" || e.exportedAt) return null;
@@ -636,5 +711,5 @@ async function postRegStep(cid, o){
   }
   return n;
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {PostReg, postRegOn, postRegOf, postRegJob, postRegStates, postRegBucket, postRegResult, postRegMark, postRegLine, postRegStatus, postRegBank, postRegShow, postRegSales, postRegHeld, postRegExcHeld, postRegBill, postRegStep, postRegStepSoon, postRegTwins, postRegSalesTwins, postRegTab, postRegSt, postRegReady, postRegMine, postRegSending, postRegMemo, postRegNotThis, postRegOtherOk, PostStep});
+if (typeof globalThis === "object") Object.assign(globalThis, {PostReg, postRegOn, postRegOf, postRegJob, postRegStates, postRegBucket, postRegResult, postRegMark, postRegLine, postRegStatus, postRegBank, postRegShow, postRegSales, postRegHeld, postRegExcHeld, postRegBill, postRegStep, postRegStepSoon, postRegTwins, postRegSalesTwins, postRegTab, postRegSt, postRegReady, postRegMine, postRegSending, postRegMemo, postRegNotThis, postRegOtherOk, PostStep, postRegGone, postRegWait, postRegTag, postRegAfresh, postRegDelTag, postRegAfreshFor, postRegClaims, postRegSidOf});
 /* @react-lazy: end */
