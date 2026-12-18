@@ -39,6 +39,9 @@ import "../../../src/js/96-not-in-tally.js";
 import "../../../src/js/98-post-register.js";
 // next-problem-tabs: Didn't go through (n), and the grey line of an invoice that waits for Tally
 import { NotThroughPanel, WaitLine, ntOn } from "../parts/NotThrough.jsx";
+// what FinCom learns of a customer's ledger, and from whom (the ML plan's phase 0: a person's choice or a GSTIN, never
+// Suspense, never its own guess posted untouched): lib/learnLoop.js
+import "../lib/learnLoop.js";
 const regOf = (v) => (typeof postRegSales === "function" && SL() ? postRegSales(SL().cid, v) : null);
 
 const live = () => Bridge.on() && Bridge.up();

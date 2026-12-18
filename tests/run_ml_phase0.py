@@ -12,9 +12,20 @@ app/src/parts/BankSettings.jsx). Made-up client, ledgers, lines and Tally entrie
      remembered before this build (guess-posted) no longer count.
   5. Tally's own Payment and Receipt entries (S.books, entered by hand) give suggestions where there were none, recent
      months over old ones, FinCom's own postings and Suspense left out, and never make a line ready by themselves.
-  6. Labelled examples: confirm, correct, ignore in quick succession go in ONE write with three examples; an undo in the next;
-     nothing is sent without a press; a cloud without the table (migration 246 not run) is skipped quietly from then on.
-  7. No page errors.
+  6. Labelled examples: confirm, correct, ignore in quick succession go in ONE write with three examples, each with its own
+     id; an undo in the next; nothing is sent without a press. How they are sent (review of e87a1d8e3, item 1): a cloud
+     without the function (PGRST202) waits with the examples kept and is asked again (10 minutes, or the next load); any
+     other failure (a 404 without a body, "does not exist") is kept and retried with a growing wait, told to Sentry once
+     after 3; over 1,000 waiting the oldest go and Sentry is told; a page hidden or closed sends what waits with keepalive
+     and keeps a copy for the same person; a refusal (42501) stops sending for that person, keeps nothing, tells Sentry once.
+  Review items: (2) Suspense examples are sent marked features.suspense, by the ledger's group; (3) a ledger nested at any
+  depth under Suspense A/c is Suspense; (4) a line found in Tally as entered there is learned as "tally" and suggests the
+  party's next line; (5) the firm's shared book offers only this client's own ledger (same name or generic kind), never
+  another client's name or that others use it, never Suspense; the owner alone cleans Suspense out of it, asked first;
+  (6) sales: learned only from a person or a GSTIN match, never Suspense, an unconfirmed past invoice never makes it sure;
+  (7) a line brought back from "set aside" is not learned until confirmed; a follower only while its line is the person's;
+  (8) a Day Book entry with FinCom's tag after 120 characters keeps the tag and is not taken as Tally's own.
+  9. No page errors.
 TDSDESK_SITE=<dir> (default ../app/dist-test)."""
 import os, threading, functools, http.server, json
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -36,15 +47,17 @@ SETUP = r"""async () => {
   choiceConfirm(c, "bank:a1", BANK); choiceConfirm(c, "postTo", G);
   S.companies[c.id] = c; S.coId = c.id; S.view = "company"; S.tab = "bank"; c.stats = {};
   S.data[c.id] = {parties: {}, entries: {}, loaded: true};
-  const N = ["MEHTA HARDWARE", "KAPOOR LOGISTICS", "SHREE BALAJI ENTERPRISES", "RAVI KUMAR SHARMA", "ORION SOFTLABS", "NOVA PRINTERS", "GREENLEAF CATERERS", "DELTA COURIERS"];
+  const N = ["MEHTA HARDWARE", "KAPOOR LOGISTICS", "SHREE BALAJI ENTERPRISES", "RAVI KUMAR SHARMA", "ORION SOFTLABS", "NOVA PRINTERS", "GREENLEAF CATERERS", "DELTA COURIERS",
+    "VARUN STEEL TRADERS", "VARUN STEEL TRADERS", "ZENITH MOTORS", "ORBIT SERVICES", "QUASAR STUDIO", "PRISM DECOR", "PRISM DECOR"];
   const rows = N.map((n, i) => ({id: "s1-" + i, fp: "a1|2026-11-" + String(3 + i).padStart(2, "0") + "|" + i, date: "2026-11-" + String(3 + i).padStart(2, "0"), debit: 1000 * (i + 1), credit: 0, balance: 0,
     narr: "NEFT DR-HDFC0001234-" + n + "-NETBANK, MUM-N3" + (100000 + i), ledger: "", state: "attention", balOk: true, userSet: false, page: 1}));
   rows.forEach(r => { r.dec = decodeNarr(r.narr, G); });
-  const st = {id: "s1", acctId: "a1", bank: "Demo Bank", acct: "0042", from: "2026-11-03", to: "2026-11-10", n: rows.length, opening: 500000, closing: 464000, summaryOk: true, fileName: "Demo 0042.pdf", uploadedAt: "2026-11-30T09:09:10.242Z", counts: {attention: rows.length}};
+  const st = {id: "s1", acctId: "a1", bank: "Demo Bank", acct: "0042", from: "2026-11-03", to: "2026-11-17", n: rows.length, opening: 500000, closing: 464000, summaryOk: true, fileName: "Demo 0042.pdf", uploadedAt: "2026-11-30T09:09:10.242Z", counts: {attention: rows.length}};
   S.bank = {cid: c.id, loading: false, stmts: [st], cur: "s1", rowsOf: "s1", rows, rules: [], wrules: [],
     ledgers: {list: [{name: BANK, group: "Bank Accounts"}, {name: "Suspense A/c", group: "Suspense A/c"}, {name: "Parking", group: "Suspense A/c"}, {name: "Office Rent", group: "Indirect Expenses"},
       {name: "Repairs and Maintenance", group: "Indirect Expenses"}, {name: "Freight Outward", group: "Indirect Expenses"}, {name: "Freight Inward", group: "Direct Expenses"}, {name: "Printing and Stationery", group: "Indirect Expenses"},
-      {name: "Staff Welfare", group: "Indirect Expenses"}, {name: "Courier Charges", group: "Indirect Expenses"}, {name: "Software Expenses", group: "Indirect Expenses"}], importedAt: new Date().toISOString(), live: true},
+      {name: "Staff Welfare", group: "Indirect Expenses"}, {name: "Courier Charges", group: "Indirect Expenses"}, {name: "Software Expenses", group: "Indirect Expenses"},
+      {name: "Deep Park", group: "Holding"}, {name: "Bank Charges", group: "Indirect Expenses"}], parents: {"Holding": "Suspense A/c"}, importedAt: new Date().toISOString(), live: true},
     newLed: [], keys: {}, books: {}, filter: "review", grouped: false, showSettings: false, q: "", limit: 2000, pendingRule: null, busy: "", createFor: null, sel: new Set(), sticky: new Set(), undo: null,
     hist: {rows: {}}, histVer: 0, postedTags: {}, salesRef: []};
   rows.forEach(r => { S.bank.keys[r.fp] = "s1"; });
@@ -152,12 +165,14 @@ with sync_playwright() as p:
     ok(r5["delta"]["l"] == "Courier Charges" and all(r5[k]["st"] != "ready" for k in ("balaji", "kapoor", "delta")), "   Tally's word alone never makes a line ready (DELTA -> %s, %s)" % (r5["delta"]["l"], r5["delta"]["st"]))
     better = sum(1 for a, b2 in zip(r5["before"], r5["after"]) if a == "-" and b2 != "-")
     ok(better >= 3, "   lines given a suggestion by Tally's entries: %d of %d (before: %d with one)" % (better, len(r5["after"]), sum(1 for a in r5["before"] if a != "-")))
-    # 6. labelled examples
-    pg.evaluate("""() => { window.__ml = []; window.__mlFail = ""; const C = Cloud; window.__cloudWas = {api: C.api, on: C.on, sess: C.sess};
-      C.on = () => true; C.sess = () => ({access_token: "t"});
+    # 6. labelled examples, and how they are sent (review item 1)
+    pg.evaluate("""() => { window.__ml = []; window.__mlFail = ""; window.__rep = []; const C = Cloud; window.__cloudWas = {api: C.api, on: C.on, sess: C.sess, cfg: C.cfg, rep: window.__fincomReport};
+      window.__fincomReport = (e, where) => window.__rep.push(String(where) + ": " + String(e && e.message || e).slice(0, 80));
+      C.on = () => true; C.sess = () => ({access_token: "t", user: {id: "u-demo"}}); C.cfg = () => ({url: location.origin + "/sb", key: "k"});
       C.api = async (path, o) => { if (path === "rpc/ml_examples_add"){ window.__ml.push(JSON.parse(JSON.stringify(o.body.p_rows))); if (window.__mlFail) throw new Error(window.__mlFail); return o.body.p_rows.length; } throw new Error("Signed out"); };
-      const b = S.bank; b.rows.forEach(r => Object.assign(r, {ledger: "", state: "attention", userSet: false, source: "", level: ""})); suggestAll(b.rows); }""")
-    pg.wait_for_timeout(2500)
+      S.firm.crossBook = {};
+      const b = S.bank; b.rows.forEach(r => Object.assign(r, {ledger: "", state: "attention", userSet: false, source: "", level: ""})); suggestAll(b.rows); window.__learnLoop.mlRetry(); }""")
+    pg.wait_for_timeout(1200); pg.evaluate("() => { window.__ml = []; }"); pg.wait_for_timeout(1300)
     ok(pg.evaluate("() => window.__ml.length") == 0, "6. nothing is sent without a press")
     pg.evaluate("""() => { const b = S.bank; bankRowAct("accept", b.rows[2].id); setLedgerFor([b.rows[1]], "Freight Inward"); b.sel = new Set([b.rows[0].id]); bulkAction("ignore"); }""")
     pg.wait_for_timeout(400)
@@ -165,23 +180,126 @@ with sync_playwright() as p:
     pg.wait_for_timeout(2200)
     w = pg.evaluate("() => window.__ml")
     evs = sorted(x["event"] + ":" + (x["label"] or "") for x in (w[0] if w else []))
-    ok(len(w) == 1 and evs == ["confirm:Repairs and Maintenance", "correct:Freight Inward", "ignore:"] or (len(w) == 1 and "confirm:Repairs and Maintenance" in evs and "correct:Freight Inward" in evs and any(e.startswith("ignore") for e in evs)),
+    ok(len(w) == 1 and "confirm:Repairs and Maintenance" in evs and "correct:Freight Inward" in evs and any(e.startswith("ignore") for e in evs),
        "   confirm, correct and ignore in ONE write of %d examples: %s" % (len(w[0]) if w else 0, evs))
     one = (w[0] if w else [{}])[0]
-    ok(one.get("client_id") == cid and one.get("task") == "bank_ledger" and one.get("item_ref", "").startswith("a1|") and one.get("is_human") is True and "narr" in one.get("features", {}),
-       "   each with client, task, the line's fingerprint, what was shown and the line's inputs")
+    ok(one.get("client_id") == cid and one.get("task") == "bank_ledger" and one.get("item_ref", "").startswith("a1|") and one.get("is_human") is True and "narr" in one.get("features", {}) and one.get("eid"),
+       "   each with client, task, the line's fingerprint, its own id (eid), what was shown and the line's inputs")
     pg.evaluate("() => undoBank()"); pg.wait_for_timeout(2400)
     w = pg.evaluate("() => window.__ml")
     ok(len(w) == 2 and all(x["event"] == "undo" for x in w[1]) and len(w[1]) >= 1, "   the undo: one more write, of undo examples (%s)" % [x["event"] for x in (w[1] if len(w) > 1 else [])])
-    pg.evaluate("""() => { window.__mlFail = "Could not find the function public.ml_examples_add(p_rows) in the schema cache"; bankRowAct("accept", S.bank.rows[4].id); }""")
+    # (item 2) Suspense examples are sent marked, by the ledger's group (Parking, Deep Park under Holding under Suspense A/c)
+    pg.evaluate("""() => { const b = S.bank; setLedgerFor([b.rows[3]], "Parking"); setLedgerFor([b.rows[4]], "Deep Park"); }"""); pg.wait_for_timeout(2400)
+    w = pg.evaluate("() => window.__ml"); last = w[-1] if w else []
+    ok(len(last) == 2 and all(x["features"].get("suspense") is True for x in last), "2. Suspense examples are sent with features.suspense (by group, not name): %s" % [(x["label"], x["features"].get("suspense")) for x in last])
+    # a function the cloud says it does not have (PGRST202): waits, keeps the queue, asks again later
+    pg.evaluate("""() => { window.__mlFail = "Could not find the function public.ml_examples_add(p_rows) in the schema cache"; setLedgerFor([S.bank.rows[5]], "Software Expenses"); }""")
     pg.wait_for_timeout(2400)
-    pg.evaluate("""() => { const b = S.bank; bankRowAct("accept", b.rows[5].id); setLedgerFor([b.rows[6]], "Staff Welfare"); }""")
-    pg.wait_for_timeout(2600)
-    st = pg.evaluate("() => Object.assign({writes: window.__ml.length, toast: document.getElementById('toast').classList.contains('hidden') ? '' : document.getElementById('toast').innerText}, window.__learnLoop.mlState())")
-    ok(st["writes"] == 3 and st["gone"] is True and st["queued"] == 0 and "ml_examples" not in st["toast"],
-       "   a cloud without the table: tried once, then skipped quietly (writes %d, nothing kept, nothing said)" % st["writes"])
-    pg.evaluate("() => Object.assign(Cloud, window.__cloudWas)")
-    ok(not errors, "7. no page errors" + ("" if not errors else ": " + errors[0]))
+    pg.evaluate("""() => { const b = S.bank; setLedgerFor([b.rows[6]], "Staff Welfare"); }"""); pg.wait_for_timeout(2400)
+    st = pg.evaluate("() => Object.assign({writes: window.__ml.length}, window.__learnLoop.mlState())")
+    ok(st["state"] == "missing" and st["queued"] >= 2 and st["writes"] == len(w) + 1 and st["until"] > 0,
+       "1. the function not there (yet): asked once, the examples KEPT (%d), asked again in 10 minutes (writes %d)" % (st["queued"], st["writes"] - len(w)))
+    pg.evaluate("() => { window.__mlFail = ''; return window.__learnLoop.mlRetry(); }"); pg.wait_for_timeout(300)
+    st = pg.evaluate("() => Object.assign({writes: window.__ml.length, n: window.__ml[window.__ml.length - 1].length}, window.__learnLoop.mlState())")
+    ok(st["state"] == "ok" and st["queued"] == 0 and st["n"] >= 2, "   asked again (the migration run): all kept examples sent (%d)" % st["n"])
+    # any other failure (a 404 without a body, "does not exist"): retried with a growing wait; told to Sentry after 3
+    pg.evaluate("""() => { window.__mlFail = "Cloud error 404"; setLedgerFor([S.bank.rows[7]], "Courier Charges"); }"""); pg.wait_for_timeout(2300)
+    a1 = pg.evaluate("() => window.__learnLoop.mlState()")
+    pg.evaluate("() => window.__learnLoop.mlRetry()"); pg.wait_for_timeout(200); pg.evaluate("() => { window.__mlFail = 'relation \"x\" does not exist'; return window.__learnLoop.mlRetry(); }"); pg.wait_for_timeout(200)
+    a3 = pg.evaluate("() => Object.assign({rep: window.__rep.slice()}, window.__learnLoop.mlState())")
+    ok(a1["state"] == "retry" and a1["queued"] >= 1 and a1["until"] - pg.evaluate("Date.now()") > 20000 and a3["fails"] == 3 and a3["queued"] >= 1 and a3["until"] - pg.evaluate("Date.now()") > 100000,
+       "   a 404 with no body, 'does not exist': kept, retried after 30 s, then longer (3rd: %d s)" % ((a3["until"] - pg.evaluate("Date.now()")) / 1000))
+    ok(sum(1 for r in a3["rep"] if r.startswith("ml-examples: 3 failures")) == 1, "   told to Sentry once, after 3 failures (%s)" % a3["rep"])
+    # past 1,000 waiting: the oldest dropped, told to Sentry
+    d = pg.evaluate("""() => { const L = window.__learnLoop, b = S.bank, r = b.rows[8]; const ex = {client_id: b.cid, task: "bank_ledger", item_ref: "x", event: "confirm", label: "Office Rent", features: {}, is_human: true};
+      L.record(Array.from({length: 1005}, (_, i) => Object.assign({eid: "d" + i}, ex))); return Object.assign({rep: window.__rep.slice()}, L.mlState()); }""")
+    ok(d["queued"] == 1000 and d["dropped"] >= 5 and any(r.startswith("ml-examples: ") and "dropped" in r for r in d["rep"]), "   over 1,000 waiting: %d dropped, told to Sentry" % d["dropped"])
+    # the page hidden or closed: what waits goes with keepalive, a copy kept for the same person
+    hits = []
+    pg.route("**/sb/rest/v1/rpc/ml_examples_add", lambda route: (hits.append(route.request.post_data or ""), route.fulfill(status=200, body="1", headers={"content-type": "application/json"})))
+    pg.evaluate("async () => { window.__mlFail = ''; for (let i = 0; i < 5 && window.__learnLoop.mlState().queued; i++) await window.__learnLoop.mlRetry(); }"); pg.wait_for_timeout(300)
+    pg.evaluate("""() => { const L = window.__learnLoop, b = S.bank; L.record([{eid: "pg1", client_id: b.cid, task: "bank_ledger", item_ref: "y", event: "confirm", label: "Office Rent", features: {}, is_human: true}]); window.dispatchEvent(new Event("pagehide")); }""")
+    pg.wait_for_timeout(800)
+    kept = pg.evaluate("() => localStorage.getItem('fincom:mlq')")
+    ok(len(hits) == 1 and "pg1" in hits[0] and pg.evaluate("() => window.__learnLoop.mlState().queued") == 0, "   the page closed: what waited sent with keepalive (%d request)" % len(hits))
+    pg.evaluate("""() => { window.__mlFail = "Cloud error 503"; const L = window.__learnLoop, b = S.bank; L.record([{eid: "pg2", client_id: b.cid, task: "bank_ledger", item_ref: "z", event: "confirm", label: "Office Rent", features: {}, is_human: true}]); return L.flush(); }""")
+    pg.wait_for_timeout(300)
+    kept = pg.evaluate("() => { window.dispatchEvent(new Event('pagehide')); return JSON.parse(localStorage.getItem('fincom:mlq') || 'null'); }")
+    ok(kept and kept["u"] == "u-demo" and any(x.get("eid") == "pg2" for x in kept["q"]), "   one that could not go is kept in this browser for the same person, sent on the next load")
+    # a refusal (42501): stops for this person, told once, nothing kept
+    r = pg.evaluate("""async () => { window.__mlFail = "only the firm's owner or staff can record examples"; await window.__learnLoop.mlRetry(); setLedgerFor([S.bank.rows[9]], "Office Rent"); await new Promise(r => setTimeout(r, 2000));
+      return Object.assign({rep: window.__rep.filter(x => x.startsWith("ml-examples") && /owner or staff/.test(x)).length, kept: localStorage.getItem('fincom:mlq')}, window.__learnLoop.mlState()); }""")
+    ok(r["state"] == "refused" and r["queued"] == 0 and r["rep"] == 1 and not r["kept"], "   a refusal (42501): stopped for this person, nothing kept, told to Sentry once")
+    pg.evaluate("() => { Object.assign(Cloud, {api: window.__cloudWas.api, on: window.__cloudWas.on, sess: window.__cloudWas.sess, cfg: window.__cloudWas.cfg}); window.__fincomReport = window.__cloudWas.rep; }")
+    # 3. a ledger nested at any depth under Suspense A/c
+    r3 = pg.evaluate("() => [window.__learnLoop.isSuspense('Deep Park'), window.__learnLoop.isSuspense('Parking'), window.__learnLoop.isSuspense('Office Rent')]")
+    ok(r3 == [True, True, False], "3. Deep Park (under Holding, under Suspense A/c) is Suspense; Parking too; Office Rent not (%s)" % r3)
+    # 4. a line found in Tally as entered there: its entry counts (h "tally") and suggests the party's next line
+    r4c = pg.evaluate("""() => { const b = S.bank, a = b.rows[8], n = b.rows[9]; b.hist.rows = {}; b.histVer++; b.rules = [];
+      Object.assign(a, {ledger: "Freight Inward", state: "intally", userSet: false, tallyHow: "same reference number"}); b.hist.rows[a.fp] = histEntry(a, "Freight Inward", "tally"); b.histVer++;
+      Object.assign(n, {ledger: "", state: "attention", userSet: false, source: "", level: ""}); suggestAll([n]);
+      return {h: b.hist.rows[a.fp].h, x: !!b.hist.rows[a.fp].x, inIndex: window.__learnLoop.humanIndex(b).byFp.has(a.fp), next: n.ledger, src: n.source}; }""")
+    ok(r4c["h"] == "tally" and not r4c["x"] and r4c["inIndex"] and r4c["next"] == "Freight Inward" and r4c["src"] == "history",
+       "4. found in Tally: tagged %s, counted, and the party's next line suggested from it (%s, %s)" % (r4c["h"], r4c["next"], r4c["src"]))
+    # 5. the firm's shared book: this client's own ledgers only, never another client's name, never Suspense
+    r5c = pg.evaluate("""() => { const b = S.bank, k = r => (steadyPart(r.narr) || normName(r.dec.name || "").toUpperCase()).toUpperCase() + "|out";
+      b.hist.rows = {}; b.histVer++; b.rules = [];
+      S.books = null; S.firm.crossBook = {[k(b.rows[10])]: {text: "x", dir: "out", leds: {"Zenith Trading Co (Mumbai)": 4}, clients: {other1: true}, n: 4},
+        [k(b.rows[11])]: {text: "x", dir: "out", leds: {"Bank Charges HDFC": 3}, clients: {other1: true}, n: 3},
+        [k(b.rows[12])]: {text: "x", dir: "out", leds: {"Suspense A/c": 6, "Office Rent": 1}, clients: {other1: true, other2: true}, n: 7}};
+      [10, 11, 12].forEach(i => Object.assign(b.rows[i], {ledger: "", state: "attention", userSet: false, source: "", level: ""})); suggestAll([b.rows[10], b.rows[11], b.rows[12]]);
+      if (new Set([10, 11, 12].map(i => k(b.rows[i]))).size !== 3) return "keys collide";
+      return [10, 11, 12].map(i => ({l: b.rows[i].ledger, why: b.rows[i].why, lab: b.rows[i].srcLabel, st: b.rows[i].state})); }""")
+    txt = json.dumps(r5c)
+    ok(r5c[0]["l"] == "" and r5c[1]["l"] == "Bank Charges" and r5c[2]["l"] == "Office Rent" and all(x["st"] != "ready" for x in r5c),
+       "5. shared book: another client's party ledger not offered; a generic kind (bank charges) -> this client's Bank Charges; Suspense skipped -> Office Rent (%s)" % [x["l"] for x in r5c])
+    ok("other client" not in txt.lower() and "Zenith Trading" not in txt and "HDFC" not in txt, "   never another client's ledger name, nor that other clients book it there: %s" % r5c[1]["why"])
+    pg.evaluate("() => { S.account = Object.assign({}, S.account || {}, {me: Object.assign({}, (S.account || {}).me || {}, {role: 'staff'})}); S.nlBankTab = 'rules'; render(); }"); pg.wait_for_timeout(600)
+    staff = pg.locator("[data-cross-clean]").count()
+    pg.evaluate("() => { S.account.me.role = 'owner'; render(); }"); pg.wait_for_timeout(600)
+    ok(staff == 0 and pg.locator("[data-cross-clean]").count() == 1 and pg.locator("[data-cross-clean]").get_attribute("data-cross-clean") == "1", "   the clean-up of Suspense in the shared book: offered to the owner only")
+    pg.locator("[data-cross-clean] button").click(); pg.wait_for_timeout(500)
+    ok("Take Suspense out of the firm's shared patterns?" in pg.inner_text("body"), "   it asks first")
+    pg.locator(".modal button, [role=dialog] button", has_text="Take it out").first.click(); pg.wait_for_timeout(600)
+    cb = pg.evaluate("() => ({leds: Object.values(S.firm.crossBook).map(e => Object.keys(e.leds).join('+')), at: !!S.firm.crossBookCleanAt})")
+    ok(not any("Suspense" in x for x in cb["leds"]) and "Office Rent" in cb["leds"] and cb["at"] and pg.locator("[data-cross-clean]").count() == 0, "   done once: Suspense gone from the shared book, the rest kept (%s)" % cb["leds"])
+    pg.evaluate("() => { S.nlBankTab = 'lines'; render(); }"); pg.wait_for_timeout(400)
+    # 6. sales: learned only from a person or a GSTIN; never Suspense; an unconfirmed past invoice never makes it sure
+    r6 = pg.evaluate("""() => { if (!S.sales) S.sales = {hist: {}, cfg: {ledgers: {}, items: {}}, list: [], sticky: new Set()}; const H = SL().hist; Object.keys(H).forEach(k => delete H[k]);
+      const v = (name, led, o) => Object.assign({x: {customerName: name}, customerLedger: led, custSource: "Past invoices (1)"}, o || {});
+      const t = {};
+      learnCustomer(v("Guess Retail", "Office Rent")); t.guess = !!H[salesHistKey(v("Guess Retail"))];
+      learnCustomer(v("Person Retail", "Office Rent", {userLedger: true})); t.person = (H[salesHistKey(v("Person Retail"))] || {}).p === 1;
+      learnCustomer(v("Gst Retail", "Office Rent", {custSource: "GSTIN match"})); t.gst = !!H[salesHistKey(v("Gst Retail"))];
+      learnCustomer(v("Park Retail", "Suspense A/c", {userLedger: true})); t.susp = !!H[salesHistKey(v("Park Retail"))];
+      H[salesHistKey(v("Old Retail"))] = {l: "Office Rent", n: 3, at: "2026-10-01"}; t.oldSure = customerLedgerFor(v("Old Retail")).sure;
+      H[salesHistKey(v("Kept Retail"))] = {l: "Office Rent", n: 3, at: "2026-10-01", p: 1}; t.keptSure = customerLedgerFor(v("Kept Retail")).sure;
+      return t; }""")
+    ok(r6 == {"guess": False, "person": True, "gst": True, "susp": False, "oldSure": False, "keptSure": True},
+       "6. sales: FinCom's guess posted untouched not learned, a person's and a GSTIN match learned, Suspense never; past invoices make it sure only when a person chose them (%s)" % r6)
+    # 7. a restored line is not a person's choice until confirmed; a follower only while its line is the person's
+    r7 = pg.evaluate("""() => { const b = S.bank, r = b.rows[13], L = window.__learnLoop; b.hist.rows = {}; b.histVer++;
+      Object.assign(r, {ledger: "Software Expenses", state: "suggested", userSet: false, source: "history", level: "suggest"});
+      bankRowAct("ignore", r.id); bankRowAct("restore", r.id);
+      const t = {restored: !!r.restored, ok1: L.learnOk(r, r.ledger)};
+      r.state = "sent"; learnRows([r], "sent"); t.learnt1 = !!b.hist.rows[r.fp]; r.state = "ready";
+      bankRowAct("accept", r.id); t.ok2 = L.learnOk(r, r.ledger); t.learnt2 = !!(b.hist.rows[r.fp] && !b.hist.rows[r.fp].x);
+      const a = b.rows[8], f = b.rows[9]; Object.assign(f, {ledger: "", state: "attention", userSet: false}); Object.assign(a, {state: "attention", userSet: false, ledger: ""});
+      setLedgerFor([a], "Office Rent"); t.follow = f.follow === a.id && f.ledger === "Office Rent"; t.fOk1 = L.learnOk(f, f.ledger);
+      bankRowAct("unready", a.id); t.fOk2 = L.learnOk(f, f.ledger);
+      return t; }""")
+    ok(r7 == {"restored": True, "ok1": False, "learnt1": False, "ok2": True, "learnt2": True, "follow": True, "fOk1": True, "fOk2": False},
+       "7. restored: not learned until confirmed; a follower learned only while its line is the person's (%s)" % r7)
+    # 8. a Day Book entry FinCom posted, its tag after 120 characters: kept, so never taken as Tally's own
+    r8 = pg.evaluate("""() => { const narr = "NEFT DR-HDFC0001234-PRISM DECOR-" + "X".repeat(130) + " | TDSDesk:ab12cd34";
+      const xml = '<VOUCHER VCHTYPE="Payment" ACTION="Create"><DATE>20261020</DATE><GUID>g-own-1</GUID><VOUCHERTYPENAME>Payment</VOUCHERTYPENAME><NARRATION>' + narr + '</NARRATION>'
+        + '<ALLLEDGERENTRIES.LIST><LEDGERNAME>Printing and Stationery</LEDGERNAME><AMOUNT>-500.00</AMOUNT></ALLLEDGERENTRIES.LIST><ALLLEDGERENTRIES.LIST><LEDGERNAME>Demo Bank ··0042</LEDGERNAME><AMOUNT>500.00</AMOUNT></ALLLEDGERENTRIES.LIST></VOUCHER>';
+      const out = [], meta = {company: "", from: "", to: "", gstins: new Set(), bills: 1, cc: 1}; Books.takeVoucher(xml, out, meta);
+      const v = out[0] || {}; const b = S.bank; S.books = {cid: b.cid, vouchers: out, map: {}};
+      const idx = window.__learnLoop.tallyIndex(b); S.books = null;
+      return {tag: /TDSDesk:ab12cd34/.test(v.narr || ""), len: (v.narr || "").length, size: idx.size}; }""")
+    ok(r8["tag"] and r8["size"] == 0, "8. a Day Book entry with FinCom's tag after 120 characters: the tag kept (%d characters), not taken as Tally's own (%d)" % (r8["len"], r8["size"]))
+    ok(not errors, "9. no page errors" + ("" if not errors else ": " + errors[0]))
     br.close()
 srv.shutdown()
 print("\nall passed" if not fails else "\nFAILED: %d" % len(fails)); raise SystemExit(1 if fails else 0)

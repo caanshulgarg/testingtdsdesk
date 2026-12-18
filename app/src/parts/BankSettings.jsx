@@ -14,7 +14,7 @@ import { useRef, useState, useEffect } from "react";
 import { useDismiss } from "./dismiss.js";
 import { newLook } from "../newlook/flag.js";
 import { listLayouts, removeLayout, storedWhere, canWrite as mayKeep } from "../lib/bankLayout.js";
-import { isSuspense } from "../lib/learnLoop.js";
+import { isSuspense, crossSuspense, crossClean } from "../lib/learnLoop.js";
 import "./bank/layoutAsk.css";
 
 const Btn = ({ act, className = "btn small", children, disabled }) => <button className={className} disabled={disabled} onClick={() => bankAct(act)}>{children}</button>;
@@ -154,6 +154,20 @@ async function forgetSuspense() {
   b.rules = (b.rules || []).filter((x) => !gone.has(x));
   saveBank({ rules: true }); toast(list.length + " Suspense rule" + (list.length === 1 ? "" : "s") + " deleted."); render();
 }
+// the firm's shared book (what the firm's clients book a payee to, used only for this client's own ledgers): the Suspense
+// it learned before the ML plan's phase 0 taken out, once, by the owner, asked first
+async function cleanCross() {
+  const n = crossSuspense(); if (!n) return;
+  const ans = await askConfirm({ title: "Take Suspense out of the firm's shared patterns?", danger: true, ok: "Take it out",
+    body: n + " payee pattern" + (n === 1 ? "" : "s") + " shared across your clients point" + (n === 1 ? "s" : "") + " to a Suspense ledger. Suspense is parking, not an answer: this removes it from them, for every client. It is done once for the firm." });
+  if (!ans) return;
+  const done = crossClean(); toast("Suspense taken out of " + done + " shared pattern" + (done === 1 ? "" : "s") + "."); render();
+}
+function CrossClean() {
+  const owner = !!(S.account && S.account.me && S.account.me.role === "owner"), n = owner && !(S.firm && S.firm.crossBookCleanAt) ? crossSuspense() : 0;
+  if (!n) return null;
+  return <p className="note" data-cross-clean={n} style={{ marginTop: 8 }}>{"The firm's shared payee patterns hold " + n + " that point to Suspense. "}<button type="button" className="linkbtn" onClick={cleanCross}>Take Suspense out</button></p>;
+}
 const dirWords = (d) => (d === "out" ? "going out" : d === "in" ? "coming in" : "either way");
 function LearnedRules({ b }) {
   const list = learnedRules(b), [q, setQ] = useState("");
@@ -185,6 +199,7 @@ export function RulesPanel() {
     </tbody></table></div>
     {!firm.length && <p className="note" style={{ marginTop: 8 }}>Tip: bank charges, interest, salaries and the like are the same for every client. Make those firm-wide once.</p>}
     <LearnedRules b={b} />
+    <CrossClean />
     <Suggestions />
   </section>;
 }

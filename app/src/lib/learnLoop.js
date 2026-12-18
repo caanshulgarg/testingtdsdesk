@@ -14,7 +14,16 @@
 //     (half the weight every 6 months). Tally's word alone suggests; it never makes a line ready by itself.
 //  4. Every confirm, correction, undo, set-aside and "not this" on a bank line is one labelled example (ml_examples,
 //     migration 246): kept here and sent in one write a little after the press's own save, never per key, never in the
-//     way of posting; a cloud without the table (the migration not run yet) is skipped quietly.
+//     way of posting. A cloud without the function waits (asked again 10 minutes later and on the next load), a refusal
+//     stops it for that person, any other failure retries with a growing wait, and each of these, and examples dropped
+//     past 1,000 waiting, is told once to Sentry. A page closed or hidden sends what waits (keepalive) and keeps a copy.
+//  5. The firm's shared book (another client's choices) offers only THIS client's own ledger, by the same name or by a
+//     generic kind (bank charges, GST, TDS, PF, salary, ...), never another client's ledger name nor that others use it;
+//     never Suspense. The owner can clean the Suspense out of it once.
+//  6. Sales: a customer's ledger is learned only from a person's choice or confirmation, or a GSTIN match; never
+//     Suspense; a past invoice FinCom guessed and posted with no person never makes the next one sure.
+//  7. A line brought back from "set aside" keeps FinCom's ledger but is not a person's choice until confirmed or changed;
+//     a line following a person's line of the same party is theirs only while that line is the person's.
 /* global S, Cloud, Ledgers */
 const W = window;
 // (S, Cloud and Ledgers are legacy.js's top-level consts: reached by name, they are not on window)
@@ -27,16 +36,33 @@ const HALF_LIFE = 6, MIN_W = 0.3;
 function info(name) {
   try { const k = W.knownLedgers && W.knownLedgers(); return (k && k.get(String(name || "").trim().toLowerCase())) || (W.ledgerInfo && W.ledgerInfo(name)) || null; } catch (e) { return null; }
 }
-// a suspense ledger: its group is Suspense A/c (or under it), or its name says Suspense
+// a suspense ledger: its name says Suspense, or its group or any group above it (Ledgers.chain) is Suspense A/c. Kept per
+// client and ledger list, so each line asks once per ledger
+let SC = { k: "", m: new Map() };
 export function isSuspense(name) {
   if (!name) return false;
-  if (SUSP.test(String(name))) return true;
-  const l = info(name);
-  return !!(l && SUSP.test(String(l.group || "") + " " + String(l.parent || "")));
+  const n = String(name).trim();
+  if (SUSP.test(n)) return true;
+  const L = gLed(), b = W.B && W.B(), cid = (L && typeof L.cid === "function" && L.cid()) || (b && b.cid) || "";
+  const bs = gS() && gS().books, k = cid + "|" + (L ? L.ver : "") + "|" + (b && b.ledgers ? b.ledgers.importedAt || "" : "") + "|" + (bs && bs.cid === cid ? (bs.groups ? 1 : 0) + ":" + (bs.vouchers || []).length : "");
+  if (SC.k !== k) SC = { k, m: new Map() };
+  let x = SC.m.get(n);
+  if (x === undefined) {
+    let chain = [];
+    try { chain = L && typeof L.chain === "function" ? L.chain(cid, n) || [] : []; } catch (e) { chain = []; }
+    const l = info(n);
+    x = SUSP.test(chain.join(" | ") + " | " + String((l && l.group) || ""));
+    SC.m.set(n, x);
+  }
+  return x;
 }
 // what may be learned from a line booked to this ledger: a person's choice, or a line found in Tally as entered there
 export function learnOk(r, ledger) {
   if (!r || !ledger || isSuspense(ledger)) return false;
+  // brought back from "set aside": FinCom's ledger, not the person's, until they confirm or change the line
+  if (r.restored) return false;
+  // a line that followed another of the same party: the person's only while that line is the person's
+  if (r.userSet && r.follow) { const b = W.B && W.B(), src = b && (b.rows || []).find((x) => x.id === r.follow); return !!(src && src.userSet === true && !src.restored && !src.follow); }
   if (r.userSet) return true;
   // (found in Tally by a reconciling: the entry was made there; every way FinCom marks its own posting says "FinCom")
   return r.state === "intally" && !!r.tallyHow && !/FinCom/i.test(String(r.tallyHow));
@@ -53,7 +79,14 @@ function wrap(obj, name, make, tag) {
 function installLearn() {
   // a decision that may not be learned is marked (x) as it is made, so it never counts (also the one Tally's reconciling
   // writes straight into the history, src/js/22 matchTallyBook)
-  wrap(W, "histEntry", (f) => function (r, ledger) { const h = f.apply(this, arguments); if (h && !learnOk(r, ledger)) h.x = 1; return h; });
+  // (a line found in Tally as entered there: Tally's own answer, its own source "tally", which counts; lib/autopostBoot.js
+  // would have called it a guess)
+  wrap(W, "histEntry", (f) => function (r, ledger) {
+    const h = f.apply(this, arguments);
+    if (h && !learnOk(r, ledger)) h.x = 1;
+    else if (h && r && !r.userSet && r.state === "intally") { h.h = "tally"; h.by = ""; }
+    return h;
+  });
   // learnRows keeps the line's earlier entry where nothing may be learned now; a person's Suspense forgets it (the line is
   // parked, its old answer no longer holds). Undo (its return) still puts back what was there before
   wrap(W, "learnRows", (f) => function (rows) {
@@ -73,8 +106,14 @@ function installLearn() {
   // a ledger set to Suspense keeps no party rule: the rule it would have replaced stays
   wrap(W, "setLedgerFor", (f) => function (rows, ledger) {
     const b = W.B && W.B();
-    if (!b || !isSuspense(ledger)) return f.apply(this, arguments);
+    if (!b) return f.apply(this, arguments);
+    const mine = new Set((rows || []).map((r) => r && r.id)), was = new Map((b.rows || []).map((r) => [r.id, r.ledger + "|" + r.why]));
+    (rows || []).forEach((r) => { if (r) { delete r.follow; delete r.restored; } });
     const before = (b.rules || []).slice(), had = new Set(before), out = f.apply(this, arguments);
+    // the lines that followed (setLedgerFor: "same party as a row you set"): the person's while their line is
+    const src = (rows || []).find((r) => r && r.userSet === true);
+    (b.rows || []).forEach((r) => { if (!mine.has(r.id) && r.why === "same party as a row you set" && was.get(r.id) !== r.ledger + "|" + r.why) { if (src) r.follow = src.id; } else if (mine.has(r.id)) delete r.follow; });
+    if (!isSuspense(ledger)) return out;
     const made = (b.rules || []).filter((x) => !had.has(x) && isSuspense(x.ledger));
     if (made.length) {
       const keys = new Set(made.map((x) => x.key));
@@ -102,6 +141,8 @@ function installLearn() {
     return s;
   });
   wrap(W, "historyFor", () => historyFor);
+  // the firm's shared book: this client's own ledgers only (src/js/21 crossSuggest is a stub until this is in)
+  wrap(W, "crossSuggest", () => crossSuggest);
   wrap(W, "historyWhy", (f) => function (h) { return h && h.tally ? tallyWhy(h) : f.apply(this, arguments); });
 }
 
@@ -133,7 +174,8 @@ export function humanIndex(b) {
   const k = b.cid + "|" + b.histVer;
   const byFp = new Map();
   const idx = index((put) => Object.entries(b.hist.rows || {}).forEach(([fp, e]) => {
-    if (!e || !e.l || e.x || OLD_GUESS[e.h] || isSuspense(e.l)) return;
+    // (an entry from Tally's own answer, s "tally", counts whatever lib/autopostBoot.js called it)
+    if (!e || !e.l || e.x || (OLD_GUESS[e.h] && e.s !== "tally") || isSuspense(e.l)) return;
     byFp.set(fp, e);
     put(e.p && e.p !== e.k ? [e.k, e.p] : [e.k], e.t, e.l, e.d, 1, e.dt || "");
   }));
@@ -311,28 +353,124 @@ function tallyWhy(h) {
   return base + (others ? "; also used: " + others : "");
 }
 
+/* ---------- 5. the firm's shared book: generic patterns only ---------- */
+// what kind of ledger a name is, in any client's books (src/js/21 STD_FIND: bank charges, interest, GST cash, TDS, advance
+// tax, PF, ESI, salary, cash)
+/* global STD_FIND */
+function kindOf(name) {
+  const F = typeof STD_FIND === "object" ? STD_FIND : null, t = String(name || "").trim();
+  if (!F) return "";
+  for (const k of Object.keys(F)) if (F[k].test(t)) return k;
+  return "";
+}
+// this client's own ledger for what the firm's shared book says of this payee: the same name in this client's list, or
+// this client's ledger of the same generic kind; never another client's name, never Suspense, never "near"
+export function crossSuggest(row, ctx) {
+  try {
+    const book = gS() && gS().firm && gS().firm.crossBook, b = W.B && W.B();
+    if (!book || !row || !b) return null;
+    const text = W.steadyPart(row.narr) || W.normName((row.dec && row.dec.name) || "").toUpperCase();
+    if (!text || text.length < 4) return null;
+    const e = book[text.toUpperCase() + "|" + (row.debit ? "out" : "in")] || book[text.toUpperCase() + "|any"];
+    if (!e || !Object.keys(e.clients || {}).some((x) => x !== b.cid)) return null;
+    const co = (ctx && ctx.co) || (W.CO && W.CO(b.cid));
+    for (const [name] of Object.entries(e.leds || {}).sort((x, y) => y[1] - x[1])) {
+      if (SUSP.test(name)) continue;
+      let l = W.exactLedger(name), how = "has a ledger of this name";
+      if (!l) { const k = kindOf(name); l = k && co && typeof W.stdLedger === "function" ? W.stdLedger(co, k) : null; how = "its usual ledger for this kind of payment"; }
+      if (l && !isSuspense(l)) return { ledger: l, why: "A common kind of payee: this client " + how + ", \u201c" + l + "\u201d. Please check.", label: "Common pattern" };
+    }
+  } catch (x) { /* none */ }
+  return null;
+}
+// the firm's shared book with Suspense taken out (the owner, once, asked first: Rules panel); how many entries changed
+export function crossSuspense() {
+  const book = (gS() && gS().firm && gS().firm.crossBook) || {};
+  return Object.values(book).filter((e) => e && Object.keys(e.leds || {}).some((l) => SUSP.test(l))).length;
+}
+export function crossClean() {
+  const F = gS() && gS().firm, book = (F && F.crossBook) || {};
+  let n = 0;
+  Object.keys(book).forEach((k) => {
+    const e = book[k], bad = Object.keys((e && e.leds) || {}).filter((l) => SUSP.test(l));
+    if (!bad.length) return;
+    n++;
+    bad.forEach((l) => { e.n = Math.max(0, (e.n || 0) - (e.leds[l] || 0)); delete e.leds[l]; });
+    if (!Object.keys(e.leds).length) delete book[k];
+  });
+  if (F) { F.crossBookCleanAt = new Date().toISOString(); try { if (typeof Store === "object" && Store) Store.saveFirm(); } catch (x) { /* saved with the next change */ } }
+  return n;
+}
+/* global Store */
+
+/* ---------- 6. sales: learned from a person, or a GSTIN ---------- */
+let salesPerson = 0;
+function installSales() {
+  // a person's own press on an invoice (set its ledger, confirm, write it): what it learns is theirs
+  ["setCustomerLedger", "salesBulk", "salesRowAct", "salesClick", "saveDraft"].forEach((n) => wrap(W, n, (f) => function () {
+    salesPerson++;
+    let out;
+    try { out = f.apply(this, arguments); } finally { if (out && typeof out.then === "function") out.then(() => salesPerson--, () => salesPerson--); else salesPerson--; }
+    return out;
+  }, "s"));
+  wrap(W, "learnCustomer", (f) => function (v) {
+    if (!v || !v.customerLedger || isSuspense(v.customerLedger)) return;
+    if (!(salesPerson > 0 || v.userLedger || /GSTIN/i.test(String(v.custSource || "")))) return;
+    const out = f.apply(this, arguments);
+    try { const k = W.salesHistKey(v), h = k && W.SL().hist[k]; if (h && h.l === v.customerLedger) h.p = 1; } catch (e) { /* */ }
+    return out;
+  });
+  // a customer's past invoices make the next one sure only when a person chose or confirmed them (h.p), never Suspense
+  wrap(W, "customerLedgerFor", (f) => function (v) {
+    const c = f.apply(this, arguments);
+    try {
+      if (c && c.sure && c.ledger && isSuspense(c.ledger)) c.sure = false;
+      if (c && c.sure && /^Past invoices/.test(c.label || "")) { const k = W.salesHistKey(v), h = k && W.SL().hist[k]; if (!h || !h.p) c.sure = false; }
+    } catch (e) { /* as it was */ }
+    return c;
+  });
+}
+
 /* ---------- 4. labelled examples ---------- */
-const Q = [];
-let flushT = null, sending = false, gone = false;
-const MAX_Q = 1000;
-const MISSING = /ml_examples|schema cache|does not exist|Could not find|PGRST20[25]|42P01|42883|Cloud error 404/i;
+const Q = [], MAX_Q = 1000, BATCH = 500, MISS_WAIT = 600000, MAX_WAIT = 600000, TELL_AFTER = 3, KEEP_KEY = "fincom:mlq";
+const ML = { timer: null, sending: false, state: "ok", until: 0, fails: 0, told: {}, dropped: 0, sent: 0 };
+// what the cloud said: the function is not there (yet), the person may not write, the firm's day is full, or anything else
+function kindOfErr(e) {
+  const m = String((e && e.message) || e || "");
+  if (/42501|only the firm.s owner or staff|permission denied/i.test(m)) return "refused";
+  if (/Could not find the function[^\n]*ml_examples_add|function (public\.)?ml_examples_add\([^)]*\) does not exist/i.test(m)) return "missing";
+  if (/daily limit of [\d,]+ examples/i.test(m)) return "full";
+  return "other";
+}
+function tell(key, err, extra) {
+  if (ML.told[key]) return;
+  ML.told[key] = 1;
+  try { if (W.__fincomReport) W.__fincomReport(err instanceof Error ? err : new Error(String(err)), "ml-examples" + (extra ? ": " + extra : "")); } catch (x) { /* never in the way */ }
+}
+const eid = () => Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
 function snap(b) { return new Map((b.rows || []).map((r) => [r.id, { ledger: r.ledger || "", state: r.state, userSet: !!r.userSet, source: r.source || "", level: r.level || "" }])); }
-function feats(r) {
+function feats(r, label) {
   const d = r.dec || {};
-  return { narr: String(r.narr || "").slice(0, 160), amt: Number(r.debit || r.credit) || 0, dir: r.debit ? "out" : "in", date: r.date || "", mode: d.mode || "", key: d.key || "", upi: d.upi || "", name: d.name || "" };
+  const o = { narr: String(r.narr || "").slice(0, 160), amt: Number(r.debit || r.credit) || 0, dir: r.debit ? "out" : "in", date: r.date || "", mode: d.mode || "", key: d.key || "", upi: d.upi || "", name: d.name || "" };
+  // Suspense is parking, not an answer: sent marked, never trained on (migration 246: is_suspense)
+  if (label && isSuspense(label)) o.suspense = true;
+  if (r.follow) o.via = "same party";
+  return o;
 }
 function example(b, r, was, event) {
   const label = event === "undo" || event === "ignore" || event === "reject" ? was.ledger : r.ledger;
-  return { client_id: String(b.cid), task: "bank_ledger", item_ref: String(r.fp || r.id), event, label: label || null, label_key: label && W.ledgerKey ? W.ledgerKey(label) : null,
-    suggested: was.userSet ? null : was.ledger || null, suggested_by: was.userSet ? "you" : was.source || "none", suggested_p: null, features: feats(r), is_human: true, decided_at: new Date().toISOString() };
+  return { eid: eid(), client_id: String(b.cid), task: "bank_ledger", item_ref: String(r.fp || r.id), event, label: label || null, label_key: label && W.ledgerKey ? W.ledgerKey(label) : null,
+    suggested: was.userSet ? null : was.ledger || null, suggested_by: was.userSet ? "you" : was.source || "none", suggested_p: null, features: feats(r, label), is_human: true, decided_at: new Date().toISOString() };
 }
 // the lines a press changed, as examples: confirm (the suggestion kept), correct (another ledger), ignore (set aside),
-// reject (made not ready again), undo (the press before taken back)
+// reject (made not ready again), undo (the press before taken back). A line brought back from "set aside" is marked
+// restored (learnOk: not the person's yet)
 function diff(b, before, undo) {
   const out = [];
   (b.rows || []).forEach((r) => {
     const was = before.get(r.id);
     if (!was || (was.ledger === (r.ledger || "") && was.state === r.state && was.userSet === !!r.userSet)) return;
+    if (!undo && was.state === "ignored" && r.state !== "ignored") { r.restored = 1; return; }
     let ev = "";
     if (undo) ev = "undo";
     else if (r.state === "ignored" && was.state !== "ignored") ev = "ignore";
@@ -342,11 +480,24 @@ function diff(b, before, undo) {
   });
   return out;
 }
+// the lines a press acts on, as the person's own choice from now on (a restored line confirmed or changed)
+function pre(name, args) {
+  try {
+    const one = (r) => { if (r) delete r.restored; };
+    if (name === "setLedgerFor") (args[0] || []).forEach(one);
+    else if (name === "setRowLedger") one(args[0]);
+    else if (name === "bankRowAct" && args[0] === "accept") one(W.bankRow(args[1]));
+    else if (name === "bulkAction" && (args[0] === "accept" || args[0] === "ledger")) W.bankSelected().forEach(one);
+    else if (name === "applyToVisible") W.bankVisibleRows().forEach(one);
+    else if (name === "use") (args[0] || []).forEach((id) => one(W.bankRow(id)));
+  } catch (e) { /* */ }
+}
 let depth = 0;
 function observe(obj, name, undo) {
   wrap(obj, name, (f) => function () {
     const b = W.B && W.B();
-    if (depth || gone || !b || !b.rows) return f.apply(this, arguments);
+    if (depth || !b || !b.rows) return f.apply(this, arguments);
+    pre(name, arguments);
     const before = snap(b), cid = b.cid;
     depth++;
     let out;
@@ -357,39 +508,107 @@ function observe(obj, name, undo) {
     return out;
   }, "x");
 }
-export function record(list) {
-  if (gone || !list || !list.length) return;
-  Q.push(...list);
-  if (Q.length > MAX_Q) Q.splice(0, Q.length - MAX_Q);
-  if (!flushT) flushT = setTimeout(flush, 1500);
+// the next send at the earliest of what is asked (a press after a long wait for a sign-in is sent soon after it)
+function soon(ms) {
+  const at = Date.now() + Math.max(0, ms);
+  if (ML.timer && ML.at <= at) return;
+  if (ML.timer) clearTimeout(ML.timer);
+  ML.at = at; ML.timer = setTimeout(flush, Math.max(0, ms));
 }
-// one write for everything kept since the last one; the cloud without the table or function: nothing kept, nothing said
+export function record(list) {
+  if (ML.state === "refused" || !list || !list.length) return;
+  Q.push(...list);
+  if (Q.length > MAX_Q) { const n = Q.length - MAX_Q; Q.splice(0, n); ML.dropped += n; tell("dropped", new Error("ml examples: over " + MAX_Q + " waiting, the oldest dropped"), ML.dropped + " dropped"); }
+  soon(ML.state === "ok" ? 1500 : ML.until - Date.now());
+}
+function who() { const C = gCloud(), s = C && C.sess && C.sess(); return (s && s.user && s.user.id) || ""; }
+// one write for what waits (500 at most, the rest after); never in the way, never lost while the page is open
 export async function flush() {
-  flushT = null;
-  if (sending || gone || !Q.length) return 0;
+  ML.timer = null;
+  if (ML.sending || !Q.length || ML.state === "refused") return 0;
+  if (ML.until > Date.now()) { soon(ML.until - Date.now()); return 0; }
   const C = gCloud();
-  if (!C || typeof C.api !== "function" || (typeof C.on === "function" && !C.on()) || (C.sess && !C.sess())) return 0;
-  const batch = Q.splice(0, 500);
-  sending = true;
-  try { await C.api("rpc/ml_examples_add", { method: "POST", body: { p_rows: batch } }); return batch.length; }
-  catch (e) {
-    if (MISSING.test(String((e && e.message) || e))) { gone = true; Q.length = 0; }
-    else Q.unshift(...batch.slice(0, MAX_Q - Q.length));
+  if (!C || typeof C.api !== "function" || (typeof C.on === "function" && !C.on())) { soon(60000); return 0; }
+  const batch = Q.splice(0, BATCH);
+  ML.sending = true;
+  try {
+    await C.api("rpc/ml_examples_add", { method: "POST", body: { p_rows: batch } });
+    ML.sent += batch.length; ML.fails = 0; ML.state = "ok"; ML.until = 0; keep();
+    if (Q.length) soon(1500);
+    return batch.length;
+  } catch (e) {
+    const k = kindOfErr(e);
+    if (k === "refused") { ML.state = "refused"; Q.length = 0; keep(); tell("refused", e); return 0; }
+    Q.unshift(...batch);
+    if (Q.length > MAX_Q) { const n = Q.length - MAX_Q; Q.splice(0, n); ML.dropped += n; tell("dropped", new Error("ml examples: over " + MAX_Q + " waiting, the oldest dropped"), ML.dropped + " dropped"); }
+    if (k === "missing") { ML.state = "missing"; ML.until = Date.now() + MISS_WAIT; }
+    else if (k === "full") { const t = new Date(); t.setUTCHours(24, 5, 0, 0); ML.state = "full"; ML.until = t.getTime(); tell("full", e); }
+    else { ML.fails++; ML.state = "retry"; ML.until = Date.now() + Math.min(MAX_WAIT, 30000 * Math.pow(2, ML.fails - 1)); if (ML.fails >= TELL_AFTER) tell("fails", e, ML.fails + " failures"); }
+    soon(ML.until - Date.now());
     return 0;
-  } finally { sending = false; if (Q.length && !gone && !flushT) flushT = setTimeout(flush, 30000); }
+  } finally { ML.sending = false; }
+}
+// what waits, kept in this browser for the same person (a page closed before it went: sent on the next load; each example
+// has its own id, so one that did go is not kept twice by the cloud)
+function keep() {
+  try { const u = who(); if (!u) return; if (Q.length) localStorage.setItem(KEEP_KEY, JSON.stringify({ u, q: Q.slice(-MAX_Q) })); else localStorage.removeItem(KEEP_KEY); } catch (e) { /* none kept */ }
+}
+function restore() {
+  try {
+    const o = JSON.parse(localStorage.getItem(KEEP_KEY) || "null");
+    if (o && Array.isArray(o.q) && o.q.length && o.u && o.u === who()) { Q.unshift(...o.q.slice(0, MAX_Q - Q.length)); soon(5000); }
+    else if (o && o.u && who() && o.u !== who()) localStorage.removeItem(KEEP_KEY);
+  } catch (e) { /* */ }
+}
+// the page hidden or closed: what waits goes now, with keepalive (64 KB at most a request), and a copy is kept
+function away() {
+  if (!Q.length || ML.state === "refused" || ML.until > Date.now()) { keep(); return; }
+  keep();
+  try {
+    const C = gCloud(), c = C && C.cfg && C.cfg(), s = C && C.sess && C.sess();
+    if (!c || !s || !s.access_token || typeof fetch !== "function") return;
+    let n = 0, size = 20;
+    while (n < Q.length && n < BATCH) { const l = JSON.stringify(Q[n]).length + 1; if (size + l > 60000) break; size += l; n++; }
+    if (!n) return;
+    const batch = Q.slice(0, n);
+    fetch(String(c.url).replace(/\/+$/, "") + "/rest/v1/rpc/ml_examples_add", { method: "POST", keepalive: true,
+      headers: { apikey: c.key, Authorization: "Bearer " + s.access_token, "Content-Type": "application/json" }, body: JSON.stringify({ p_rows: batch }) })
+      .then((r) => { if (r.ok) { const gone = new Set(batch); for (let i = Q.length - 1; i >= 0; i--) if (gone.has(Q[i])) Q.splice(i, 1); ML.sent += batch.length; keep(); } })
+      .catch(() => {});
+  } catch (e) { /* kept for the next load */ }
+}
+// (src/js/96-bank-newled.js) the lines that followed a new ledger's line: the person's while that line is
+function wrapNewLed() {
+  if (!W.NewLed) return;
+  wrap(W.NewLed, "use", (f) => function (ids) {
+    const b = W.B && W.B(), mine = new Set(ids || []), was = new Map(((b && b.rows) || []).map((r) => [r.id, r.ledger + "|" + r.why]));
+    const out = f.apply(this, arguments);
+    if (b) { const src = (b.rows || []).find((r) => mine.has(r.id) && r.userSet === true);
+      (b.rows || []).forEach((r) => { if (!mine.has(r.id) && src && r.why === "same party as a row you set" && was.get(r.id) !== r.ledger + "|" + r.why) r.follow = src.id; }); }
+    return out;
+  }, "f");
+  observe(W.NewLed, "use", false);
 }
 function installExamples() {
   ["setLedgerFor", "setRowLedger", "bankRowAct", "bulkAction", "bankAcceptRows", "applyToVisible"].forEach((n) => observe(W, n, false));
   observe(W, "undoBank", true);
-  if (W.NewLed) observe(W.NewLed, "use", false);
+  wrapNewLed();
+  try {
+    W.addEventListener("pagehide", away);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") away(); });
+  } catch (e) { /* */ }
+  restore();
 }
-export function mlState() { return { queued: Q.length, gone, sending }; }
+export function mlState() { return { queued: Q.length, state: ML.state, until: ML.until, fails: ML.fails, dropped: ML.dropped, sent: ML.sent, sending: ML.sending, gone: ML.state === "missing" }; }
+// (tests) ask again now
+export function mlRetry() { ML.until = 0; if (ML.state !== "refused") ML.state = "ok"; if (ML.timer) { clearTimeout(ML.timer); ML.timer = null; } return flush(); }
 
 export function installLearnLoop() {
-  if (W.__learnLoop) { if (W.NewLed) observe(W.NewLed, "use", false); return; }
+  if (W.__learnLoop) { wrapNewLed(); return; }
   if (typeof W.learnRows !== "function" || typeof W.suggestRow !== "function") return;
   installLearn();
   installExamples();
-  W.__learnLoop = { isSuspense, learnOk, humanIndex, tallyIndex, tallyReady, flush, mlState, record, stats };
+  installSales();
+  W.__learnLoop = { isSuspense, learnOk, humanIndex, tallyIndex, tallyReady, flush, mlState, mlRetry, record, stats, crossSuggest, crossSuspense, crossClean, away };
 }
 installLearnLoop();
