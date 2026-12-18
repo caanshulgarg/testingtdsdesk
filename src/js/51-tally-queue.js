@@ -65,7 +65,7 @@ const CloudPost = {
     const ids = [].concat(payload.masters || [], payload.vouchers || []).map(x => x.id);
     // FinCom Bridge 2.3.0 (migration 54): the bridge it goes through (the owner's pick, else the member's own): named;
     // none: the cloud chooses the poster's own bridge, or says what to do
-    const target = typeof TCloud.postTargetFor === "function" ? TCloud.postTargetFor(cid) : "";
+    const target = (opt && opt.target) || (typeof TCloud.postTargetFor === "function" ? TCloud.postTargetFor(cid) : "");
     // the owner's rule of 05-Oct-2026: this browser's own bridge, not linked yet, is linked to the member first
     if (target && typeof TCloud.linkIfLocal === "function") await TCloud.linkIfLocal(target);
     const args = {p_id: id, p_client: cid, p_payload: {masters: payload.masters || [], vouchers: typeof vchNoMark === "function" ? vchNoMark(S.companies && S.companies[cid], payload.vouchers) : payload.vouchers || [], ledger: payload.ledger || ""}};

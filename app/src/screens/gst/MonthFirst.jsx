@@ -10,6 +10,7 @@
 // Nothing here works out a figure: the statuses are gstStatus.js's (the year grid's), the due dates GSTF.due, GSTR-1's
 // figures GSTR.one and 3B's GSTR.threeBShown, as the return pages show them.
 import { purchGo } from "../../parts/cards/PurchaseTabs.jsx";
+import "./threeBShown.js";
 import { useEffect } from "react";
 import { autoAccept } from "../../lib/ledAuto.js";
 import More from "../../parts/More.jsx";

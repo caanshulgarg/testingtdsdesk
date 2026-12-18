@@ -236,10 +236,25 @@ const BookSync = {
   // next-fix-asst-hang (legacy.js's size budget): the older path (one blob a client, client_books) and its merge are in
   // src/js/96-books-blob.js, loaded soon after the page opens (app/src/main.jsx loadPart("blob")); waited for here
   // (review) not loaded (offline, its file not kept): said on the client (s.error) and, for a push, tried again on its timer
+  // (next-fix-asst-hang2) the push tried again with a growing wait (1.5 s doubled, at most a minute), 8 times at most; a save
+  // asks again. Said on the client in plain words; for good (BookSync.part): the page says FinCom was updated
   async blob(cid, again){
-    if (!this.pushOld) try { await loadPart("blob", true); } catch (e){ if (cid){ const s = this.of(cid); s.error = String((e && e.message) || e); if (again){ clearTimeout(s.timer); s.timer = setTimeout(() => this.push(cid), this.wait); } } return false; }
+    if (!this.pushOld) try { await this.part("blob"); } catch (e){ if (cid){ const s = this.of(cid); s.error = PART_SAY; if (again){ clearTimeout(s.timer); s.tries = (s.tries || 0) + 1; s.timer = s.tries < 9 ? setTimeout(() => this.push(cid), Math.min(this.wait << s.tries - 1, 6e4)) : null; } } return false; }
     return true;
   },
+  // next-fix-asst-hang2: a lazy file of the program (loadPart k: "blob" src/js/96-books-blob.js, "slices" app/src/lib/jsonSlices.js),
+  // each failure counted; failed again with the line up, it is taken as gone for good (a 404: FinCom updated since this tab
+  // opened, its files renamed; lazy tries each again 3 s on): said once on the page, with a reload, and to Sentry (partGone)
+  async part(k){
+    try { await loadPart(k, true); }
+    catch (e){
+      const f = this.pf || (this.pf = {});
+      if ((f[k] = (f[k] || 0) + 1) > 1 && navigator.onLine !== false) partGone(e, k);
+      throw e;
+    }
+  },
+  // once the page is up (app/src/main.jsx): both files fetched, each tried again once 3 s on
+  lazy(){ ["blob", "slices"].forEach(k => this.part(k).catch(() => setTimeout(() => this.part(k).catch(() => {}), 3e3))); },
   async push(cid){ if (this.on() && await this.blob(cid, 1)) return this.pushOld(cid); },
   /* ---------- receiving ---------- */
   async pull(cid, o){
@@ -259,6 +274,21 @@ const BookSync = {
   // information on the From Tally tab only; warnings (look-only, not saved) on every tab
 
 };
+const PART_SAY = "FinCom could not load a part of the program; it tries again by itself.";
+// next-fix-asst-hang2: a part of the program that cannot come for good: "FinCom was updated — reload to continue", once,
+// with Reload (loadPart without q: its failure goes the stale-file way, src/staleChunk.js: FinCom's kept files cleared and
+// one reload; done already for this build: a plain reload); the error to Sentry (app/src/sentry.js, or kept until it starts)
+function partGone(e, k){
+  if (partGone.said) return;
+  partGone.said = 1;
+  try { const x = new Error("FinCom part not loaded (" + k + "): " + ((e && e.message) || e)), r = window.__fincomReport; if (r) r(x, "part"); else (window.__fincomEarly || []).push(x); } catch (x){}
+  try {
+    const d = document.createElement("div");
+    d.innerHTML = '<div class="stale-reload" role="alert" data-part-gone="' + k + '">FinCom was updated — reload to continue. <button class="linkbtn">Reload FinCom</button></div>';
+    d.querySelector("button").onclick = () => loadPart(k).then(() => { d.remove(); partGone.said = 0; }, () => { if (!window.__fincomStaleReload) location.reload(); });
+    document.body.appendChild(d);
+  } catch (x){}
+}
 if (typeof window === "object") window.addEventListener("beforeunload", () => {
   // (next-fix-asst-hang, review) the last pass not given the browser's turn between its slices (as before slicing): back after
   // a second if the page stays

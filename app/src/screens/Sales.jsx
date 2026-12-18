@@ -415,6 +415,7 @@ function SalesAsk({ v, wide }) {
   if (!["review", "ready"].includes(v.status)) return null;
   return <>
     {s.vtAsk && s.vtAsk.length > 1 && !v.x.noteKind && <span data-sales-vt-row={v.id}>{s.vtAsk.map((t) => <button key={t.type} className={cls} data-vt-pick-row={t.type} onClick={() => salesVtAnswer(t.type)}>{t.type}</button>)}</span>}
+    {v.dupNo && v.status === "review" && typeof salesSendAnyway === "function" && <button className={cls} data-sales-anyway={v.id} disabled={!!s.busy || !canPostTally(CO())} title="Tally takes a number twice unless its voucher type prevents duplicates" onClick={() => salesSendAnyway(v.id)}>Send anyway</button>}
     {(v.refused || v.needsCheck) && <button className={cls} data-sales-retry={v.id} disabled={!!s.busy || !canPostTally(CO())} title="Checks Tally for it first, then sends it on its own" onClick={() => salesPostOneByOne([v.id])}>Try again</button>}
   </>;
 }

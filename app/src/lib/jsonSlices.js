@@ -14,36 +14,53 @@ const apart = (v) => {
   const p = Object.getPrototypeOf(v);
   return p === Object.prototype || p === null;
 };
+// next-fix-asst-hang2: below two levels, a container of few members (64 at most) is taken apart too, down to six levels: a
+// few large members, as the audit's last findings (16 of them, 2.9 MB at 51,758 made-up entries: one piece of 0.2 s at 4x),
+// never a long list row by row (its rows stay one JSON.stringify each). A member that is not taken apart is not awaited
 export async function jsonSliced(v, sl, depth = 2) {
-  if (depth <= 0 || !sl || !apart(v)) return JSON.stringify(v);
-  const out = [], list = Array.isArray(v);
-  const one = async (x) => (depth > 1 && apart(x) ? jsonSliced(x, sl, depth - 1) : JSON.stringify(x));
-  if (list) {
-    for (let i = 0; i < v.length; i++) {
-      const t = await one(v[i]);
-      out.push(t === undefined ? "null" : t);
-      if (sl.due()) await sl.give();
-    }
-    return "[" + out.join(",") + "]";
-  }
-  for (const k of Object.keys(v)) {
-    const t = await one(v[k]);
-    if (t !== undefined) out.push(JSON.stringify(k) + ":" + t);
+  if (depth <= -4 || !sl || !apart(v)) return JSON.stringify(v);
+  const out = [], list = Array.isArray(v), ks = list ? null : Object.keys(v), n = list ? v.length : ks.length, deep = depth > 1 || n <= 64;
+  for (let i = 0; i < n; i++) {
+    const x = list ? v[i] : v[ks[i]], t = deep && apart(x) ? await jsonSliced(x, sl, depth - 1) : JSON.stringify(x);
+    if (list) out.push(t === undefined ? "null" : t);
+    else if (t !== undefined) out.push(JSON.stringify(ks[i]) + ":" + t);
     if (sl.due()) await sl.give();
   }
-  return "{" + out.join(",") + "}";
+  return list ? "[" + out.join(",") + "]" : "{" + out.join(",") + "}";
 }
 // the open client's work part as text, part by part ({key: its JSON}), else null (BookSync.openWorkParts, src/js/41): a part
 // at a time, each a slice at a time, the browser given its turn between; null when other books were opened meanwhile
+// next-fix-asst-hang2 (review of 378086e58: a pass saved during twice read the books in one task, 0.9-4 s at 4x): the read
+// stays sliced, whatever is saved meanwhile. Each part's text is checked against these books' own saves (b.saveN, saveBooks):
+//  - a part read with no save during it is a state it really had (never half of one edit and half of the next);
+//  - parts read before a later save are read again once: a small one (under SMALL characters, a few ms) in one go, a large
+//    one only if a save came during its own read (torn), again in slices;
+//  - a part torn twice is left out ($torn: the pass neither sends nor removes any of its items; it is read next pass);
+//  - $cut: every part read at the same save, the books as they were at one moment; when not, the pass sends what changed
+//    but holds back every removal (an item moved from one part to another must never look gone from both)
+export const SMALL = 5e5;
 export async function openWorkParts(cid) {
   // (S, Books, BookSync: legacy.js's globals, as the app's other modules read them)
-  const b = S.books, o = {}, sl = Books.slicer();
+  const b = S.books, o = {}, at = {}, sl = Books.slicer(), rv = () => b.saveN || 0;
   if (!b || b.cid !== cid || (b.loading && !b.cached)) return null;
-  for (const k of BookSync.keys()) {
-    if (b[k] !== undefined) { const t = await jsonSliced(b[k], sl); if (t !== undefined) o[k] = t; }
+  const one = async (k, whole) => {
+    const v = rv();
+    if (b[k] === undefined) delete o[k];
+    else { const t = whole ? JSON.stringify(b[k]) : await jsonSliced(b[k], sl); if (t === undefined) delete o[k]; else o[k] = t; }
+    at[k] = rv() === v ? v : -1;
     if (sl.due()) await sl.give();
+  };
+  for (const k of BookSync.keys()) await one(k);
+  for (const k of Object.keys(at)) {
+    const small = (o[k] || "").length < SMALL;
+    if (at[k] !== rv() && (small || at[k] < 0)) await one(k, small);
   }
-  return S.books === b ? o : null;
+  if (S.books !== b) return null;
+  const now = rv(), torn = Object.keys(at).filter((k) => at[k] < 0);
+  torn.forEach((k) => { delete o[k]; });
+  Object.defineProperty(o, "$torn", { value: torn });
+  Object.defineProperty(o, "$cut", { value: Object.keys(at).every((k) => at[k] === now) });
+  return o;
 }
 if (typeof window === "object") {
   window.jsonSliced = jsonSliced;

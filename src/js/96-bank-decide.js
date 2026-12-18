@@ -316,6 +316,9 @@ function bankAnswer(r, x1, c){
   // bridge 2.1.4: the same voucher found in Tally just before posting: in Tally, with that voucher, not failed
   const x0 = x1 && postTaken(x1) ? Object.assign({}, x1, {vchGuess: (c.guesses && c.guesses.get(String(r.id))) || "", jobId: c.jobId}) : x1;
   const x = postAlready(x0) ? Object.assign({}, x0, {ok: true, verified: true, vchNumber: x0.vchNumber || x0.vchNo || ""}) : x0;
+  // (next-zero-exceptions) held back by the check before sending (lib/zeroExc.js): nothing went to Tally; never "already in
+  // an earlier posting": the line stays to post, with why (counted with the lines not posted)
+  if (x && x.gate){ r.postError = plainMsg(x.message); return {kind: "gate"}; }
   // held by a posting still going on in FinCom's cloud: the line stays as it is, with those words
   if (x && x.held){ r.postError = plainMsg(x.message); return {kind: "held"}; }
   // the resend guard held it back, or the job's answer never came here: settled from that job's record, never sent again
@@ -357,6 +360,7 @@ function billAnswer(e, x, c){
     e.postError = (/Optional/.test(x.verifyNote || "") && x.message) ? plainMsg(x.message) : x.pendingCheck ? "Not confirmed by Tally yet: FinCom checks it in Tally by itself in a moment." : billUnconf() + (x.verifyNote ? " [" + x.verifyNote + "]" : ""); return "unverified"; }
   // held by a posting still going on in FinCom's cloud (waiting for Tally, or an earlier posting has it): the bill stays
   // as it is, with those words; that posting's result is marked on it when it comes (postReconcile)
+  if (x && x.gate){ e.postError = plainMsg(x.message); return "gate"; }   // (next-zero-exceptions) held before sending
   if (x && x.held){ e.postError = plainMsg(x.message); return "held"; }
   e.postError = plainMsg(x && x.message) || "Tally did not confirm this entry.";
   // (review 10, 5) no answer for it, or its posting in FinCom's cloud ended with none ("Not posted."), was cancelled or

@@ -421,7 +421,8 @@ const MIS = {
     // review of 02-Oct-2026 (the made-up books in tests/fixtures/books): with two registrations, one working for both set
     // Delhi's credit against Uttar Pradesh's tax (Jun-2025: nothing to pay, where UP owed 5,400), which the law does not
     // allow (credit stays with its GSTIN); each registration is worked out on its own and the figures added
-    const gst = months.map(m => { const pd = (paid[m] || {}).gst || 0; try { const ts = this.gst3b(m), add = f => r2(ts.reduce((a, t) => a + f(t), 0));
+    // (next-zero-exceptions) no 3B before its table-4 credit is in (app/src/lib/itcFinal.js, its own file): said, never 0
+    const gw = !this.gstOk(), gst = gw ? [] : months.map(m => { const pd = (paid[m] || {}).gst || 0; try { const ts = this.gst3b(m), add = f => r2(ts.reduce((a, t) => a + f(t), 0));
       const out = add(t => sum4(t.net)), itc = add(t => sum4(t.netItc));
       const rcm = add(t => t.pay && t.pay.rcmCash ? sum4(t.pay.rcmCash) : 0);
       const due = add(t => t.pay && t.pay.cash ? sum4(t.pay.cash) : r2(Math.max(0, sum4(t.net) - sum4(t.netItc)) + (t.pay && t.pay.rcmCash ? sum4(t.pay.rcmCash) : 0)));
@@ -434,11 +435,13 @@ const MIS = {
     const au = (S.books.audit || {}).last;
     let tdsRoll = cl ? cl.tdsRoll : null; if (!cl) try { tdsRoll = this.tdsPayable(from, to); } catch (e){}
     // an audit run that no longer fits the books is not counted (review of 02-Oct-2026)
-    return {gst, tds, tdsRoll, audit: au && !Audit.stale(au) ? {at: au.at, open: au.findings.filter(f => Audit.status(f.id).s === "open").length, high: au.findings.filter(f => f.sev === "high").length, solved: (au.solved || []).reduce((s, x) => s + x.n, 0)} : null};
+    return {gst, gstWait: gw, tds, tdsRoll, audit: au && !Audit.stale(au) ? {at: au.at, open: au.findings.filter(f => Audit.status(f.id).s === "open").length, high: au.findings.filter(f => f.sev === "high").length, solved: (au.solved || []).reduce((s, x) => s + x.n, 0)} : null};
   },
   // the 3B workings of a month: one for the client's only registration, else one per registration (credit cannot be set
   // off across registrations)
+  gstOk(){ return !!(GSTR.threeBm && GSTR.threeBm.itcFinal); },
   gst3b(m){
+    if (!this.gstOk()) throw new Error("GST not ready");
     const regs = Array.from(new Set((GSTR.gstins(S.books) || []).map(g => String(g).slice(0, 2))));
     // next-mis-speed: a registration's 3B working once per run (Compliance, Registrations and the 13 weeks each asked for it)
     return regs.length > 1 ? regs.map(rg => this.keep("3b" + m + rg, () => GSTR.threeBm(m, rg))) : [GSTR.threeB(m, "")];
@@ -562,6 +565,7 @@ const MIS = {
     const b = S.books, {from, to} = r, s = r.sales, pr = r.purchases, pl = r.pl;
     // a run on its own whose books changed on the way (prog.keep, Audit.autoBegin): nothing written
     if (prog && !prog.keep()) return null;
+    if (!this.gstOk()){ r.gstWait = 1; return prog ? null : r; }   // (next-zero-exceptions) never kept without 3B's credit
     r.code = Audit.hash(JSON.stringify([s.total, pr.total, pl.pat.t, r.recv.sum, r.pay.sum, s.rows.slice(0, 50).map(x => [x.party, x.t]), r.p2.cash.net, r.p2.fc.weeks.map(w => w.net), r.p2.cc.rows.map(x => [x.name, x.profit])]));
     const m = b.mis = b.mis || {};
     m.last = r; m.history = [{at: r.at, from, to, how: r.how, sales: s.total, pat: pl.pat.t, code: r.code}].concat(m.history || []).slice(0, 24);
@@ -575,7 +579,7 @@ const MIS = {
   basis(b){
     b = b || S.books || {};
     const vs = b.vouchers || [], alt = vs.reduce((a, v) => Math.max(a, num(v.alter || v.alterId || 0)), 0);
-    return Audit.hash(JSON.stringify([this.V, vs.length, alt, (b.tb || {}).at || "", b.mapV || 0, (b.meta || {}).to || "", (b.meta || {}).at || "", Object.keys(b.ledInfo || {}).length, this.flowMarks((S.companies || {})[b.cid || S.coId])]));
+    return Audit.hash(JSON.stringify([this.gstOk() ? this.V : this.V + "w", vs.length, alt, (b.tb || {}).at || "", b.mapV || 0, (b.meta || {}).to || "", (b.meta || {}).at || "", Object.keys(b.ledInfo || {}).length, this.flowMarks((S.companies || {})[b.cid || S.coId])]));
   },
   stale(b){ const r = b && b.mis && b.mis.last; return !!r && r.basis !== this.basis(b); },
   // ---------- next-cloud-mis (the owner, 09-Nov-2026: "calculation should happen in cloud"): a run's figures from
@@ -909,7 +913,7 @@ Object.assign(MIS, {
         if (Books.isSale(v)){ const a = Books.lines(v).taxable * (/CREDIT NOTE/i.test(v.type) ? -1 : 1); sales = r2(sales + a); m[ym].s = r2(m[ym].s + a); }
         else if (Books.isPurchase(v)){ const a = Books.lines(v).taxable * (/DEBIT NOTE/i.test(v.type) ? -1 : 1); purch = r2(purch + a); m[ym].p = r2(m[ym].p + a); }
       });
-      const gst = months.map(mm => { try { const t = this.keep("3b" + mm + rg, () => GSTR.threeBm(mm, rg)); return r2(Math.max(0, t.net.igst + t.net.cgst + t.net.sgst + t.net.cess + num((t.zero || {}).igst) + num((t.zero || {}).cess) - (t.netItc.igst + t.netItc.cgst + t.netItc.sgst + t.netItc.cess))); } catch (e){ return 0; } });
+      const gst = months.map(mm => { try { const t = this.keep("3b" + mm + rg, () => { if (!this.gstOk()) throw 0; return GSTR.threeBm(mm, rg); }); return r2(Math.max(0, t.net.igst + t.net.cgst + t.net.sgst + t.net.cess + num((t.zero || {}).igst) + num((t.zero || {}).cess) - (t.netItc.igst + t.netItc.cgst + t.netItc.sgst + t.netItc.cess))); } catch (e){ return 0; } });
       return {reg: rg, gstin: ((S.books.meta || {}).gstins || []).find(g => g.slice(0, 2) === rg), sales, purch, m, gstPay: r2(gst.reduce((a, x) => a + x, 0)), months};
     });
   },

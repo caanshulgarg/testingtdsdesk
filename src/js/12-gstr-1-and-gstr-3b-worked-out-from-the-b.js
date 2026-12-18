@@ -22,7 +22,12 @@ Object.assign(GSTR, {
     add("Invoices to a registered party with no GSTIN", out.filter(r => r.kind === "B2B" && !r.gstin), "Fill the GSTIN on the party ledger in Tally.");
     add("Outward invoices with no place of supply", out.filter(r => !r.posCode && r.kind !== "NIL"), "Set the place of supply on the voucher in Tally, or choose the state here (Set place of supply).");
     add("Tax type that does not match the place of supply", out.filter(r => r.posBad && r.kind !== "NIL"), "CGST and SGST are for a sale within your state; IGST for a sale to another state. Correct the tax ledgers or the place of supply on the invoice in Tally.");
-    add("Outward invoices with no HSN", out.filter(r => !r.hsn && r.cls === "taxable"), "HSN is needed in the GSTR-1 summary.");
+    // (next-gst-fixhere) every part of table 12, not only the first (an entry split over two ledgers, one coded here, stays
+    // listed), of every class table 12 carries; and, when last year's turnover is above Rs 5 crore, a code of fewer than 6
+    // digits (notification 78/2020; a code typed here serves every year): the figure typed in GST settings, else the one
+    // worked out from the books (GSTF.aato; this month's checks are kept until its entries change); neither known: none
+    const fy = GSTF.fyOf(ym), sh = (num((S.books.gstAato || {})[fy]) || num(GSTF.aato(fy).v)) > 5e7 ? 6 : 0;
+    add("Outward invoices with no HSN", out.filter(r => r.cls !== "nongst" && (r.parts || [r]).some(q => !q.hsn || q.hsn.length < sh)), "HSN is needed in the GSTR-1 summary.");
     add("Tax that does not fit the taxable value", out.filter(r => r.taxable && this.partsOf([r]).some(q => !Books.GST_RATES.includes(q.rate))), "Check the rate on these invoices.");
     if (typeof GSTF === "object" && (!h || h.cn !== false)) add("Credit notes issued after 30 November following the invoice\u2019s year", GSTF.lateCn(ym, reg).map(x => ({no: x.no + " (for " + x.orig + ")", party: x.party, doc: x})), "Section 34(2): these cannot reduce your tax. Keep them out of 3.1(a) or issue them as financial credit notes without GST.");
     if (typeof GSTF === "object" && (!h || h.irn !== false)){ const e = GSTF.einv(ym, reg);
@@ -116,25 +121,11 @@ Object.assign(GSTR, {
     if (!sure && typeof GSTLock === "object") return GSTLock.gate(S.gstReg || "", GSTLock.months([id]), ["r1", "r3b"], "B2C summary mark", () => this.b2cSumEntry(id, on, true));
     const fx = b.gstPosFix = Object.assign({}, b.gstPosFix || {}), cur = Object.assign({}, fx[id] || {});
     if (on == null) delete cur.b2cs; else cur.b2cs = {on: !!on, by: typeof whoAmI === "function" ? whoAmI() : "", at: new Date().toISOString()};
-    if (cur.pos || cur.b2cs) fx[id] = cur; else delete fx[id];
+    if (cur.pos || cur.b2cs || cur.hsn) fx[id] = cur; else delete fx[id];
     saveBooks(); render();
   },
-  // the parties with B2C summaries among their sales (the party ledger's switch, or a sale marked or numbered as a range):
-  // What to fix offers their credit and debit notes "This adjusts B2C summaries"
-  b2cSumParties(b){
-    const fx = b.gstPosFix || {}, m = b.map || {}, out = new Set(Object.keys(m).filter(k => m[k] && m[k].b2cSum));
-    (b.vouchers || []).forEach(v => { if (!v.party || v.cancel || out.has(v.party) || !Books.isSale(v) || /NOTE/i.test(v.type)) return;
-      const f = (fx[v.id] || {}).b2cs; if (f && typeof f === "object" ? f.on : this.noRange(v.no || v.ref)) out.add(v.party); });
-    return out;
-  },
-  // the party ledgers of sales with no GSTIN (the Ledgers tab offers them the switch); next-fix-b2cs-gstin: and those with
-  // a GSTIN (a payment gateway's) with a sale that is a B2C summary by its own rule (numbered as a range, or marked)
-  b2cParties(b){
-    const g = b.gstins || {}, fx = b.gstPosFix || {}, out = new Set();
-    (b.vouchers || []).forEach(v => { if (!v.party || v.cancel || out.has(v.party) || !Books.isSale(v)) return;
-      if ((!v.gstin && !g[v.party]) || ((fx[v.id] || {}).b2cs || {}).on || this.noRange(v.no || v.ref)) out.add(v.party); });
-    return out;
-  },
+  // (b2cSumParties: app/src/screens/gst/FixList.jsx; b2cParties: app/src/screens/books/Ledgers.jsx, with the screens that
+  // show them)
   // G-E1: the errors to fix before filing a month's GSTR-1 (sales side) and 3B (purchase side), for the year's grid
   // errorChecks: the checks it counts, each return's list (GST › What to fix shows the same list, so the counts are one)
   errorChecks(ym, reg){
@@ -379,13 +370,7 @@ Object.assign(GSTR, {
 // before. tests/run_speed_worker.py
 Object.assign(GSTR, {
   aiKey(reg){ return typeof M2B === "object" && M2B.aiSig ? M2B.aiSig(reg || "") : ""; },
-  // GSTR-3B's drawing (Gstr3b): the month's 3B the worker worked out with them, while nothing it is worked out from has
-  // changed (the same books, entries, save, GST's kept state, the carry put in, the year's 2B matching run); else here
-  threeBShown(ym, reg){
-    const p = this._work, w = p && p.t ? this.keptState() : null;
-    if (w && !p.fail && p.b === S.books && p.V === S.books.vouchers && p.rev === BOOKS_REV && p.all === w.all && p.g === w.g && p.ym === ym && p.reg === (reg || "") && p.ai === this.aiKey(reg) && this._carry === p.carry) return p.t;
-    return this.threeB(ym, reg);
-  },
+  // (threeBShown: app/src/screens/gst/threeBShown.js, with the GST screens that draw it; next-gst-fixhere)
   workKeys(ym, reg){ reg = reg || ""; return {irn: "irn|" + reg, chk: "chk|" + ym + "|" + reg, join: "join|" + ym + "|" + reg}; },
   workKept(w, ym, reg){
     const K = this.workKeys(ym, reg), v = w.v, st = w.ms[ym] ? w.ms[ym].st : 0, all = k => v[k] && v[k].all === w.all, c = this._carry;

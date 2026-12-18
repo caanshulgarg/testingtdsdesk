@@ -739,26 +739,6 @@ function imgBlob(c, kind){
 
 const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++){ let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 function crc32(u8){ let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC_T[(c ^ u8[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
-function zipOne(name, text){
-  const enc = new TextEncoder(), nameB = enc.encode(name), data = enc.encode(text), crc = crc32(data);
-  const now = new Date();
-  const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | (Math.floor(now.getSeconds() / 2));
-  const dosDate = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
-  const lh = new DataView(new ArrayBuffer(30));
-  lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
-  lh.setUint16(10, dosTime, true); lh.setUint16(12, dosDate, true); lh.setUint32(14, crc, true);
-  lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, nameB.length, true); lh.setUint16(28, 0, true);
-  const cd = new DataView(new ArrayBuffer(46));
-  cd.setUint32(0, 0x02014b50, true); cd.setUint16(4, 20, true); cd.setUint16(6, 20, true); cd.setUint16(8, 0x0800, true); cd.setUint16(10, 0, true);
-  cd.setUint16(12, dosTime, true); cd.setUint16(14, dosDate, true); cd.setUint32(16, crc, true);
-  cd.setUint32(20, data.length, true); cd.setUint32(24, data.length, true); cd.setUint16(28, nameB.length, true);
-  cd.setUint16(30, 0, true); cd.setUint16(32, 0, true); cd.setUint16(34, 0, true); cd.setUint16(36, 0, true); cd.setUint32(38, 0, true); cd.setUint32(42, 0, true);
-  const cdOffset = 30 + nameB.length + data.length, cdSize = 46 + nameB.length;
-  const end = new DataView(new ArrayBuffer(22));
-  end.setUint32(0, 0x06054b50, true); end.setUint16(8, 1, true); end.setUint16(10, 1, true);
-  end.setUint32(12, cdSize, true); end.setUint32(16, cdOffset, true); end.setUint16(20, 0, true);
-  return new Blob([lh.buffer, nameB, data, cd.buffer, nameB, end.buffer], {type:"application/zip"});
-}
 /* ------------------------------------------------------------------ */
 /* Parties (per client)                                                */
 /* ------------------------------------------------------------------ */
@@ -1502,108 +1482,19 @@ function parseTsv(tsv){
 // The picture is handed over as it is (an ImageBitmap) and made a PNG in the worker too (the canvas's toBlob made it in the
 // page: 1-2 s at a 4x slower CPU for a bill 1,240 px wide, again at each pass); the same PNG (tests/run_freeze_speed3.py),
 // else (no OffscreenCanvas in the worker, no createImageBitmap) the PNG made in the page, as before
-const OCR_WORKER = "let api=null,M=null;const ok=(id,v,t)=>postMessage({id,v},t||[]),bad=(id,e)=>postMessage({id,err:{code:(e&&e.code)||'ocr_worker',message:String((e&&e.message)||e||'')}});" +
-  "const png=async(d)=>{if(!d.bmp)return d.png;const c=new OffscreenCanvas(d.bmp.width,d.bmp.height);c.getContext('2d').drawImage(d.bmp,0,0);d.bmp.close();return new Uint8Array(await (await c.convertToBlob({type:'image/png'})).arrayBuffer());};" +
-  "onmessage=async(m)=>{const d=m.data||{};try{if(d.op==='init'){if(d.url)importScripts(d.url);M=await TesseractCore({TesseractProgress(){}});" +
-  "const bin=atob(d.eng),gz=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)gz[i]=bin.charCodeAt(i);" +
-  "const raw=new Uint8Array(await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());" +
-  "M.FS.writeFile('/eng.traineddata',raw);api=new M.TessBaseAPI();if(api.Init('/','eng',1)!==0)throw{code:'init_failed'};" +
-  "return ok(d.id,{off:typeof OffscreenCanvas==='function'&&typeof OffscreenCanvas.prototype.convertToBlob==='function'});}" +
-  "const p=await png(d);if(d.op==='png')return ok(d.id,p,[p.buffer]);" +
-  "M.FS.writeFile('/input',p);api.SetVariable('tessedit_pageseg_mode',d.psm);if(api.SetImageFile(1,0)===1)throw{code:'ocr_image'};api.Recognize(null);" +
-  "const v=d.op==='tsv'?api.GetTSVText(0):{text:api.GetUTF8Text(),confidence:api.MeanTextConf()};api.Clear();ok(d.id,v);}catch(e){bad(d.id,e);}};";
 let ocrWhereNow = "";
 function ocrWhere(){ return ocrWhereNow; }
-async function ocrInWorker(){
-  const build = ((String(typeof APP_VERSION === "string" ? APP_VERSION : "").match(/build (\d+)/) || [])[1]) || "";
-  const core = document.getElementById("tess-core");
-  const url = core ? "" : new URL(window.TDS_ASSETS + "tess-core.js?b=" + build, location.href).href;
-  const src = URL.createObjectURL(new Blob([core ? core.textContent + "\n" + OCR_WORKER : OCR_WORKER], {type: "text/javascript"}));
-  const w = new Worker(src), wait = new Map();
-  let n = 0, dead = null, off = false;
-  const call = (msg, moved) => new Promise((res, rej) => {
-    if (dead) return rej(dead);
-    const id = ++n; wait.set(id, {res, rej}); w.postMessage(Object.assign({id}, msg), moved || []);
-  });
-  w.onmessage = (m) => { const d = m.data || {}, p = wait.get(d.id); if (!p) return; wait.delete(d.id); if (d.err) p.rej(d.err); else p.res(d.v); };
-  w.onerror = (ev) => { try { ev.preventDefault(); } catch (e){} dead = {code: "ocr_worker", message: (ev && ev.message) || "the OCR worker stopped"}; wait.forEach(p => p.rej(dead)); wait.clear(); };
-  try { off = !!(await withTimeout(call({op: "init", url, eng: String(await blockText("tess-eng")).trim()}), 45000, "core_timeout")).off; }
-  catch (e){ try { w.terminate(); } catch (x){} URL.revokeObjectURL(src); throw e; }
-  URL.revokeObjectURL(src);
-  // the picture as it is now: an ImageBitmap (made a PNG in the worker), else its PNG made here
-  const pic = async (canvas) => {
-    if (off && typeof createImageBitmap === "function"){ const bmp = await createImageBitmap(canvas); return [{bmp}, [bmp]]; }
-    const b = new Uint8Array(await (await canvasPng(canvas)).arrayBuffer()); return [{png: b}, [b.buffer]];
-  };
-  return {kind:"built-in", recognize: async (canvas, psm) => {
-    const [p, moved] = await pic(canvas);
-    return call(Object.assign({op: "rec", psm: String(psm || "3")}, p), moved);
-  }, tsv: async (canvas) => {
-    const [p, moved] = await pic(canvas);
-    const run = ocrChain.then(async () => {
-      await new Promise(r => setTimeout(r, 20));
-      return parseTsv(await call(Object.assign({op: "tsv", psm: "6"}, p), moved));
-    });
-    ocrChain = run.catch(() => {});
-    return run;
-  }, png: async (canvas) => { const [p, moved] = await pic(canvas); return call(Object.assign({op: "png"}, p), moved); }};
-}
 // 1. Built-in OCR: the Tesseract engine and English data are inside this file, run in a worker (else in the page).
 // inPage: the engine in the page (tests/run_freeze_speed3.py reads with both)
 async function loadBuiltInOcr(inPage){
-  await domReady();
-  if (!hasBuiltInOcr()) throw {code:"not_built_in"};
-  if (typeof WebAssembly === "undefined") throw {code:"no_wasm"};
-  if (!inPage && typeof Worker === "function" && typeof DecompressionStream !== "undefined"){
-    try { const eng = await ocrInWorker(); ocrWhereNow = "worker"; return eng; } catch (e){ /* the engine in the page, as before */ }
-  }
-  if (!inPage) ocrWhereNow = "page";
-  if (typeof TesseractCore === "undefined"){
-    if (document.getElementById("tess-core")){
-      // standalone file: the engine is inside the page
-      const el = document.createElement("script");
-      el.dataset.injected = "1";
-      el.textContent = document.getElementById("tess-core").textContent;
-      document.head.appendChild(el);
-    } else await loadScriptOnce("tess-core.js?b=" + (((String(typeof APP_VERSION === "string" ? APP_VERSION : "").match(/build (\d+)/) || [])[1]) || ""));
-  }
-  if (typeof TesseractCore === "undefined") throw {code:"core_blocked"};
-  let Mod;
-  try { Mod = await withTimeout(TesseractCore({TesseractProgress(){}}), 45000, "core_timeout"); }
-  catch (e){ throw {code: e && e.code ? e.code : "wasm_blocked", message: e && e.message}; }
-  if (typeof DecompressionStream === "undefined") throw {code:"old_browser"};
-  const gz = base64ToBytes(String(await blockText("tess-eng")).trim());
-  const raw = new Uint8Array(await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
-  Mod.FS.writeFile("/eng.traineddata", raw);
-  const api = new Mod.TessBaseAPI();
-  if (api.Init("/", "eng", 1) !== 0) throw {code:"init_failed"};
-  return {kind:"built-in", recognize: async (canvas, psm) => {
-    const png = new Uint8Array(await (await canvasPng(canvas)).arrayBuffer());
-    Mod.FS.writeFile("/input", png);
-    api.SetVariable("tessedit_pageseg_mode", String(psm || "3"));
-    if (api.SetImageFile(1, 0) === 1) throw {code:"ocr_image"};
-    api.Recognize(null);
-    const text = api.GetUTF8Text(), confidence = api.MeanTextConf();
-    api.Clear();
-    return {text, confidence};
-  }, tsv: async (canvas) => {
-    const png = new Uint8Array(await (await canvasPng(canvas)).arrayBuffer());
-    const run = ocrChain.then(async () => {
-      await new Promise(r => setTimeout(r, 20));
-      Mod.FS.writeFile("/input", png);
-      api.SetVariable("tessedit_pageseg_mode", "6");
-      if (api.SetImageFile(1, 0) === 1) throw {code:"ocr_image"};
-      api.Recognize(null);
-      const t = api.GetTSVText(0);
-      api.Clear();
-      return parseTsv(t);
-    });
-    ocrChain = run.catch(() => {});
-    return run;
-  }};
+  // next-size-room: the engine's start (ocrBuiltInLoad) in src/js/22-rare-parts.js, loaded first; a file that could not come is
+  // said as its own problem (OCR_PROBLEMS.part_not_loaded) and asked for again at the next reading (getOcr)
+  try { await needRare(); } catch (e){ throw {code: e && e.partLoad ? "part_not_loaded" : "part_failed", message: e && e.message}; }
+  return ocrBuiltInLoad(inPage);
 }
 function getOcr(){
-  if (S.ocrState === "unavailable") return Promise.resolve(null);
+  // (next-size-room: the engine's file that could not come is asked for again: part_not_loaded)
+  if (S.ocrState === "unavailable" && S.ocrError !== "part_not_loaded" && S.ocrError !== "part_failed") return Promise.resolve(null);
   if (!ocrEngineP){
     S.ocrState = "loading"; softRender();
     ocrEngineP = (async () => {
@@ -1611,7 +1502,7 @@ function getOcr(){
       catch (e){ S.ocrBuiltInError = (e && e.code) || "failed"; throw e; }
     })()
       .then(eng => { S.ocrState = "ready"; S.ocrKind = eng.kind; softRender(); return eng; })
-      .catch(e => { S.ocrState = "unavailable"; S.ocrKind = ""; S.ocrError = (e && e.code) || "failed"; softRender(); return null; });
+      .catch(e => { S.ocrState = "unavailable"; S.ocrKind = ""; S.ocrError = (e && e.code) || "failed"; if (S.ocrError === "part_not_loaded" || S.ocrError === "part_failed") ocrEngineP = null; softRender(); return null; });
   }
   return ocrEngineP;
 }
@@ -1626,6 +1517,8 @@ const OCR_PROBLEMS = {
   ocr_script: "the backup OCR program could not be downloaded",
   ocr_timeout: "the backup OCR download took too long",
   not_built_in: "the OCR program is not in this copy of the app",
+  part_not_loaded: "FinCom couldn\u2019t load its OCR part (check the connection; the next reading tries again)",
+  part_failed: "something went wrong starting the OCR (the next reading tries again)",
   failed: "the free OCR could not start in this browser"
 };
 function ocrProblem(){
@@ -1642,22 +1535,9 @@ async function probeOcr(){
   render();
 }
 async function testFreeOcr(){
-  S.ocrTest = {busy:true}; render();
-  await new Promise(r => setTimeout(r, 50));
-  const c = document.createElement("canvas"); c.width = 1000; c.height = 360;
-  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, 1000, 360);
-  g.fillStyle = "#111"; g.font = "bold 44px Arial, sans-serif";
-  g.fillText("TAX INVOICE No: TST-4821", 40, 110); g.fillText("Grand Total 7,350.00", 40, 230);
-  const t0 = Date.now();
-  const o = await ocrCanvas(c, "3");
-  const secs = Math.max(1, Math.round((Date.now() - t0) / 1000));
-  if (!o) S.ocrTest = {ok:false, msg:"Free OCR is not working: " + ocrProblem() + "."};
-  else {
-    const ok = /4821/.test(o.text) && /7,?350/.test(o.text);
-    S.ocrTest = {ok, msg: ok ? "Free OCR works (" + (S.ocrKind === "built-in" ? "built into this app, no download" : "downloaded engine") + "): the test image was read correctly in " + secs + " s."
-      : "Free OCR started but misread the test image: \u201c" + o.text.replace(/\s+/g, " ").trim().slice(0, 80) + "\u201d."};
-  }
-  render();
+  // next-size-room: the test itself (ocrFreeTest) in src/js/22-rare-parts.js, loaded first
+  try { await needRare(); } catch (e){ S.ocrTest = {ok: false, msg: e && e.partLoad ? "Free OCR was not tested: FinCom couldn't load its OCR part. Check the connection and press the test again." : rareSay(e, "press the test again")}; render(); return; }
+  return ocrFreeTest();
 }
 /* ------------------------------------------------------------------ */
 /* Google Cloud Vision OCR (optional, your own Google API key).        */
@@ -3452,11 +3332,6 @@ function envelope(list, co){
     "</REQUESTDATA>\n</IMPORTDATA>\n</BODY>\n</ENVELOPE>\n";
 }
 function csvCell(v){ const s = csvTxt(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
-function registerCsv(list, co){
-  const head = ["Client","Invoice date","Invoice no","Deductee","PAN","GSTIN","Payment type","Section (2025 Act)","Old section","Taxable value","Invoice total","TDS base","Rate %","TDS booked","TDS that applies","Reason TDS not booked","Reverse charge","RCM tax","GST credit","Party ledger","Expense ledger","Approved on","Sent to Tally"];
-  const rows = list.map(e => { const s = e.snapshot || {}; return [co.name, e.x.invoiceDate, e.x.invoiceNo, e.x.vendorName, s.pan, e.x.vendorGstin, s.label, s.ref, s.old, s.base, s.total, s.applicable ? s.tdsBase : 0, s.rate, s.tds, s.tdsWould != null ? s.tdsWould : s.tds, s.skip ? skipText(s.skip) : "", s.rcm ? catLabel(RCM_CATS, s.rcm.cat) + " @ " + s.rcm.rate + "%" : "No", s.rcm ? s.rcm.tax : 0, s.blocked ? "Blocked: " + catLabel(BLOCK_CATS, s.blocked) : s.noItc ? (s.noItc === "unregistered" ? "No credit: client not registered" : "No credit: billed to another GSTIN") : "Claimed", e.partyLedger, e.expenseLedger, (e.approvedAt || "").slice(0, 10), e.exportedAt ? e.exportedAt.slice(0, 10) : "No"]; });
-  return "\uFEFF" + [head].concat(rows).map(r => r.map(csvCell).join(",")).join("\r\n");
-}
 async function saveFile(filename, data){
   let dl = null;
   try { dl = window.claude && window.claude.use ? await window.claude.use("downloads") : null; } catch(e){ dl = null; }
@@ -3478,6 +3353,8 @@ async function saveFile(filename, data){
 async function exportXml(markSent){
   const co = CO(), list = Object.values(D().entries).filter(e => e.status === "approved" && !e.exportedAt).sort(byDate);
   if (!list.length){ toast("No approved entries are waiting for this client."); return; }
+  // next-size-room: zipOne in src/js/22-rare-parts.js, loaded first
+  try { await needRare(); } catch (e){ toast(rareSay(e, "try again")); return; }
   const stamp = new Date().toISOString().slice(0, 10), base = "tally-" + slug(co.name) + "-" + stamp;
   const ok = await saveFile(base + ".zip", zipOne(base + ".xml", envelope(list, co)));
   if (ok && markSent){
@@ -3490,6 +3367,8 @@ async function exportXml(markSent){
 async function exportCsv(){
   const co = CO(), list = Object.values(D().entries).filter(e => e.status === "approved").sort(byDate);
   if (!list.length){ toast("Nothing approved yet for this client."); return; }
+  // next-size-room: registerCsv in src/js/22-rare-parts.js, loaded first
+  try { await needRare(); } catch (e){ toast(rareSay(e, "try again")); return; }
   await saveFile("tds-register-" + slug(co.name) + "-" + new Date().toISOString().slice(0, 10) + ".csv", registerCsv(list, co));
 }
 function clearSent(why){

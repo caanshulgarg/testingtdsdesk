@@ -346,6 +346,37 @@ with sync_playwright() as p:
       const a = postRegHeld(S.coId, v); g.closed_at = new Date().toISOString(); g.closed_as = 'superseded'; g.closed_note = 'Deleted from FinCom demo'; await PostReg.load(S.coId, true); PostStep.memo = null;
       const b = postRegHeld(S.coId, v); window.__reg.pop(); await PostReg.load(S.coId, true); return [a, b]; }""")
     ok(nc == [False, True], "an invoice not confirmed: its Try again goes (it looks in Tally first); closed, held (%s)" % nc)
+    # next-zero-exceptions (second review, 4): an invoice the check before sending holds (no created count: nothing went to
+    # Tally), sent one by one or with Send anyway: the check's own words, never "Not confirmed: check Tally", and not sent
+    gw = E("""async () => { const said = 'Not sent: voucher type \u201cMade Up Sales\u201d is numbered by hand in Tally, but this client is set to let Tally number its entries. Give it a number, then send again.';
+      const b0 = Bridge.post, e0 = window.ensureTallyCompany, c0 = window.salesCheckSafe, sent = [];
+      Bridge.post = async (p) => { sent.push(p.vouchers.map(v => v.id + (v.dupNoOk ? '|' + v.dupNoOk : '')).join()); return {ok: true, results: p.vouchers.map(v => ({id: v.id, ok: false, gate: true, sub: 'voucher_no_missing', message: said}))}; };
+      window.ensureTallyCompany = async () => CO(); window.salesCheckSafe = async () => {};
+      const mk = (id, o) => { const v = Object.assign({}, S.sales.list[3], {id, status: 'review', hash: 'h-' + id, postError: '', x: Object.assign({}, S.sales.list[3].x, {number: 'G-' + id})}, o); delete v.ntDel; S.sales.list.push(v); return v; };
+      const a = mk('svg1', {refused: {single: true, hint: 'demo'}}), b = mk('svg2', {dupNo: {number: 'G-svg2'}});
+      try { await salesPostOneByOne(['svg1']); await salesSendAnyway('svg2'); } finally { Bridge.post = b0; window.ensureTallyCompany = e0; window.salesCheckSafe = c0; }
+      const st = (v) => ({status: v.status, needsCheck: !!v.needsCheck, err: v.postError, posted: !!v.postedAt});
+      return {sent, a: st(a), b: st(b), rows: (S.sales.oneByOne || {}).rows || [], said}; }""")
+    ok(gw["a"]["err"] == gw["said"] and not gw["a"]["needsCheck"] and gw["a"]["status"] != "posted" and not gw["a"]["posted"],
+       "one by one, held by the check before sending: its own words, not \"Not confirmed: check Tally\", and not sent (%s)" % gw["a"])
+    ok(gw["b"]["err"] == gw["said"] and not gw["b"]["needsCheck"] and gw["b"]["status"] != "posted" and gw["sent"] == ["svg1", "svg2|G-svg2"] and gw["rows"] and gw["rows"][-1]["word"].startswith("Not sent: voucher type"),
+       "  Send anyway, held the same way: the check's words, the invoice stays unsent (%s, %s)" % (gw["b"], gw["rows"][-1:] if gw["rows"] else None))
+    # (third review L5) an invoice sent on its own through another computer's bridge: those words alone (no "Queued", no
+    # "update the bridge on this computer"); a wait of the check names the place the invoice is really in
+    l5 = E("""async () => { const routed = 'Sent on its own through FinCom Bridge 2.5.31 or later on Computer B2, which numbers voucher types Tally numbers by hand: it posts there by itself.';
+      const wait = 'Waiting: needs FinCom Bridge 2.5.34 on Computer A1 (it has 2.5.30): voucher type \u201cMade Up Sales\u201d is numbered by hand in Tally. Install it from the Tally page; the entry stays in Ready to post and posts after the update. Nothing was sent, so nothing went to Tally\u2019s Import Exceptions.';
+      const b0 = Bridge.post, e0 = window.ensureTallyCompany, c0 = window.salesCheckSafe;
+      Bridge.post = async (p) => ({ok: true, results: p.vouchers.map(v => v.id === 'svg3' ? {id: v.id, ok: false, held: true, routed: true, job: 'job-made-up-3', message: routed} : {id: v.id, ok: false, gate: true, sub: 'needs_bridge', message: wait})});
+      window.ensureTallyCompany = async () => CO(); window.salesCheckSafe = async () => {};
+      const mk = (id) => { const v = Object.assign({}, S.sales.list[3], {id, status: 'review', hash: 'h-' + id, postError: '', refused: {single: true, hint: 'demo'}, x: Object.assign({}, S.sales.list[3].x, {number: 'G-' + id})}); delete v.ntDel; S.sales.list.push(v); return v; };
+      const a = mk('svg3'), b = mk('svg4');
+      try { await salesPostOneByOne(['svg3']); const r1 = S.sales.oneByOne.rows.slice(-1)[0]; await salesPostOneByOne(['svg4']); const r2 = S.sales.oneByOne.rows.slice(-1)[0];
+        return {routed, w1: r1.word, e1: a.postError, s2: b.status, e2: b.postError, w2: r2.word}; }
+      finally { Bridge.post = b0; window.ensureTallyCompany = e0; window.salesCheckSafe = c0; } }""")
+    ok(l5["w1"] == l5["routed"] and l5["e1"] == l5["routed"], "L5. one by one, routed: only the routed words (%r)" % l5["w1"])
+    place = "To review" if l5["s2"] == "review" else "Ready to post"
+    ok(("stays in %s" % place) in l5["e2"] and ("stays in %s" % ("Ready to post" if place == "To review" else "To review")) not in l5["e2"] and l5["w2"].startswith("Not sent: needs FinCom Bridge"),
+       "L5. a wait of the check names the place the invoice is in (%s): %r" % (l5["s2"], l5["e2"][:160]))
     pg.click('#app [data-nt-row="sv1"] [data-nt-del]'); confirm(pg)
     re_up = E("""() => { const v = S.sales.list.find(x => x.id === 'sv1'); return {ntDel: !!v.ntDel, hash: v.hash, st: salesSt(v), same: S.sales.list.some(x => x.hash === 'h-sv1' && !x.ntDel), twin: S.sales.list.some(x => !x.ntDel && x.x.number === 'INV-1')}; }""")
     ok(re_up["ntDel"] and re_up["hash"] == "" and re_up["st"] == "closed" and not re_up["same"] and not re_up["twin"], "sales deleted: the same file and number are not 'already uploaded' (%s)" % re_up)
