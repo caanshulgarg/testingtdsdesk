@@ -127,6 +127,7 @@ Object.assign(BookItems, {
     // (next-fix-asst-hang, review) the blob not brought over (src/js/96-books-blob.js not loaded, or it failed): no pass sends
     // these books as items over an empty record until it is (s.blobWait: pushNow pulls first)
     if (!s.seq && !rows.length && !Object.keys(s.base).length) try { await this.fromBlob(cid); s.blobWait = 0; } catch (e){ s.error = e.message; s.blobWait = 1; throw e; }
+    else s.blobWait = 0;      // (re-review) items came, or a record is here: no blob to bring over
     const first = !s.seq;
     await this.take(cid, rows, {first, cursor: true});
     if (o && o.taken) try { o.taken(); } catch (e){}
@@ -265,13 +266,22 @@ Object.assign(BookItems, {
     });
     return {months: out, ids: live};
   },
+  // next-fix-asst-hang (re-review): a pass sent again twice (s.redo: a change came or was saved while it read in slices)
+  // reads the next time without a turn between its slices (as on leaving the page), so a busy page still sends; Books.SLICE
+  // back once it has read and cut (pass) or ended
   async pushNow(cid, again){
+    const s = this.st[cid], z = Books.SLICE;
+    if (s && s.redo > 1 && z < 1e9){ Books.SLICE = 1e9; s.z = z; }
+    try { return await this.pass(cid, again); } finally { this.sliced(s); }
+  },
+  sliced(s){ if (s && s.z != null){ Books.SLICE = s.z; s.z = null; } },
+  async pass(cid, again){
     // (review 4) never from books still being opened (the bare placeholder): again once they are open
     if (BookSync.opening(cid)){ setTimeout(() => this.schedule(cid), 2000); return 0; }
     if (!(await BookSync.ready(cid))) return 0;
     const s = await this.state(cid);
     if (BookSync.of(cid).readonly) return 0;
-    if (s.blobWait) return this.pullNow(cid);
+    if (s.blobWait){ if (!s.seq && !Object.keys(s.base).length) return this.pullNow(cid); s.blobWait = 0; }
     // (next-fix-books-opening, check 1) never while items for these books are held (not in them yet: they would be sent as removed)
     if (this.heldIn && this.heldIn[cid]){ setTimeout(() => this.schedule(cid), 2000); return 0; }
     // next-speed-pages (11-Nov-2026): the open client's work part as text first; the same text as at the end of the last
@@ -291,8 +301,9 @@ Object.assign(BookItems, {
     // and s.lay, never there with a clean pass, held: so no other write), and a part is as the server holds it when its text
     // is the clean pass's and it is not in s.tp. The parts are read (BookSync.openWorkParts: app/src/lib/jsonSlices.js once
     // in), parsed, cut and hashed a slice at a time (Books.slicer), the browser given its turn between: the same items sent
-    // (review) what came (s.bv, s.base) and was saved here (saveBooks: BOOKS_REV) before the parts are read: see below
-    const rv = () => typeof BOOKS_REV == "number" ? BOOKS_REV : 0, rv0 = rv(), bv0 = s.bv || 0, base0 = s.base;
+    // (review) what came (s.bv, s.base) and was saved here in these books (saveBooks: b.saveN, theirs alone: not another
+    // client's) before the parts are read: see below
+    const B = S.books && S.books.cid === cid ? S.books : null, rv = () => B && B.saveN, rv0 = rv(), bv0 = s.bv || 0, base0 = s.base;
     const parts = await BookSync.openWorkParts(cid), c = s.clean, sl = Books.slicer();
     const valid = parts !== null && c && c.parts && c.base === s.base && s.tp && c.mass === this.allowMass;
     const same = new Set(valid ? Object.keys(parts).filter(k => c.parts[k] === parts[k] && !s.tp.has(k)) : []);
@@ -330,7 +341,11 @@ Object.assign(BookItems, {
     // next-fix-asst-hang (review): read and cut a slice at a time, the pass may have seen a change come (a take: s.bv, s.base)
     // or made here (a save: BOOKS_REV) half way: an old item, or a part read before an edit and another after (a state that
     // never was: an item taken out of one part and not yet in the other, sent as removed). Nothing is sent; the pass again
-    if ((s.bv || 0) !== bv0 || s.base !== base0 || rv() !== rv0){ this.schedule(cid); return 0; }
+    // (re-review) again by the timer itself, not schedule(): that would move s.editAt, and an older change here would win
+    // over one come (take)
+    this.sliced(s);
+    if ((s.bv || 0) !== bv0 || s.base !== base0 || rv() !== rv0 || (B && S.books !== B)){ s.redo = (s.redo || 0) + 1; clearTimeout(s.timer); s.timer = setTimeout(() => { s.timer = null; this.push(cid).catch(() => {}); }, 300); return 0; }
+    s.redo = 0;
     // (round 6) a salary list sent whole, or salary rows sent as removed: only with every month of the server's list here or
     // taken out by the person (BookSync.salaryLost); else the server's months are put into this copy first, then it is sent
     const g0 = await BookSync.goneOf(cid), was = [...g0], wasRep = [...g0.rep];

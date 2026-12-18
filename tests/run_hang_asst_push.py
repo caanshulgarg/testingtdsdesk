@@ -41,6 +41,13 @@ SPEED_CPU (4) times slower (Emulation.setCPUThrottlingRate) for the timed steps:
      items over an empty record (s.blobWait) until it is, then it is;
   7. leaving the page (beforeunload): the last pass not given the browser's turn between its slices, the change sent;
      slicing back after a second if the page stays.
+  (re-review of 131424cf8)
+  8. the blob file not loaded, then another computer saves this client's items: the pass goes through (no loop of
+     pullNow and pushNow);
+  9. another client's books saved every 50 ms (prefetch) during this client's pass: not sent again (each books' own save
+     count, b.saveN, not the page's BOOKS_REV);
+  10. these books saved during every pass (a busy page): the pass is sent again twice at most, then read without a turn
+     between slices and sent; s.editAt not moved by the passes sent again (the timer set directly, not schedule()).
 Made-up data only. ASST_PUSH_PORT (8347), SPEED_CPU (4), TASK_MS (200), BEAT_MS (300), AUDIT_MS (2000), PAGE_MS (300).
 Runs on the React build: TDSDESK_SITE=../app/dist-test python3 run_hang_asst_push.py
 BIG_DIR=a folder with Master.xml and DayBook.xml from mis_big_books.py (made in a temporary folder when not given)."""
@@ -309,6 +316,53 @@ try:
           await new Promise((r) => setTimeout(r, 1200)); const after = Books.SLICE; Books.SLICE = z0;
           return {n, during, after, sent}; }""")
         ok(r["n"] == 0 and r["during"] >= 1e9 and r["after"] == 0 and ["alloc", ".zz-u|TDS"] in r["sent"], "7. leaving the page: the last pass runs without a turn between slices, the change sent, slicing back after a second (%s)" % r)
+
+        # 8. (re-review) the blob file not loaded, then another computer saves this client's items: the pass goes through
+        # (items came: no blob to bring over), never pullNow -> pushNow -> pullNow for ever
+        r = pg.evaluate("""async () => { const keep = {pushOld: BookSync.pushOld, pullOld: BookSync.pullOld, merge: BookSync.merge}, lp = window.loadPart, f0 = BookSync.fetch, sn = BookItems.since, pn = BookItems.pullNow;
+          let pulls = 0, rows = []; const cid = 'zz-blob3', out = {};
+          delete BookSync.pushOld; delete BookSync.pullOld; delete BookSync.merge;
+          window.loadPart = (k, q) => k === 'blob' ? Promise.reject(new Error('zz offline')) : lp(k, q);
+          BookSync.fetch = async (c) => c === cid ? {rev: 2, data: {alloc: {'zz-c|TDS': 'zz-ch-c'}}, updated_by: 'zz-colleague'} : f0.call(BookSync, c);
+          BookItems.since = async function(c, st){ return c === cid ? rows.splice(0) : sn.apply(this, arguments); };
+          BookItems.pullNow = function(){ pulls++; return pn.apply(this, arguments); };
+          try {
+            out.pull1 = await BookItems.pull(cid).then(() => 'ok', (e) => String(e.message || e)); out.wait1 = BookItems.st[cid].blobWait;
+            rows = [{key: 'alloc', item: '', ord: null, data: {$t: 'obj'}, deleted: false, seq: 5, updated_by: 'zz-colleague', updated_at: new Date().toISOString()},
+                    {key: 'alloc', item: '.zz-d|TDS', ord: null, data: 'zz-ch-d', deleted: false, seq: 6, updated_by: 'zz-colleague', updated_at: new Date().toISOString()}];
+            pulls = 0;
+            out.push = await Promise.race([BookItems.push(cid).then(() => 'ok', (e) => String(e.message || e)), new Promise((r) => setTimeout(() => r('still running after 10 s'), 10000))]);
+            out.pulls = pulls; out.wait2 = BookItems.st[cid].blobWait; out.seq = BookItems.st[cid].seq;
+          } finally { Object.assign(BookSync, keep); window.loadPart = lp; BookSync.fetch = f0; BookItems.since = sn; BookItems.pullNow = pn; }
+          return out; }""")
+        ok(r["wait1"] == 1 and r["push"] == "ok" and r["pulls"] <= 2 and not r["wait2"] and r["seq"] >= 6, "8. blob file not loaded, then items saved elsewhere: the pass goes through, pulled %d time(s), no loop (%s)" % (r["pulls"], r))
+
+        # 9. (re-review) prefetch saving ANOTHER client's books every 50 ms while this client's pass reads in slices: the pass
+        # is not sent again (its own books' saves alone count), the change sent at once
+        r = pg.evaluate("""async () => { const b = S.books, cid = b.cid, st = BookItems.st[cid], stop = () => clearTimeout(st.timer), z0 = Books.SLICE;
+          const other = {cid: 'zz-other', alloc: {}, map: {}}; let n = 0;
+          b.alloc = Object.assign({}, b.alloc, {'zz-p|TDS': 'zz-ch-p'}); await saveBooks(); stop();
+          const iv = setInterval(() => { n++; other.alloc = {['zz-o' + n]: 'x'}; saveBooks({fromCloud: true}, other).catch(() => {}); }, 50);
+          Books.SLICE = 1; window.__sent = []; const t0 = performance.now();
+          try { await BookItems.push(cid); } finally { Books.SLICE = z0; }
+          const ms = Math.round(performance.now() - t0); clearInterval(iv); stop();
+          return {n, ms, redo: st.redo || 0, sent: window.__sent.map(x => [x.k, x.i])}; }""")
+        ok(r["n"] >= 2 and r["redo"] == 0 and ["alloc", ".zz-p|TDS"] in r["sent"], "9. another client's books saved %d times during the pass (%d ms): not sent again, the change sent (%s)" % (r["n"], r["ms"], r))
+
+        # 10. (re-review) a busy page: a save of THESE books during every pass: sent again twice, then read without
+        # a turn between slices and sent; s.editAt is the last save's own (the passes sent again do not move it)
+        r = pg.evaluate("""async () => { const b = S.books, cid = b.cid, st = BookItems.st[cid], z0 = Books.SLICE, p0 = Books.pause, ps0 = BookItems.pass; let n = 0, saves = [], armed = false;
+          Books.SLICE = 1; window.__sent = []; window.__push = [];
+          BookItems.pass = function(){ armed = true; return ps0.apply(this, arguments); };
+          Books.pause = function(){ if (armed){ armed = false; n++; b.alloc = Object.assign({}, b.alloc, {'zz-busy|TDS': 'zz-ch-' + n}); saves.push(saveBooks()); } return p0.apply(this, arguments); };
+          const sent = () => window.__sent.some(x => x.i === '.zz-busy|TDS');
+          b.alloc = Object.assign({}, b.alloc, {'zz-busy|TDS': 'zz-ch-0'}); await saveBooks();
+          const t0 = performance.now(); while (!sent() && performance.now() - t0 < 20000) await new Promise((r) => setTimeout(r, 100));
+          Books.pause = p0; BookItems.pass = ps0; Books.SLICE = z0; await Promise.all(saves); const passes = window.__push.length, sliceAfter = Books.SLICE, redo = st.redo || 0;
+          const e1 = st.editAt; await new Promise((r) => setTimeout(r, 600)); await st.chain; await new Promise((r) => setTimeout(r, 600)); await st.chain;
+          return {sent: sent(), passes, n, redo, sliceAfter, z0, editSame: st.editAt === e1, last: (window.__sent.filter(x => x.i === '.zz-busy|TDS').pop() || {}).d, now: b.alloc['zz-busy|TDS']}; }""")
+        ok(r["sent"] and r["passes"] <= 3 and r["sliceAfter"] == r["z0"], "10. saved during every pass: sent again twice at most, then sent (passes %d; %s)" % (r["passes"], r))
+        ok(r["editSame"] and r["last"] == r["now"] and r["redo"] == 0, "10. s.editAt not moved by the passes sent again; the last change is the one sent (%s)" % r)
         br.close()
 finally:
     srv.shutdown(); shutil.rmtree(root, ignore_errors=True)
