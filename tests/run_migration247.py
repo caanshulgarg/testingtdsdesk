@@ -85,7 +85,7 @@ try:
                 "<ALLLEDGERENTRIES.LIST><LEDGERNAME>%s</LEDGERNAME></ALLLEDGERENTRIES.LIST></VOUCHER>") % (line, fid, cp, bank, cp)
     def xml_doc(fid, no, party, vt="Sales"):
         return "<VOUCHER VCHTYPE=\"%s\"><DATE>20261205</DATE>%s<PARTYLEDGERNAME>%s</PARTYLEDGERNAME><NARRATION>TDSDesk:%s</NARRATION></VOUCHER>" % (vt, "<VOUCHERNUMBER>%s</VOUCHERNUMBER>" % no if no else "", party, fid)
-    def reg(fid, state, amt, day="2026-12-05", kind="bank", vt="Receipt", no=None, xml=None, words="x", sub=None, co=CO, bk=BK, jst="failed"):
+    def reg(fid, state, amt, day="2026-12-05", kind="bank", vt="Receipt", no=None, xml=None, words="x", sub=None, co=CO, bk=BK, jst="done"):
         j = jid()
         if xml is not None:
             db.sql("insert into tally_post_jobs (id, firm_id, client_id, company, status, payload) values ('%s', '%s', 'c1', '%s', '%s', %s::jsonb)"
@@ -133,6 +133,8 @@ try:
            % (jold, F, CO, "'" + json.dumps({"vouchers": [{"id": "ra2", "xml": xml_bank("ra2", L, "Earlier Bank")}]}).replace("'", "''") + "'", F, jold))
     # (H-1 c) a proven duplicate whose posting is still live (waiting): not closed until it has finished
     reg("lv1", "refused", 4930, xml=xml_bank("lv1", L, "Demo Bank"), jst="waiting"); reg("tlv1", "in_tally", 4930); vch("tlv1", "4902")
+    # ---- (check F1) a proven duplicate in a FAILED posting: never closed (a person's whole Retry would send it again)
+    reg("fp1", "refused", 5040, xml=xml_bank("fp1", L, "Demo Bank"), jst="failed"); reg("tfp1", "in_tally", 5040); vch("tfp1", "5042")
     # ---- a person's close
     reg("p12", "refused", 2690, xml=xml_bank("p12", L, "Demo Bank")); reg("tw12", "in_tally", 2690); vch("tw12", "4301")
     db.sql("select tally_post_register_close(array['p12'], 'superseded', 'Deleted from FinCom''s list by Owner', false)", O)
@@ -161,6 +163,12 @@ try:
     ok(V("ra2") == "possible" and v["ra2"]["why"] == "readdressed" and v["ra2"]["first_ledger"] == "Earlier Bank", "(second review) re-addressed by an earlier posting to another bank: possible (%s)" % v.get("ra2"))
     r = json.loads(db.one("select tally_post_register_resolve('c1')", U))
     closed = sorted(x["fincom_id"] for x in db.rows("select fincom_id from tally_post_register where closed_as = 'duplicate'"))
+    it1 = {x["fincom_id"]: x for x in r["items"]}
+    ok(it1.get("fp1", {}).get("verdict") == "possible" and it1["fp1"].get("why") == "posting_not_done", "(F1) a proven duplicate in a failed posting: never closed, shown as possible (%s)" % it1.get("fp1"))
+    db.sql("update tally_post_jobs set status = 'waiting' where id = (select job_id from tally_post_register where fincom_id = 'fp1')")
+    db.sql("update tally_post_register set state = 'queued' where fincom_id = 'fp1'")
+    ok(db.one("select state || '|' || coalesce(closed_at::text, '-') from tally_post_register where fincom_id = 'fp1'") == "queued|-", "(F1) its posting's whole Retry sends it as normal (it is not closed)")
+    db.sql("update tally_post_register set state = 'refused' where fincom_id = 'fp1'")
     ok(closed == ["cA", "eA", "old1", "s10"] and r["settled"] == 1, "resolve: closed only the proven ones (%s), 1 marked In Tally; not lv1 (its posting still waiting)" % closed)
     db.sql("update tally_post_jobs set status = 'done' where id = (select job_id from tally_post_register where fincom_id = 'lv1')")
     json.loads(db.one("select tally_post_register_resolve('c1')", U))

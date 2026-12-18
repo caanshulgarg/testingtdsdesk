@@ -243,6 +243,12 @@ begin
                                     or exists (select 1 from tally_post_register w where w.id = v.register_id and coalesce(w.wait_person, false))) then
       v.verdict := 'possible'; v.why := 'reopened';
     end if;
+    -- (second review, H-1 c; check F1) closed by FinCom only once its posting is done: never while it is waiting, taken or
+    -- running, and never in a failed or cancelled posting (a person's whole Retry of it sends every voucher again): those
+    -- are shown as possible only
+    if v.verdict = 'duplicate' and not exists (select 1 from tally_post_register w join tally_post_jobs lj on lj.id = w.job_id where w.id = v.register_id and lj.status = 'done') then
+      v.verdict := 'possible'; v.why := 'posting_not_done';
+    end if;
     if v.verdict in ('possible', 'deleted', 'twin_gone') then
       items := items || jsonb_build_array(jsonb_build_object('fincom_id', v.fincom_id, 'verdict', v.verdict, 'n', v.n, 'vch_type', v.vch_type, 'vch_no', v.vch_no,
                  'vch_date', v.vch_date, 'deleted_vno', v.deleted_vno, 'deleted_at', v.deleted_at, 'own_ledger', v.own_ledger, 'twin_ledger', v.twin_ledger, 'why', v.why,
@@ -252,8 +258,6 @@ begin
     -- under the row's lock, still open and still as it was judged (a person or a posting may have changed it since)
     select * into g from tally_post_register r where r.id = v.register_id for update;
     continue when not found or g.closed_at is not null or g.state not in ('needs_review', 'refused');
-    -- (second review, H-1 c) never while its posting is still live (waiting, taken, running): closed once it has finished
-    continue when v.verdict = 'duplicate' and exists (select 1 from tally_post_jobs lj where lj.id = g.job_id and lj.status in ('waiting', 'taken', 'running'));
     if v.verdict = 'duplicate' then
       note := left('Duplicate — already in Tally as ' || coalesce(nullif(btrim(v.vch_type), ''), 'voucher') || ' ' || coalesce(nullif(btrim(v.vch_no), ''), '(no number)')
               || ' dated ' || to_char(v.vch_date, 'DD-Mon-YYYY') || '. Closed by FinCom: the same ' || case when g.kind = 'sales' then 'invoice number, party' else 'bank line, bank ledger' end

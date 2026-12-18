@@ -440,13 +440,13 @@ function rowOf(it, page, own) {
     todo = other ? "Possible duplicate — the same entry is in Tally under " + v.twin_ledger + ", not " + v.own_ledger + " (" + w + "). Close it if that was a correction."
       : t.n > 1 ? t.n + " entries in Tally look like it (" + w + " …): check which one, then close it." : "Looks like " + w + " in Tally: close it if it is the same.";
     if (other) sub = "other_ledger";
+    else if (v && v.why === "stale") todo = "Looks like " + w + " in Tally, but Tally's books for that day were read before this entry was last sent; FinCom checks again after the next read. Close it if it is the same.";
     // (migration 247, second review) the bank re-addressed: an earlier send went to another bank ledger than the latest
     if (v && v.why === "readdressed" && v.first_ledger) {
       sub = "readdressed";
       todo = "Possible duplicate — first sent to " + v.first_ledger + ", later to " + (v.own_ledger || "another bank") + "; the copy in Tally is in " + (v.twin_ledger || v.own_ledger || "that bank") + " (" + w + "). Close it if that was a correction.";
       dupNote = "Already in Tally as " + w + " in " + (v.twin_ledger || v.own_ledger) + " (first sent to " + v.first_ledger + ")";
     }
-    else if (v && v.why === "stale") todo = "Looks like " + w + " in Tally, but Tally's books for that day were read before this entry was last sent; FinCom checks again after the next read. Close it if it is the same.";
     dupLedgers = other ? [v.own_ledger, v.twin_ledger] : v && v.why === "readdressed" && v.first_ledger ? [v.first_ledger, v.twin_ledger || v.own_ledger] : null;
     if (can) primary = { label: "Close as duplicate", run: () => quickClose(it, dupNote), attr: { "data-nt-sug-close": it.id } };
   } else if (it.sug && it.sug.kind === "many") {

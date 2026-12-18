@@ -129,6 +129,15 @@ try:
     db.sql("set role service_role; select tally_post_recheck_enroll()")
     rc_ = {x["fincom_id"]: x["state"] for x in db.rows("select fincom_id, state from tally_post_rechecks where job_id = %s" % q(J(11)))}
     ok(ks[1] == "needs_review" and "k1" not in rc_ and "k3" not in rc_ and rc_.get("k2") == "open", "(M-2) 202's recheck takes the open one, never the closed one nor the one FinCom reopened (%s; %s)" % (rc_, ks))
+    # ---- (check F1, asked: does 243 have the hole?) a person's own close (243) of a refused entry in a FAILED posting, then
+    # the person's whole Retry of that posting (tally_post_enqueue -> 201's enqueue_core, resend_only null): reported, not fixed
+    enq(J(12), ["m1", "m2"]); finish(12, ["m1", "m2"], "failed")
+    c243 = st.rpc(OWNER, "select tally_post_register_close(array['m1'], 'duplicate', 'made-up: a person''s close', false)::text")
+    payload = db.one("select payload::text from tally_post_jobs where id = %s" % q(J(12)))
+    rt = st.rpc(STAFF, "select tally_post_enqueue(%s::uuid, 'c1', %s::jsonb)::text" % (q(J(12)), q(payload)))
+    hole = db.one("select status || '|' || coalesce(resend_only::text, 'null') || '|' || (payload::text like '%%TDSDesk:m1%%')::text from tally_post_jobs where id = %s" % q(J(12)))
+    print("  (243 hole) close:", c243, "| retry:", rt, "| posting:", hole, "| m1:", reg("m1"))
+    ok(True, "(F1, reported) a person's 243 close then a whole Retry of its failed posting: posting %s, m1 %s" % (hole, reg("m1")))
     # ---- (L-1) a person's Reopen clears the twin columns
     st.rpc(OWNER, "select tally_post_register_close(array['a1'], null, 'not a duplicate after all (made-up)', true)::text")
     ok(db.one("select coalesce(closed_twin_guid, '-') || ' ' || coalesce(closed_twin_book::text, '-') from tally_post_register where fincom_id = 'a1'") == "- -", "(L-1) a person's Reopen clears the twin columns")
