@@ -93,6 +93,12 @@ export function clearFiles() {
   const all = Promise.all(work.map((p) => p.catch(() => {})));
   return Promise.race([all, new Promise((ok) => setTimeout(ok, 2500))]);
 }
+function report(e, file) {
+  try {
+    const err = e instanceof Error ? e : new Error("A file of FinCom did not load after its refresh: " + (file || "unknown"));
+    if (typeof window.__fincomReport === "function") window.__fincomReport(err, "chunk-failed"); else if (Array.isArray(window.__fincomEarly)) window.__fincomEarly.push(err);
+  } catch (x) { /* never in the way */ }
+}
 function remember(file) { try { sessionStorage.setItem(LAST, file || "unknown"); } catch (x) { /* */ } }
 // the person's "Open without saved files": the same clean-up, then a reload
 export function cleanReload(file) {
@@ -110,7 +116,9 @@ export function staleReload(e, any, hint) {
   const file = failedFile(e, hint);
   let done = true;
   try { done = sessionStorage.getItem(KEY) === build(); if (!done) sessionStorage.setItem(KEY, build()); } catch (x) { done = true; }
-  if (done) { if (saidFailed !== file) { saidFailed = file; tellChunk("failed", file); } return false; }
+  // (next-zero-exceptions, third review M1b) the file still not there after the one refresh: an error in Sentry, not only a
+  // breadcrumb (window.__fincomReport, src/sentry.js; kept with the early errors until Sentry starts); its caller says so
+  if (done) { if (saidFailed !== file) { saidFailed = file; tellChunk("failed", file); report(e, file); } return false; }
   tellChunk("refresh", file);
   remember(file);
   window.__fincomStaleReload = (window.__fincomStaleReload || 0) + 1;

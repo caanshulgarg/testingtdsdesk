@@ -102,7 +102,7 @@ const MisCloud = {
     // (a month's working for each registration a step of its own, kept as gst3b keeps it)
     const regs = Array.from(new Set((GSTR.gstins(S.books) || []).map(g => String(g).slice(0, 2))));
     for (const m of GSTR.months().filter(x => x <= t.slice(0, 6))){
-      if (regs.length > 1) for (const rg of regs){ one(() => this.keep("3b" + m + rg, () => GSTR.threeBm(m, rg))); yield; }
+      if (regs.length > 1) for (const rg of regs){ one(() => this.keep("3b" + m + rg, () => { if (!this.gstOk()) throw 0; return GSTR.threeBm(m, rg); })); yield; }
       one(() => this.gst3b(m)); yield;
     }
     one(() => Parties.position(t)); yield;

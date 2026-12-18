@@ -272,7 +272,7 @@ import { autoLinkFor } from "../_shared/tallyname.js";
 import { postSub } from "../_shared/postreasons.js";   // next-no-exceptions: why an entry did not go in, as a stable code
 import { attributeBatch } from "../_shared/batchattr.js";   // next-zero-exceptions: a part's parked entries attributed only when Tally's count allows
 import { handoverSplit, handoverProof, handoverJudge, companyAlt, altBehind, HANDOVER_MOVED, HANDOVER_REFUSED, HANDOVER_GONE,
-  bridgeWatch, firstAway, verAtLeast, payloadNeeds, NEEDS_VERSIONS, needsWords, needsStuck, placeVerdict, ownerOk, ownerNeedOf, missActive, withMiss, HANDOVER_ASK_OWNER, HANDOVER_PLACE,
+  bridgeWatch, firstAway, verAtLeast, payloadNeeds, NEEDS_VERSIONS, needsWords, needsStuck, needsTakenWords, copyWords, needsBack, placeVerdict, ownerOk, ownerNeedOf, missActive, withMiss, HANDOVER_ASK_OWNER, HANDOVER_PLACE,
   placeCheckRead, needLive, withoutOwnerWord, handoverSplitAny, unconfirmedParties, partyKey, copyVerdict, HANDOVER_COPY, HANDOVER_TAKEN,
   firstClear, bookProof, HANDOVER_NO_PROOF, HANDOVER_SILENT, pageAll } from "./handover.js";   // next-handover (the owner's "Yes" of 17-Dec-2026)
 import { firmGate, viaClient } from "../_shared/firmgate.ts";   // the console's switches: a paused firm, a switched-off company   // error reports to Sentry, staging only, scrubbed (docs/sentry.md)
@@ -1759,59 +1759,151 @@ async function handoverWaiting(firm: string, dev: any, me: string, ver = ""): Pr
 // ---------------------------------------------------------------- next-zero-exceptions: entries that need a newer bridge
 // (vouchers[].needs, stamped by the page for a voucher type Tally numbers by hand: app/src/lib/zeroExcGlue.js). The owner's
 // rule: if the bridge is off or Tally is not open, the entry stays in Ready to post with a reason; anyone's computer may
-// post it. So a posting that needs a newer bridge is (1) never handed to an older one (posts_take's skip, 142's pick-up
-// of another computer's posting included; take-overs: needsMet), (2) says why on its own line while an older bridge is
-// the one asking (needsWords), and (3) is taken by any bridge that can, once one has the company open (142's pick-up for a
-// bridge off or closed; needsTake for one that cannot take it though it has the company open, after a downgrade)
+// post it. So a posting that needs a newer bridge is (1) never handed to an older one (needsSkip, failing closed; 142's
+// pick-up of another computer's posting included; checked again after the take; take-overs: needsMet), (2) never posted
+// into a separate copy of the company (booksHere: the link's GUID and data place, as 142's pick-up checks them), (3) says
+// why on its own line only when no bridge that can is there with the linked books open (else the real reason, from that
+// bridge's beat), and (4) is taken by any bridge that can, once one has the linked books open (142's pick-up; needsTake
+// for one whose bridge cannot take it: older, gone, or without the linked books, oldest first, every page)
+const NEEDS_PAGE = 200, NEEDS_MAX = 2000, SKIP_MAX = 1000;
 async function needsMet(j: any, ver: string): Promise<boolean> {
   const p = await handoverPayload(j), nd = p ? payloadNeeds(p) : "";
   return !nd || verAtLeast(ver, nd);
 }
-// (1) and (2): the waiting postings of the firm this bridge may not take, its own computer's and any other's; each says why
-async function needsSkip(firm: string, dev: any, ver: string, skip: string[]) {
-  for (const nv of NEEDS_VERSIONS) {
-    if (verAtLeast(ver, nv) || skip.length >= 100) continue;
-    const { data, error } = await db.from("tally_post_jobs").select("id, device_id, taken_by, message").eq("firm_id", firm).eq("status", "waiting").contains("payload", { vouchers: [{ needs: nv }] }).limit(100);
-    if (error) continue;
-    for (const x of (data || []) as any[]) {
-      // (a posting another computer took is never handed here anyway: left out of the skip, and its words its own)
-      if (!x || (x.device_id !== dev.id && x.taken_by)) continue;
-      if (!skip.includes(String(x.id)) && skip.length < 100) skip.push(String(x.id));
-      const w = needsWords(nv);
-      if (String(x.message || "") !== w) await db.from("tally_post_jobs").update({ message: w }).eq("id", x.id).eq("status", "waiting").is("taken_by", null);
+// the link of a company: its GUID and data place (null: not read, or no link)
+async function linkOf(firm: string, company: string, memo: Map<string, any>): Promise<{ guid: string; loc: string } | null> {
+  if (memo.has(company)) return memo.get(company);
+  let out: { guid: string; loc: string } | null = null;
+  const { data: tc, error: te } = await db.from("tally_companies").select("book_id").eq("firm_id", firm).eq("company", company).maybeSingle();
+  if (!te && !(tc && tc.book_id)) out = { guid: "", loc: "" };
+  else if (!te && tc && tc.book_id) {
+    const { data: lk, error: le } = await db.from("tally_links").select("company_guid, data_loc").eq("firm_id", firm).eq("book_id", tc.book_id).eq("state", "linked").maybeSingle();
+    if (!le) out = { guid: String((lk && lk.company_guid) || ""), loc: String((lk && lk.data_loc) || "") };
+  }
+  memo.set(company, out);
+  return out;
+}
+// a bridge has the linked books open now: the company by the link's GUID (146's tally_bridge_serves) and, when the link
+// knows one, its data place (tally_link_loc), as 142's tally_post_pickable_ok asks
+// (a company with no link record: by its name, as 142's left join leaves it; a link read that failed: not known, no)
+async function booksHere(devId: string, bridge: string, company: string, lk: { guid: string; loc: string } | null): Promise<boolean> {
+  if (!lk) return false;
+  const sv = await db.rpc("tally_bridge_serves", { p_device: devId, p_bridge: bridge, p_company: company, p_guid: lk.guid || null });
+  if (sv.error || sv.data !== true) return false;
+  if (!lk.loc) return true;
+  const lc = await db.rpc("tally_link_loc", { p_device: devId, p_bridge: bridge, p_company: company });
+  return !lc.error && !!lc.data && String(lc.data.loc || "") === lk.loc;
+}
+// a bridge of the firm, of the version needed, heard within 3 minutes, with the linked books open (L2: then the posting's
+// own words are the real reason, never "Needs FinCom Bridge")
+async function capableOpen(firm: string, company: string, nv: string, lk: any, memo: Map<string, boolean>): Promise<boolean> {
+  const k = company + "|" + nv;
+  if (memo.has(k)) return memo.get(k) as boolean;
+  let yes = false;
+  const { data: ds } = await db.from("tally_devices").select("id, info, revoked").eq("firm_id", firm);
+  for (const d of (ds || []) as any[]) {
+    if (yes || !d || d.revoked) continue;
+    const bs = (d.info && d.info.bridges) || {};
+    for (const id of Object.keys(bs)) {
+      const b = bs[id] || {};
+      if (!/^go-[0-9a-f]{6,32}$/.test(id) || !verAtLeast(String(b.version || ""), nv) || Date.now() - (Date.parse(String(b.at || "")) || 0) > 180000) continue;
+      if (await booksHere(d.id, id, company, lk)) { yes = true; break; }
     }
   }
+  memo.set(k, yes);
+  return yes;
 }
-// (3): never-taken postings queued for a bridge that cannot take them, moved to this one when it may post them: it has the
-// company open by the link's GUID, reads the link's data place (142's own rules), and no check waits on the posting. One
-// compare-and-set on what was read (still waiting, never taken, the same computer and bridge): no posting is ever held by
-// two bridges. Returns how many it could take (count only: the beat's posts) or moved (take)
+// (1), (3): the waiting postings this (older) bridge may be handed, oldest first, every page: its own computer's and the
+// firm's never-taken ones (142's pick-up). Each is skipped and, when no bridge that can has the linked books open, says
+// why. false: not known (a read failed, or more than the skip can carry): nothing is handed out this time (fails closed)
+async function needsSkip(firm: string, dev: any, ver: string, skip: string[]): Promise<boolean> {
+  const links = new Map<string, any>(), open = new Map<string, boolean>();
+  for (const nv of NEEDS_VERSIONS) {
+    if (verAtLeast(ver, nv)) continue;
+    for (let from = 0; from < NEEDS_MAX; from += NEEDS_PAGE) {
+      const { data, error } = await db.from("tally_post_jobs").select("id, device_id, target_bridge, taken_by, company, message, timing").eq("firm_id", firm).eq("status", "waiting")
+        .contains("payload", { vouchers: [{ needs: nv }] }).or("device_id.eq." + dev.id + ",taken_by.is.null").order("created_at", { ascending: true }).order("id", { ascending: true }).range(from, from + NEEDS_PAGE - 1);
+      if (error) return false;
+      const rows = (data || []) as any[];
+      for (const x of rows) {
+        if (!x || skip.includes(String(x.id))) continue;
+        if (skip.length >= SKIP_MAX) return false;
+        skip.push(String(x.id));
+        // words: a posting this computer started: only an update here finishes it (L4); else the Needs words only when no
+        // bridge that can has the linked books open (L2)
+        const lk = await linkOf(firm, String(x.company || ""), links);
+        const w = x.taken_by && !needsBack(x) ? needsTakenWords(nv) : !(await capableOpen(firm, String(x.company || ""), nv, lk, open)) ? needsWords(nv) : "";
+        if (w && String(x.message || "") !== w) await db.from("tally_post_jobs").update({ message: w }).eq("id", x.id).eq("status", "waiting");
+      }
+      if (rows.length < NEEDS_PAGE) break;
+      if (from + NEEDS_PAGE >= NEEDS_MAX) return false;
+    }
+  }
+  return true;
+}
+// (2): a bridge that can is never handed, on its own computer, a posting that needs it while it lacks the linked books
+// (a separate copy of the company sharing its GUID): skipped, said; needsTake moves it to a bridge that has them
+async function placeSkip(firm: string, dev: any, me: string, ver: string, skip: string[]): Promise<boolean> {
+  const links = new Map<string, any>(), here = new Map<string, boolean>();
+  for (const nv of NEEDS_VERSIONS) {
+    if (!verAtLeast(ver, nv)) continue;
+    for (let from = 0; from < NEEDS_MAX; from += NEEDS_PAGE) {
+      const { data, error } = await db.from("tally_post_jobs").select("id, company, message").eq("device_id", dev.id).eq("status", "waiting").eq("target_bridge", me)
+        .contains("payload", { vouchers: [{ needs: nv }] }).order("created_at", { ascending: true }).order("id", { ascending: true }).range(from, from + NEEDS_PAGE - 1);
+      if (error) return false;
+      const rows = (data || []) as any[];
+      for (const x of rows) {
+        if (!x || skip.includes(String(x.id))) continue;
+        const c = String(x.company || "");
+        if (!here.has(c)) here.set(c, await booksHere(dev.id, me, c, await linkOf(firm, c, links)));
+        if (here.get(c)) continue;
+        if (skip.length >= SKIP_MAX) return false;
+        skip.push(String(x.id));
+        const w = copyWords(c);
+        if (String(x.message || "") !== w) await db.from("tally_post_jobs").update({ message: w }).eq("id", x.id).eq("status", "waiting");
+      }
+      if (rows.length < NEEDS_PAGE) break;
+    }
+  }
+  return true;
+}
+// (4): postings queued for a bridge that cannot take them (needsStuck), moved to this one when it may post them: it has
+// the linked books open (booksHere) and no check waits on the posting. Oldest first, a page at a time, so a firm with many
+// is never starved. One compare-and-set on what was read (still waiting, the same computer, bridge and taker): no posting
+// is ever held by two bridges. Returns how many it could take (count only: the beat's posts) or moved (take)
 async function needsTake(firm: string, dev: any, me: string, ver: string, take: boolean): Promise<number> {
   if (!NEEDS_VERSIONS.some((nv) => verAtLeast(ver, nv))) return 0;
-  const seen = new Set<string>(), heardOf = new Map<string, any>();
+  const seen = new Set<string>(), heardOf = new Map<string, any>(), links = new Map<string, any>(), mine = new Map<string, boolean>();
   let n = 0;
   for (const nv of NEEDS_VERSIONS) {
     if (!verAtLeast(ver, nv)) continue;
-    const { data, error } = await db.from("tally_post_jobs").select("id, firm_id, device_id, target_bridge, company, status, taken_by, taken_at, attempts, resend_only, checking, payload").eq("firm_id", firm).eq("status", "waiting").is("taken_by", null).contains("payload", { vouchers: [{ needs: nv }] }).limit(20);
-    if (error) continue;
-    for (const j of (data || []) as any[]) {
-      if (!j || seen.has(String(j.id)) || j.target_bridge === me) continue;
-      seen.add(String(j.id));
-      if (!heardOf.has(j.device_id)) { const { data: d } = await db.from("tally_devices").select("id, info").eq("id", j.device_id).maybeSingle(); heardOf.set(j.device_id, d && d.info && d.info.bridges ? d.info.bridges : {}); }
-      if (!needsStuck(j, heardOf.get(j.device_id)[j.target_bridge] || null, ver)) continue;
-      const { data: ck, error: ce } = await db.from("tally_post_checks").select("job_id").eq("job_id", j.id).limit(1);
-      if ((ce && !missingRel(ce)) || (ck || []).length) continue;
-      const { data: tc } = await db.from("tally_companies").select("book_id").eq("firm_id", firm).eq("company", j.company).maybeSingle();
-      if (!tc || !tc.book_id) continue;
-      const { data: lk, error: le } = await db.from("tally_links").select("company_guid, data_loc").eq("firm_id", firm).eq("book_id", tc.book_id).eq("state", "linked").maybeSingle();
-      if (le || !lk || !lk.company_guid) continue;
-      const sv = await db.rpc("tally_bridge_serves", { p_device: dev.id, p_bridge: me, p_company: j.company, p_guid: lk.company_guid });
-      if (sv.error || sv.data !== true) continue;
-      if (lk.data_loc) { const lc = await db.rpc("tally_link_loc", { p_device: dev.id, p_bridge: me, p_company: j.company }); if (lc.error || !lc.data || String(lc.data.loc || "") !== String(lk.data_loc)) continue; }
-      if (!take) { n++; continue; }
-      const { data: mv, error: me2 } = await db.from("tally_post_jobs").update({ device_id: dev.id, target_bridge: me, message: "Moved to a computer of the firm whose FinCom Bridge numbers voucher types Tally numbers by hand." })
-        .eq("id", j.id).eq("status", "waiting").is("taken_by", null).eq("device_id", j.device_id).eq("target_bridge", j.target_bridge).select("id");
-      if (!me2 && (mv || []).length) { console.log("tally-ingest: a posting that needs FinCom Bridge", payloadNeeds(j.payload), "moved from a bridge that cannot take it", j.id, me); n++; }
+    for (let from = 0; from < NEEDS_MAX; from += NEEDS_PAGE) {
+      const { data, error } = await db.from("tally_post_jobs").select("id, firm_id, device_id, target_bridge, company, status, taken_by, taken_at, attempts, resend_only, checking, timing, payload")
+        .eq("firm_id", firm).eq("status", "waiting").contains("payload", { vouchers: [{ needs: nv }] }).order("created_at", { ascending: true }).order("id", { ascending: true }).range(from, from + NEEDS_PAGE - 1);
+      if (error) break;
+      const rows = (data || []) as any[];
+      for (const j of rows) {
+        if (!j || seen.has(String(j.id)) || (j.target_bridge === me && j.device_id === dev.id)) continue;
+        seen.add(String(j.id));
+        if (!heardOf.has(j.device_id)) { const { data: d } = await db.from("tally_devices").select("id, info").eq("id", j.device_id).maybeSingle(); heardOf.set(j.device_id, d && d.info && d.info.bridges ? d.info.bridges : {}); }
+        const c = String(j.company || ""), lk = await linkOf(firm, c, links);
+        if (!lk) continue;
+        if (!mine.has(c)) mine.set(c, await booksHere(dev.id, me, c, lk));
+        if (!mine.get(c)) continue;
+        const heard = heardOf.get(j.device_id)[j.target_bridge] || null;
+        // (the bridge it names: asked whether it has the linked books only when it is new enough)
+        const there = heard && heard.version && verAtLeast(String(heard.version), payloadNeeds(j.payload) || nv) ? await booksHere(j.device_id, j.target_bridge, c, lk) : false;
+        if (!needsStuck(j, heard, ver, there)) continue;
+        const { data: ck, error: ce } = await db.from("tally_post_checks").select("job_id").eq("job_id", j.id).limit(1);
+        if ((ce && !missingRel(ce)) || (ck || []).length) continue;
+        if (!take) { n++; continue; }
+        let q = db.from("tally_post_jobs").update({ device_id: dev.id, target_bridge: me, taken_by: null, taken_at: null, message: "Moved to a computer of the firm whose FinCom Bridge numbers voucher types Tally numbers by hand and has the linked company open." })
+          .eq("id", j.id).eq("status", "waiting").eq("device_id", j.device_id).eq("target_bridge", j.target_bridge);
+        q = j.taken_by ? q.eq("taken_by", j.taken_by) : q.is("taken_by", null);
+        const { data: mv, error: me2 } = await q.select("id");
+        if (!me2 && (mv || []).length) { console.log("tally-ingest: a posting that needs FinCom Bridge", payloadNeeds(j.payload), "moved from a bridge that cannot take it", j.id, me); n++; }
+      }
+      if (rows.length < NEEDS_PAGE) break;
     }
   }
   return n;
@@ -1822,6 +1914,19 @@ async function needsWaiting(firm: string, dev: any, me: string, ver: string): Pr
   if (now < (needsBeatAt.get(key) ?? 0)) return 0;
   needsBeatAt.set(key, now + HANDOVER_BEAT_MS);
   return await needsTake(firm, dev, me, ver, false);
+}
+// (1, after the take) a posting queued while this bridge asked (after needsSkip read): handed back at once, before the
+// bridge is told of it, marked so another bridge that can may take it (needsBack); false when it may keep it
+async function needsBackOut(firm: string, j: any, me: string, ver: string, dev: any): Promise<boolean> {
+  const nd = payloadNeeds(j && j.payload);
+  if (!nd) return false;
+  const old = !verAtLeast(ver, nd), copy = !old && !(await booksHere(dev.id, me, String(j.company || ""), await linkOf(firm, String(j.company || ""), new Map())));
+  if (!old && !copy) return false;
+  const t = j.timing && typeof j.timing === "object" ? j.timing : {};
+  await db.from("tally_post_jobs").update({ status: "waiting", message: old ? needsWords(nd) : copyWords(j.company), timing: { ...t, needsBack: { bridge: me, at: new Date().toISOString() } } })
+    .eq("id", j.id).eq("status", "taken").eq("taken_by", me);
+  console.log("tally-ingest: a posting that needs FinCom Bridge", nd, old ? "handed back from an older bridge" : "handed back from a separate copy", j.id, me);
+  return true;
 }
 // a posting this computer no longer holds because it moved to another computer of the firm: the words ("" when not)
 async function handoverMovedWords(id: string, firm: string, devId: string, q?: (qb: any) => Promise<any>): Promise<string> {
@@ -6229,13 +6334,16 @@ Deno.serve(sentry.wrap(async (req) => {
         // a bridge that has it (or a take-over by one), saying why (needsSkip). A bridge that has it first takes those stuck
         // on a bridge that cannot (needsTake)
         const myVer = String(body?.version || (meB.entry as any).version || "");
-        await needsSkip(firm, dev, myVer, skip);
+        // (third review L1: a read that fails, or more than the skip carries, hands nothing out this time: never fails open)
+        if (!(await needsSkip(firm, dev, myVer, skip)) || !(await placeSkip(firm, dev, meT, myVer, skip))) return reply(200, { ok: true, job: null });
         try { await needsTake(firm, dev, meT, myVer, true); } catch (e) { console.error("tally-ingest: postings needing a newer bridge not looked for", dev.id, String((e as Error)?.message || e).slice(0, 200)); }
         let { data, error } = skip.length ? await db.rpc("tally_post_take_for", { p_device: dev.id, p_bridge: meT, p_main: main, p_skip: skip }) : await db.rpc("tally_post_take_for", { p_device: dev.id, p_bridge: meT, p_main: main });
         if (skip.length && error && (error.code === "PGRST202" || missingFn(String(error.message || "")))) return reply(200, { ok: true, job: null, held: skip[0] });
         if (error && (error.code === "PGRST202" || missingFn(String(error.message || "")))) ({ data, error } = main ? await db.rpc("tally_post_take", { p_device: dev.id }) : { data: [], error: null });
         if (error) throw new Error(error.message);
         const j = (data || [])[0];
+        // (third review L1) a posting that needs a newer bridge (or the linked books) queued after needsSkip read: handed back
+        if (j && await needsBackOut(firm, j, meT, myVer, dev)) return reply(200, { ok: true, job: null });
         // round 7 (F2): the ids of this posting an owner released (Not in Tally) travel with it, so the bridge sends them
         // once and does not mark them accepted from its memory of a first send; none on a cloud without migration 36b
         let released: unknown[] = [];

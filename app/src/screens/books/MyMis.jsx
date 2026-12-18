@@ -8,6 +8,8 @@
 // Every figure is a button: its ledger rows open in the detail drawer. A look-only member sees the report read-only.
 //
 // State: S.myMis = {cid, def, sel (the block open in the form), saved (the id it was saved as), msg, unknown, desc}.
+// (next-zero-exceptions, third review M1) GSTR-3B with its table-4 credit before anything here is drawn
+import "../../lib/gstr1Fix.js";
 import "../../../../src/js/99-screen-parts.js";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, GripVertical, Plus, Trash2, Wand2 } from "lucide-react";
@@ -41,7 +43,9 @@ const blockOf = (d, id) => d.blocks.find((b) => b.id === id) || null;
 // the books made into the engine's input: once per books, period and what the blocks need
 const dataMemo = { key: "", data: null };
 function dataFor(b, def) {
-  const n = needsOf(def), k = [b.cid, (b.vouchers || []).length, (b.tb || {}).at || "", b.mapV || 0, JSON.stringify(def.period), n.gst, n.ageing, n.code, Object.keys(b.ledInfo || {}).length, JSON.stringify(b.budget || {}).length].join("|");
+  // (next-zero-exceptions, third review M1) whether 3B's table-4 credit is in (or its file failed): in the key, so GST
+  // worked out before it is never kept for after
+  const n = needsOf(def), k = [typeof MIS === "object" && MIS.gstOk ? MIS.gstOk() : false, !!globalThis.FCGstPaused, b.cid, (b.vouchers || []).length, (b.tb || {}).at || "", b.mapV || 0, JSON.stringify(def.period), n.gst, n.ageing, n.code, Object.keys(b.ledInfo || {}).length, JSON.stringify(b.budget || {}).length].join("|");
   // the program's names (S, MIS, FS, …) are its top-level declarations, not properties of globalThis: passed by name
   if (dataMemo.key !== k || !dataMemo.data) { dataMemo.data = buildMisData({ S, MIS, FS, Audit, Books, FinSt: globalThis.FinSt, CO }, def, { today: today() }); dataMemo.key = k; }
   return dataMemo.data;

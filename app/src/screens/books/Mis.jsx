@@ -6,6 +6,7 @@
 //
 // State: S.misRange, S.misTab, S.misQ / S.misF / S.misCat (filters), S.misOpen (a party opened), S.misOpenHead,
 // a ledger's entries (the detail drawer, openDetail("misLed", ledger)), S.misCf, S.misWeek, S.misCc (rows opened), S.misBudPct.
+import { gstSay } from "../../lib/gstWait.js";
 import "../../../../src/js/99-screen-parts.js";
 import NotRead from "../../parts/NotRead.jsx";
 import { Fragment } from "react";
@@ -162,7 +163,7 @@ function sumFigs(b, r) {
       ["Sales, " + GSTR.label(String(r.to).slice(0, 6)) + (MIS.shift(r.to, 0, 1).slice(6) === "01" ? "" : " to " + d(r.to)), r.mtd != null ? rs(r.mtd) : "—", r.ytd != null ? "year to date (from " + d(Audit.fyStart(r.to)) + ") " + rs(r.ytd) : ""],
       ["Received · paid", rs(r.cash.rec), "paid out " + rs(r.cash.pay) + ", net " + rs(r.cash.rec - r.cash.pay)],
       ["MSME suppliers past " + MIS.cfg(b).msmeDays + " days", rs(r.msme.reduce((s2, x) => s2 + x.amt, 0)), r.msme.length + " suppliers · section 43B(h)"],
-      ["GST worked out, last month", rs((r.comp.gst[r.comp.gst.length - 1] || {}).due), "after credit, FinCom's working from the books · paid from the bank " + rs((r.comp.gst[r.comp.gst.length - 1] || {}).pay)],
+      ["GST worked out, last month", r.comp.gstWait ? gstSay() : rs((r.comp.gst[r.comp.gst.length - 1] || {}).due), "after credit, FinCom's working from the books · paid from the bank " + rs((r.comp.gst[r.comp.gst.length - 1] || {}).pay)],
     ],
   };
 }
@@ -402,6 +403,8 @@ function Compliance({ r }) {
   return <>
     {/* round 46: due dates and filing status are the firm's Compliance page, not repeated here */}
     <p className="note" data-mis-compliance-link="" style={{ margin: "0 0 12px" }}>What falls due, and what is filed, for this client and every other: <button className="linkbtn" onClick={() => navHome("compliance")}>Open Compliance →</button></p>
+    {/* next-zero-exceptions (third review M1): no GST figure without 3B's table-4 credit (lib/gstWait.js) */}
+    {C.gstWait && <p className="note" data-gst-wait="">{gstSay()}</p>}
     <Card title="GST by month"><Table head={<><th>Month</th><th className="n">Output tax</th><th className="n">Less: credit</th><th className="n" title="reverse charge, paid in cash">Add: reverse charge</th><th className="n" title="credit brought in from the month before and not needed now (−), or credit this month left for the next (+)">Credit carried</th><th className="n">Worked out to pay</th><th className="n">Paid from the bank</th></>}>
       {C.gst.map((x) => <tr key={x.ym} data-gst-row={x.ym}><td>{GSTR.label(x.ym)}</td><td className="n">{m(x.out)}</td><td className="n">{m(x.itc)}</td><td className="n" data-rcm="">{x.rcm ? m(x.rcm) : ""}</td><td className="n" data-carry="">{x.carry ? m(x.carry) : ""}</td><td className="n">{m(x.due)}</td><td className="n">{m(x.pay)}</td></tr>)}</Table>
       <p className="note">Output tax, credit and the amount to pay are FinCom's working from the books, not the 3B filed: output tax less credit, plus reverse charge (always paid in cash), plus or minus credit carried between months, is what is worked out to pay. Paid is what the books show paid from the bank to GST payable, the cash ledger or an output or reverse-charge tax ledger, in the month it was paid; the cash flow’s GST line uses the same rule.</p></Card>

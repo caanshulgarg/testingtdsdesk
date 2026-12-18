@@ -79,15 +79,73 @@ try:
     c, r = call(KA, take(BA))
     args = F.ARGS.get("tally_post_take_for", [])[n0:]
     ok(r.get("job") is None and args and "j-other" in (args[-1].get("p_skip") or []), "4. another computer's posting that needs a newer bridge is in the older bridge's skip (%s)" % (args[-1].get("p_skip") if args else None))
-    ok(J("j-other")["message"] == WORDS and J("j-other")["status"] == "waiting", "4. and says why (%r)" % J("j-other")["message"])
+    ok(J("j-other")["message"] == "Queued." and J("j-other")["status"] == "waiting", "4. (third review L2) a bridge that can is there with the linked books open: its words left as they are, never the Needs words (%r)" % J("j-other")["message"])
     # 5. a posting another computer took is never moved; 6. a capable bridge it was queued for keeps it
     job("j-taken", "d-a", BA["id"], "2026-12-18T09:06:00Z", taken_by=BA["id"], taken_at="2026-12-18T09:07:00Z")
     F.T["tally_devices"][0]["info"]["bridges"][BA["id"]]["version"] = "2.5.30"
     job("j-keep", "d-a", "go-cccc000003", "2026-12-18T09:08:00Z")
     F.T["tally_devices"][0]["info"]["bridges"]["go-cccc000003"] = {"at": "2026-12-18T09:08:00Z", "version": "2.5.34", "user": "PCA\\gamma"}
+    F.SERVES[("d-a", "go-cccc000003")] = True; F.PLACE[("d-a", "go-cccc000003")] = {"loc": "\\\\server\\tally\\data\\10001", "folder": "10001"}
     c, r = call(KB, take(BB))
     ok(J("j-taken")["device_id"] == "d-a" and J("j-keep")["device_id"] == "d-a" and (r.get("job") or {}).get("id") in (None, "j-other"),
        "5/6. a posting another bridge took, and one its own capable bridge waits for, stay where they are (%s, %s)" % (J("j-taken")["device_id"], J("j-keep")["device_id"]))
+    # ---------------- third review
+    import datetime as _dt
+    NOWS = lambda: _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    for j in F.T["tally_post_jobs"]: j["status"] = "done"
+    # L2: no bridge that can has the linked books open (go-new's place now another copy): the Needs words
+    F.PLACE[("d-b", BB["id"])] = {"loc": "D:\\Another copy\\10001", "folder": "10001"}
+    F.SERVES[("d-a", "go-cccc000003")] = False
+    job("j-l2", "d-b", BB["id"], "2026-12-18T10:00:00Z")
+    c, r = call(KA, take(BA))
+    ok(J("j-l2")["message"] == WORDS, "L2. no bridge that can with the linked books open: the posting says it needs one (%r)" % J("j-l2")["message"])
+    # M2: the bridge it was sent to has the company open from another data place (a separate copy, same GUID): not handed it, said
+    c, r = call(KB, take(BB))
+    ok(r.get("job") is None and J("j-l2")["status"] == "waiting" and "separate copy" in J("j-l2")["message"], "M2. sent to a computer whose Tally has a separate copy: not handed it there, said (%r)" % J("j-l2")["message"])
+    # ... and a bridge that can, with the linked books, takes it (needsTake: the one it names lacks them)
+    KC = "fcd_" + "c" * 48; BC = {"id": "go-dddd000004", "computer": "PCC", "user": "PCC\\gamma", "mode": "main", "runMode": "user", "version": "2.5.34", "port": 9103}
+    F.T["tally_devices"].append({"id": "d-c", "firm_id": FIRM, "name": "d-c", "key_hash": hashlib.sha256(KC.encode()).hexdigest(), "revoked": False, "info": {}, "wake_token": "c" * 64, "version": "2.5.34"})
+    c, r = call(KC, beat(BC)); F.SERVES[("d-c", BC["id"])] = True; F.PLACE[("d-c", BC["id"])] = {"loc": "\\\\server\\tally\\data\\10001", "folder": "10001"}
+    c, r = call(KC, take(BC))
+    ok((r.get("job") or {}).get("id") == "j-l2" and J("j-l2")["device_id"] == "d-c", "M2. another computer with the linked books (GUID and data place) takes it (%s)" % (r.get("job") or {}).get("id"))
+    # L3: more than 20 such postings: oldest first, none starved
+    for k in range(30): job("j-many-%02d" % k, "d-a", BA["id"], "2026-12-18T11:%02d:00Z" % k)
+    got = []
+    for k in range(32):
+        c, r = call(KC, take(BC))
+        if not r.get("job"): break
+        got.append(r["job"]["id"]); J(r["job"]["id"])["status"] = "done"
+    ok(got == ["j-many-%02d" % k for k in range(30)], "L3. 30 postings stuck on a bridge that cannot take them: all taken, oldest first (%d, first %s)" % (len(got), got[:2]))
+    # L4: a posting the downgraded bridge took and started: only an update there finishes it, said exactly
+    job("j-l4", "d-a", BA["id"], "2026-12-18T12:00:00Z", taken_by=BA["id"], taken_at="2026-12-18T12:01:00Z", first_taken_at="2026-12-18T12:01:00Z", attempts=1)
+    c, r = call(KA, take(BA))
+    ok(r.get("job") is None and J("j-l4")["message"].startswith("Needs FinCom Bridge 2.5.31 or later \u2014 update FinCom Bridge on the computer that started this posting"), "L4. started on a bridge since downgraded: kept there, the words say update the bridge on that computer (%r)" % J("j-l4")["message"])
+    c, r = call(KC, take(BC))
+    ok(r.get("job") is None and J("j-l4")["device_id"] == "d-a", "L4. never moved to another computer (never posted twice)")
+    J("j-l4")["status"] = "done"
+    # L1: a read that fails hands nothing out (fails closed), even a posting this bridge could take
+    job("j-plain", "d-a", BA["id"], "2026-12-18T13:00:00Z", payload={"vouchers": [{"id": "p1", "xml": "<VOUCHER/>"}]})
+    real_rpc = F.rpc
+    F.FAIL_SELECT["tally_post_jobs"] = {"message": "made-up read failure", "code": "57014"}
+    c, r = call(KA, take(BA))
+    F.FAIL_SELECT.pop("tally_post_jobs", None)
+    ok(r.get("job") is None and J("j-plain")["status"] == "waiting", "L1. the read of postings that need a newer bridge failing: nothing handed out this time (%s)" % (r.get("job") or {}).get("id"))
+    # L1: a posting that needs a newer bridge queued after that read (just before the take): handed back at once, never sent
+    def racing(fname, a):
+        if fname == "tally_post_take_for" and a.get("p_bridge") == BA["id"] and not any(j["id"] == "j-race" for j in F.T["tally_post_jobs"]):
+            job("j-race", "d-a", BA["id"], "2026-12-18T08:00:00Z")
+        out = real_rpc(fname, a)
+        if fname == "tally_post_take_for":   # (as migration 54's text: the bridge that took it is kept, taken_by)
+            for j in out or []: j["taken_by"] = a.get("p_bridge"); j["taken_at"] = NOWS()
+        return out
+    F.rpc = racing
+    J("j-plain")["status"] = "done"
+    c, r = call(KA, take(BA))
+    F.rpc = real_rpc
+    jr = J("j-race")
+    ok(r.get("job") is None and jr["status"] == "waiting" and (jr.get("timing") or {}).get("needsBack", {}).get("bridge") == BA["id"], "L1. queued while it asked: handed back before the bridge is told, marked so a bridge that can takes it (%s, %s)" % (jr["status"], jr.get("timing")))
+    c, r = call(KC, take(BC))
+    ok((r.get("job") or {}).get("id") == "j-race", "L1. then a bridge that can takes it (%s)" % (r.get("job") or {}).get("id"))
 finally:
     fn.terminate()
     try: fn.wait(10)

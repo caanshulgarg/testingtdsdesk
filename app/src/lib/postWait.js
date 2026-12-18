@@ -32,9 +32,19 @@ const movedOf = (job) => !!(job && job.timing && typeof job.timing === "object" 
 // its bridge's beat says (tally-ingest writes it: server/tally-cloud/handover.js needsWords): any computer that has that
 // bridge posts it
 export const NEEDS_RX = /^Needs FinCom Bridge \d+\.\d+\.\d+ or later \u2014 /;
+const verN = (v) => String(v || "").split(".").map((n) => parseInt(n, 10) || 0);
+const atLeast = (a, b) => { const x = verN(a), y = verN(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return true; };
+// the posting's own bridge, as its computer last told the cloud, of the version the words name
+function bridgeCan(job, devs) {
+  const id = (job && (job.taken_by || job.target_bridge)) || "", need = (/^Needs FinCom Bridge (\d+\.\d+\.\d+)/.exec(String(job.message || "")) || [])[1];
+  if (!id || !need) return false;
+  for (const d of devs || []) { const b = (((d && d.info) || {}).bridges || {})[id]; if (b) return !!b.version && atLeast(b.version, need); }
+  return false;
+}
 function waitWhy(job, devs, now) {
   if (!job || !["waiting", "taken", "running"].includes(job.status)) return "";
-  if (job.status === "waiting" && NEEDS_RX.test(String(job.message || ""))) return String(job.message);
+  // (third review L2) only while the posting's own bridge cannot take it: a bridge that can says its real reason (Tally closed...)
+  if (job.status === "waiting" && NEEDS_RX.test(String(job.message || "")) && !bridgeCan(job, devs || tallyDevs())) return String(job.message);
   const b = bridgeOf(job, devs || tallyDevs(), now), co = String(job.company || "the company").trim();
   if (!b) return "";
   // next-any-computer (the owner, 18-Dec-2026: "Anyone opening Tally and FinCom can post that entry"; the review's rule): the

@@ -24,8 +24,8 @@
 //  16. speed: 1,000 entries under 30 ms, no Tally request.
 import { readFileSync } from "node:fs";
 import { gate, readVoucher, gstinOk, stateName, route, numberingSeen, cleanXml, lacks, paise } from "../app/src/lib/zeroExc.js";
-import { payloadNeeds, needsWords, needsStuck } from "../server/tally-cloud/handover.js";
-import { NEEDS_RX } from "../app/src/lib/postWait.js";
+import { payloadNeeds, needsWords, needsStuck, needsTakenWords, copyWords } from "../server/tally-cloud/handover.js";
+import { NEEDS_RX, postWaitWhy } from "../app/src/lib/postWait.js";
 import { attributeBatch, BATCH_UNSURE } from "../server/_shared/batchattr.js";
 import { postReason } from "../server/_shared/postreasons.js";
 import { preSend, toxml } from "../app/src/lib/preSend.js";
@@ -206,7 +206,7 @@ ok(/attributeBatch\(results\)[\s\S]{0,400}x\.sub = postSub\(x\)/.test(ing), "tal
 
 // 12. the cloud never hands an entry that needs a newer bridge to an older one
 ok(payloadNeeds({ vouchers: [{ id: "a" }, { id: "b", needs: "2.5.31" }, { id: "c", needs: "2.5.34" }] }) === "2.5.34" && payloadNeeds({ vouchers: [{ id: "a" }] }) === "" && payloadNeeds(null) === "", "a posting's need: the newest of its entries'");
-ok(/contains\("payload", \{ vouchers: \[\{ needs: nv \}\] \}\)/.test(ing) && /async function needsSkip\([\s\S]{0,200}if \(verAtLeast\(ver, nv\)/.test(ing) && /await needsSkip\(firm, dev, myVer, skip\);/.test(ing),
+ok(/contains\("payload", \{ vouchers: \[\{ needs: nv \}\] \}\)/.test(ing) && /async function needsSkip\([\s\S]{0,300}if \(verAtLeast\(ver, nv\)\) continue;/.test(ing) && /if \(!\(await needsSkip\(firm, dev, myVer, skip\)\) \|\| !\(await placeSkip\(firm, dev, meT, myVer, skip\)\)\) return reply\(200, \{ ok: true, job: null \}\);/.test(ing),
   "posts_take: a posting needing a newer bridge is skipped for an older one, its own computer's and another's (142's pick-up)");
 ok(/async function handoverAsk\([^)]*ver = ""\)[\s\S]{0,500}if \(!\(await needsMet\(j, ver\)\)\) continue;\n\s*const gate = await handoverGate/.test(ing) && /handoverAsk\(firm, dev, meT, myVer\)/.test(ing)
   && /async function handoverWaiting\([^)]*ver = ""\)[\s\S]{0,400}needsMet\(j, ver\)/.test(ing), "  a take-over is never offered to, nor taken at once by, an older bridge (before any ask or move)");
@@ -248,9 +248,12 @@ ok(/function VchByHand\(\{ co \}\)[\s\S]{0,800}co\.vchMethods = o; Store\.saveCo
 ok(lacks().length >= 4, "the facts FinCom lacks are listed");
 
 // the glue on the page: facts as already read, nothing waited for (made-up client, bridges, computers)
+// (third review M2) every made-up computer's beat has the linked company by its GUID, and the link records are read
+const D = (id, guid) => ({ id, info: { beat: { companies: [{ name: "ZZ Co", guid: guid || "guid-zz-1" }] } } });
+globalThis.LinkRec = { st: { rows: [{ book_id: "bk1", client_id: "c1", state: "linked", company_guid: "guid-zz-1", data_loc: "" }], places: [] }, forClient(cid) { return this.st.rows.filter((r) => r.client_id === cid); } };
 {
   const dev = (id) => ({ id });
-  const rows = [{ id: "go-old", version: "2.5.30", device: dev("d1"), online: true, open: ["ZZ Co"], go: true }, { id: "go-new", version: "2.5.34", device: dev("d2"), online: true, open: ["ZZ Co"], go: true }];
+  const rows = [{ id: "go-old", version: "2.5.30", device: D("d1"), online: true, open: ["ZZ Co"], go: true }, { id: "go-new", version: "2.5.34", device: D("d2"), online: true, open: ["ZZ Co"], go: true }];
   let toastSaid = "";
   const posts = [];
   Object.assign(globalThis, {
@@ -265,7 +268,7 @@ ok(lacks().length >= 4, "the facts FinCom lacks are listed");
     "the firm runs 2.5.34 (strict): a Contra of no known numbering goes through that bridge (it can take it); the bank Payment its usual way");
 }
 {
-  const rows = [{ id: "go-old", version: "2.5.30", device: { id: "d1" }, online: true, open: ["ZZ Co"], go: true }];
+  const rows = [{ id: "go-old", version: "2.5.30", device: D("d1"), online: true, open: ["ZZ Co"], go: true }];
   globalThis.TCloud.bridgesHeard = () => rows; globalThis.TCloud.postTargets = () => rows; globalThis.TCloud.postThrough = () => rows[0];
   const refused = [], co = { id: "c1", postTo: "ZZ Co" };
   const p = await run({ company: "ZZ Co", masters: [], vouchers: [jv("w1", "Contra"), V("w2", { type: "Payment" })] }, co, refused, true);
@@ -276,13 +279,13 @@ ok(lacks().length >= 4, "the facts FinCom lacks are listed");
 }
 {
   const posts = []; globalThis.Bridge.post = async (p) => { posts.push(p); return { results: p.vouchers.map((v) => ({ id: v.id, ok: true })) }; };
-  const rows = [{ id: "go-old", version: "2.5.30", device: { id: "d1" }, online: true, open: ["ZZ Co"], go: true }, { id: "go-new", version: "2.5.34", device: { id: "d2" }, online: true, open: ["ZZ Co"], go: true }];
+  const rows = [{ id: "go-old", version: "2.5.30", device: D("d1"), online: true, open: ["ZZ Co"], go: true }, { id: "go-new", version: "2.5.34", device: D("d2"), online: true, open: ["ZZ Co"], go: true }];
   globalThis.TCloud.bridgesHeard = () => rows; globalThis.TCloud.postTargets = () => rows; globalThis.TCloud.postThrough = () => rows[0];
   const refused = [], co = { id: "c1", postTo: "ZZ Co", vchMethods: { Contra: "manual" } };
   const M = (n, parent) => ({ id: "led:" + n, xml: '<LEDGER NAME="' + n + '" ACTION="Create">\n<NAME.LIST>\n<NAME>' + n + "</NAME>\n</NAME.LIST>\n<PARENT>" + (parent || "Sundry Creditors") + "</PARENT>\n</LEDGER>\n" });
   const masters = [M("Office Rent", "Made Up Rent Group"), M("Sample Bank", "Bank Accounts"), M("Sample Supplier"), M("Made Up Unused"), { id: "grp:Made Up Rent Group", xml: '<GROUP NAME="Made Up Rent Group" ACTION="Create">\n<PARENT>Indirect Expenses</PARENT>\n</GROUP>\n' }];
   const p = await run({ company: "ZZ Co", client: "c1", masters, vouchers: [jv("x1", "Contra"), V("x2", { type: "Payment" })] }, co, refused, true);
-  ok(!posts.length && p._away && p._away["go-new"].join() === "x1" && p.vouchers.length === 2 && p.vouchers.find((v) => v.id === "x1").needs === "2.5.31" && !p.target && /Needs FinCom Bridge 2\.5\.31 or later \u2014 open Tally and FinCom on a computer that has it, or update the bridge on this computer\./.test(p._awayWords["go-new"]),
+  ok(!posts.length && p._away && p._away["go-new"].join() === "x1" && p.vouchers.length === 2 && p.vouchers.find((v) => v.id === "x1").needs === "2.5.31" && !p.target && p._awayWords["go-new"] === "Sent on its own through FinCom Bridge 2.5.31 or later on Computer D2, which numbers voucher types Tally numbers by hand: it posts there by itself.",
     "Manual: only that entry is marked for 2.5.34 on Computer D2 (stamped with what it needs); nothing posted or waited for by the gate itself");
   // CloudPost.run (src/js/51) after Bridge.post's other checks: the marked entries queued at once through that bridge, the rest posted at once
   let mainCalled = null, mainP = null; const enq = [], marked = [];
@@ -302,7 +305,7 @@ ok(lacks().length >= 4, "the facts FinCom lacks are listed");
   ok(mainP && mainP.vouchers.map((v) => v.id).join() === "x2" && names(mainP.masters) === "led:Made Up Unused,led:Sample Bank,led:Sample Supplier" && !mainP._away,
     "  the main posting keeps every master its own entries need, a master both need in both (computers may hold separate copies), and one no entry needs (" + (mainP ? names(mainP.masters) : "") + ")");
   const rx1 = outQ.results.find((x) => x.id === "x1");
-  ok(rx1 && rx1.held && !rx1.ok && rx1.job === "job-routed-1" && /Needs FinCom Bridge 2\.5\.31 or later/.test(rx1.message) && marked.some((m) => m[1] === "x1" && m[2] === "job-routed-1") && outQ.results.find((x) => x.id === "x2").ok,
+  ok(rx1 && rx1.held && rx1.routed && !rx1.ok && rx1.job === "job-routed-1" && rx1.message === p._awayWords["go-new"] && !/update the bridge/.test(rx1.message) && marked.some((m) => m[1] === "x1" && m[2] === "job-routed-1") && outQ.results.find((x) => x.id === "x2").ok,
     "  the routed entry stays in Ready to post, held by its own posting, with the plain reason; marked from that posting's result when it comes");
   globalThis.TCloud.rpc = async () => ({ ok: false, error: "made-up refusal" });
   const outE = await globalThis.CloudPost.run("c1", Object.assign({}, p), null, null, {});
@@ -316,6 +319,44 @@ ok(lacks().length >= 4, "the facts FinCom lacks are listed");
   const r4 = [], p4 = await run({ company: "ZZ Co", masters: [], vouchers: [jv("x4", "Contra")] }, co, r4, true);
   ok(!p4.vouchers.length && r4[0].gate && /earlier posting/.test(r4[0].message), "an earlier waiting posting holds it on a bridge that does not number: waits, said (never followed there)");
   globalThis.CloudJobs.list = [];
+}
+// (third review M2) a computer is chosen only with the linked books: the link's GUID in its beat, and its data place
+{
+  const posts = []; globalThis.Bridge.post = async (p) => { posts.push(p); return { results: [] }; };
+  const place = (computer, user, loc) => ({ book_id: "bk1", data_loc: loc, computer, windows_user: user, state: "chosen" });
+  const mk = (guid) => [{ id: "go-old", version: "2.5.30", device: D("d1"), computer: "PCA", user: "PCA\\a", online: true, open: ["ZZ Co"], go: true },
+    { id: "go-new", version: "2.5.34", device: D("d2", guid), computer: "PCB", user: "PCB\\b", online: true, open: ["ZZ Co"], go: true }];
+  const co = { id: "c1", postTo: "ZZ Co", vchMethods: { Contra: "manual" } };
+  const go = async (rows, link, places) => { globalThis.TCloud.bridgesHeard = () => rows; globalThis.TCloud.postTargets = () => rows; globalThis.TCloud.postThrough = () => rows[0];
+    globalThis.LinkRec.st.rows = link; globalThis.LinkRec.st.places = places; const refused = [];
+    const p = await run({ company: "ZZ Co", masters: [], vouchers: [jv("m1", "Contra"), V("m2", { type: "Payment" })] }, co, refused, true); return { p, refused }; };
+  const link = [{ book_id: "bk1", client_id: "c1", state: "linked", company_guid: "guid-zz-1", data_loc: "\\\\srv\\data\\10001" }];
+  let x = await go(mk(), link, [place("PCB", "PCB\\b", "\\\\srv\\data\\10001")]);
+  ok(x.p._away && x.p._away["go-new"].join() === "m1" && !x.refused.length, "M2. the other computer has the linked books (GUID and data place): the entry goes through it");
+  x = await go(mk(), link, [place("PCB", "PCB\\b", "D:\\Copy\\10001")]);
+  ok(!x.p._away && x.refused.length === 1 && x.refused[0].id === "m1" && /separate copy/.test(x.refused[0].message) && /^Waiting: needs FinCom Bridge 2\.5\.34/.test(x.refused[0].message),
+    "M2. the same company open there from another data place (a separate copy): not chosen; the entry waits in Ready to post, saying so (" + (x.refused[0] || {}).message + ")");
+  x = await go(mk("guid-another"), link, [place("PCB", "PCB\\b", "\\\\srv\\data\\10001")]);
+  ok(!x.p._away && x.refused.length === 1, "M2. a company of the same name with another GUID: not chosen");
+  const was = globalThis.LinkRec.st.rows; globalThis.LinkRec.st.rows = null;
+  x = await go(mk(), null, []);
+  ok(!x.p._away && x.refused.length === 1, "M2. the link records not read: not chosen (never a guess)");
+  x = await go(mk(), [], []);
+  ok(x.p._away && x.p._away["go-new"].join() === "m1", "M2. no link record for the client (the records read): by the company's name, as the cloud's checks leave it");
+  globalThis.LinkRec.st.rows = was; globalThis.LinkRec.st.places = [];
+  ok(!posts.length, "  (nothing posted by the gate itself)");
+}
+// (third review L2) the Post page: the Needs words only while the posting's own bridge cannot take it
+{
+  const j = { status: "waiting", target_bridge: "go-a", company: "ZZ Co", message: needsWords("2.5.31") }, now = new Date().toISOString();
+  ok(postWaitWhy(j, [{ info: { bridges: { "go-a": { version: "2.5.30", at: now, tally: true, open: ["ZZ Co"] } } } }]) === needsWords("2.5.31"), "L2. its bridge older than it needs: the Needs words");
+  ok(/^Tally is closed/.test(postWaitWhy(j, [{ info: { bridges: { "go-a": { version: "2.5.34", at: now, tallyState: "closed" } } } }])), "L2. its bridge can take it: the real reason (Tally is closed), never the Needs words");
+  ok(needsTakenWords("2.5.31").startsWith("Needs FinCom Bridge 2.5.31 or later \u2014 update FinCom Bridge on the computer that started this posting") && NEEDS_RX.test(needsTakenWords("2.5.31")), "L4. a posting started on a bridge since downgraded: update the bridge on that computer");
+  const jj = (o) => Object.assign({ status: "waiting", target_bridge: "go-a", taken_by: null, taken_at: null, attempts: 0, payload: { vouchers: [{ id: "a", needs: "2.5.31" }] } }, o);
+  ok(needsStuck(jj({}), { version: "2.5.34" }, "2.5.34", false) === "2.5.31", "M2. its bridge can but lacks the linked books (a separate copy, Tally closed): a bridge that has them may take it");
+  ok(needsStuck(jj({ taken_by: "go-a", taken_at: "x", attempts: 1, timing: { needsBack: { bridge: "go-a" } } }), { version: "2.5.30" }, "2.5.34") === "2.5.31" && !needsStuck(jj({ taken_by: "go-a", taken_at: "x", attempts: 1 }), { version: "2.5.30" }, "2.5.34"),
+    "L1. handed back at once from an older bridge: movable; one a bridge took and started: never moved");
+  ok(/^Not posted yet: ZZ Co is open on the computer it was sent to from another data folder than the linked one \(a separate copy\)/.test(copyWords("ZZ Co")), "M2. the words for a separate copy");
 }
 const glue = readFileSync(new URL("../app/src/lib/zeroExcGlue.js", import.meta.url), "utf8");
 ok(!/PostReg\.load\(|refreshPane\(|tally_vouchers_in/.test(glue), "nothing waited for: no register or computers read, no copy pulled");

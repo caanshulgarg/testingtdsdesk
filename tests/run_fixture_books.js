@@ -10,7 +10,7 @@ let fails = 0; const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + 
 const eq = (a, b, w) => ok(Math.abs((+a || 0) - b) < 0.01, w + ": " + a + (Math.abs((+a || 0) - b) < 0.01 ? "" : " (by hand " + b + ")"));
 const same = (a, b, w) => ok(JSON.stringify(a) === JSON.stringify(b), w + ": " + JSON.stringify(a) + (JSON.stringify(a) === JSON.stringify(b) ? "" : " (by hand " + JSON.stringify(b) + ")"));
 (async () => {
-  const {ctx, x} = load(HTML, NAMES);
+  const {ctx, x} = load(HTML, NAMES); require("./harness").withItc(ctx);   // (the page's 3B carries its table-4 credit: MIS.gstOk)
   const b = JSON.parse(fs.readFileSync(CACHE, "utf8"));
   const ms = await x.Books.importMasters(await openBlob(path.join(FIXTURE_DIR, "Master.xml")));
   Object.assign(b, {ledInfo: ms.info, under: ms.under, groups: ms.groups, groupInfo: ms.groupInfo, gstins: ms.gstins, pans: ms.pans, states: ms.states, challans: [], alloc: {}});

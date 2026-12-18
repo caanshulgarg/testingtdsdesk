@@ -555,13 +555,24 @@ export function payloadNeeds(payload) {
 // the plain reason a posting gives while it waits for a bridge that numbers by hand (the owner's rule: nothing waits
 // silently; anyone's computer may post it): written on the posting by tally-ingest, read on the Post page (postWait.js)
 export const needsWords = (v) => "Needs FinCom Bridge " + v + " or later \u2014 open Tally and FinCom on a computer that has it, or update the bridge on this computer.";
-// a never-taken posting queued for a bridge that cannot take it (its computer's own beat says an older version, after a
-// downgrade say, or it is gone from that computer) may be moved to a bridge that can (tally-ingest needsTake): the bridge
-// it names never takes it, and while that bridge has the company open, 142's pick-up never hands it to another
-export function needsStuck(j, heard, mine) {
-  if (!j || j.status !== "waiting" || j.taken_by || j.taken_at || Number(j.attempts || 0) > 0 || j.resend_only != null || j.checking || !j.target_bridge) return "";
+// (third review, L4) a posting a bridge took and started, that bridge later downgraded: only that computer may finish it (no
+// other computer takes over a posting another bridge started: never posted twice), so the words say exactly that
+export const needsTakenWords = (v) => "Needs FinCom Bridge " + v + " or later \u2014 update FinCom Bridge on the computer that started this posting; it then finishes it there (no other computer takes it over, so it is never posted twice).";
+// (third review, M2) the linked company is open on the computer it was sent to, but from another data place (a separate
+// copy sharing its GUID): never posted there
+export const copyWords = (company) => "Not posted yet: " + String(company || "the company") + " is open on the computer it was sent to from another data folder than the linked one (a separate copy). Open the linked company there, or on another computer of the firm with FinCom Bridge 2.5.31 or later.";
+// a posting handed back by tally-ingest the moment an older bridge took it (a posting queued while it asked: posts_take's
+// check after the take, third review L1): that bridge was never told of it, so it is as one never taken
+export const needsBack = (j) => { const t = j && j.timing && typeof j.timing === "object" ? j.timing.needsBack : null; return !!(t && j.taken_by && t.bridge === j.taken_by); };
+// a waiting posting queued for a bridge that cannot take it may be moved to a bridge that can (tally-ingest needsTake):
+// never taken (or handed back: needsBack), and its bridge older than it needs (after a downgrade, or gone from its
+// computer: heard), or without the linked books open (booksThere false: Tally closed, the company not open, or a separate
+// copy). The bridge it names never takes it, and while that bridge has a company of the same GUID open, 142's pick-up never
+// hands it to another. Returns the version it needs, else ""
+export function needsStuck(j, heard, mine, booksThere = true) {
+  const back = needsBack(j);
+  if (!j || j.status !== "waiting" || (!back && (j.taken_by || j.taken_at || Number(j.attempts || 0) > 0)) || j.resend_only != null || j.checking || !j.target_bridge) return "";
   const nd = payloadNeeds(j.payload);
   if (!nd || !verAtLeast(mine, nd)) return "";
-  return heard && heard.version && verAtLeast(heard.version, nd) ? "" : nd;
+  return heard && heard.version && verAtLeast(heard.version, nd) && booksThere && !back ? "" : nd;
 }
-

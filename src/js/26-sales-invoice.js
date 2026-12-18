@@ -258,10 +258,12 @@ function* salesOneByOneRun(ids){
       let word;
       delete v.refused; delete v.needsCheck;
       if (postTaken(r)){ v.status = "posted"; v.postedAt = now; v.postError = ""; v.postedInto = r.company || ""; v.postedOptional = salesOptional(r, co); v.sentOptional = salesSentOptional(co, now); learnCustomer(v); word = "Posted"; }
-      else if (r && r.held){ v.status = "ready"; v.postError = tallySaid; v.postJob = r.job; word = "Queued: " + tallySaid; }
+      // (third review, L5) an invoice sent on its own through another computer's bridge: those words alone
+      else if (r && r.held){ v.status = "ready"; v.postError = tallySaid; v.postJob = r.job; word = r.routed ? tallySaid : "Queued: " + tallySaid; }
       // (next-zero-exceptions) held by the check before sending (app/src/lib/zeroExc.js; Send anyway goes this way too): nothing
       // went to Tally, so never "not confirmed": the check's own words, and the invoice stays unsent until put right
-      else if (r && r.gate){ v.postError = tallySaid; mapInvoice(v); word = "Not sent: " + tallySaid.replace(/^Not sent: /, ""); }
+      // (third review, L5) the place named is where the invoice is now (To review or Ready to post), never another
+      else if (r && r.gate){ mapInvoice(v); v.postError = tallySaid.replace(/(stays|waits) in Ready to post/, "$1 in " + (v.status === "review" ? "To review" : "Ready to post")); word = "Not sent: " + v.postError.replace(/^(Not sent|Waiting): /, ""); }
       else if (no){ salesMarkRefused(v, r, {n: 1, exceptions: no.exceptions}, true); word = "Refused by Tally on its own, with no reason given: this voucher is one that stops the batch"; }
       else if (told){ v.postError = tallySaid; mapInvoice(v); word = "Not posted: " + tallySaid; }
       // (no answer, a timeout, an answer not read back, anything else: it may be in Tally; held until the check runs again)
