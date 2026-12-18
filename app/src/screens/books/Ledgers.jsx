@@ -18,7 +18,6 @@
 //
 // State: S.ledQ (the find box), S.ledEdit (the row being changed), S.ledEditPrev (that row before the change, for Undo),
 // S.ledUndo (the last step, for the Undo line).
-import { b2cParties } from "../../lib/b2cParties.js";
 import "../../../../src/js/99-screen-parts.js";
 import CommitBox from "../../parts/CommitBox.jsx";
 import NeedAction from "../../parts/NeedAction.jsx";
@@ -186,6 +185,18 @@ export function UndoLine({ b }) {
   return <div className="led-undo" data-led-undo-bar="" role="status"><span>{u.text + " Saved."}</span>
     <button className="linkbtn" data-led-undo-last="" onClick={() => LedPage.undoLast(b)}>Undo</button>
     <button className="linkbtn" aria-label="Close" onClick={() => { S.ledUndo = null; render(); }}>✕</button></div>;
+}
+
+// the party ledgers of sales with no GSTIN (offered the "Consolidated B2C" switch); next-fix-b2cs-gstin: and those with a
+// GSTIN (a payment gateway's) with a sale that is a B2C summary by its own rule (a range, or marked). Kept with this
+// screen, out of legacy.js (next-gst-fixhere)
+function b2cParties(b) {
+  const g = b.gstins || {}, fx = b.gstPosFix || {}, out = new Set();
+  (b.vouchers || []).forEach((v) => {
+    if (!v.party || v.cancel || out.has(v.party) || !Books.isSale(v)) return;
+    if ((!v.gstin && !g[v.party]) || ((fx[v.id] || {}).b2cs || {}).on || GSTR.noRange(v.no || v.ref)) out.add(v.party);
+  });
+  return out;
 }
 
 // the other ledgers (not tax), folded: Change marks one as tax

@@ -5,7 +5,6 @@
 // Tally; each document opens in Look up, found and opened. FixTop is the same count on top of the return's other tabs.
 import { useState } from "react";
 import { PosSet, PosCell, PosFixed } from "./PosPick.jsx";
-import { b2cSumParties } from "../../lib/b2cParties.js";
 import { HsnFix, HsnFixed, HSN_MISSING } from "./HsnFix.jsx";
 const POS_MISSING = "Outward invoices with no place of supply";
 // the invoice-number checks: a B2C large row in them can be marked a summary of many B2C sales (B2CS, no number)
@@ -109,6 +108,18 @@ function Group({ c, k, find, r3b }) {
       </>}
     </div>}
   </li>;
+}
+
+// the parties with B2C summaries among their sales (the party ledger's switch, or a sale marked or numbered as a range):
+// their credit and debit notes are offered "This adjusts B2C summaries" (kept with this screen, out of legacy.js:
+// next-gst-fixhere)
+function b2cSumParties(b) {
+  const fx = b.gstPosFix || {}, m = b.map || {}, out = new Set(Object.keys(m).filter((k) => m[k] && m[k].b2cSum));
+  (b.vouchers || []).forEach((v) => {
+    if (!v.party || v.cancel || out.has(v.party) || !Books.isSale(v) || /NOTE/i.test(v.type)) return;
+    const f = (fx[v.id] || {}).b2cs; if (f && typeof f === "object" ? f.on : GSTR.noRange(v.no || v.ref)) out.add(v.party);
+  });
+  return out;
 }
 
 // the month's errors of one return (r1: GSTR-1 or IFF, the sales side; r3b: the purchase side)
