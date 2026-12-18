@@ -12,7 +12,9 @@
 --   M1 (2 hours with no word, its bridge running): "put back in the queue: FinCom Bridge on that computer takes it again,
 --      or any other computer of the firm with FinCom Bridge 2.5.33 or later and the company open in Tally takes it ...";
 --   4a (waiting 6 hours, once taken): "Still waiting after 6 hours (since ...): no computer of the firm has <company> open
---      in Tally with FinCom Bridge to finish it. Open <company> in Tally on any computer of the firm ..." (no computer named;
+--      in Tally with FinCom Bridge to finish it. Open <company> in Tally on the computer that started it, or on any other
+--      computer of the firm ...: while the computer that started it is on, the other computer takes it over at once; if it
+--      is off, the firm's owner moves it there with one click on the Post page ..." (no computer named;
 --      the start "Still waiting after 6 hours (since " kept: tally-ingest's HANDOVER_SIX_HOURS and the Post page read it).
 -- Every status, condition, time and column write as 174 had it. Add-only in effect: one function replaced (its comment
 -- names 239); nothing dropped, deleted or truncated, no row changed by the file itself (the cron rewrites a 6-hour
@@ -30,7 +32,7 @@ begin
   end if;
   -- the function's exact text: 174's (md5 of prosrc on staging, 18-Dec-2026) or 239's own (a second run)
   select p.prosrc into src from pg_proc p where p.oid = to_regprocedure('public.tally_post_requeue()');
-  if md5(src) not in ('84ad1671efa86ad4748b3ad5301e7189', '1a6f5c91b474285d9b04d9621e28c1dd') then
+  if md5(src) not in ('84ad1671efa86ad4748b3ad5301e7189', '7e958de9cd83a1271232e92694c42fcb') then
     raise exception 'migration 239: tally_post_requeue is neither 174''s nor 239''s text; not replaced (look at it first)';
   end if;
 end $guard$;
@@ -83,7 +85,7 @@ begin
              then 'Still waiting after 6 hours (since ' || to_char(coalesce(x.updated_at, x.created_at) at time zone 'Asia/Kolkata', 'DD-Mon-YYYY HH24:MI') || ' IST): no FinCom Bridge with '
                   || x.company || ' open in Tally has taken it. Open ' || x.company || ' in Tally on a computer with FinCom Bridge, or cancel this posting.'
              else 'Still waiting after 6 hours (since ' || to_char(coalesce(x.updated_at, x.created_at) at time zone 'Asia/Kolkata', 'DD-Mon-YYYY HH24:MI') || ' IST): no computer of the firm has '
-                  || x.company || ' open in Tally with FinCom Bridge to finish it. Open ' || x.company || ' in Tally on any computer of the firm with FinCom Bridge 2.5.33 or later (or on the computer that started it): it finishes this posting there, looking in Tally first, so nothing is sent twice.' end, 500) t
+                  || x.company || ' open in Tally with FinCom Bridge to finish it. Open ' || x.company || ' in Tally on the computer that started it, or on any other computer of the firm with FinCom Bridge 2.5.33 or later: while the computer that started it is on, the other computer takes it over at once; if it is off, the firm''s owner moves it there with one click on the Post page. It looks in Tally first, so nothing is sent twice.' end, 500) t
             from tally_post_jobs x
            where x.status = 'waiting' and x.stop_reason is null and coalesce(x.updated_at, x.created_at) < now() - interval '6 hours'
              and coalesce(x.message, '') not like 'Started on %') w
