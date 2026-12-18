@@ -225,16 +225,20 @@ with sync_playwright() as p:
       const pb0 = window.postBankToTally; window.postBankToTally = function () { sent.push([].slice.call(arguments)); return Promise.resolve(); };
       TCloud.rpc = async (fn, a) => { if (fn === 'tally_post_register_resolve') { window.__res++; const g = window.__reg.find(x => x.entry_id === 's1-2'); return {ok: true, closed: 0, settled: 0,
           items: [{fincom_id: tag('s1-0'), verdict: 'possible', n: 1, vch_type: 'Receipt', vch_no: '3501', vch_date: '2026-12-05'}, {fincom_id: tag('s1-1'), verdict: 'deleted', deleted_vno: '4201', deleted_at: '2026-12-12T05:54:00Z'},
-          {fincom_id: tag('s1-8'), verdict: 'possible', n: 1, vch_type: 'Receipt', vch_no: '3602', vch_date: '2026-12-09', own_ledger: 'Demo Bank A', twin_ledger: 'Demo Bank B'}]}; }
+          {fincom_id: tag('s1-8'), verdict: 'possible', n: 1, vch_type: 'Receipt', vch_no: '3602', vch_date: '2026-12-09', own_ledger: 'Demo Bank A', twin_ledger: 'Demo Bank B'},
+          {fincom_id: tag('s1-7'), verdict: 'possible', why: 'readdressed', n: 1, vch_type: 'Payment', vch_no: '3702', vch_date: '2026-12-08', own_ledger: 'Demo Bank B', twin_ledger: 'Demo Bank B', first_ledger: 'Demo Bank A'}]}; }
         if (/^tally_post_(register_(release|claim)|settle_ask|job_retry)|queue/.test(fn)) sent.push(fn); return rpc0(fn, a); };
       FCNotThrough.proofAgain(); await PostReg.load(S.coId, true); render(); await new Promise(r => setTimeout(r, 900));
       const row = (i) => document.querySelector('#app [data-nt-row="' + i + '"]');
       const out = {asked: window.__res, s0: row('s1-0').getAttribute('data-nt-main') + '|' + row('s1-0').querySelector('[data-pt-sub]').textContent + '|' + ((row('s1-0').querySelector('[data-nt-sug-close]') || {}).textContent || ''),
+        s7: row('s1-7').querySelector('[data-pt-sub]').textContent + '|' + row('s1-7').querySelector('[data-nt-fix]').textContent + '|' + ((row('s1-7').querySelector('[data-nt-sug-close]') || {}).textContent || ''),
         s8: row('s1-8').querySelector('[data-pt-sub]').textContent + '|' + row('s1-8').querySelector('[data-nt-fix]').textContent + '|' + ((row('s1-8').querySelector('[data-nt-sug-close]') || {}).textContent || ''),
         s1: row('s1-1').querySelector('[data-pt-sub]').textContent + '|' + ((row('s1-1').querySelector('.pt-primary') || {}).textContent || '') + '|' + row('s1-1').querySelector('[data-nt-fix]').textContent, sent: sent.slice()};
       window.__pf = {rpc0, pb0, sent}; return out; }""")
     ok(pf["asked"] >= 1 and pf["s0"] == "duplicate|Possible duplicate|Close as duplicate", "FinCom's proof: a possible duplicate, with Close as duplicate (%s)" % pf)
     ok(pf["s1"].startswith("Deleted in Tally after posting|Post again|Posted as") and "4201" in pf["s1"] and pf["sent"] == [], "deleted in Tally after posting: Post again offered, nothing sent by itself (%s)" % pf)
+    ok(pf["s7"].startswith("Possible duplicate (bank changed)|Possible duplicate — first sent to Demo Bank A, later to Demo Bank B; the copy in Tally is in Demo Bank B") and pf["s7"].endswith("|Close as duplicate"),
+       "(second review) the bank re-addressed: possible, both ledgers named, never closed by FinCom, one press for the owner (%s)" % pf["s7"])
     ok(pf["s8"].startswith("Possible duplicate (other bank ledger)|Possible duplicate — the same entry is in Tally under Demo Bank B, not Demo Bank A") and pf["s8"].endswith("|Close as duplicate"),
        "the same entry in Tally under another bank ledger: possible, both ledgers named, Close for the owner (%s)" % pf["s8"])
     shot(pg, "bank-problem-table-proof.png")

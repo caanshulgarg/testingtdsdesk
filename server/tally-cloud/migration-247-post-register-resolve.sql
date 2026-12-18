@@ -14,7 +14,7 @@
 -- (purchase bills, journals, card journals, payroll parts, an entry with no number or no party of its own, two twins, a
 -- twin two entries point at, a near match, a stale copy) is only ever "possible": a person decides.
 -- What 247 does (add-only; every writer of the register, 243's close and 244's claim are untouched):
---   0. two nullable columns: closed_twin_guid, closed_twin_book (the voucher in Tally a FinCom close rests on);
+--   0. three nullable columns: closed_twin_guid, closed_twin_book (the voucher in Tally a FinCom close rests on), wait_person;
 --   1. tally_post_register_dup_verdicts(firm, client): one SELECT, never writes: 'duplicate' (the rule above), 'possible',
 --      'deleted' (its own voucher is in Tally's copy only as deleted, no twin: "Deleted in Tally after posting", NEVER
 --      posted again by FinCom), 'in_tally' (its own voucher live in Tally by its FinCom id; never a cancelled or optional
@@ -26,9 +26,16 @@
 --      'daybook'). All kept in tally_post_register_history. A record a person reopened is never closed again by FinCom.
 --   3. tally_post_register_resolve_all(): every client with an open or FinCom-closed record (service role; pg_cron every
 --      10 minutes); one client's error is reported (a warning and the result's errors) and the run carries on.
---   4. a record closed as a duplicate is never queued, sent or released again (a trigger that refuses it, and
---      tally_post_register_release says so): a person reopens it first. Open records: as before. A close as superseded
---      (244's deleted-from-the-list entry, posted afresh by the line that claims it) is untouched.
+--   4. a record closed as a duplicate is never queued, sent or released again: a system writer (the cron's requeue, 201's
+--      register pass, apply_row, the queue) leaves that one row as it is and carries on (the trigger returns null for it);
+--      the RPCs a person calls (release, copy_resend, person_resend, copy_resend_many) say so in words (copy_resend_many
+--      skips the closed ones and goes on). 200's hand-back and 202's recheck never take a closed record, nor one FinCom
+--      reopened (wait_person: it waits for a person's Post again). Open records: as before. A close as superseded (244's
+--      deleted-from-the-list entry, posted afresh by the line that claims it) is untouched.
+--   5. (second review) FinCom closes only once the entry's posting has finished; reopens its own close only on positive
+--      evidence (the twin's row deleted, cancelled or optional, the Day Book copy of its date read after the close), and
+--      never closes that record again; a bank line whose earlier send went to another bank ledger ("re-addressed") is
+--      never proven, only "possible", both ledgers named.
 -- Idempotent: columns and an index if missing, functions created or replaced, the trigger dropped and made again, the cron
 -- job scheduled the house way. One transaction, lock_timeout 5 s (and in each function); SECURITY DEFINER with search_path
 -- public, pg_temp; grants explicit.
@@ -47,6 +54,12 @@ begin
   if to_regprocedure('public.tally_post_register_book(uuid, text)') is null then bad := bad || 'migration 111 is not run (tally_post_register_book)'::text; end if;
   if to_regprocedure('public.tally_post_register_put(bigint, text, text, uuid, uuid, text, boolean, text, text, boolean, jsonb)') is null then bad := bad || 'migration 111 is not run (tally_post_register_put)'::text; end if;
   if to_regprocedure('public.tally_post_register_release(text, text)') is null then bad := bad || 'migration 111 is not run (tally_post_register_release)'::text; end if;
+  if to_regclass('public.tally_post_ids') is null then bad := bad || 'table public.tally_post_ids is missing'::text; end if;
+  if to_regprocedure('public.tally_post_resend_owed(uuid, uuid)') is null then bad := bad || 'migration 200 is not run (tally_post_resend_owed)'::text; end if;
+  if to_regprocedure('public.tally_post_recheck_enroll()') is null or to_regprocedure('public.tally_post_recheck_any()') is null then bad := bad || 'migration 202 is not run (tally_post_recheck_enroll, _any)'::text; end if;
+  if to_regprocedure('public.tally_post_copy_resend(uuid, text)') is null then bad := bad || 'migration 219 is not run (tally_post_copy_resend)'::text; end if;
+  if to_regprocedure('public.tally_post_copy_resend_many(uuid, text[])') is null then bad := bad || 'migration 223 is not run (tally_post_copy_resend_many)'::text; end if;
+  if to_regprocedure('public.tally_post_person_resend(uuid, text, boolean)') is null then bad := bad || 'migration 229 is not run (tally_post_person_resend)'::text; end if;
   if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'tally_post_register' and column_name = 'closed_at') then
     bad := bad || 'migration 243 is not run (closed_at is missing)'::text; end if;
   if exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'tally_post_register_resolve'
@@ -57,6 +70,9 @@ end $guard$;
 
 alter table public.tally_post_register add column if not exists closed_twin_guid text;
 alter table public.tally_post_register add column if not exists closed_twin_book uuid;
+-- (second review, M-2) a record FinCom reopened (its twin left Tally) waits for a person's Post again: never rechecked,
+-- handed back or closed again by FinCom; cleared by its next change of state (a person's Post again)
+alter table public.tally_post_register add column if not exists wait_person boolean;
 create index if not exists tally_post_register_dupkey on public.tally_post_register (firm_id, client_id, vch_date, amount) where state = 'in_tally';
 
 -- ---------------------------------------------------------------- the entry's own data, from the voucher FinCom sent
@@ -87,7 +103,7 @@ revoke all on function public.tally_post_register_vlive(public.tally_vouchers) f
 -- ---------------------------------------------------------------- what FinCom can prove of each record of a client (never writes)
 create or replace function public.tally_post_register_dup_verdicts(p_firm uuid, p_client text)
 returns table (register_id bigint, fincom_id text, verdict text, n integer, match_fincom_id text, vch_type text, vch_no text, vch_date date, guid text,
-               deleted_vno text, deleted_at timestamptz, own_ledger text, twin_ledger text, twin_book uuid, why text)
+               deleted_vno text, deleted_at timestamptz, own_ledger text, twin_ledger text, twin_book uuid, why text, first_ledger text)
 language sql stable security definer set search_path = public, pg_temp as $fn$
   with g as (
     select r.*, coalesce(r.book_id, tally_post_register_book(r.firm_id, r.company)) as bk,
@@ -100,7 +116,13 @@ language sql stable security definer set search_path = public, pg_temp as $fn$
            tally_post_register_xml_tag(pv.xml, 'PARTYLEDGERNAME') as party,
            coalesce(tally_post_register_xml_tag(pv.xml, 'VOUCHERNUMBER'), nullif(btrim(g.vch_no), '')) as no,
            tally_post_register_xml_bank(pv.xml) as bank,
-           tally_post_register_line_text(tally_post_register_xml_tag(pv.xml, 'NARRATION')) as line
+           tally_post_register_line_text(tally_post_register_xml_tag(pv.xml, 'NARRATION')) as line,
+           -- (second review) the bank of an EARLIER send of this entry (another posting that carried its FinCom id)
+           (select tally_post_register_xml_bank(v2->>'xml') from tally_post_ids i2 join tally_post_jobs j2 on j2.id = i2.job_id,
+                   jsonb_array_elements(case when jsonb_typeof(j2.payload->'vouchers') = 'array' then j2.payload->'vouchers' else '[]'::jsonb end) v2
+             where i2.firm_id = g.firm_id and i2.fincom_id = g.fincom_id and i2.job_id is distinct from g.job_id
+               and v2->>'id' in (coalesce(nullif(i2.entry_id, ''), i2.fincom_id), i2.fincom_id) and tally_post_register_xml_bank(v2->>'xml') is not null
+             order by j2.created_at limit 1) as first_bank
       from g left join lateral (
         select v->>'xml' as xml from tally_post_jobs j,
                jsonb_array_elements(case when jsonb_typeof(j.payload->'vouchers') = 'array' then j.payload->'vouchers' else '[]'::jsonb end) v
@@ -152,10 +174,17 @@ language sql stable security definer set search_path = public, pg_temp as $fn$
   ), shared as (
     -- a voucher two open records point at: neither is proven
     select cguid, count(*) as k from cand where exact group by cguid
+  ), rd as (
+    -- (second review) a bank line whose bank was re-addressed: an earlier send (another posting, or the copy Tally had and
+    -- lost) went to another bank ledger than the latest. Never proven: the person decides
+    select g.id, case when g.kind = 'bank' and m.bank is not null then
+             (select x from (values (m.first_bank), (case when own.guid is not null and not own.live then nullif(btrim(own.party), '') end)) e(x)
+               where x is not null and lower(x) <> lower(m.bank) limit 1) end as first
+      from g join own on own.id = g.id join mine m on m.id = g.id
   )
   select g.id as register_id, g.fincom_id,
          case when own.live then 'in_tally'
-              when a.n_exact = 1 and coalesce(s.k, 0) = 1 and a.proven and fr.ok then 'duplicate'
+              when a.n_exact = 1 and coalesce(s.k, 0) = 1 and a.proven and fr.ok and rd.first is null then 'duplicate'
               when a.gid is not null then 'possible'
               when g.twin_gone then 'twin_gone'
               when own.guid is not null and own.deleted_at is not null then 'deleted' end as verdict,
@@ -171,10 +200,12 @@ language sql stable security definer set search_path = public, pg_temp as $fn$
          case when a.gid is null then null
               when a.n_exact = 0 then 'near'
               when a.n_exact > 1 or coalesce(s.k, 0) > 1 then 'many'
+              when rd.first is not null then 'readdressed'
               when g.kind = 'bank' and m.bank is not null and a.cledger is not null and lower(m.bank) <> lower(a.cledger) then 'other_ledger'
               when not coalesce(a.proven, false) then 'not_proven'
-              when not fr.ok then 'stale' end as why
-    from g join own on own.id = g.id join mine m on m.id = g.id join fresh fr on fr.id = g.id
+              when not fr.ok then 'stale' end as why,
+         rd.first as first_ledger
+    from g join own on own.id = g.id join mine m on m.id = g.id join fresh fr on fr.id = g.id join rd on rd.id = g.id
          left join agg a on a.gid = g.id left join shared s on s.cguid = a.cguid
    where own.live or a.gid is not null or g.twin_gone or (own.guid is not null and own.deleted_at is not null)
 $fn$;
@@ -186,13 +217,18 @@ create or replace function public.tally_post_register_resolve_for(p_firm uuid, p
 returns jsonb language plpgsql security definer set search_path = public, pg_temp set lock_timeout = '5s' as $fn$
 declare v record; g tally_post_register%rowtype; n_c int := 0; n_s int := 0; n_r int := 0; items jsonb := '[]'::jsonb; note text;
 begin
-  -- 1. a FinCom close whose twin is no longer live in Tally (deleted, cancelled, optional): this entry is not in Tally
+  -- 1. a FinCom close whose twin Tally no longer has, on positive evidence only (second review, M-3): the twin's row is
+  -- there and deleted, cancelled or optional, and the Day Book copy of its date was read after the close (a row missing
+  -- from the copy proves nothing). Reopened to wait for a person (wait_person): this entry is not in Tally
   for g in select r.* from tally_post_register r
             where r.firm_id = p_firm and r.client_id = p_client and r.closed_at is not null and r.closed_as = 'duplicate'
               and r.closed_twin_guid is not null and r.closed_note like 'Duplicate — already in Tally%'
-              and not exists (select 1 from tally_vouchers tv where tv.book_id = r.closed_twin_book and tv.guid = r.closed_twin_guid and tally_post_register_vlive(tv))
+              and exists (select 1 from tally_vouchers tv where tv.book_id = r.closed_twin_book and tv.guid = r.closed_twin_guid
+                            and (tv.deleted_at is not null or coalesce(tv.cancelled, false) or coalesce(tv.optional, false))
+                            and exists (select 1 from tally_period_days p where p.book_id = tv.book_id and p.day = tv.day
+                                          and greatest(p.done_at, p.counted_at, p.upload_at) > r.closed_at))
             for update loop
-    update tally_post_register set closed_at = null, closed_as = null, closed_note = null, closed_twin_guid = null, closed_twin_book = null where id = g.id;
+    update tally_post_register set closed_at = null, closed_as = null, closed_note = null, closed_twin_guid = null, closed_twin_book = null, wait_person = true where id = g.id;
     insert into tally_post_register_history (register_id, firm_id, fincom_id, by_user, source, from_state, to_state, job_id, master_id, id_inferred, words, note)
       values (g.id, g.firm_id, g.fincom_id, p_by, 'fincom', g.state, g.state, g.job_id, g.master_id, g.id_inferred, g.tally_words,
               left('reopened by FinCom: Twin deleted in Tally — this entry is not in Tally (it was closed as: ' || coalesce(g.closed_note, '') || ')', 500));
@@ -200,18 +236,24 @@ begin
   end loop;
   -- 2. the verdicts
   for v in select * from tally_post_register_dup_verdicts(p_firm, p_client) order by register_id loop
-    -- a record a person reopened after a close is never closed again by FinCom: it is shown as a possible duplicate
-    if v.verdict = 'duplicate' and exists (select 1 from tally_post_register_history h where h.register_id = v.register_id and h.source = 'person' and h.note like 'reopened%') then
+    -- a record a person reopened after a close, or FinCom reopened (its twin left Tally), or one waiting for a person, is
+    -- never closed again by FinCom: it is shown as a possible duplicate
+    if v.verdict = 'duplicate' and (exists (select 1 from tally_post_register_history h where h.register_id = v.register_id
+                                              and ((h.source = 'person' and h.note like 'reopened%') or (h.source = 'fincom' and h.note like 'reopened by FinCom:%')))
+                                    or exists (select 1 from tally_post_register w where w.id = v.register_id and coalesce(w.wait_person, false))) then
       v.verdict := 'possible'; v.why := 'reopened';
     end if;
     if v.verdict in ('possible', 'deleted', 'twin_gone') then
       items := items || jsonb_build_array(jsonb_build_object('fincom_id', v.fincom_id, 'verdict', v.verdict, 'n', v.n, 'vch_type', v.vch_type, 'vch_no', v.vch_no,
-                 'vch_date', v.vch_date, 'deleted_vno', v.deleted_vno, 'deleted_at', v.deleted_at, 'own_ledger', v.own_ledger, 'twin_ledger', v.twin_ledger, 'why', v.why));
+                 'vch_date', v.vch_date, 'deleted_vno', v.deleted_vno, 'deleted_at', v.deleted_at, 'own_ledger', v.own_ledger, 'twin_ledger', v.twin_ledger, 'why', v.why,
+                 'first_ledger', v.first_ledger));
       continue;
     end if;
     -- under the row's lock, still open and still as it was judged (a person or a posting may have changed it since)
     select * into g from tally_post_register r where r.id = v.register_id for update;
     continue when not found or g.closed_at is not null or g.state not in ('needs_review', 'refused');
+    -- (second review, H-1 c) never while its posting is still live (waiting, taken, running): closed once it has finished
+    continue when v.verdict = 'duplicate' and exists (select 1 from tally_post_jobs lj where lj.id = g.job_id and lj.status in ('waiting', 'taken', 'running'));
     if v.verdict = 'duplicate' then
       note := left('Duplicate — already in Tally as ' || coalesce(nullif(btrim(v.vch_type), ''), 'voucher') || ' ' || coalesce(nullif(btrim(v.vch_no), ''), '(no number)')
               || ' dated ' || to_char(v.vch_date, 'DD-Mon-YYYY') || '. Closed by FinCom: the same ' || case when g.kind = 'sales' then 'invoice number, party' else 'bank line, bank ledger' end
@@ -253,7 +295,7 @@ declare x record; r jsonb; n_c int := 0; n_s int := 0; n_r int := 0; k int := 0;
 begin
   if coalesce(auth.role(), 'service_role') <> 'service_role' then raise exception 'service role only' using errcode = '42501'; end if;
   for x in select distinct r0.firm_id, r0.client_id from tally_post_register r0
-            where r0.client_id is not null and ((r0.closed_at is null and r0.state in ('needs_review', 'refused')) or r0.closed_twin_guid is not null) loop
+            where r0.client_id is not null and ((r0.closed_at is null and r0.state in ('needs_review', 'refused')) or (r0.closed_at is not null and r0.closed_twin_guid is not null)) loop
     begin
       r := tally_post_register_resolve_for(x.firm_id, x.client_id, null); k := k + 1;
       n_c := n_c + coalesce((r->>'closed')::int, 0); n_s := n_s + coalesce((r->>'settled')::int, 0); n_r := n_r + coalesce((r->>'reopened')::int, 0);
@@ -268,23 +310,50 @@ revoke all on function public.tally_post_register_resolve_all() from public, ano
 grant execute on function public.tally_post_register_resolve_all() to service_role;
 
 -- ---------------------------------------------------------------- a record closed as a duplicate is never posted again
--- (review M2) queued, sent or released again would end the close by itself (243's unclose): it is refused instead; a
--- person reopens it first. Named to run before 243's unclose (triggers of one event run in name order). Open records, a
--- close as superseded (244) and a record found in Tally (state in_tally): as before.
+-- (second review, H-1/H-2) every system writer of the register (the cron's requeue across all firms, 201's register pass of
+-- a big posting, apply_row, the queue) may touch a record FinCom or a person closed as a duplicate: that one row is left as
+-- it is (return null), silently, so the statement carries on for every other row. The worded refusal is in the RPCs a
+-- person calls (release, copy_resend, person_resend, copy_resend_many). Also: any change of state ends wait_person (a
+-- person's Post again); a reopen (by anyone) or a change of state clears the twin columns, so resolve_all stops visiting.
+-- Named to run before 243's unclose (triggers of one event run in name order). Open records: as before.
 create or replace function public.tally_post_register_closed_guard()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $fn$
 begin
   if old.closed_at is not null and old.closed_as = 'duplicate' and new.closed_at is not distinct from old.closed_at
      and new.state is distinct from old.state and new.state in ('queued', 'sent', 'released') then
-    raise exception 'Not sent: % was closed as a duplicate (%). Reopen it first if it is not in Tally.', coalesce(old.entry_id, old.fincom_id), left(coalesce(old.closed_note, ''), 160)
-      using errcode = 'P0001';
+    return null;
+  end if;
+  if new.state is distinct from old.state then
+    new.wait_person := null; new.closed_twin_guid := null; new.closed_twin_book := null;
+  end if;
+  if new.closed_at is null and old.closed_at is not null then
+    new.closed_twin_guid := null; new.closed_twin_book := null;
   end if;
   return new;
 end $fn$;
 revoke all on function public.tally_post_register_closed_guard() from public, anon, authenticated;
 drop trigger if exists tally_post_register_aclosed_guard on public.tally_post_register;
-create trigger tally_post_register_aclosed_guard before update of state on public.tally_post_register
+create trigger tally_post_register_aclosed_guard before update on public.tally_post_register
   for each row execute function public.tally_post_register_closed_guard();
+
+-- (second review, M-2) a record closed, or waiting for a person: its open recheck (202) is ended, said as the person's
+create or replace function public.tally_post_register_closed_rechecks()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $fn$
+begin
+  if (new.closed_at is not null and old.closed_at is null) or (coalesce(new.wait_person, false) and not coalesce(old.wait_person, false)) then
+    update tally_post_rechecks x set state = 'person', words = left(case when new.closed_at is not null then 'Closed in FinCom: not rechecked' else 'Reopened by FinCom (its twin left Tally): waits for a person''s Post again' end, 500)
+     where x.firm_id = new.firm_id and x.fincom_id = new.fincom_id and x.state = 'open';
+  end if;
+  return null;
+end $fn$;
+revoke all on function public.tally_post_register_closed_rechecks() from public, anon, authenticated;
+drop trigger if exists tally_post_register_zclosed_rechecks on public.tally_post_register;
+do $t$ begin
+  if to_regclass('public.tally_post_rechecks') is not null then
+    create trigger tally_post_register_zclosed_rechecks after update of closed_at, wait_person on public.tally_post_register
+      for each row execute function public.tally_post_register_closed_rechecks();
+  end if;
+end $t$;
 
 -- 111's Not in Tally, the same, with a record closed as a duplicate refused in words (the trigger above would refuse it
 -- only once the bridge answered)
@@ -310,6 +379,384 @@ begin
 end $fn$;
 revoke all on function public.tally_post_register_release(text, text) from public, anon;
 grant execute on function public.tally_post_register_release(text, text) to authenticated;
+
+-- ---------------------------------------------------------------- 200, 202, 219, 223, 229: closed records left alone
+-- (second review, M-2 and H-1 b) the functions below are the originals, each with one change marked (247), the same
+-- signature and grants; open records: exactly as before (tests/run_migration247_chain.py diffs each against its original):
+--   200 tally_post_resend_owed: a closed record, or one waiting for a person, is never handed back;
+--   202 tally_post_recheck_enroll / _any: a closed record, or one waiting for a person, is never rechecked;
+--   219 tally_post_copy_resend, 229 tally_post_person_resend: a closed duplicate is refused in words;
+--   223 tally_post_copy_resend_many: a closed duplicate is skipped and said; the others go on.
+-- (as migration 200, one change marked (247))
+create or replace function public.tally_post_resend_owed(p_firm uuid, p_job uuid)
+returns table (job_id uuid, entry_id text, fincom_id text, check_id bigint, checked_bridge text, checked_device uuid)
+language sql stable security definer set search_path = public, pg_temp as $function$
+  select distinct on (k.job_id, k.entry_id) k.job_id, k.entry_id, i.fincom_id, k.id, k.checked_bridge, k.checked_device
+    from tally_post_checks k
+    join tally_post_jobs j on j.id = k.job_id
+    -- (its id by key: by the entry id, else the FinCom id of an entry with none; an OR here read the posting's ids for each)
+    cross join lateral (select i1.fincom_id, i1.released_at, i1.live from tally_post_ids i1 where i1.job_id = k.job_id and i1.entry_id = k.entry_id
+                        union all
+                        select i2.fincom_id, i2.released_at, i2.live from tally_post_ids i2 where i2.job_id = k.job_id and i2.fincom_id = k.entry_id and coalesce(i2.entry_id, '') = ''
+                        limit 1) i
+   where k.state = 'confirmed' and k.resent is not true and k.firm_id = p_firm and j.firm_id = p_firm and (p_job is null or k.job_id = p_job)
+     and j.status <> 'cancelled'
+     and (k.confirmed_by = '00000000-0000-0000-0000-000000000200'::uuid or (jsonb_typeof(j.resend_only) = 'array' and j.resend_only ? k.entry_id))
+     and (j.taken_at is null or k.confirmed_at is null or j.taken_at < k.confirmed_at)
+     and i.released_at is not null and not i.live
+     -- (247) never one whose record is closed in FinCom, or reopened by FinCom and waiting for a person's Post again
+     and not exists (select 1 from tally_post_register rg where rg.firm_id = p_firm and rg.fincom_id = i.fincom_id and (rg.closed_at is not null or coalesce(rg.wait_person, false)))
+   order by k.job_id, k.entry_id, k.id desc
+$function$;
+revoke all on function public.tally_post_resend_owed(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.tally_post_resend_owed(uuid, uuid) to service_role;
+
+-- (as migration 202, one change marked (247))
+create or replace function public.tally_post_recheck_enroll()
+returns integer language sql security definer set search_path = public, pg_temp as $function$
+  with n as (
+    insert into tally_post_rechecks as rc (job_id, fincom_id, firm_id, entry_id, since, next_at)
+    select r.job_id, r.fincom_id, r.firm_id, r.entry_id, r.changed_at, now()
+      from tally_post_register r
+     where r.state = 'needs_review' and r.changed_at > now() - interval '1 day' and r.job_id is not null and r.closed_at is null and not coalesce(r.wait_person, false)
+       and exists (select 1 from tally_post_ids i where i.job_id = r.job_id and i.fincom_id = r.fincom_id)
+       and not exists (select 1 from tally_post_rechecks x where x.job_id = r.job_id and x.fincom_id = r.fincom_id and x.since >= r.changed_at)
+    on conflict (job_id, fincom_id) do update set since = excluded.since, tries = 0, next_at = now(), state = 'open', words = null
+      where rc.since < excluded.since
+    returning 1)
+  select count(*)::int from n
+$function$;
+revoke all on function public.tally_post_recheck_enroll() from public, anon, authenticated;
+grant execute on function public.tally_post_recheck_enroll() to service_role;
+
+-- (as migration 202, one change marked (247))
+create or replace function public.tally_post_recheck_any()
+returns boolean language sql stable security definer set search_path = public, pg_temp as $function$
+  select exists (select 1 from tally_post_rechecks x where x.state = 'open' and x.next_at <= now())
+      or exists (select 1 from tally_post_register r where r.state = 'needs_review' and r.changed_at > now() - interval '1 day' and r.job_id is not null and r.closed_at is null and not coalesce(r.wait_person, false)
+                  and not exists (select 1 from tally_post_rechecks x where x.job_id = r.job_id and x.fincom_id = r.fincom_id and x.since >= r.changed_at))
+$function$;
+revoke all on function public.tally_post_recheck_any() from public, anon, authenticated;
+grant execute on function public.tally_post_recheck_any() to service_role;
+
+-- (as migration 219, one change marked (247))
+create or replace function public.tally_post_copy_resend(p_job uuid, p_id text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $function$
+declare f uuid := my_firm(); cl text; j tally_post_jobs%rowtype; v jsonb; eid text; fid text; bk uuid; n_all int; n_del int; n_opt int;
+  r record; st text; why text; held text; acc timestamptz; last_send timestamptz; max_del timestamptz; rep timestamptz; fresh boolean;
+  unsure constant text := 'FinCom''s copy of Tally is not up to date for this company, so it cannot tell whether this entry is still in Tally. Nothing was sent.';
+begin
+  if f is null or not can_write() then
+    raise exception 'only a member of the firm who may post (an owner or staff) can post this again' using errcode = '42501'; end if;
+  -- enqueue_core's lock for the firm and client first (184's order), then the posting's row
+  select x.client_id into cl from tally_post_jobs x where x.id = p_job and x.firm_id = f;
+  if not found then raise exception 'this posting is not in your firm (or not found)'; end if;
+  perform pg_advisory_xact_lock(hashtext('tally_post_enqueue'), hashtext(f::text || ':' || coalesce(cl, '')));
+  select * into j from tally_post_jobs where id = p_job and firm_id = f for update;
+  if not found then raise exception 'this posting is not in your firm (or not found)'; end if;
+  if j.status = 'cancelled' then
+    return jsonb_build_object('ok', false, 'state', 'cancelled', 'job', p_job, 'error', 'That posting was cancelled, so it is not sent again from here. Nothing was changed.');
+  end if;
+  if j.status = 'failed' then
+    return jsonb_build_object('ok', false, 'state', 'failed', 'job', p_job, 'error', 'That posting did not finish. Use Retry on it on the Post page. Nothing was changed.');
+  end if;
+  if j.status <> 'done' or coalesce(j.checking, false) or j.stop_reason is not null then
+    return jsonb_build_object('ok', false, 'state', 'busy', 'job', p_job, 'error', 'That posting is still being sent or settled; nothing was changed.');
+  end if;
+  select x into v from jsonb_array_elements(coalesce(j.payload->'vouchers', '[]'::jsonb)) x where tally_post_id_match(tally_fincom_id(x), x->>'id', p_id) limit 1;
+  if v is null then raise exception 'the entry % is not in this posting', p_id; end if;
+  eid := v->>'id'; fid := tally_fincom_id(v);
+  -- (247) a record closed as a duplicate in FinCom is never posted again from here: a person reopens it first
+  if exists (select 1 from tally_post_register cr where cr.firm_id = f and cr.fincom_id = fid and cr.closed_at is not null and cr.closed_as = 'duplicate') then
+    return jsonb_build_object('ok', false, 'state', 'closed', 'job', p_job, 'id', eid, 'error', 'This entry was closed as a duplicate in FinCom, so it was not sent. Reopen it first if it is not in Tally.');
+  end if;
+  -- the posting must hold the entry now (its own live id row)
+  select i.accepted_at into acc from tally_post_ids i where i.job_id = p_job and i.live and tally_post_id_match(i.fincom_id, i.entry_id, p_id) limit 1;
+  if not found then
+    return jsonb_build_object('ok', false, 'state', 'notheld', 'job', p_job, 'id', eid, 'error', 'That posting does not hold this entry any more, so there is nothing to release. Nothing was changed.');
+  end if;
+  if exists (select 1 from tally_post_ids o where o.firm_id = f and o.fincom_id = fid and o.live and o.job_id <> p_job)
+     or exists (select 1 from tally_post_resend_reserved(f) rr where rr.fincom_id = fid and rr.job_id <> p_job) then
+    return jsonb_build_object('ok', false, 'state', 'elsewhere', 'job', p_job, 'id', eid, 'error', 'Another posting holds this entry; it is not sent twice. Nothing was changed.');
+  end if;
+  held := tally_post_job_blocked(p_job);
+  if held is not null then
+    return jsonb_build_object('ok', false, 'state', 'blocked', 'job', p_job, 'id', eid, 'error', left('Posting into Tally is not allowed for this posting now: ' || held, 500));
+  end if;
+  -- a live regular voucher in any book of the client's company of that name: there
+  select vv.vtype, vv.vno, vv.day into r from tally_vouchers vv join tally_companies t on t.book_id = vv.book_id
+   where t.firm_id = f and t.client_id = j.client_id and lower(tally_nm(t.company)) = lower(tally_nm(j.company))
+     and vv.fincom_id = fid and vv.deleted_at is null and not coalesce(vv.cancelled, false) and not coalesce(vv.optional, false)
+   order by vv.day desc, vv.vno limit 1;
+  if found then
+    return jsonb_build_object('ok', false, 'state', 'there', 'job', p_job, 'id', eid, 'vtype', r.vtype, 'vno', r.vno, 'day', r.day,
+      'error', 'FinCom''s copy of Tally has it as a regular entry; nothing was sent.');
+  end if;
+  -- the linked book decides the rest
+  select l.book_id into bk from tally_links l where l.firm_id = f and l.client_id = j.client_id and l.state = 'linked'
+     and lower(tally_nm(l.company_name)) = lower(tally_nm(j.company)) order by l.linked_at desc nulls last, l.book_id limit 1;
+  if bk is null then
+    return jsonb_build_object('ok', false, 'state', 'none', 'job', p_job, 'id', eid, 'error', 'This company is not linked to a Tally company in FinCom, so FinCom''s copy cannot tell. Nothing was sent.');
+  end if;
+  select count(*), count(*) filter (where vv.deleted_at is not null),
+         count(*) filter (where vv.deleted_at is null and coalesce(vv.optional, false) and not coalesce(vv.cancelled, false)), max(vv.deleted_at)
+    into n_all, n_del, n_opt, max_del
+    from tally_vouchers vv where vv.book_id = bk and vv.fincom_id = fid;
+  if n_all = 0 then
+    return jsonb_build_object('ok', false, 'state', 'none', 'job', p_job, 'id', eid, 'error', 'FinCom''s copy of Tally has no entry carrying this FinCom id, so it cannot tell whether it is in Tally. Nothing was sent.');
+  end if;
+  st := case when n_del > 0 then 'deleted' when n_opt > 0 then 'optional' else 'cancelled' end;
+  -- the posting's last send of the entry: Tally's acceptance, the entry's own sentAt, the posting's taking
+  select greatest(acc, j.taken_at, j.first_taken_at,
+                  (select case when x->>'sentAt' ~ '^\d{4}-\d\d-\d\dT' then (x->>'sentAt')::timestamptz end
+                     from jsonb_array_elements(case when jsonb_typeof(j.results) = 'array' then j.results else '[]'::jsonb end) x where x->>'id' = eid limit 1))
+    into last_send;
+  -- (1) Tally took it and the copy has nothing newer for it (an Optional-only or cancelled-only copy carries no time)
+  if acc is not null and (max_del is null or max_del <= acc) then
+    return jsonb_build_object('ok', false, 'state', 'unsure', 'copy', st, 'job', p_job, 'id', eid, 'error', unsure);
+  end if;
+  -- (1) an earlier release of it in this posting newer than the copy's last report of the voucher
+  select greatest(max_del, (select max(w.seen_at) from tally_voucher_versions w where w.book_id = bk and w.tally_guid in (select vv.guid from tally_vouchers vv where vv.book_id = bk and vv.fincom_id = fid)))
+    into rep;
+  if exists (select 1 from tally_post_marks m where m.job_id = p_job and m.entry_id = eid and m.action = 'released' and m.at > coalesce(rep, '-infinity'::timestamptz)) then
+    return jsonb_build_object('ok', false, 'state', 'unsure', 'copy', st, 'job', p_job, 'id', eid, 'error', unsure);
+  end if;
+  -- (4) the copy fresh for that book since the last send: a recorder line, or a Day Book read of the voucher's day
+  -- (the re-review: a recorder line counts only once applied to the copy; and never while a line of this voucher, by its
+  -- GUID or its day, is still held or fetching, whichever read made the copy fresh)
+  fresh := last_send is not null and (
+             exists (select 1 from tally_recorder_lines rl where rl.book_id = bk and rl.state = 'applied' and coalesce(rl.applied_at, rl.received_at) > last_send)
+          or exists (select 1 from tally_days d where d.book_id = bk and d.at > last_send and d.day in (select vv.day from tally_vouchers vv where vv.book_id = bk and vv.fincom_id = fid)))
+       and not exists (select 1 from tally_recorder_lines h where h.book_id = bk and h.state in ('held', 'fetching')
+                         and (h.object_guid in (select vv.guid from tally_vouchers vv where vv.book_id = bk and vv.fincom_id = fid)
+                              or h.vch_date in (select vv.day from tally_vouchers vv where vv.book_id = bk and vv.fincom_id = fid)));
+  if not fresh then
+    return jsonb_build_object('ok', false, 'state', 'unsure', 'copy', st, 'job', p_job, 'id', eid, 'error', unsure);
+  end if;
+  why := 'FinCom''s copy of Tally shows it ' || case st when 'deleted' then 'deleted in Tally' when 'optional' then 'only as an Optional voucher' else 'only as a cancelled voucher' end
+         || ' (' || to_char(now() at time zone 'Asia/Kolkata', 'DD-Mon-YYYY HH24:MI') || ' IST): posted again';
+  perform tally_post_release_core(f, auth.uid(), p_job, p_id, why);
+  -- 36b's guard: an entry Tally accepted that nobody settled keeps the posting from the bridge
+  select * into j from tally_post_jobs where id = p_job;
+  if tally_post_job_accepted(p_job, j.results, j.items) is not null then
+    return jsonb_build_object('ok', true, 'state', st, 'job', p_job, 'id', eid, 'released', true, 'resent', false, 'review', true,
+      'error', 'Released, but another entry of that posting needs a person first, so it was not sent yet.');
+  end if;
+  update tally_post_jobs set resend_only = jsonb_build_array(eid), status = 'waiting', checking = false, taken_at = null,
+         attempts = coalesce(attempts, 0) + 1, updated_at = now(), message = left(why || ' (this entry alone)', 500)
+   where id = p_job;
+  return jsonb_build_object('ok', true, 'state', st, 'job', p_job, 'id', eid, 'released', true, 'resent', true, 'why', why);
+end $function$;
+comment on function public.tally_post_copy_resend(uuid, text) is 'tally post copy resend (migration 219)';
+revoke all on function public.tally_post_copy_resend(uuid, text) from public, anon;
+grant execute on function public.tally_post_copy_resend(uuid, text) to authenticated;
+
+-- (as migration 229, one change marked (247))
+create or replace function public.tally_post_person_resend(p_job uuid, p_id text, p_force boolean default false) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $function$
+declare f uuid := my_firm(); cl text; j tally_post_jobs%rowtype; v jsonb; eid text; fid text; bk uuid; n_all int; n_del int; n_opt int;
+  r record; st text; why text; held text; acc timestamptz; copy jsonb;
+begin
+  if f is null or not can_write() then
+    raise exception 'only a member of the firm who may post (an owner or staff) can post this again' using errcode = '42501'; end if;
+  -- (219's checks and locks, unchanged) enqueue_core's lock for the firm and client first (184's order), then the posting's row
+  select x.client_id into cl from tally_post_jobs x where x.id = p_job and x.firm_id = f;
+  if not found then raise exception 'this posting is not in your firm (or not found)'; end if;
+  perform pg_advisory_xact_lock(hashtext('tally_post_enqueue'), hashtext(f::text || ':' || coalesce(cl, '')));
+  select * into j from tally_post_jobs where id = p_job and firm_id = f for update;
+  if not found then raise exception 'this posting is not in your firm (or not found)'; end if;
+  if j.status = 'cancelled' then
+    return jsonb_build_object('ok', false, 'state', 'cancelled', 'job', p_job, 'error', 'That posting was cancelled, so it is not sent again from here. Nothing was changed.');
+  end if;
+  if j.status = 'failed' then
+    return jsonb_build_object('ok', false, 'state', 'failed', 'job', p_job, 'error', 'That posting did not finish. Use Retry on it on the Post page. Nothing was changed.');
+  end if;
+  if j.status <> 'done' or coalesce(j.checking, false) or j.stop_reason is not null then
+    return jsonb_build_object('ok', false, 'state', 'busy', 'job', p_job, 'error', 'That posting is still being sent or settled; nothing was changed.');
+  end if;
+  select x into v from jsonb_array_elements(coalesce(j.payload->'vouchers', '[]'::jsonb)) x where tally_post_id_match(tally_fincom_id(x), x->>'id', p_id) limit 1;
+  if v is null then raise exception 'the entry % is not in this posting', p_id; end if;
+  eid := v->>'id'; fid := tally_fincom_id(v);
+  -- (247) a record closed as a duplicate in FinCom is never posted again from here: a person reopens it first
+  if exists (select 1 from tally_post_register cr where cr.firm_id = f and cr.fincom_id = fid and cr.closed_at is not null and cr.closed_as = 'duplicate') then
+    return jsonb_build_object('ok', false, 'state', 'closed', 'job', p_job, 'id', eid, 'error', 'This entry was closed as a duplicate in FinCom, so it was not sent. Reopen it first if it is not in Tally.');
+  end if;
+  -- the posting must hold the entry now (its own live id row)
+  select i.accepted_at into acc from tally_post_ids i where i.job_id = p_job and i.live and tally_post_id_match(i.fincom_id, i.entry_id, p_id) limit 1;
+  if not found then
+    return jsonb_build_object('ok', false, 'state', 'notheld', 'job', p_job, 'id', eid, 'error', 'That posting does not hold this entry any more, so there is nothing to release. Nothing was changed.');
+  end if;
+  if exists (select 1 from tally_post_ids o where o.firm_id = f and o.fincom_id = fid and o.live and o.job_id <> p_job)
+     or exists (select 1 from tally_post_resend_reserved(f) rr where rr.fincom_id = fid and rr.job_id <> p_job) then
+    return jsonb_build_object('ok', false, 'state', 'elsewhere', 'job', p_job, 'id', eid, 'error', 'Another posting holds this entry; it is not sent twice. Nothing was changed.');
+  end if;
+  held := tally_post_job_blocked(p_job);
+  if held is not null then
+    return jsonb_build_object('ok', false, 'state', 'blocked', 'job', p_job, 'id', eid, 'error', left('Posting into Tally is not allowed for this posting now: ' || held, 500));
+  end if;
+  -- (not 219's decision) what FinCom's copy of Tally shows, for the page's line only
+  select vv.vtype, vv.vno, vv.day into r from tally_vouchers vv join tally_companies t on t.book_id = vv.book_id
+   where t.firm_id = f and t.client_id = j.client_id and lower(tally_nm(t.company)) = lower(tally_nm(j.company))
+     and vv.fincom_id = fid and vv.deleted_at is null and not coalesce(vv.cancelled, false) and not coalesce(vv.optional, false)
+   order by vv.day desc, vv.vno limit 1;
+  if found then
+    copy := jsonb_build_object('copy', 'there', 'vtype', r.vtype, 'vno', r.vno, 'day', r.day);
+  else
+    select l.book_id into bk from tally_links l where l.firm_id = f and l.client_id = j.client_id and l.state = 'linked'
+       and lower(tally_nm(l.company_name)) = lower(tally_nm(j.company)) order by l.linked_at desc nulls last, l.book_id limit 1;
+    select count(*), count(*) filter (where vv.deleted_at is not null),
+           count(*) filter (where vv.deleted_at is null and coalesce(vv.optional, false) and not coalesce(vv.cancelled, false))
+      into n_all, n_del, n_opt
+      from tally_vouchers vv where bk is not null and vv.book_id = bk and vv.fincom_id = fid;
+    copy := jsonb_build_object('copy', case when coalesce(n_all, 0) = 0 then 'none' when n_del > 0 then 'deleted' when n_opt > 0 then 'optional' else 'cancelled' end);
+  end if;
+  copy := copy || jsonb_build_object('posted_at', coalesce(acc, j.first_taken_at, j.taken_at, j.created_at));
+  -- live in the copy and no REMOTEID of FinCom's in the stored voucher: a resend would double it; the person decides
+  if copy->>'copy' = 'there' and strpos(coalesce(v->>'xml', ''), ' REMOTEID="FinCom-') = 0 and not coalesce(p_force, false) then
+    return jsonb_build_object('ok', false, 'state', 'there_ask', 'job', p_job, 'id', eid,
+      'error', 'FinCom''s copy of Tally shows this posted, and it was sent without the mark that lets Tally alter it: sent again it would be in Tally twice. Nothing was changed.') || copy;
+  end if;
+  -- then exactly what 219 does
+  why := 'Posted again by ' || coalesce(nullif(tally_member_name(f, auth.uid()), ''), 'a member') || ' (Not in Tally? Post again)';
+  perform tally_post_release_core(f, auth.uid(), p_job, p_id, why);
+  -- 36b's guard: an entry Tally accepted that nobody settled keeps the posting from the bridge
+  select * into j from tally_post_jobs where id = p_job;
+  if tally_post_job_accepted(p_job, j.results, j.items) is not null then
+    return jsonb_build_object('ok', true, 'state', 'review', 'job', p_job, 'id', eid, 'released', true, 'resent', false, 'review', true,
+      'error', 'Released, but another entry of that posting needs a person first, so it was not sent yet.') || copy;
+  end if;
+  update tally_post_jobs set resend_only = jsonb_build_array(eid), status = 'waiting', checking = false, taken_at = null,
+         attempts = coalesce(attempts, 0) + 1, updated_at = now(), message = left(why || ' (this entry alone)', 500)
+   where id = p_job;
+  return jsonb_build_object('ok', true, 'state', 'resent', 'job', p_job, 'id', eid, 'released', true, 'resent', true, 'why', why) || copy;
+end $function$;
+comment on function public.tally_post_person_resend(uuid, text, boolean) is 'tally post person resend (migration 229)';
+revoke all on function public.tally_post_person_resend(uuid, text, boolean) from public, anon;
+grant execute on function public.tally_post_person_resend(uuid, text, boolean) to authenticated;
+
+-- (as migration 223, one change marked (247))
+create or replace function public.tally_post_copy_resend_many(p_job uuid, p_ids text[]) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $function$
+declare f uuid := my_firm(); cl text; j tally_post_jobs%rowtype; v jsonb; pid text; eid text; fid text; bk uuid; n_all int; n_del int; n_opt int;
+  r record; st text; held text; acc timestamptz; last_send timestamptz; max_del timestamptz; rep timestamptz; fresh boolean;
+  out jsonb := '[]'::jsonb; go_f text[] := '{}'; go_e text[] := '{}'; go_s text[] := '{}'; go_p text[] := '{}'; why text; i int; review boolean := false;
+  unsure constant text := 'FinCom''s copy of Tally is not up to date for this company, so it cannot tell whether this entry is still in Tally. Nothing was sent.';
+begin
+  if f is null or not can_write() then
+    raise exception 'only a member of the firm who may post (an owner or staff) can post this again' using errcode = '42501'; end if;
+  if p_ids is null or coalesce(array_length(p_ids, 1), 0) = 0 then return jsonb_build_object('ok', false, 'job', p_job, 'error', 'Nothing to post again.'); end if;
+  if array_length(p_ids, 1) > 2000 then return jsonb_build_object('ok', false, 'job', p_job, 'error', 'Too many entries in one go; post fewer at a time.'); end if;
+  -- (219's order) enqueue_core's lock for the firm and client first, then the posting's row
+  select x.client_id into cl from tally_post_jobs x where x.id = p_job and x.firm_id = f;
+  if not found then raise exception 'this posting is not in your firm (or not found)'; end if;
+  perform pg_advisory_xact_lock(hashtext('tally_post_enqueue'), hashtext(f::text || ':' || coalesce(cl, '')));
+  select * into j from tally_post_jobs where id = p_job and firm_id = f for update;
+  if not found then raise exception 'this posting is not in your firm (or not found)'; end if;
+  if j.status = 'cancelled' then
+    return jsonb_build_object('ok', false, 'state', 'cancelled', 'job', p_job, 'error', 'That posting was cancelled, so it is not sent again from here. Nothing was changed.');
+  end if;
+  if j.status = 'failed' then
+    return jsonb_build_object('ok', false, 'state', 'failed', 'job', p_job, 'error', 'That posting did not finish. Use Retry on it on the Post page. Nothing was changed.');
+  end if;
+  if j.status <> 'done' or coalesce(j.checking, false) or j.stop_reason is not null then
+    return jsonb_build_object('ok', false, 'state', 'busy', 'job', p_job, 'error', 'That posting is still being sent or settled; nothing was changed.');
+  end if;
+  held := tally_post_job_blocked(p_job);
+  if held is not null then
+    return jsonb_build_object('ok', false, 'state', 'blocked', 'job', p_job, 'error', left('Posting into Tally is not allowed for this posting now: ' || held, 500));
+  end if;
+  select l.book_id into bk from tally_links l where l.firm_id = f and l.client_id = j.client_id and l.state = 'linked'
+     and lower(tally_nm(l.company_name)) = lower(tally_nm(j.company)) order by l.linked_at desc nulls last, l.book_id limit 1;
+  -- 1. every entry decided, nothing changed yet (219's rules, in its order)
+  for pid in select distinct x from unnest(p_ids) x where coalesce(x, '') <> '' loop
+    v := null;
+    select x into v from jsonb_array_elements(coalesce(j.payload->'vouchers', '[]'::jsonb)) x where tally_post_id_match(tally_fincom_id(x), x->>'id', pid) limit 1;
+    if v is null then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'state', 'notin', 'error', 'That posting does not carry this entry. Nothing was changed.')); continue;
+    end if;
+    eid := v->>'id'; fid := tally_fincom_id(v);
+    -- (247) a record closed as a duplicate in FinCom: skipped and said; the others go on
+    if exists (select 1 from tally_post_register cr where cr.firm_id = f and cr.fincom_id = fid and cr.closed_at is not null and cr.closed_as = 'duplicate') then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'closed', 'error', 'Closed as a duplicate in FinCom: not sent. Reopen it first if it is not in Tally.')); continue;
+    end if;
+    if fid = any(go_f) then continue; end if;   -- (the same entry asked twice: decided once)
+    select x.accepted_at into acc from tally_post_ids x where x.job_id = p_job and x.live and tally_post_id_match(x.fincom_id, x.entry_id, pid) limit 1;
+    if not found then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'notheld', 'error', 'That posting does not hold this entry any more, so there is nothing to release. Nothing was changed.')); continue;
+    end if;
+    if exists (select 1 from tally_post_ids o where o.firm_id = f and o.fincom_id = fid and o.live and o.job_id <> p_job)
+       or exists (select 1 from tally_post_resend_reserved(f) rr where rr.fincom_id = fid and rr.job_id <> p_job) then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'elsewhere', 'error', 'Another posting holds this entry; it is not sent twice. Nothing was changed.')); continue;
+    end if;
+    select vv.vtype, vv.vno, vv.day into r from tally_vouchers vv join tally_companies t on t.book_id = vv.book_id
+     where t.firm_id = f and t.client_id = j.client_id and lower(tally_nm(t.company)) = lower(tally_nm(j.company))
+       and vv.fincom_id = fid and vv.deleted_at is null and not coalesce(vv.cancelled, false) and not coalesce(vv.optional, false)
+     order by vv.day desc, vv.vno limit 1;
+    if found then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'there', 'vtype', r.vtype, 'vno', r.vno, 'day', r.day,
+        'error', 'FinCom''s copy of Tally has it as a regular entry; nothing was sent.')); continue;
+    end if;
+    if bk is null then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'none', 'error', 'This company is not linked to a Tally company in FinCom, so FinCom''s copy cannot tell. Nothing was sent.')); continue;
+    end if;
+    select count(*), count(*) filter (where vv.deleted_at is not null),
+           count(*) filter (where vv.deleted_at is null and coalesce(vv.optional, false) and not coalesce(vv.cancelled, false)), max(vv.deleted_at)
+      into n_all, n_del, n_opt, max_del
+      from tally_vouchers vv where vv.book_id = bk and vv.fincom_id = fid;
+    if n_all = 0 then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'none', 'error', 'FinCom''s copy of Tally has no entry carrying this FinCom id, so it cannot tell whether it is in Tally. Nothing was sent.')); continue;
+    end if;
+    st := case when n_del > 0 then 'deleted' when n_opt > 0 then 'optional' else 'cancelled' end;
+    select greatest(acc, j.taken_at, j.first_taken_at,
+                    (select case when x->>'sentAt' ~ '^\d{4}-\d\d-\d\dT' then (x->>'sentAt')::timestamptz end
+                       from jsonb_array_elements(case when jsonb_typeof(j.results) = 'array' then j.results else '[]'::jsonb end) x where x->>'id' = eid limit 1))
+      into last_send;
+    if acc is not null and (max_del is null or max_del <= acc) then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'unsure', 'copy', st, 'error', unsure)); continue;
+    end if;
+    select greatest(max_del, (select max(w.seen_at) from tally_voucher_versions w where w.book_id = bk and w.tally_guid in (select vv.guid from tally_vouchers vv where vv.book_id = bk and vv.fincom_id = fid)))
+      into rep;
+    if exists (select 1 from tally_post_marks m where m.job_id = p_job and m.entry_id = eid and m.action = 'released' and m.at > coalesce(rep, '-infinity'::timestamptz)) then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'unsure', 'copy', st, 'error', unsure)); continue;
+    end if;
+    fresh := last_send is not null and (
+               exists (select 1 from tally_recorder_lines rl where rl.book_id = bk and rl.state = 'applied' and coalesce(rl.applied_at, rl.received_at) > last_send)
+            or exists (select 1 from tally_days d where d.book_id = bk and d.at > last_send and d.day in (select vv.day from tally_vouchers vv where vv.book_id = bk and vv.fincom_id = fid)))
+         and not exists (select 1 from tally_recorder_lines h where h.book_id = bk and h.state in ('held', 'fetching')
+                           and (h.object_guid in (select vv.guid from tally_vouchers vv where vv.book_id = bk and vv.fincom_id = fid)
+                                or h.vch_date in (select vv.day from tally_vouchers vv where vv.book_id = bk and vv.fincom_id = fid)));
+    if not fresh then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'unsure', 'copy', st, 'error', unsure)); continue;
+    end if;
+    go_f := go_f || fid; go_e := go_e || eid; go_s := go_s || st; go_p := go_p || pid;
+  end loop;
+  if coalesce(array_length(go_f, 1), 0) = 0 then
+    return jsonb_build_object('ok', true, 'job', p_job, 'resent', false, 'n', 0, 'items', out);
+  end if;
+  -- 2. each one to go released (as 219), then the posting handed back once for all of them
+  for i in 1 .. array_length(go_f, 1) loop
+    why := 'FinCom''s copy of Tally shows it ' || case go_s[i] when 'deleted' then 'deleted in Tally' when 'optional' then 'only as an Optional voucher' else 'only as a cancelled voucher' end
+           || ' (' || to_char(now() at time zone 'Asia/Kolkata', 'DD-Mon-YYYY HH24:MI') || ' IST): posted again';
+    perform tally_post_release_core(f, auth.uid(), p_job, go_p[i], why);
+  end loop;
+  select * into j from tally_post_jobs where id = p_job;
+  review := tally_post_job_accepted(p_job, j.results, j.items) is not null;
+  if not review then
+    update tally_post_jobs set resend_only = to_jsonb(go_e), status = 'waiting', checking = false, taken_at = null,
+           attempts = coalesce(attempts, 0) + 1, updated_at = now(),
+           message = left('FinCom''s copy of Tally shows ' || array_length(go_e, 1) || case when array_length(go_e, 1) = 1 then ' entry' else ' entries' end
+                          || ' of this posting deleted in Tally (or only Optional or cancelled): posted again (those alone)', 500)
+     where id = p_job;
+  end if;
+  for i in 1 .. array_length(go_f, 1) loop
+    out := out || jsonb_build_array(jsonb_build_object('id', go_p[i], 'eid', go_e[i], 'state', go_s[i], 'released', true, 'resent', not review)
+                 || case when review then jsonb_build_object('review', true, 'error', 'Released, but another entry of that posting needs a person first, so it was not sent yet.') else '{}'::jsonb end);
+  end loop;
+  return jsonb_build_object('ok', true, 'job', p_job, 'resent', not review, 'n', array_length(go_f, 1), 'items', out);
+end $function$;
+comment on function public.tally_post_copy_resend_many(uuid, text[]) is 'tally post copy resend many (migration 223)';
+revoke all on function public.tally_post_copy_resend_many(uuid, text[]) from public, anon, authenticated;
+grant execute on function public.tally_post_copy_resend_many(uuid, text[]) to authenticated;
 
 -- every 10 minutes (the house way: pg_cron's own functions; a job of that name with another command stops it)
 do $cron$

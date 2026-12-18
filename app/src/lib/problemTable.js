@@ -38,7 +38,7 @@ export const SUB = {
   tally_said: "Tally's own words", bridge_off: "FinCom Bridge was off", tally_closed: "Tally was closed", company_not_open: "Company not open in Tally",
   posting_off: "Posting switched off", still_waiting: "No computer had Tally open", not_sent_yet: "Not sent yet", being_sent: "Being sent",
   // FinCom's own, from its read of Tally (migration 247) and its copy of the client's Tally
-  possible: "Possible duplicate", twin_gone: "Twin deleted in Tally — not in Tally", other_ledger: "Possible duplicate (other bank ledger)", deleted: "Deleted in Tally after posting", stale: "A later part of this month is in Tally",
+  possible: "Possible duplicate", twin_gone: "Twin deleted in Tally — not in Tally", readdressed: "Possible duplicate (bank changed)", other_ledger: "Possible duplicate (other bank ledger)", deleted: "Deleted in Tally after posting", stale: "A later part of this month is in Tally",
   by_hand: "Possible duplicate (entered by hand)", many: "Several alike in Tally", made: "Tally most likely made it"
 };
 export const subWords = (code, fallback) => SUB[code] || String(fallback || code || "").replace(/_/g, " ");

@@ -262,7 +262,7 @@ function markLocal(items, on, note) {
 }
 export const DEL_WARN = "This takes the entry off FinCom's list; nothing in Tally is changed. The entry may already be in Tally, or a copy may be sitting in Tally's Import Exceptions: look in Tally, and delete that copy there too, or it may be accepted later and booked twice.";
 export const SURE = "I checked Tally: this entry is not in the books, and I deleted its copy from Import Exceptions";
-const e1 = (t) => (fn("esc") ? esc(t) : String(t));
+const e1 = (t) => (fn("esc") ? esc(t) : String(t == null ? "" : t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[c]));
 // Delete (one or many): the entries leave FinCom's list (the register closes them as superseded, with who and when); nothing
 // in Tally is touched; Closed (n) lists them with Reopen. One Tally may hold (in review) asks the person's own word, once,
 // naming them; one whose outcome is not known is not offered until Tally was checked. Payroll: "close this copy" (a month
@@ -440,8 +440,14 @@ function rowOf(it, page, own) {
     todo = other ? "Possible duplicate — the same entry is in Tally under " + v.twin_ledger + ", not " + v.own_ledger + " (" + w + "). Close it if that was a correction."
       : t.n > 1 ? t.n + " entries in Tally look like it (" + w + " …): check which one, then close it." : "Looks like " + w + " in Tally: close it if it is the same.";
     if (other) sub = "other_ledger";
+    // (migration 247, second review) the bank re-addressed: an earlier send went to another bank ledger than the latest
+    if (v && v.why === "readdressed" && v.first_ledger) {
+      sub = "readdressed";
+      todo = "Possible duplicate — first sent to " + v.first_ledger + ", later to " + (v.own_ledger || "another bank") + "; the copy in Tally is in " + (v.twin_ledger || v.own_ledger || "that bank") + " (" + w + "). Close it if that was a correction.";
+      dupNote = "Already in Tally as " + w + " in " + (v.twin_ledger || v.own_ledger) + " (first sent to " + v.first_ledger + ")";
+    }
     else if (v && v.why === "stale") todo = "Looks like " + w + " in Tally, but Tally's books for that day were read before this entry was last sent; FinCom checks again after the next read. Close it if it is the same.";
-    dupLedgers = other ? [v.own_ledger, v.twin_ledger] : null;
+    dupLedgers = other ? [v.own_ledger, v.twin_ledger] : v && v.why === "readdressed" && v.first_ledger ? [v.first_ledger, v.twin_ledger || v.own_ledger] : null;
     if (can) primary = { label: "Close as duplicate", run: () => quickClose(it, dupNote), attr: { "data-nt-sug-close": it.id } };
   } else if (it.sug && it.sug.kind === "many") {
     main = "duplicate"; sub = "many"; todo = it.sug.n + " possible matches in Tally; check which one it is before you close or post it.";
