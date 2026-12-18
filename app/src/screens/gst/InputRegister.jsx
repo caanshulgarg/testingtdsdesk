@@ -38,17 +38,28 @@ function Chip({ label, x, amt, warn, filt }) {
 
 // the register against 3B table 4: the same, or the gap explained (held back for 2B, reversals under rules 42 and 43)
 function TieOut({ R }) {
-  const hr = { held: 0, rel: 0 };
+  const hr = { held: 0, rel: 0 }, sum4 = (o) => tax4({ igst: num((o || {}).igst), cgst: num((o || {}).cgst), sgst: num((o || {}).sgst), cess: num((o || {}).cess) });
+  // a month shown as filed (its figures as filed, not FinCom's working): how far the working is from them (fd), and the
+  // QRMP quarters filed whose months are FinCom's working (the quarter as filed differs by qd)
+  let fd = 0, qd = 0; const filedM = [], qs = new Set();
   const t3 = R.months.reduce((a, m) => {
-    const t = GSTR.threeBm(m, R.reg);
+    const t = GSTR.threeBm(m, R.reg), p = t.itcNowParts || t, nw = t.itcNow;
     ["igst", "cgst", "sgst", "cess"].forEach((k) => { a[k] = r2(a[k] + num(t.itc[k]) - num(t.reversal[k]) - num((t.reclaim || {})[k])); });
-    hr.held = r2(hr.held + tax4(t.held)); hr.rel = r2(hr.rel + tax4(t.released)); return a;
+    if (nw && t.itcFiled) { filedM.push(m); const A = (o) => ["impGoods", "impServ", "rcmIn", "isd", "other"].reduce((x, k) => x + sum4(o[k]), 0);
+      fd = r2(fd + (A(nw) - A(t)) - (sum4(p.reversal) - sum4(t.reversal)) - (sum4(nw.reclaim) - sum4(t.reclaim))); }
+    if (t.itcQ) qs.add(t.itcQ);
+    hr.held = r2(hr.held + tax4(p.held)); hr.rel = r2(hr.rel + tax4(p.released)); return a;
   }, { igst: 0, cgst: 0, sgst: 0, cess: 0 });
-  const reg = tot(R.rows.filter((r) => r.kindL !== "Not to be taken")), gap = r2(tax4(reg) - tax4(t3));
+  qs.forEach((q) => { const f = (GSTQ.threeBQ(q, R.reg) || {}).itcFiled; if (f && f.diff) qd = r2(qd + Object.entries(f.diff).reduce((x, [k, v]) => x + (/^4A/.test(k) ? 1 : /^4B|^4D1/.test(k) ? -1 : 0) * sum4(v), 0)); });
+  const reg = tot(R.rows.filter((r) => r.kindL !== "Not to be taken")), gap0 = r2(tax4(reg) - tax4(t3)), gap = r2(gap0 - fd);
+  const filedW = (filedM.length && Math.abs(fd) >= 1 ? " " + filedM.map((m) => GSTR.label(m)).join(", ") + (filedM.length === 1 ? " is" : " are") + " shown as filed; FinCom's working differs by " + money(fd) + "." : "")
+    + Array.from(qs).map((q) => (Math.abs(qd) >= 1 ? " " + ITCF.qW(q) + " was filed: the quarter as filed differs from FinCom's working by " + money(qd) + "." : "")).join("");
   let tail;
-  if (Math.abs(gap) < 1) tail = " — they agree.";
-  else if (Math.abs(gap - r2(hr.held - hr.rel)) < 1) tail = " — held for 2B " + money(hr.held) + (hr.rel ? ", taken from earlier " + money(hr.rel) : "") + ".";
-  else tail = <>{" "}<span className="bad">{"Difference " + money(gap) + (hr.held || hr.rel ? ": held back for 2B " + money(hr.held - hr.rel) + ", the rest from reversals under rules 42 and 43." : ", from reversals under rules 42 and 43 taken in 3B.")}</span></>;
+  // a month shown as filed that differs: said so (never put down to reversals); the rest, if any, with what was held for 2B
+  if (filedW) tail = " —" + filedW + (Math.abs(gap) >= 1 ? " Besides, " + money(gap) + (hr.held || hr.rel ? ": held back for 2B " + money(hr.held - hr.rel) + "." : ".") : "");
+  else if (Math.abs(gap) < 1) tail = " — they agree.";
+  else if (Math.abs(gap - r2(hr.held - hr.rel)) < 1) tail = " — held for 2B " + money(hr.held) + (hr.rel ? ", taken from earlier " + money(hr.rel) : "") + "." + filedW;
+  else tail = <>{filedW}{" "}<span className="bad">{"Difference " + money(gap) + (hr.held || hr.rel ? ": held back for 2B " + money(hr.held - hr.rel) + ", the rest from reversals under rules 42 and 43." : ", from reversals under rules 42 and 43 taken in 3B.")}</span></>;
   return (
     <p className="note" style={{ margin: "4px 0 8px" }}>
       {"Register " + money(tax4(reg)) + "; 3B table 4 " + money(tax4(t3))}{tail}

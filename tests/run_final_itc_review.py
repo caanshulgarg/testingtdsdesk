@@ -387,7 +387,7 @@ with sync_playwright() as p:
       for (let i = 0; i < 5; i++) { rec().r3b = '2026-05-2' + i; dirty(); T4(); } out.items = Object.keys(b.reco2b).filter(k => k.startsWith('t4|')).length; resetAll();
       return out; }""" % R4)
     ok(x["net"][0] == 8280 and "has no table 4(A) rows" in " ".join(x["net"][1]), "only 4(C) in it: not used, said (%s)" % x["net"])
-    ok(x["early"][0] == 8280 and "fetched before the return's filing date" in " ".join(x["early"][1]), "fetched before the filing date: not used, said (%s)" % x["early"])
+    ok(x["early"][0] == 8280 and "was fetched before the return was filed (20-05-2026) — fetch it again" in " ".join(x["early"][1]), "fetched before the filing date: not used, said (%s)" % x["early"])
     ok(x["other"][0] == 8280 and "another registration or period" in " ".join(x["other"][1]), "of another period: not used, said (%s)" % x["other"])
     ok(x["ok"]["4A5"] == 8000 and x["ok"]["4B1"] == 360 and x["ok"]["4B2"] == 20 and x["ok"]["4D1"] == 10 and x["ok"]["4D2"] == 14, "the filed return with its table 4(A): April as filed, 4(B)(1) RUL, 4(D)(1) RUL, 4(D)(2) (%s)" % x["ok"])
     ok(x["conflict"][0] == 8280 and x["conflict"][1] == ["202604::choose2"], "two computers' different figures: neither used as filed, both to choose (%s)" % x["conflict"])
@@ -405,7 +405,7 @@ with sync_playwright() as p:
     ok(x["marked"] == x["open"] and x["items"] == ["t4|09|202606|" + x["items"][0].split("|")[3]] if x["items"] else False, "the quarter marked filed: one freeze, of the quarter (%s)" % x["items"])
     ok(x["deleted"][0][0] == 11520, "B/7 deleted after: the quarter's 4(A)(5) stays 11,520 (%s)" % x["deleted"])
     ok(x["snap"][0] == 11520 and x["snap"][1][0] == 11520, "the quarter's 3B kept as filed: the quarter 11,520, not 23,040 (%s)" % x["snap"])
-    ok(x["portal"][0][0] == 11880 and x["portal"][1] == [8280, 3240, 360] and x["portal"][2] == ["202606:4A5=-360"], "the quarter's 3B from the portal: the quarter 11,880, June what is left after April and May (%s)" % x["portal"])
+    ok(x["portal"][0][0] == 11880 and x["portal"][1] == [8280, 3240, 0] and "202606:4A5=-360" in x["portal"][2], "the quarter's 3B from the portal: the quarter 11,880; its months as worked out (%s)" % x["portal"])
 
     print("24. a decision and its bill: another bill of the number is not it; a twin's date put right keeps it; three twins named")
     x = E(pg, """async () => { %s const out = {}, e1 = JSON.parse(JSON.stringify(b.vouchers.find(v => v.id === 'e1')));
@@ -449,6 +449,77 @@ with sync_playwright() as p:
       resetAll(); back(); render(); return out; }""" % R4)
     ok("could belong to E/1" in x["n1"] and "— choose" in x["n1"], "a decision two bills could have: on the page to choose (%s)" % x["n1"][:200])
     ok("changed after Apr-2026 was filed — goes in the next return: 4(A)(5) ₹-3,600.00" in x["n3"] and "not the return itself" in x["n3"] and x["again"], "a filed month changed since: on the page, with Hold today's figures as filed (%s)" % x["n3"][:300])
+
+    # ---------------- the fifth review of c8ef71e4c (its probes f3, f5, q, q2)
+    print("27. a portal 3B counts as filed only when another mark files the period and it was fetched after the filing day")
+    x = E(pg, """async () => { %s const out = {}, g = '09AAACZ1234A1Z5', full = (c) => ({itc_elg: {itc_avl: [{ty: 'OTH', iamt: 0, camt: c, samt: c, csamt: 0}], itc_rev: [{ty: 'RUL', iamt: 0, camt: 180, samt: 180, csamt: 0}], itc_inelg: []}});
+      const put = (json, at) => { b.filed3b = {[g + '|202604']: {gstin: g, ym: '202604', fetchedAt: at, json}}; dirty(); }, fm = () => { const z = ITCF.markOf(reg, M); return z ? z.how : null; };
+      resetAll(); put(full(2000), '2026-05-15T05:00:00Z'); out.A = [fm(), T4()['4A5'], fc()];
+      b.portalFiled = {'09|r3b|202604': {arn: 'AA0904260000009', dof: '20-05-2026'}}; dirty(); out.B = [fm(), T4()['4A5'], fc()];
+      resetAll(); rec().r3b = '2026-05-20'; dirty(); put(full(2000), '2026-05-20T03:30:00Z'); out.C = [T4()['4A5'], fc()];
+      resetAll(); rec().r3b = '2026-05-20'; rec().r3bArn = 'AA0904260000009'; dirty(); put(full(2000), '2026-05-10T10:00:00Z'); out.E = [T4()['4A5'], fc()];
+      resetAll(); b.portalFiled = {'09|r3b|202604': {dof: '20-05-2026'}}; dirty(); put(full(2000), '2026-05-19T20:00:00Z'); out.F = [T4()['4A5'], fc()];
+      put(full(2000), '2026-05-21T04:00:00Z'); out.G = T4()['4A5'];
+      resetAll(); return out; }""" % R4)
+    ok(x["A"][0] is None and x["A"][1] == 8280 and x["A"][2] == [], "a saved 3B fetched, nothing marked: not filed, not used (%s)" % x["A"])
+    ok(x["B"][1] == 8280 and "the 3B FinCom fetched on 15-05-2026 was fetched before the return was filed (20-05-2026) — fetch it again" in " ".join(x["B"][2]), "then marked filed by the portal's list on 20 May: the 15 May 3B not used, said (%s)" % x["B"])
+    ok(x["C"][0] == 8280 and "fetch it again" in " ".join(x["C"][1]) and x["E"][0] == 8280 and "fetch it again" in " ".join(x["E"][1]) and x["F"][0] == 8280, "fetched earlier on the filing day, or before it with an ARN typed, or late on the 19th (the 20th in India): not used (%s, %s, %s)" % (x["C"], x["E"], x["F"]))
+    ok(x["G"] == 4000, "fetched on the 21st: the 3B as filed (%s)" % x["G"])
+
+    print("28. a mark put back with another date or ARN, two computers, and a person's choice: asked, recorded, undone")
+    x = E(pg, """async () => { %s const out = {}, ev = [], ae = window.auditEvent; window.auditEvent = (k, d) => { ev.push([k, d && d.choice]); };
+      resetAll(); rec().r3b = '2026-05-20'; dirty(); T4(); GSTMark.clear(M, reg, 'r3b'); dirty(); T4(); rmV('b1');
+      rec().r3b = '2026-06-02'; rec().r3bArn = 'AA0904260000777'; dirty(); out.M1 = [T4()['4A5'], fc()]; back(); resetAll();
+      // L2: this computer's set aside, another's on with other figures
+      rec().r3b = '2026-05-20'; dirty(); T4(); GSTMark.clear(M, reg, 'r3b'); dirty(); T4();
+      const k0 = Object.keys(b.reco2b).find(k => k.startsWith('t4|09|202604|')), oth = JSON.parse(JSON.stringify(b.reco2b[k0])); delete oth.off; delete oth.offWhy; oth.t4.other = {igst: 0, cgst: 2000, sgst: 2000, cess: 0}; oth.at = new Date(Date.now() + 1000).toISOString(); b.reco2b['t4|09|202604|otherpc'] = oth;
+      rec().r3b = '2026-05-20'; dirty(); out.L2 = [T4()['4A5'], fc()]; resetAll();
+      // M2: use, again, undo: each recorded; what is replaced kept set aside
+      rec().r3b = '2026-05-20'; dirty(); T4(); const k1 = Object.keys(b.reco2b).find(k => k.startsWith('t4|09|202604|')), o2 = JSON.parse(JSON.stringify(b.reco2b[k1])); o2.t4.other = {igst: 0, cgst: 1000, sgst: 1000, cess: 0}; o2.at = '2026-05-20T09:00:00Z'; o2.by = 'other@x'; b.reco2b['t4|09|202604|pc2'] = o2; dirty();
+      ITCF.Freeze.use(reg, M, 't4|09|202604|pc2'); dirty(); out.use = [T4()['4A5'], ITCF.Freeze.all(reg, M).length];
+      ITCF.Freeze.again(reg, M); dirty(); out.again = [T4()['4A5'], ITCF.Freeze.all(reg, M).length];
+      ITCF.Freeze.undo(reg, M); dirty(); out.undo = T4()['4A5'];
+      const acct = S.account; S.account = {me: {role: 'viewer'}}; out.viewer = [ITCF.canChoose(), ITCF.Freeze.again(reg, M)]; S.account = acct;
+      out.ev = ev; window.auditEvent = ae; resetAll(); return out; }""" % R4)
+    ok(x["M1"][0] == 4680 and x["M1"][1] and "choose1" in x["M1"][1][0], "marked again on 2 June with an ARN after a mistaken mark: the old figures not put back, offered to choose (%s)" % x["M1"])
+    ok(x["L2"][0] == 8280 and "choose2" in " ".join(x["L2"][1]), "one computer's set aside, another's on, different: neither used, both to choose (%s)" % x["L2"])
+    ok(x["use"] == [2000, 2] and x["again"] == [8280, 3] and x["undo"] == 2000, "use, hold today's, undo: each as asked, nothing deleted (%s, %s, %s)" % (x["use"], x["again"], x["undo"]))
+    ok(x["viewer"][0] is False and x["viewer"][1]["ok"] is False and [e[1] for e in x["ev"] if e[0] == "gst_filed_figures_chosen"][2:] == ["undo"] and len([e for e in x["ev"] if e[0] == "gst_filed_figures_chosen"]) == 3, "a viewer may not; each choice in the audit trail (%s)" % x["ev"])
+
+    print("29. QRMP: the quarter as filed on the quarter, its months as worked out and labelled; the setting changed since: said")
+    x = E(pg, """async () => { %s const out = {}, g = '09AAACZ1234A1Z5';
+      const Q = () => { const t = GSTR.threeB('202606', reg), j = GSTR.threeBJson('202606', reg), av = (j.itc_elg.itc_avl.find(z => z.ty === 'OTH') || {}); return [tt(t.other), tt(t.netItc), tt(t.pay.cash), t.payable, av.camt]; };
+      const mo = () => ['202604', '202605', '202606'].map(m => { const t = GSTR.threeBm(m, reg); return [tt(t.other), tt(t.rev1), tt(t.blocked || {})]; });
+      b.meta.to = '20260630'; b.vouchers = b.vouchers.concat([Object.assign(JSON.parse(JSON.stringify(b.vouchers.find(v => v.id === 's2'))), {id: 's3', date: '20260615', no: 'S/3'})]); b.gstSet = {'09': {filing: [{from: '202604', type: 'qrmp'}]}}; dirty();
+      GSTF.rec('202606', reg).r3b = '2026-07-20'; dirty(); out.marked = Q();
+      const big = JSON.parse(JSON.stringify(b7)); big.id = 'z1'; big.no = 'Z/1'; big.date = '20260425'; big.ent[0].a = -100000; big.ent[1].a = -10000; big.ent[2].a = -10000; big.ent[3].a = 120000; b.vouchers = b.vouchers.concat([big]);
+      const t2 = b.twoBs[g + '|042026'], r0 = t2.rows.find(r => r.no === 'B/7'); t2.rows = t2.rows.concat([Object.assign({}, r0, {no: 'Z/1', noN: 'Z1', date: '20260425', taxable: 100000, cgst: 10000, sgst: 10000, val: 120000, key: '042026|b2b|' + r0.gstin + '|Z/1|20260425'})]); dirty();
+      out.Q1 = [Q(), mo(), fc('202604'), ITCF.qFiled(reg, '202604'), JSON.stringify(GSTR.creditIn('202607', reg)) === JSON.stringify(GSTR.threeB('202606', reg).pay.carry)];
+      S.tab = 'books'; S.booksTab = 'purch-itc'; S.gstYm = '202604'; S.purchRedo = null; render(); await new Promise(q => setTimeout(q, 1500));
+      out.page = [(document.querySelector('[data-purch-qfiled]') || {}).textContent || '', (document.querySelector('[data-purch-check]') || {}).textContent || ''];
+      S.booksTab = 'purch-register'; S.inregScope = 'year'; render(); await new Promise(q => setTimeout(q, 1500)); out.tie = (document.querySelector('[data-purch-page=register] p.note') || {}).textContent || ''; S.inregScope = 'month';
+      t2.rows = t2.rows.filter(r => r.no !== 'Z/1'); b.vouchers = b.vouchers.filter(v => v.id !== 'z1'); dirty();
+      b.gstSet = {'09': {filing: [{from: '202604', type: 'monthly'}]}}; dirty(); out.L1a = fc('202606');
+      resetAll(); rec().r3b = '2026-05-20'; dirty(); T4(); b.gstSet = {'09': {filing: [{from: '202604', type: 'qrmp'}]}}; dirty(); out.L1b = fc('202604');
+      resetAll(); b.meta.to = '20260531'; b.vouchers = b.vouchers.filter(v => v.id !== 's3'); S.gstYm = '202604'; dirty(); return out; }""" % R4)
+    ok(x["Q1"][0][0] == 11520 and x["Q1"][0][4] == 5760 and x["Q1"][1][0][0] == 28280 and all(v >= 0 for m in x["Q1"][1] for v in m), "a bill in April's 2B after the quarter was filed: the quarter and its JSON as filed (11,520); April as worked out (28,280), no month below nothing (%s)" % x["Q1"][:2])
+    ok("202606:4A5=20000" in " ".join(x["Q1"][2]) and x["Q1"][3] == "202606" and x["Q1"][4], "listed for the quarter; July's credit in is the quarter's carried (%s)" % x["Q1"][2])
+    ok("Apr–Jun 2026 was filed — month figures are FinCom's working; the quarter as filed is" in x["page"][0] and "changed after Apr–Jun 2026 was filed" in x["page"][1], "the month labelled, the quarter named (%s | %s)" % (x["page"][0][:120], x["page"][1][:160]))
+    ok("Apr–Jun 2026 was filed: the quarter as filed differs from FinCom's working by" in x["tie"], "the register's tie-out says so (%s)" % x["tie"][:300])
+    ok(any("This quarter was filed as QRMP; the client is now set to monthly — check the setting" in f for f in x["L1a"]) and any("This month was filed as a monthly return; the client is now set to QRMP — check the setting" in f for f in x["L1b"]), "the period's kind changed after filing: said both ways (%s, %s)" % (x["L1a"], x["L1b"]))
+
+    print("30. the Input register's tie-out on a filed month that differs: shown as filed, by how much")
+    x = E(pg, """async () => { %s resetAll(); rec().r3b = '2026-05-20'; dirty(); T4(); rmV('b1');
+      S.tab = 'books'; S.booksTab = 'purch-register'; S.inregScope = 'month'; S.gstYm = '202604'; render(); await new Promise(q => setTimeout(q, 1500));
+      const t = (document.querySelector('[data-purch-page=register] p.note') || {}).textContent || ''; back(); resetAll(); return t; }""" % R4)
+    ok("Apr-2026 is shown as filed; FinCom's working differs by ₹-3,600.00" in x and "rules 42 and 43" not in x, "the month shown as filed; FinCom's working differs by 3,600 (%s)" % x[:300])
+
+    print("31. open months exactly as staging-next 378086e58 (decisions, a date put right; fixtures/final_itc_open_months.*)")
+    E(pg, "() => { S.tab = 'books'; S.booksTab = 'purch-reco'; render(); }"); pg.wait_for_timeout(800)
+    got = E(pg, open(os.path.join(HERE, "fixtures", "final_itc_open_months.js")).read())
+    want = json.load(open(os.path.join(HERE, "fixtures", "final_itc_open_months.json")))
+    diffk = [k for k in want if json.dumps(want[k], sort_keys=True) != json.dumps(got.get(k), sort_keys=True)]
+    ok(not diffk, "table 4, cash, JSON and each decision's effect of April and May as on staging-next (%s)" % diffk)
     print("10. the Purchase register, 5,000 bills more")
     x = E(pg, """async () => { const b = S.books, base = b.vouchers.find(v => v.id === 'b1'), t2 = b.twoBs['%s|042026'], vs = [], rows = [];
       for (let i = 0; i < 5000; i++) { const g = '09AAB' + String.fromCharCode(65 + (i %% 26)) + String(1000 + (i %% 900)).padStart(4, '0') + 'Q1Z' + (i %% 10);

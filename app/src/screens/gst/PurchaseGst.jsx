@@ -153,20 +153,24 @@ const orphanWhy = (o) => { const p = o.key.split("|"); return "a decision (" + (
 // the lines that made it (ITCF.filedChecks); a portal 3B not used, and why; two computers' figures to choose from
 const lineW = (k) => k.replace(/^4([A-D])(\d?)$/, (q, a, n) => "4(" + a + ")" + (n ? "(" + n + ")" : ""));
 const diffW = (d) => Object.keys(d).map((k) => lineW(k) + " " + money0(d[k])).join(", ");
-const filedWhy = (f) => (f.choose ? "two computers kept different figures for " + lab(f.ym) + " as filed: neither is used until you choose one"
-  : Object.keys(f.diff).length ? "changed after " + lab(f.ym) + " was filed — goes in the next return: " + diffW(f.diff) + " (" + lab(f.ym) + " shows " + f.src + ")"
-    + (f.lines.length ? "; from " + f.lines.slice(0, 6).map((r) => (r.no || r.bookNo || "") + (r.party ? " of " + r.party : "")).join(", ") + (f.lines.length > 6 ? " and " + (f.lines.length - 6) + " more" : "") : "; from the books (a bill added, removed or changed in Tally)")
-  : "") + (f.note ? (Object.keys(f.diff).length || f.choose ? ". " : "") + f.note : "");
-// the choices beside it: one computer's figures; today's figures held as filed (a freeze only); the 3B fetched from the portal
+const filedWhy = (f) => { const L = f.label || lab(f.ym), d = Object.keys(f.diff || {}).length;
+  return (f.choose ? (f.earlier ? "figures held when " + L + " was earlier marked filed (" + f.choose.map((c) => c.mk ? c.mk.split("|").filter(Boolean).map((x, i) => (i ? "ARN " : "") + x).join(", ") : String(c.at).slice(0, 10)).join("; ") + ") — use them, or hold today's figures; neither is used as filed until you choose"
+      : "different figures are held for " + L + " as filed (two computers, or held before): neither is used until you choose one")
+    : d ? "changed after " + L + " was filed — goes in the next return: " + diffW(f.diff) + " (" + L + " shows " + f.src + ")"
+      + (f.lines.length ? "; from " + f.lines.slice(0, 6).map((r) => (r.no || r.bookNo || "") + (r.party ? " of " + r.party : "")).join(", ") + (f.lines.length > 6 ? " and " + (f.lines.length - 6) + " more" : "") : "; from the books (a bill added, removed or changed in Tally)")
+    : "") + (f.note ? (d || f.choose ? ". " : "") + f.note : "") + (f.chose ? " (chosen by " + (f.chose.by || "someone") + " on " + String(f.chose.at).slice(0, 10) + ")" : ""); };
+// the choices beside it, each asked first and kept in the audit trail (an owner or staff): one set of figures; today's
+// figures held as filed; undo the last choice; the 3B fetched from the portal
 function FiledActs({ reg, f }) {
-  const gstin = (GSTR.gstins(S.books) || []).find((g) => g.slice(0, 2) === reg) || "", live = typeof GSTAPI === "object" && GSTAPI.on() && gstin && GSTAPI.live(gstin);
-  const fetch3b = () => GSTAPI.fetch(gstin, "3B", f.ym).then((x) => toast(x && x.none ? "The GSTR-3B for " + lab(f.ym) + " is not on the portal yet." : "The filed GSTR-3B for " + lab(f.ym) + " fetched."), (e) => toast("Not fetched: " + ((e && e.message) || e))).finally(() => render());
+  const gstin = (GSTR.gstins(S.books) || []).find((g) => g.slice(0, 2) === reg) || "", live = typeof GSTAPI === "object" && GSTAPI.on() && gstin && GSTAPI.live(gstin), can = ITCF.canChoose(), L = f.label || lab(f.ym);
+  const fetch3b = () => GSTAPI.fetch(gstin, "3B", f.ym).then((x) => toast(x && x.none ? "The GSTR-3B for " + L + " is not on the portal yet." : "The filed GSTR-3B for " + L + " fetched."), (e) => toast("Not fetched: " + ((e && e.message) || e))).finally(() => render());
+  const ask = (title, ok, body, go) => askConfirm({ title, ok, body: esc(body) }).then((x) => { if (x && x.ok) { const r = go(); if (r && !r.ok) toast(r.why); render(); } });
   return <span className="pg-acts">
-    {(f.choose || []).map((c) => <span key={c.key} data-purch-freeze={c.pc}><br />{"Computer " + c.pc + (c.by ? " (" + c.by + ")" : "") + ", " + String(c.at).slice(0, 16).replace("T", " ") + ": " + (Object.keys(c.diff).length ? "differs from today's by " + diffW(c.diff) : "the same as today's")}{" "}
-      <button type="button" className="linkbtn" data-purch-freeze-use={c.pc} onClick={() => { ITCF.Freeze.use(reg, f.ym, c.key); render(); }}>Use these as filed</button></span>)}
-    {(f.first || f.choose) && <>{" "}<button type="button" className="linkbtn" data-purch-freeze-again="" onClick={() => askConfirm({ title: "Hold today's figures as filed?", ok: "Hold today's figures",
-      body: esc("Table 4 of " + lab(f.ym) + " as worked out today is held as what was filed, in place of the figures FinCom holds now. Do this only if today's figures are the return as filed.") }).then((x) => { if (x && x.ok) { ITCF.Freeze.again(reg, f.ym); render(); } })}>Hold today's figures as filed</button></>}
-    {(f.first || f.choose || f.note) && live && <>{" "}<button type="button" className="linkbtn" data-purch-fetch3b="" onClick={fetch3b}>Fetch the filed 3B from the portal</button></>}
+    {(f.choose || []).map((c) => <span key={c.key} data-purch-freeze={c.pc}><br />{(c.off ? "Held before (set aside)" : "Computer " + c.pc) + (c.by ? " (" + c.by + ")" : "") + ", " + String(c.at).slice(0, 16).replace("T", " ") + ": " + (Object.keys(c.diff).length ? "differs from today's by " + diffW(c.diff) : "the same as today's")}{" "}
+      {can && <button type="button" className="linkbtn" data-purch-freeze-use={c.pc} onClick={() => ask("Use these figures as filed?", "Use them", "Table 4 of " + L + " as held by " + (c.by || "computer " + c.pc) + " on " + String(c.at).slice(0, 10) + " is used as what was filed. The others are set aside, and this can be undone. It is kept in the audit trail.", () => ITCF.Freeze.use(reg, f.ym, c.key))}>Use these as filed</button>}</span>)}
+    {can && (f.first || f.choose || f.chose) && <>{" "}<button type="button" className="linkbtn" data-purch-freeze-again="" onClick={() => ask("Hold today's figures as filed?", "Hold today's figures", "Table 4 of " + L + " as worked out today is held as what was filed, in place of the figures FinCom holds now (they are set aside, and this can be undone). Do this only if today's figures are the return as filed. It is kept in the audit trail.", () => ITCF.Freeze.again(reg, f.ym))}>Hold today's figures as filed</button></>}
+    {can && f.chose && <>{" "}<button type="button" className="linkbtn" data-purch-freeze-undo="" onClick={() => ask("Undo the last choice?", "Undo", "The figures held for " + L + " before the last choice are used again. It is kept in the audit trail.", () => ITCF.Freeze.undo(reg, f.ym))}>Undo</button></>}
+    {(f.first || f.choose || f.fetch || f.note) && live && <>{" "}<button type="button" className="linkbtn" data-purch-fetch3b="" onClick={fetch3b}>Fetch the filed 3B from the portal</button></>}
   </span>;
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -290,6 +294,9 @@ function ItcTab({ b, reg, M }) {
       <FinalXl reg={reg} M={M} />
     </div>
     <RedoNote reg={reg} M={M} />
+    {(() => { const q = ITCF.qFiled(reg, M); if (!q) return null; const t = GSTQ.threeBQ(q, reg), ql = ITCF.qW(q);
+      // a QRMP quarter filed: the months are FinCom's working; the quarter as filed is its 3B
+      return <p className="note" data-purch-qfiled={q}>{ql + " was filed — month figures are FinCom's working; the quarter as filed is: ITC " + money(tot(t.itc)) + ", reversed " + money(r2(tot(t.rev1) + tot(t.rev2))) + ", net ITC " + money(tot(t.netItc)) + " (its GSTR-3B)."}</p>; })()}
     <section className="dash-card" data-purch-claim="" style={{ marginBottom: 12 }}>
       <div className="bk-tablewrap"><table className="bk-table gf-off if-table" data-purch-claim-table="">
         <thead><tr><th>What to claim in GSTR-3B table 4</th><th className="n">IGST</th><th className="n">CGST</th><th className="n">SGST</th><th className="n">Cess</th><th className="n">Total</th><th>Why</th></tr></thead>

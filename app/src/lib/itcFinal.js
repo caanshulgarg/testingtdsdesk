@@ -421,45 +421,90 @@ function apply0(t, ym, reg) {
     itcRev: sumCat(mo.revList), itcCats: { held: sumCat(c.held), excess: sumCat(c.excess), released: sumCat(c.released), from2b: sumCat(c.from2b), cn2b: sumCat(c.cn2b), rejBack: sumCat(c.rejBack) },
     itcCatsIsd: { held: sumCat(cI.held), excess: sumCat(cI.excess), released: sumCat(cI.released), from2b: sumCat(cI.from2b), cn2b: nI, rejBack: bI } });
 }
-// ---------- a filed month's table 4 is the figures filed (reviews three and four of the Final ITC work: the figures, never
-// the lines' decisions). Where they come from, the first there is:
+// ---------- a filed period's table 4 is the figures filed (reviews three to five of the Final ITC work: the figures, never
+// the lines' decisions). A period is filed by its marks other than a fetched 3B (markOf: a typed date or ARN, a return
+// filed or kept through the app, the portal's return status list): a fetched 3B never proves itself. Its figures, the
+// first there is:
 //   1. the GSTR-3B FinCom keeps as filed (filed or kept through the app: GSTF's snap)
-//   2. the GSTR-3B fetched from the portal (b.filed3b, the GST API's RETSUM of the return): used only when it has table
-//      4(A)'s rows (itc_elg.itc_avl), is this registration's and period's, is the filed return (fetched on or after the
-//      filing date, or the month's mark has an ARN: RETSUM itself says nothing of saved or filed), and is of July 2022 on
-//      (before notification 14/2022, itc_inelg "RUL" was section 17(5), not 4(D)(1)); else it is set aside, and why said
-//   3. table 4 as FinCom first saw the month filed (a freeze; not the return itself): one item a computer, registration and
-//      period (books.reco2b["t4|<reg>|<YYYYMM>|<computer>"], so no computer's save takes another's), kept while the month
-//      is filed by any mark (a date or ARN put right, a second mark arriving: never taken again); the month marked not
-//      filed: set aside (off: when), put back when it is marked filed again; taken again from today's figures only when a
-//      person says so (Freeze.again). Two computers that kept different figures: neither is used as filed until a person
-//      chooses one (Freeze.use), each shown with its computer and time
-// A quarterly (QRMP) return: the quarter's figures (the 3B of its last month), on the quarter's last month as what is
-// left after its first two months as worked out now, so the quarter (GSTQ.threeBQ: the three months added), its JSON and
-// its payment are the quarter filed; the first two months as worked out. A freeze of a quarter is of the quarter.
+//   2. the GSTR-3B fetched from the portal (b.filed3b, the GST API's RETSUM, which says nothing of saved or filed): used
+//      only when it was fetched after the filing day (India time; the portal's status list gives no time of day), has
+//      table 4(A)'s rows (itc_elg.itc_avl), is this registration's and period's, and of July 2022 on (before notification
+//      14/2022, itc_inelg "RUL" was section 17(5), not 4(D)(1)); else set aside, and why said ("fetch it again")
+//   3. table 4 as FinCom first saw the period filed (a freeze; not the return itself): one item a computer, registration
+//      and period (books.reco2b["t4|<reg>|<YYYYMM>|<computer>"]: no computer's save takes another's), with the mark it was
+//      taken under (mk: filing date and ARN) and the period's kind (p: m monthly, q a QRMP quarter). Kept while the period
+//      is filed by any mark (a date or ARN put right, a second mark: never taken again). The mark taken off: set aside
+//      (off), put back when the period is marked filed again with the same date and ARN; marked with another date or ARN:
+//      neither used until a person chooses (the figures held before, or today's). Two computers' figures that differ (one
+//      set aside, too): neither used until a person chooses. A person's choice (Freeze.use, Freeze.again, Freeze.undo) is
+//      asked first, recorded in the audit trail, and keeps what it replaced, set aside, to be undone
+// A quarterly (QRMP) return: the quarter's figures replace the quarter's (GSTQ.threeBQ: its 3B, JSON, payment and the
+// credit it carries to the next quarter); its months stay as worked out, labelled (itcQ). The period's kind changed since
+// a freeze was taken (QRMP <-> monthly): not used, and said.
 // Figures worked out now that differ: kept beside (itcNow), with the difference (itcFiled.diff): "changed after <period>
 // was filed — goes in the next return", and the lines that made it (ITCF.filedChecks)
 const T4K = ["impGoods", "impServ", "rcmIn", "isd", "other", "rev1", "rev2", "reclaim", "na"];
 export const T4L = { impGoods: "4A1", impServ: "4A2", rcmIn: "4A3", isd: "4A4", other: "4A5", rev1: "4B1", rev2: "4B2", reclaim: "4D1", na: "4D2" };
 const pick = (t) => { const o = {}; T4K.forEach((k) => { o[k] = heads((t || {})[k] || z()); }); return o; };
-const plusT = (a, c, f = 1) => { const o = {}; T4K.forEach((k) => { o[k] = add(heads(a[k]), c[k], f); }); return o; };
 let devId = "";
 const dev = () => devId || (devId = (() => { try { let d = localStorage.getItem("fincom-itc-dev"); if (!d) { d = Math.random().toString(36).slice(2, 10); localStorage.setItem("fincom-itc-dev", d); } return d; } catch (e) { return "here"; } })());
 // kept at once, with the client it is of (never another client's, opened meanwhile)
 const keep = () => { const b = S.books, cid = b && b.cid; if (!b) return; Promise.resolve().then(() => { try { if (S.books === b) saveBooks(); else if (typeof Books === "object" && Books.save && cid) Books.save(cid, b); } catch (e) { /* the next save */ } }); };
+const isoDay = (d) => { const s = String(d || ""), m = s.match(/^(\d{2})-(\d{2})-(\d{4})/); return m ? m[3] + "-" + m[2] + "-" + m[1] : s.slice(0, 10); };
+const istDay = (iso) => { const t = Date.parse(iso || ""); return isNaN(t) ? "" : new Date(t + 19800000).toISOString().slice(0, 10); };
+const dmyI = (d) => { const x = isoDay(d); return /^\d{4}-\d{2}-\d{2}$/.test(x) ? x.slice(8, 10) + "-" + x.slice(5, 7) + "-" + x.slice(0, 4) : x; };
+const quarterOf = (reg, ym) => typeof GSTSet === "object" && GSTSet.typeOf && GSTSet.typeOf(ym, reg) === "qrmp";
+const kindOf = (reg, ym) => (quarterOf(reg, ym) ? "q" : "m");
+// a quarter in words: "Apr–Jun 2026" (its months, the year of its last)
+export const qW = (qEnd) => { const s = typeof GSTSet === "object" && GSTSet.qStart ? GSTSet.qStart(qEnd) : qEnd, n = (m) => String(lab(m)).slice(0, 3); return n(s) + "–" + n(qEnd) + " " + qEnd.slice(0, 4); };
+const perW = (reg, ym, p) => ((p || kindOf(reg, ym)) === "q" ? qW(ym) : lab(ym));
+// the period's filed mark, the fetched 3B left out (it never proves itself)
+export function markOf(reg, ym) {
+  const b = S.books; if (!b || typeof GSTLock !== "object" || !GSTLock.filed) return null;
+  const f3 = b.filed3b; if (!f3 || !Object.keys(f3).length) return GSTLock.filed(reg, ym, "r3b");
+  b.filed3b = {}; try { return GSTLock.filed(reg, ym, "r3b"); } finally { b.filed3b = f3; }
+}
+const mkOf = (fm) => (fm ? isoDay(fm.on) + "|" + (fm.arn || "") : "");
+// may this person choose a period's figures as filed: as marking a period filed (an owner or staff; working alone: yes)
+export const canChoose = () => { const r = (S.account && S.account.me && S.account.me.role) || ""; return !S.account || !r || r === "owner" || r === "staff"; };
 const FZ = (reg, ym) => "t4|" + (reg || "") + "|" + ym + "|";
+const audit = (what, d) => { try { if (typeof auditEvent === "function") auditEvent(what, Object.assign({ by: who(), at: new Date().toISOString() }, d), S.coId); } catch (e) { /* the trail is best kept, never in the way */ } };
 export const Freeze = {
   all(reg, ym) { const st = (S.books || {}).reco2b || {}, p = FZ(reg, ym); return Object.keys(st).filter((k) => k.indexOf(p) === 0 && st[k]).map((k) => Object.assign({ key: k, pc: k.slice(p.length) }, st[k])).sort((a, c) => String(a.at).localeCompare(String(c.at))); },
   items(reg, ym) { return this.all(reg, ym).filter((x) => !x.off); },
-  // (put while a month is worked out, inside the carried credit's own working: GSTR._carry is not let go here)
-  put(k, v) { const st = GST2B.state(); st[k] = v; keep(); },
-  set(reg, ym, L) { this.put(FZ(reg, ym) + dev(), { at: new Date().toISOString(), by: who(), t4: pick(L) }); },
-  // the month marked not filed: its freezes set aside, with when; marked filed again: put back
-  archive(reg, ym) { const a = this.items(reg, ym); if (!a.length) return 0; const at = new Date().toISOString(); a.forEach((x) => { const v = Object.assign({}, x, { off: at }); delete v.key; delete v.pc; this.put(x.key, v); }); return a.length; },
-  restore(reg, ym) { if (this.items(reg, ym).length) return 0; const a = this.all(reg, ym).filter((x) => x.off); a.forEach((x) => { const v = Object.assign({}, x, { back: x.off }); delete v.off; delete v.key; delete v.pc; this.put(x.key, v); }); return a.length; },
-  // a person's choice: one computer's figures (the others go), or today's figures in place of them all
-  use(reg, ym, key) { const st = GST2B.state(); this.all(reg, ym).forEach((x) => { if (x.key !== key) delete st[x.key]; }); GSTR._carry = null; keep(); },
-  again(reg, ym) { const st = GST2B.state(); this.all(reg, ym).forEach((x) => { delete st[x.key]; }); GSTR._carry = null; const t = ITCF.raw(() => nowOf(reg, ym, GSTR.threeBm(ym, reg))); this.set(reg, ym, t); },
+  // (put while a period is worked out, inside the carried credit's own working: GSTR._carry is not let go here)
+  put(k, v) { const st = GST2B.state(), x = Object.assign({}, v); delete x.key; delete x.pc; st[k] = x; keep(); },
+  set(reg, ym, L, mk, p, key) { this.put(key || FZ(reg, ym) + dev(), { at: new Date().toISOString(), by: who(), mk: mk || "", p: p || kindOf(reg, ym), t4: pick(L) }); },
+  // the mark taken off: set aside, with when; marked filed again with the same date and ARN: put back
+  archive(reg, ym) { const a = this.items(reg, ym); if (!a.length) return 0; const at = new Date().toISOString(); a.forEach((x) => this.put(x.key, Object.assign({}, x, { off: at, offWhy: "unmarked" }))); return a.length; },
+  restore(reg, ym, mk) { if (this.items(reg, ym).length) return 0; const a = this.all(reg, ym).filter((x) => x.off && x.offWhy === "unmarked" && x.mk === mk); a.forEach((x) => { const v = Object.assign({}, x); delete v.off; delete v.offWhy; this.put(x.key, v); }); return a.length; },
+  // a person's choice, asked first (the screen): one set of figures (key) or today's (again) as the period's as filed; what
+  // it replaces set aside (offWhy: replaced, cid: the choice), so undo puts it back. ok: false and why, when not allowed
+  choose(reg, ym, key, how) {
+    if (!canChoose()) return { ok: false, why: "Only the owner or staff can choose a period's figures as filed." };
+    const all = this.all(reg, ym), was = all.find((x) => !x.off), fm = markOf(reg, ym), mk = mkOf(fm), cid = Math.random().toString(36).slice(2, 9), at = new Date().toISOString();
+    const now = rawNow(reg, ym), pickd = key ? all.find((x) => x.key === key) : null;
+    if (key && !pickd) return { ok: false, why: "Those figures are no longer here." };
+    all.filter((x) => x.key !== key && (!x.off || x.offWhy === "unmarked")).forEach((x) => this.put(x.key, Object.assign({}, x, { off: at, offWhy: "replaced", cid })));
+    if (pickd) this.put(pickd.key, Object.assign({}, pickd, { off: undefined, offWhy: undefined, mk, chose: { cid, by: who(), at, how: "use" } }));
+    else this.put(FZ(reg, ym) + dev() + "-" + cid, { at, by: who(), mk, p: kindOf(reg, ym), t4: pick(now), chose: { cid, by: who(), at, how: "again" } });
+    audit("gst_filed_figures_chosen", { reg, ym, choice: key ? "use the figures kept by " + (pickd.by || pickd.pc) + " at " + pickd.at : "hold today's figures", before: was ? was.t4 : null, after: key ? pickd.t4 : pick(now), how });
+    GSTR._carry = null;
+    return { ok: true };
+  },
+  use(reg, ym, key) { return this.choose(reg, ym, key); },
+  again(reg, ym) { return this.choose(reg, ym, ""); },
+  // the last choice undone: what it replaced back, what it put set aside
+  undo(reg, ym) {
+    if (!canChoose()) return { ok: false, why: "Only the owner or staff can choose a period's figures as filed." };
+    const all = this.all(reg, ym), cur = all.find((x) => !x.off && x.chose); if (!cur) return { ok: false, why: "Nothing chosen to undo." };
+    const cid = cur.chose.cid, at = new Date().toISOString();
+    this.put(cur.key, Object.assign({}, cur, { off: at, offWhy: "undone" }));
+    all.filter((x) => x.cid === cid && x.offWhy === "replaced").forEach((x) => { const v = Object.assign({}, x); delete v.off; delete v.offWhy; delete v.cid; this.put(x.key, v); });
+    audit("gst_filed_figures_chosen", { reg, ym, choice: "undo", before: cur.t4, after: (all.find((x) => x.cid === cid) || {}).t4 || null });
+    GSTR._carry = null;
+    return { ok: true };
+  },
 };
 const fromJson = (e) => { const o = pick({}), h = (x) => ({ igst: N(x.iamt), cgst: N(x.camt), sgst: N(x.samt), cess: N(x.csamt) });
   const put = (k, x) => { if (k && x) o[k] = add(o[k], h(x)); };
@@ -468,74 +513,99 @@ const fromJson = (e) => { const o = pick({}), h = (x) => ({ igst: N(x.iamt), cgs
   (e.itc_inelg || []).forEach((x) => put(x.ty === "RUL" ? "reclaim" : "na", x));
   return o; };
 const sameT4 = (a, c) => T4K.every((k) => !nz(sub((a || {})[k], (c || {})[k])));
-const isoDay = (d) => { const s = String(d || ""), m = s.match(/^(\d{2})-(\d{2})-(\d{4})/); return m ? m[3] + "-" + m[2] + "-" + m[1] : s.slice(0, 10); };
-const quarterOf = (reg, ym) => typeof GSTSet === "object" && GSTSet.typeOf && GSTSet.typeOf(ym, reg) === "qrmp";
-const qMonths = (ym) => { const out = [ym]; let m = ym; for (let i = 0; i < 2; i++) { m = GSTR.prevYm ? GSTR.prevYm(m) : (+m.slice(4) === 1 ? (+m.slice(0, 4) - 1) + "12" : m.slice(0, 4) + String(+m.slice(4) - 1).padStart(2, "0")); out.unshift(m); } return out; };
-// the period's table 4 as worked out now: the month's; a quarter's last month: the quarter's (its three months)
-function nowOf(reg, ym, t) { if (!quarterOf(reg, ym)) return pick(t); return qMonths(ym).slice(0, 2).reduce((a, m) => plusT(a, pick(GSTR.threeBm(m, reg))), pick(t)); }
-// the portal's 3B for the period, or why it is not used
+// the portal's 3B for the period, or why it is not used (fm: the period's mark without it)
 function portal(reg, ym, fm) {
   const g = (GSTR.gstins(S.books) || []).find((x) => x.slice(0, 2) === reg) || "", f = ((S.books || {}).filed3b || {})[g + "|" + ym];
-  if (!f) return null;
-  const j = f.json || {}, e = j.itc_elg || {}, rp = ym.slice(4, 6) + ym.slice(0, 4);
+  if (!f || !fm) return null;
+  const j = f.json || {}, e = j.itc_elg || {}, rp = ym.slice(4, 6) + ym.slice(0, 4), on = isoDay(fm.on), got = istDay(f.fetchedAt);
+  if (!(on && got && got > on)) return { why: "the 3B FinCom fetched on " + dmyI(got || f.fetchedAt) + " was fetched before the return was filed (" + dmyI(on) + ") — fetch it again", fetch: 1 };
   const why = (f.gstin && f.gstin !== g) || (j.gstin && j.gstin !== g) || (j.ret_period && j.ret_period !== rp) || (f.ym && f.ym !== ym) ? "it is of another registration or period"
     : !(Array.isArray(e.itc_avl) && e.itc_avl.length) ? "it has no table 4(A) rows"
-    : ym < "202207" ? "it is of a period before July 2022, when its table 4(D) was read differently"
-    : !(fm && (fm.arn || (fm.on && isoDay(f.fetchedAt) >= isoDay(fm.on)))) ? "it was fetched before the return's filing date, so it may be the saved return, not the filed one" : "";
+    : ym < "202207" ? "it is of a period before July 2022, when its table 4(D) was read differently" : "";
   return why ? { why: "The GSTR-3B fetched from the portal for " + lab(ym) + " is not used: " + why + "." } : { src: "the GSTR-3B fetched from the portal", at: f.fetchedAt || "", L: fromJson(e) };
 }
+const cand = (y) => ({ key: y.key, pc: y.pc, by: y.by || "", at: y.at, mk: y.mk || "", off: !!y.off, L: pick(y.t4) });
 export function filedFigs(reg, ym, fm) {
+  fm = fm === undefined ? markOf(reg, ym) : fm;
   const r = typeof GSTF === "object" && GSTF.peek ? GSTF.peek(ym, reg) : null;
   if (r && r.snap) return { src: "the GSTR-3B kept as filed", at: r.snapAt || "", L: pick(r.snap) };
-  const pt = portal(reg, ym, fm || (typeof GSTLock === "object" && GSTLock.filed ? GSTLock.filed(reg, ym, "r3b") : null));
+  const pt = portal(reg, ym, fm);
   if (pt && pt.L) return pt;
-  const it = Freeze.items(reg, ym), note = pt ? pt.why : "";
-  if (!it.length) return note ? { none: 1, note } : null;
-  const src = "table 4 as FinCom first saw " + lab(ym) + " filed — not the return itself";
-  if (it.some((y) => !sameT4(y.t4, it[0].t4))) return { src, at: it[0].at, note, choose: it.map((y) => ({ key: y.key, pc: y.pc, by: y.by || "", at: y.at, L: pick(y.t4) })) };
-  return { src, at: it[0].at, L: pick(it[0].t4), first: 1, note };
+  const note = pt ? pt.why : "", fetch = !!(pt && pt.fetch), k = kindOf(reg, ym), all = Freeze.all(reg, ym);
+  const src = "table 4 as FinCom first saw " + perW(reg, ym) + " filed — not the return itself";
+  // a freeze of the other kind of period (the client's QRMP setting changed since): not used, and said
+  const other = all.filter((y) => !y.off && y.p && y.p !== k);
+  if (other.length) return { none: 1, hold: 1, fetch, note: (note ? note + ". " : "") + (other[0].p === "q" ? "This quarter was filed as QRMP; the client is now set to monthly" : "This month was filed as a monthly return; the client is now set to QRMP") + " — check the setting" };
+  const on = all.filter((y) => !y.off), aside = all.filter((y) => y.off && y.offWhy === "unmarked" && (!y.p || y.p === k));
+  if (!on.length && !aside.length) return note ? { none: 1, note, fetch } : null;
+  // the period marked filed again with another date or ARN: the figures held before, to choose
+  if (!on.length) return { src, earlier: 1, fetch, note, choose: aside.map(cand) };
+  const diff = on.concat(aside).some((y) => !sameT4(y.t4, on[0].t4));
+  if (diff) return { src, fetch, note, choose: on.concat(aside.filter((y) => !sameT4(y.t4, on[0].t4))).map(cand) };
+  return { src, at: on[0].at, L: pick(on[0].t4), first: 1, fetch, note, chose: on[0].chose || null };
 }
 let rawN = 0;
-function filedFix(t, ym, reg) {
-  if (rawN || !t || t.quarter || !reg || typeof GSTLock !== "object" || !GSTLock.filed) return t;
-  // a quarterly return's first two months: as worked out (the quarter's figures go on its last month)
-  if (quarterOf(reg, ym) && GSTLock.per(reg, ym) !== ym) return t;
-  const fm = GSTLock.any(reg) && GSTLock.filed(reg, ym, "r3b");
-  if (!fm) { Freeze.archive(reg, ym); return t; }
-  Freeze.restore(reg, ym);
-  const now = nowOf(reg, ym, t), F = filedFigs(reg, ym, fm);
-  if (!F || F.none) { Freeze.set(reg, ym, now); return F && F.note ? Object.assign(t, { itcFiled: { ym, diff: {}, note: F.note } }) : t; }
-  const info = { ym, src: F.src, at: F.at, first: !!F.first, note: F.note || "", diff: {} };
-  // two computers' freezes that differ: neither is the month's as filed until a person chooses
-  if (F.choose) return Object.assign(t, { itcFiled: Object.assign(info, { choose: F.choose.map((c) => Object.assign(c, { diff: (() => { const d = {}; T4K.forEach((k) => { const x = sub(now[k], c.L[k]); if (nz(x)) d[T4L[k]] = x; }); return d; })() })) }) });
-  T4K.forEach((k) => { const d = sub(now[k], F.L[k]); if (nz(d)) info.diff[T4L[k]] = d; });
-  if (!Object.keys(info.diff).length) return info.note ? Object.assign(t, { itcFiled: info }) : t;
-  // the period's figures as filed; a quarter's last month: what is left of them after the first two months
-  const L = quarterOf(reg, ym) ? plusT(F.L, plusT(now, pick(t), -1), -1) : F.L, was = pick(t);
-  T4K.forEach((k) => { t[k] = heads(L[k]); });
+// the period's table 4 as worked out from the books (a quarter: its three months)
+function rawNow(reg, ym) { rawN++; GSTR._carry = null; try { return pick(quarterOf(reg, ym) && typeof GSTQ === "object" ? GSTQ.threeBQ(ym, reg) : GSTR.threeBm(ym, reg)); } finally { rawN--; GSTR._carry = null; } }
+// the figures as filed put on t (a month's 3B, or a quarter's: GSTQ.threeBQ), the worked-out ones beside
+function fixPeriod(t, per, reg) {
+  const fm = markOf(reg, per);
+  if (!fm) { Freeze.archive(reg, per); return t; }
+  const mk = mkOf(fm); Freeze.restore(reg, per, mk);
+  const now = pick(t), F = filedFigs(reg, per, fm);
+  if (!F || (F.none && !F.hold)) { Freeze.set(reg, per, now, mk); return F && F.note ? Object.assign(t, { itcFiled: { ym: per, q: !!t.quarter, diff: {}, note: F.note, fetch: F.fetch } }) : t; }
+  const info = { ym: per, q: !!t.quarter, src: F.src || "", at: F.at || "", first: !!F.first, note: F.note || "", fetch: !!F.fetch, chose: F.chose || null, diff: {} };
+  if (F.none) return Object.assign(t, { itcFiled: info });
+  const dOf = (L) => { const d = {}; T4K.forEach((k) => { const x = sub(now[k], L[k]); if (nz(x)) d[T4L[k]] = x; }); return d; };
+  // figures to choose from: neither used as filed until a person chooses
+  if (F.choose) return Object.assign(t, { itcFiled: Object.assign(info, { earlier: !!F.earlier, choose: F.choose.map((c) => Object.assign(c, { diff: dOf(c.L) })) }) });
+  info.diff = dOf(F.L);
+  if (!Object.keys(info.diff).length) return info.note || info.chose ? Object.assign(t, { itcFiled: info }) : t;
+  const was = now;
+  T4K.forEach((k) => { t[k] = heads(F.L[k]); });
   const itc = z(), netItc = z(), dRev1 = sub(t.rev1, was.rev1);
   H.forEach((k) => { itc[k] = R(N(t.impGoods[k]) + N(t.impServ[k]) + N(t.rcmIn[k]) + N(t.isd[k]) + N(t.other[k])); netItc[k] = R(itc[k] - N(t.rev1[k]) - N(t.rev2[k])); });
   const pay = GSTR.pay31 ? GSTR.pay31(t, netItc) : GSTR.setOff(t.net, t.rcmOut, netItc, t.opening, t.zero);
-  // the parts that explain the worked-out figures (held, released, the lines reversed...) go beside them: no view shows
-  // the figures as filed with the parts of others; 4(B)(1)'s section 17(5) part (blocked) and the 17(5) reversal move
-  // with 4(B)(1)
+  // the parts that explain the worked-out figures go beside them: no view shows the figures as filed with the parts of
+  // others; 4(B)(1)'s section 17(5) part (blocked) and the 17(5) reversal move with 4(B)(1)
   const parts = {}; ["itcRev", "itcCats", "itcCatsIsd", "held", "released", "cn2b", "rejBack", "blocked", "reversal"].forEach((k) => { if (t[k] !== undefined) parts[k] = t[k]; });
   const none = { igst: 0, cgst: 0, sgst: 0, cess: 0, n: 0, list: [] }, cats = { held: none, excess: none, released: none, from2b: none, cn2b: none, rejBack: none };
-  return Object.assign(t, { itc, netItc, pay, payable: pay.cash, itcNow: now, itcNowParts: parts, itcFiled: info, itcRev: none, itcCats: cats, itcCatsIsd: cats,
+  const out = { itc, netItc, pay, itcNow: now, itcNowParts: parts, itcFiled: info, itcRev: none, itcCats: cats, itcCatsIsd: cats,
     held: Object.assign({}, none, { na: 0 }), released: none, cn2b: none, rejBack: none,
-    blocked: t.blocked ? add(heads(t.blocked), dRev1) : t.blocked, reversal: t.reversal ? add(heads(t.reversal), dRev1) : t.reversal });
+    blocked: t.blocked ? add(heads(t.blocked), dRev1) : t.blocked, reversal: t.reversal ? add(heads(t.reversal), dRev1) : t.reversal };
+  if (t.quarter) {
+    // the quarter's cash after its PMT-06 deposits, as GSTQ.threeBQ works it
+    const dep = t.pmt || z(), cashAfter = {}, pmtLeft = {};
+    H.forEach((h) => { cashAfter[h] = R(Math.max(0, N(pay.cash[h]) - N(dep[h]))); pmtLeft[h] = R(Math.max(0, N(dep[h]) - N(pay.cash[h]))); });
+    Object.assign(out, { cashAfter, pmtLeft, payable: R(H.reduce((a, h) => a + cashAfter[h], 0)) });
+  } else out.payable = pay.cash;
+  return Object.assign(t, out);
+}
+function filedFix(t, ym, reg) {
+  if (rawN || !t || t.quarter || !reg || typeof GSTLock !== "object" || !GSTLock.filed) return t;
+  // a quarterly return's months: as worked out; the quarter's figures go on the quarter (GSTQ.threeBQ, wrapped below)
+  if (quarterOf(reg, ym)) { const q = GSTLock.per ? GSTLock.per(reg, ym) : ym; if (markOf(reg, q)) t.itcQ = q; return t; }
+  return fixPeriod(t, ym, reg);
 }
 const apply = (t, ym, reg) => filedFix(apply0(t, ym, reg), ym, reg);
+if (typeof GSTQ === "object" && GSTQ.threeBQ && !GSTQ.threeBQ.itcFinal) {
+  const q0 = GSTQ.threeBQ;
+  GSTQ.threeBQ = function (qEnd, reg) {
+    const t = q0.apply(this, arguments);
+    try { return rawN || !reg || typeof GSTLock !== "object" || !GSTLock.filed ? t : fixPeriod(t, qEnd, reg); } catch (e) { if (typeof console === "object") console.error("ITC final (quarter)", e); return t; }
+  };
+  GSTQ.threeBQ.itcFinal = true;
+}
 // the filed mark taken off (the date box emptied): what FinCom holds as filed for the period is set aside (Freeze.archive,
-// put back if it is marked filed again); the question says so first
+// put back if it is marked filed again with the same date and ARN); the question says so first
 if (typeof GSTMark === "object" && GSTMark.clear && !GSTMark.clear.itc) {
   const c0 = GSTMark.clear, a0 = GSTMark.ask;
-  GSTMark.clear = function (ym, reg, k) { const r = c0.apply(this, arguments); if (k === "r3b") { GSTR._carry = null; if (!(GSTLock.any(reg) && GSTLock.filed(reg, ym, "r3b"))) Freeze.archive(reg, ym); } return r; };
+  GSTMark.clear = function (ym, reg, k) { const r = c0.apply(this, arguments); if (k === "r3b") { GSTR._carry = null; const per = GSTLock.per ? GSTLock.per(reg, ym) : ym; if (!markOf(reg, per)) Freeze.archive(reg, per); } return r; };
   GSTMark.clear.itc = 1;
   if (a0) GSTMark.ask = function (ym, reg, k, go) {
     const it = k === "r3b" ? Freeze.items(reg, GSTLock.per ? GSTLock.per(reg, ym) : ym) : [];
     if (!it.length || typeof askConfirm !== "function") return a0.apply(this, arguments);
-    const say = "The figures FinCom holds as filed for it (table 4 as first seen filed, " + String(it[0].at).slice(0, 10) + ") are set aside: kept, and used again if the month is marked filed again. To hold today's figures as filed instead, use “Hold today's figures as filed” on Purchase › Final ITC once it is marked again.";
+    const say = "The figures FinCom holds as filed for it (table 4 as first seen filed, " + String(it[0].at).slice(0, 10) + ") are set aside: kept, and used again if it is marked filed again with the same date and ARN. To hold today's figures as filed instead, use “Hold today's figures as filed” on Purchase › Final ITC once it is marked again.";
     const r = GSTF.peek(ym, reg), asks = r[k + "Arn"] || (k === "r3b" && r.snap);
     // its own question asked (an ARN, a kept 3B): one question, saying this too
     if (asks) { const G = globalThis, ac = G.askConfirm; G.askConfirm = (o) => ac(Object.assign({}, o, { body: (o.body || "") + " " + esc(say) })); try { return a0.apply(this, arguments); } finally { G.askConfirm = ac; } }
@@ -629,17 +699,25 @@ export const ITCF = {
   // those that touch the month with a decision kept after it was filed, or one that does not apply as made
   filedChecks(reg, M) {
     const m = model(reg); if (!m || typeof GSTLock !== "object" || !GSTLock.filed || !GSTLock.any(reg)) return [];
-    const key = [ITCDec.sig(), filedSig(S.books || {}, reg), M, (S.books || {}).mapV || 0].join("|");
+    const key = [ITCDec.sig(), filedSig(S.books || {}, reg), M, (S.books || {}).mapV || 0, JSON.stringify(((S.books || {}).gstSet || {})[reg] || {})].join("|");
     if (m.fc && m.fc.key === key) return m.fc.v;
-    const rows = month(reg, M).rows, at = (r) => Date.parse((r.s && r.s.at) || "") || 0;
+    const rows = month(reg, M).rows, at = (r) => Date.parse((r.s && r.s.at) || "") || 0, per = (f) => (GSTLock.per ? GSTLock.per(reg, f) : f);
     const tm = (r) => [r.bm, r.tm, r.e.C, credit(r, null).C].concat(Object.keys(r.booksBy || {}), Object.keys(r.blkBy || {})).filter(Boolean);
-    const ms = new Set(); rows.forEach((r) => { if (!r.fixed) tm(r).forEach((x) => ms.add(x)); });
-    const v = Array.from(new Set(Array.from(ms).map((f) => GSTLock.per(reg, f)))).sort().filter((f) => GSTLock.filed(reg, f, "r3b")).map((f) => { const t = GSTR.threeBm(f, reg), x = t && t.itcFiled; if (!x) return null;
-      const since = Date.parse(x.at || "") || 0, all = m.rows.filter((r) => !r.fixed && tm(r).includes(f));
-      return Object.assign({}, x, { lines: all.filter((r) => (r.s && r.s.src === "you" && at(r) > since) || r.amb || r.nota || (r.e && (r.e.drop || r.e.hold))) }); }).filter(Boolean);
+    // every period: those the lines touch, the books' months (a period with no lines too), and those with figures held
+    const fz = Object.keys(((S.books || {}).reco2b) || {}).filter((k) => k.indexOf("t4|" + reg + "|") === 0).map((k) => k.split("|")[2]);
+    const ms = new Set(GSTR.months().concat(fz)); rows.forEach((r) => { if (!r.fixed) tm(r).forEach((x) => ms.add(x)); });
+    const v = Array.from(new Set(Array.from(ms).map(per))).sort().filter((f) => markOf(reg, f)).map((f) => {
+      const t = quarterOf(reg, f) && typeof GSTQ === "object" ? GSTQ.threeBQ(f, reg) : GSTR.threeBm(f, reg), x = t && t.itcFiled; if (!x) return null;
+      const since = Date.parse(x.at || "") || 0, all = m.rows.filter((r) => !r.fixed && tm(r).some((y) => per(y) === f));
+      return Object.assign({}, x, { label: perW(reg, f), lines: all.filter((r) => (r.s && r.s.src === "you" && at(r) > since) || r.amb || r.nota || (r.e && (r.e.drop || r.e.hold))) }); }).filter(Boolean);
+    // figures held for a month that is no longer a period of its own (the client set to QRMP since): said
+    fz.filter((f) => per(f) !== f && Freeze.items(reg, f).length).forEach((f) => v.push({ ym: f, label: lab(f), diff: {}, lines: [], note: "This month was filed as a monthly return; the client is now set to QRMP — check the setting" }));
     m.fc = { key, v };
     return v;
   },
+  // a QRMP quarter filed: its quarter-end month (else ""), for the views that add the months up (MIS)
+  qFiled(reg, ym) { if (!quarterOf(reg, ym) || typeof GSTLock !== "object" || !GSTLock.per) return ""; const q = GSTLock.per(reg, ym); return markOf(reg, q) ? q : ""; },
+  canChoose, markOf, qW,
   logSent(reg, key) { if (typeof ITCT !== "object") return; const st = ITCT.store(reg); st.sent[key] = (st.sent[key] || []).concat([ITCT.today()]); saveBooks(); },
   // ---- the Excel's data (the workbook itself is screens/gst/itcExcel.js, with ExcelJS)
   months(M) { const all = GSTR.months(), out = new Set(all); for (let i = 0, y = +M.slice(0, 4), m = +M.slice(4); i < 15; i++) { out.add(y + String(m).padStart(2, "0")); m++; if (m > 12) { m = 1; y++; } } return Array.from(out).sort(); },
