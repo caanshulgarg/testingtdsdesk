@@ -18,6 +18,9 @@
 // 3.1 window lists it), and the payment again. A month with no corrections: nothing here runs, everything as before.
 // window.R1Fix: lines/tables for the Excel, preview (what an Excel brought back changes, and what is wrong in it), apply,
 // undo. tests/run_gstr1_excel.js runs this file in node; tests/run_gstr1_excel.py the round trip in the app.
+// (next-zero-exceptions, size) the credit of GSTR-3B table 4 (itcFinal.js) wraps GSTR.threeBm first, then this file: it
+// left the app's first file for this one (main.jsx fetches it at once; the GST screen imports it)
+import "./itcFinal.js";
 const N = (v) => (typeof num === "function" ? num(v) : +v || 0);
 const R = (v) => Math.round((N(v) + Number.EPSILON) * 100) / 100;
 const NK = (n) => String(n == null ? "" : n).toUpperCase().replace(/\s+/g, "");

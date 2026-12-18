@@ -1,7 +1,7 @@
 // Parts shared by the 2B & ITC tabs and the GSTR-3B popups (next-itc-simple, 24-Oct-2026):
 //   Pop        a window in the middle of the page (Arc's dialog through PanelDialog: ✕, Esc, a click outside and Back close it)
 //   LinesTable the lines behind a figure, in a Pop
-//   ExcelBar   Download Excel · Upload Excel, and the preview of what an Excel brought back would change, then Apply
+//   ExcelBar   Download Excel · Upload Excel (more: other workbooks of the page, listed under Download Excel), and the preview of what an Excel brought back would change, then Apply
 import ExcelTools from "../../parts/ExcelTools.jsx";
 import { useRef, useState } from "react";
 import { PanelDialog } from "../../parts/DetailDrawer.jsx";
@@ -36,7 +36,7 @@ export function LinesTable({ lines, empty = "No line behind this figure.", sign 
 const word = (s) => (s && s.code ? ITCF.DEC_LABEL[s.code] + (s.code === "later" && s.ym ? " · " + GSTR.label(s.ym) : s.code === "later" ? " · month to pick" : "") : "FinCom decides");
 
 // the Excel: download, and bring one back (a preview first, then Apply)
-export function ExcelBar({ reg, M }) {
+export function ExcelBar({ reg, M, more }) {
   const file = useRef(null), [pv, setPv] = useState(null), [busy, setBusy] = useState("");
   const mod = () => import("./itcExcel.js");
   const down = () => { setBusy("down"); mod().then((m) => m.download(reg, M)).then(() => toast("Downloaded."), (e) => toast("Could not make the Excel: " + ((e && e.message) || e))).finally(() => setBusy("")); };
@@ -52,7 +52,7 @@ export function ExcelBar({ reg, M }) {
   const now = p ? ITCF.table4(reg, M).lines : [];
   return <>
     {/* next-excel-buttons: the one pattern of the TDS and GST pages (parts/ExcelTools.jsx) */}
-    <ExcelTools busy={busy} down={down} up={() => file.current && file.current.click()} downTitle={"2B and ITC of " + GSTR.label(M) + ": decisions, notes and adjustments, to change and bring back"}
+    <ExcelTools busy={busy} down={more ? [["2B and ITC workbook: decisions, notes, adjustments (to change and bring back)", down, { "data-xl-item": "itcWorkbook" }]].concat(more) : down} up={() => file.current && file.current.click()} downTitle={"2B and ITC of " + GSTR.label(M) + ": decisions, notes and adjustments, to change and bring back"}
       downProps={{ "data-itc-excel": "down" }} upProps={{ "data-itc-excel": "up" }} />
     <input ref={file} type="file" hidden accept=".xlsx" aria-label="Upload the 2B and ITC Excel" data-itc-upload="" onChange={(ev) => { const f = ev.target.files && ev.target.files[0]; ev.target.value = ""; up(f); }} />
     <Pop open={!!pv} onClose={() => setPv(null)} id="itc-import" title={"Excel brought back · " + GSTR.label(M)} description={n ? n + " change" + (n === 1 ? "" : "s") + " to apply" : "Nothing to change"}>

@@ -187,12 +187,24 @@ export function UndoLine({ b }) {
     <button className="linkbtn" aria-label="Close" onClick={() => { S.ledUndo = null; render(); }}>✕</button></div>;
 }
 
+// the party ledgers of sales with no GSTIN (offered the "Consolidated B2C" switch); next-fix-b2cs-gstin: and those with a
+// GSTIN (a payment gateway's) with a sale that is a B2C summary by its own rule (a range, or marked). Kept with this
+// screen, out of legacy.js (next-gst-fixhere)
+function b2cParties(b) {
+  const g = b.gstins || {}, fx = b.gstPosFix || {}, out = new Set();
+  (b.vouchers || []).forEach((v) => {
+    if (!v.party || v.cancel || out.has(v.party) || !Books.isSale(v)) return;
+    if ((!v.gstin && !g[v.party]) || ((fx[v.id] || {}).b2cs || {}).on || GSTR.noRange(v.no || v.ref)) out.add(v.party);
+  });
+  return out;
+}
+
 // the other ledgers (not tax), folded: Change marks one as tax
 export function Others({ b, rows }) {
   const shown = rows.slice(0, 300);
   // a party ledger of sales with no GSTIN (or with one and a sale numbered as a range or marked a summary): the switch "Consolidated B2C" (GSTR.b2cSumLedger; its sales go in B2C small as
   // totals, never as one B2C large invoice, and their numbers are not checked), FinCom's own
-  const b2c = GSTR.b2cParties(b);
+  const b2c = b2cParties(b);
   return <details className="led-fold" data-led-other="" open={!!S.ledQ || (!!S.ledEdit && rows.some((r) => r.n === S.ledEdit))}>
     <summary>{"Other ledgers (not tax) · " + rows.length}</summary>
     <p className="note">To count one as a GST or TDS ledger, choose Change.</p>

@@ -216,6 +216,14 @@ function salesAnswer(v, r, co, c){
 // their own too, or held as not confirmed. The duplicate check runs first, every time
 // (review 3, H2) a posting run like Post to Tally: bound to its client, its sales list and bank data to the end, and one
 // posting at a time (PostRun, src/js/00-core.js)
+// Send anyway (next-zero-exceptions): an invoice held because Tally already has its number goes as it is, on its own,
+// through the same path (Tally takes a duplicate number unless the type prevents duplicates; the duplicate check skips it)
+function salesSendAnyway(id){
+  const s = SL(), v = s && s.list.find(x => x.id === id);
+  if (!v || !v.x || !v.x.number){ toast("This invoice is not held for its number."); return Promise.resolve(); }
+  v.dupNoOk = v.x.number; delete v.dupNo; v.refused = v.refused || {single: true, at: new Date().toISOString(), anyway: true}; saveSales();
+  return salesPostOneByOne([id]);
+}
 function salesPostOneByOne(ids){
   const s = SL();
   if (!s) return Promise.resolve();
@@ -239,7 +247,7 @@ function* salesOneByOneRun(ids){
       const masters = mastersFor([v]), now = new Date().toISOString();
       let r = null;
       try {
-        const j = yield Bridge.post({company: tn, client: co.id, masters: masters.map(l => ({id: "led:" + l.name, xml: (/sundry/i.test(l.group || "sundry") ? customerMasterXml : ledgerMasterXml)(l)})), vouchers: [{id: v.id, xml: salesVoucherXml(v, co)}]});
+        const j = yield Bridge.post({company: tn, client: co.id, masters: masters.map(l => ({id: "led:" + l.name, xml: (/sundry/i.test(l.group || "sundry") ? customerMasterXml : ledgerMasterXml)(l)})), vouchers: [{id: v.id, xml: salesVoucherXml(v, co), dupNoOk: v.dupNoOk || ""}]});
         const by = new Map([].concat(j.results || []).map(x => [x.id, x]));
         masters.forEach(l => { const m = by.get("led:" + l.name); if (m && m.ok){ l.sent = true; l.sentAt = now; } });
         r = by.get(v.id) || null;
@@ -250,7 +258,12 @@ function* salesOneByOneRun(ids){
       let word;
       delete v.refused; delete v.needsCheck;
       if (postTaken(r)){ v.status = "posted"; v.postedAt = now; v.postError = ""; v.postedInto = r.company || ""; v.postedOptional = salesOptional(r, co); v.sentOptional = salesSentOptional(co, now); learnCustomer(v); word = "Posted"; }
-      else if (r && r.held){ v.status = "ready"; v.postError = tallySaid; v.postJob = r.job; word = "Queued: " + tallySaid; }
+      // (third review, L5) an invoice sent on its own through another computer's bridge: those words alone
+      else if (r && r.held){ v.status = "ready"; v.postError = tallySaid; v.postJob = r.job; word = r.routed ? tallySaid : "Queued: " + tallySaid; }
+      // (next-zero-exceptions) held by the check before sending (app/src/lib/zeroExc.js; Send anyway goes this way too): nothing
+      // went to Tally, so never "not confirmed": the check's own words, and the invoice stays unsent until put right
+      // (third review, L5) the place named is where the invoice is now (To review or Ready to post), never another
+      else if (r && r.gate){ mapInvoice(v); v.postError = tallySaid.replace(/(stays|waits) in Ready to post/, "$1 in " + (v.status === "review" ? "To review" : "Ready to post")); word = "Not sent: " + v.postError.replace(/^(Not sent|Waiting): /, ""); }
       else if (no){ salesMarkRefused(v, r, {n: 1, exceptions: no.exceptions}, true); word = "Refused by Tally on its own, with no reason given: this voucher is one that stops the batch"; }
       else if (told){ v.postError = tallySaid; mapInvoice(v); word = "Not posted: " + tallySaid; }
       // (no answer, a timeout, an answer not read back, anything else: it may be in Tally; held until the check runs again)
@@ -335,6 +348,7 @@ if (typeof salesLineUnset !== "undefined") globalThis.salesLineUnset = salesLine
 if (typeof salesBulkLine !== "undefined") globalThis.salesBulkLine = salesBulkLine;
 if (typeof salesSetKind !== "undefined") globalThis.salesSetKind = salesSetKind;
 if (typeof salesPostOneByOne !== "undefined") globalThis.salesPostOneByOne = salesPostOneByOne;
+if (typeof salesSendAnyway !== "undefined") globalThis.salesSendAnyway = salesSendAnyway;
 if (typeof salesCheckSafe !== "undefined") globalThis.salesCheckSafe = salesCheckSafe;
 if (typeof salesAnswer !== "undefined") Object.assign(globalThis, {salesAnswer, salesRefusal, salesRefusalHint, salesMarkRefused});
 if (typeof rereadSales !== "undefined") globalThis.rereadSales = rereadSales;

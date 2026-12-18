@@ -6,6 +6,7 @@
 // builders) and the ageing (MIS.ageing). G holds the program's globals (globalThis in the app; the test passes its own).
 // A lazy module: loaded with the My MIS screen; nothing here is in legacy.js.
 import { periodOf, r2 } from "./misCustom.js";
+import { gstSay } from "./gstWait.js";
 
 const N = (v) => (typeof v === "number" ? (isFinite(v) ? v : 0) : (isFinite(parseFloat(v)) ? parseFloat(v) : 0));
 export function needsOf(def) {
@@ -64,11 +65,13 @@ export function buildMisData(G, def, o = {}) {
   }
   // GST by month (the GST builders, as MIS's Compliance tab) and the ageing (MIS.ageing), only when a block shows them
   let gst = null, ageing = null;
-  if (need.gst) { try { gst = {}; MIS.compliance(pr.from, pr.to).gst.forEach((g) => { gst[g.ym] = { out: g.out, itc: g.itc, rcm: g.rcm, carry: g.carry, due: g.due, pay: g.pay }; }); } catch (e) { gst = null; } }
+  // (next-zero-exceptions, third review M1) no GST figure before 3B's table-4 credit is in: gstWait, never a figure without it
+  let gstWait = "";
+  if (need.gst) { try { gst = {}; const cp = MIS.compliance(pr.from, pr.to); if (cp.gstWait) { gstWait = gstSay(); gst = null; } else cp.gst.forEach((g) => { gst[g.ym] = { out: g.out, itc: g.itc, rcm: g.rcm, carry: g.carry, due: g.due, pay: g.pay }; }); } catch (e) { gst = null; } }
   if (need.ageing) {
     const balTo = B && B.ok ? B.at(pr.to) : null;
     const one = (side) => { const Ag = MIS.ageing(pr.to, side, balTo); return { sum: { nb: Ag.sum.nb, und: Ag.sum.und, owe: Ag.sum.owe, advance: Ag.sum.advance }, rows: Ag.rows.map((p) => ({ party: p.party, nb: p.nb, und: p.und, owe: r2(Math.max(0, N(p.net))) })) }; };
     try { ageing = { asOn: pr.to, r: one("r"), p: one("p") }; } catch (e) { ageing = null; }
   }
-  return { v: 1, company: ((G.CO && G.CO()) || {}).name || (b.meta || {}).company || "", booksFrom, booksTo, vouchers, ledgers: memo, open, codes, gst, ageing, budget: b.budget || {} };
+  return { v: 1, gstWait, company: ((G.CO && G.CO()) || {}).name || (b.meta || {}).company || "", booksFrom, booksTo, vouchers, ledgers: memo, open, codes, gst, ageing, budget: b.budget || {} };
 }

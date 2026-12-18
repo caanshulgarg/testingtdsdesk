@@ -35,12 +35,27 @@ const ENT = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&apos;": "
 export const unxml = (s) => S(s).replace(/&(?:amp|lt|gt|quot|apos);|&#(\d+);|&#x([0-9a-f]+);/gi, (m, d, h) => (d ? String.fromCodePoint(Number(d)) : h ? String.fromCodePoint(parseInt(h, 16)) : ENT[m.toLowerCase()]));
 // as xesc (src/js/01) writes a name into Tally's XML: the five, and anything past ASCII as a character reference
 export const toxml = (s) => S(s).replace(/[&<>"']|[^\x00-\x7e]/gu, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&#34;", "'": "&#39;" }[c] || "&#" + c.codePointAt(0) + ";"));
-const low = (s) => S(s).normalize("NFC").toLowerCase().trim();
+const ASCII = /^[\x20-\x7e]*$/;
+const low = (s) => { const t = S(s); return (ASCII.test(t) ? t : t.normalize("NFC")).toLowerCase().trim(); };
 
 // the key of a name written differently: accents folded, case, spaces and punctuation, "&"/"and", a leading "M/s" or
 // "Messrs", "Pvt"/"(P)"/"Private", "Ltd"/"Limited", "Co"/"Company" at the end. A separator between two digits is kept
 // ("1.5" and "15", "1-2" and "12" stay apart); "%" is kept
+// (final review 6, speed: the index of 5,000 ledgers built cold) a name of plain ASCII, as nearly every Tally name is, takes
+// the same steps without Unicode: NFKD and the accents are nothing there, and its letters and digits are [a-z0-9] once
+// lowered (tests/run_presend.mjs checks both ways give the same key)
+const ASCII_NAME = /^[\x00-\x7f]*$/;
 export function nameKey(s) {
+  const a = S(s), plain = ASCII_NAME.test(a);
+  let t = (plain ? a : a.normalize("NFKD").replace(/[\u0300-\u036f]/g, "")).toLowerCase().trim();
+  t = t.replace(/^(?:m\s*\/\s*s\.?|messrs\.?)\s+/, "").replace(/&/g, " and ");
+  t = t.replace(/\(\s*p\s*\)/g, " private ").replace(/\bpvt\b\.?/g, " private ").replace(/\bltd\b\.?/g, " limited ").replace(/\bco\b\.?\s*$/g, " company ");
+  if (plain) return t.replace(/(\d)\s*[^a-z0-9%]+\s*(?=\d)/g, "$1_").replace(/[^a-z0-9%_]+/g, "");
+  t = t.replace(/(\d)\s*[^\p{L}\p{N}%]+\s*(?=\d)/gu, "$1_");
+  return t.replace(/[^\p{L}\p{N}%_]+/gu, "");
+}
+// the old way, for the test that the ASCII way gives the same key
+export function nameKeyFull(s) {
   let t = S(s).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
   t = t.replace(/^(?:m\s*\/\s*s\.?|messrs\.?)\s+/, "").replace(/&/g, " and ");
   t = t.replace(/\(\s*p\s*\)/g, " private ").replace(/\bpvt\b\.?/g, " private ").replace(/\bltd\b\.?/g, " limited ").replace(/\bco\b\.?\s*$/g, " company ");
@@ -59,10 +74,17 @@ export function kindOf(l) {
 
 // one index a list, kept by its content (names, groups, old names): the same list read again is not indexed again
 const IDX = new Map();
-function hashOf(a) { let h = 2166136261 >>> 0; for (const l of a) { const s = S(l && l.name != null ? l.name : l) + "\u0001" + S(l && l.group) + "\u0001" + (l && Array.isArray(l.was) ? l.was.join("\u0002") : "") + "\u0003"; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0; } return a.length + ":" + h; }
+// (final review 6, speed) each name, group and old name hashed where it is, not first joined into a new string
+function mixIn(h, s) { for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0; return h; }
+function hashOf(a) { let h = 2166136261 >>> 0; for (const l of a) { h = mixIn(h, S(l && l.name != null ? l.name : l)); h = Math.imul(h ^ 1, 16777619) >>> 0; h = mixIn(h, S(l && l.group)); h = Math.imul(h ^ 1, 16777619) >>> 0;
+  if (l && Array.isArray(l.was)) l.was.forEach((w, k) => { if (k) h = Math.imul(h ^ 2, 16777619) >>> 0; h = mixIn(h, S(w)); }); h = Math.imul(h ^ 3, 16777619) >>> 0; } return a.length + ":" + h; }
+// (next-zero-exceptions, speed) the same list object read again within a second: its hash is not worked out again
+const SEEN = new WeakMap();
 export function masterIndex(list) {
   const a = (Array.isArray(list) ? list : []).filter((l) => l && !l.deleted && !l.gone);
-  const hk = hashOf(a), hit = IDX.get(hk);
+  const sv = Array.isArray(list) ? SEEN.get(list) : null, now = Date.now();
+  const hk = sv && sv.n === list.length && now - sv.at < 1000 ? sv.hk : hashOf(a), hit = IDX.get(hk);
+  if (Array.isArray(list) && !(sv && sv.hk === hk && now - sv.at < 1000)) SEEN.set(list, { n: list.length, hk, at: now });
   if (hit) return hit;
   const exact = new Map(), lower = new Map(), key = new Map(), was = new Map();
   const all = a.map((l0) => (typeof l0 === "object" ? l0 : { name: S(l0) }));
@@ -73,7 +95,9 @@ export function masterIndex(list) {
     const k = nameKey(n); if (k) (key.get(k) || key.set(k, []).get(k)).push(l);
   }
   for (const l of all) for (const o of (Array.isArray(l.was) ? l.was : [])) { const lo = low(o); if (lo && !lower.has(lo)) was.set(lo, was.has(lo) && was.get(lo) !== l ? null : l); }
-  const out = { exact, lower, key, was, susp: all.filter((l) => kindOf(l) === "suspense"), size: exact.size };
+  // (final review 6, speed) a suspense ledger has "suspense" in its group or the groups above it: only those asked kindOf
+  const mayS = (l) => /suspense/i.test(S(l.group)) || (Array.isArray(l.chain) && l.chain.some((c) => /suspense/i.test(S(c))));
+  const out = { exact, lower, key, was, susp: all.filter((l) => mayS(l) && kindOf(l) === "suspense"), size: exact.size };
   if (IDX.size > 8) IDX.delete(IDX.keys().next().value);
   IDX.set(hk, out);
   return out;
@@ -135,11 +159,26 @@ function baseOf(type, x, ix, ctx) {
   return "";
 }
 // each ledger line of an entry: {name, bank}; and the party
+// (next-zero-exceptions, speed) each block from its opening tag to the first closing tag of the same name, by indexOf
+// (as /<((?:ALL)?LEDGERENTRIES\.LIST)>([\s\S]*?)<\/\1>/g finds them, in order): the blocks' bodies
+const LN_A = "<ALLLEDGERENTRIES.LIST>", LN_L = "<LEDGERENTRIES.LIST>";
+function lineBodies(x) {
+  const o = [];
+  if (x.indexOf("LEDGERENTRIES.LIST>") < 0) return o;
+  for (let p = 0; ;) {
+    const a = x.indexOf(LN_A, p), l = x.indexOf(LN_L, p);
+    if (a < 0 && l < 0) return o;
+    const t = a >= 0 && (l < 0 || a < l) ? LN_A : LN_L, i = t === LN_A ? a : l, end = "</" + t.slice(1), j = x.indexOf(end, i + t.length);
+    if (j < 0) return o;
+    o.push(x.slice(i + t.length, j));
+    p = j + end.length;
+  }
+}
 function linesOf(x) {
   const out = [], party = (x.match(/<PARTYLEDGERNAME>([^<]*)<\/PARTYLEDGERNAME>/) || [])[1];
-  for (const m of x.matchAll(/<((?:ALL)?LEDGERENTRIES\.LIST)>([\s\S]*?)<\/\1>/g)) {
-    const n = (m[2].match(/<LEDGERNAME>([^<]*)<\/LEDGERNAME>/) || [])[1];
-    if (n != null) out.push({ name: unxml(n).trim(), bank: m[2].includes("<BANKALLOCATIONS.LIST>") });
+  for (const b of lineBodies(x)) {
+    const n = (b.match(/<LEDGERNAME>([^<]*)<\/LEDGERNAME>/) || [])[1];
+    if (n != null) out.push({ name: unxml(n).trim(), bank: b.includes("<BANKALLOCATIONS.LIST>") });
   }
   return { lines: out, party: party == null ? "" : unxml(party).trim() };
 }
@@ -245,7 +284,10 @@ export async function preSend(payload, ctx = {}) {
   for (const v of vouchers) {
     if (held.has(v.id)) continue;
     const per = seen.plan.get(v.id) || new Map(), x = S(v.xml);
-    const y = x.replace(RE_LED, (all, tag, raw) => {
+    // (speed) an entry whose names are all Tally's exact ones, with no employee to look at: not rewritten
+    let change = !!emp && x.indexOf("<EMPLOYEENAME>") >= 0;
+    if (!change) for (const [n, r] of per) if (r && r.how !== "exact" && r.name !== n) { change = true; break; }
+    const y = !change ? x : x.replace(RE_LED, (all, tag, raw) => {
       const n = unxml(raw).trim(), r = per.get(n);
       if (!r || r.how === "exact" || r.name === n) return all;
       const k = n + "\u0000" + r.name; if (!mappedSet.has(k)) { mappedSet.add(k); mapped.push({ from: n, to: r.name, how: r.how }); }
