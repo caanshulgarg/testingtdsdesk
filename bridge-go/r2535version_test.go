@@ -24,15 +24,11 @@ func TestR2535Version(t *testing.T) {
 		t.Errorf("the table changed: %s", h)
 	}
 	al := readText("../docs/tally-allowlist.md")
-	if !strings.Contains(al, "(re-measured on 2026-12-18 for 2.5.35: nothing new to measure, no request added") {
-		t.Error("no dated line for 2.5.35")
+	if !strings.Contains(al, "(2.5.35, 2026-12-18: no new Tally request; 2.5.35 only reads this login's own tally.ini and looks for the install folder (the owner's standing approval of 16-Dec-2026 for necessary bridge changes; no request XML added)") {
+		t.Error("no 2.5.35 line")
 	}
-	line := group(`(?m)^(First table: .*)$`, al, 1)
-	for _, w := range []string{"allowed for 2.5.35 by the owner's decision of 2026-12-18 (2.5.35: no request added", "the table and its hash as 2.5.34's",
-		"as for 2.5.34 by the owner's decision of 2026-12-17"} {
-		if !strings.Contains(line, w) {
-			t.Errorf("the decision line does not say %q", w)
-		}
+	if strings.Contains(al, "for 2.5.35 by the owner's decision") {
+		t.Error("2.5.35 names no owner's decision")
 	}
 	sheet := readText("../docs/bridge-2.5.35-test-sheet.txt")
 	for _, w := range []string{"FinComBridge-Setup-2.5.35.exe", "ZZ TEST", "typing", "2 s", "made-up", "for ZZ TEST only", "Data:", "Nothing else changes"} {
