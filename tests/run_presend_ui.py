@@ -63,7 +63,7 @@ with sync_playwright() as p:
        "one question, only for the ledger of no certain group (Indirect Expenses preselected); none for the purchase's party or the expense-named ledger (%s)" % box[:160])
     ok(pg.locator("#confirmBox [data-create-masters]").count() == 0, "no “Create and post” question for the ledgers made without one")
     pg.select_option("#confirmBox [data-ask-group=\"0\"]", "Direct Expenses")
-    pg.locator("#confirmBox button").filter(has_text=re.compile("Create and post")).first.click()
+    pg.click("#confirmBox [data-cbx=yes]")
     pg.wait_for_function("() => window.__po", timeout=10000)
     sent = E("() => window.__sent"); po = E("() => window.__po")
     ok(len(sent) == 1, "one posting queued")

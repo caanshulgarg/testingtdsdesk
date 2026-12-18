@@ -132,12 +132,13 @@ for (const r of RULES) r.re = new RegExp(r.src, "i");
 const FALLBACK = { sub: "tally_said", main: "exception", fix: "FinCom keeps Tally's own words. Check them in Tally (Import Exceptions), correct the entry, then Send again.", action: "edit_entry" };
 
 export function addPostReasons(list) { const add = [].concat(list || []).map((r) => Object.assign({}, r, { re: r.re || new RegExp(r.src, "i") })); RULES.splice(RULES.length - 1, 0, ...add); }
-export const SUB_CODES = () => Array.from(new Set(RULES.map((r) => r.sub).concat(["ledger_in_other_copy", "no_answer", "tally_said"])));
+export const SUB_CODES = () => Array.from(new Set(RULES.map((r) => r.sub).concat(["ledger_in_other_copy", "not_sent_yet", "no_answer", "tally_said"])));
 export const MAINS = ["refused", "exception", "stuck", "waiting"];
-// the register's CASE (migration-240), from this table: an entry in Tally has none; no words: no_answer
+// the register's CASE (migration-240), from this table: an entry in Tally has none; no words: not_sent_yet when queued
+// (waiting), else no_answer (stuck)
 export function sqlCase(words = "p_words", state = "p_state") {
   const lit = (t) => "'" + t.replace(/'/g, "''") + "'";
-  return ["case", "    when " + state + " in ('posted', 'in_tally', 'confirmed') then null", "    when coalesce(btrim(" + words + "), '') = '' then 'no_answer'"]
+  return ["case", "    when " + state + " in ('posted', 'in_tally', 'confirmed') then null", "    when coalesce(btrim(" + words + "), '') = '' then case when " + state + " = 'queued' then 'not_sent_yet' else 'no_answer' end"]
     .concat(RULES.map((r) => "    when " + words + " ~* " + lit(r.src.replace(/\\b/g, "\\y")) + " then " + lit(r.sub)), ["    else 'tally_said'", "  end"]).join("\n");
 }
 
@@ -145,6 +146,8 @@ const call = (v, m, x, c) => (typeof v === "function" ? v(m, x, c) : v);
 export function postReason(x, ctx) {
   const c = ctx || {}, t = reasonText(x);
   if (c.dupNumber) return out(x, t, { sub: "duplicate_number", main: "exception", words: "Tally already has voucher no. " + c.dupNumber + " on another entry, so it set this one aside.", fix: RULES.find((r) => r.sub === "duplicate_number").fix, action: "accept_in_tally" });
+  // (the re-review) queued and not sent yet: waiting, it stays in Ready to post
+  if (!t && x && typeof x === "object" && /^queued$/i.test(S(x.state))) return out(x, t, { sub: "not_sent_yet", main: "waiting", words: "Not sent to Tally yet: it goes when a computer of the firm has Tally and the company open with FinCom Bridge running. It stays in Ready to post.", fix: "Open Tally with the company and FinCom Bridge on any computer of the firm.", action: "open_company" });
   if (!t) return out(x, t, { sub: "no_answer", main: "stuck", words: "Tally has not answered for this entry yet.", fix: "FinCom waits for a computer of the firm with Tally and the company open; if it stays like this, open Tally there.", action: "retake" });
   for (const r of RULES) {
     const m = t.match(r.re);

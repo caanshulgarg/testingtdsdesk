@@ -81,6 +81,8 @@ ok(postReason("Tally's reply: created 0 of 1, exceptions 1", { dupNumber: "INV/2
 const fb = postReason("Tally's reply: created 0 of 1, errors 1: Something new from Tally");
 ok(fb.sub === "tally_said" && /Something new from Tally/.test(fb.words) && fb.fix && fb.action, "fallback keeps Tally's words: " + fb.words);
 ok(postReason("").main === "stuck" && postReason("").sub === "no_answer" && sqlSub("") === "no_answer", "no words at all: no_answer (stuck), the same in SQL");
+const qd = postReason({ tally_words: "", state: "queued" });
+ok(qd.sub === "not_sent_yet" && qd.main === "waiting" && sqlCase().includes("case when p_state = 'queued' then 'not_sent_yet' else 'no_answer' end"), "queued with no words: not_sent_yet, waiting (stays in Ready to post), the same in SQL");
 // extendable: a rule added later goes ahead of the fallbacks
 addPostReasons([{ sub: "test_added", main: "stuck", re: /made-up stuck reason/i, words: "w", fix: "f", action: "retake" }]);
 ok(postReason("A made-up stuck reason").sub === "test_added", "addPostReasons extends the table");

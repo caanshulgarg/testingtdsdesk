@@ -10,7 +10,7 @@
 //   5. the copy read again only when something is missing; deleted ledgers' old names never used; the index kept by content;
 //   6. payroll pay heads never created; employees to Tally's spelling;
 //   7. speed: 1,000 entries against 5,001 ledgers, O(n).
-import { preSend, nameKey, masterIndex, toxml } from "../app/src/lib/preSend.js";
+import { preSend, nameKey, masterIndex, toxml, stateOfGstin } from "../app/src/lib/preSend.js";
 let fails = 0;
 const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
 const mx = ({ name, group, gstin }) => '<LEDGER NAME="' + toxml(name) + '" ACTION="Create">\n<NAME.LIST>\n<NAME>' + toxml(name) + "</NAME>\n</NAME.LIST>\n<PARENT>" + toxml(group) + "</PARENT>\n" + (gstin ? "<PARTYGSTIN>" + gstin + "</PARTYGSTIN>\n" : "") + "</LEDGER>\n";
@@ -74,6 +74,32 @@ const run = (vs, extra = {}) => preSend({ masters: extra.masters || [], vouchers
   ok(q["Zeta Widgets"] === "Indirect Expenses" && q["Output IGST 18"] === "Duties & Taxes" && "New Cash Box" in q && "Someone Made Up" in q && !("Zeta Widgets" in g),
     "asked (a group preselected): a ledger of no known kind, a tax ledger (never made silently), a Contra's ledger, a voucher type of no known kind: " + JSON.stringify(q));
   ok(r.ask.every((a) => a.ids.length && typeof a.xml === "function" && /<PARENT>Sundry Creditors<\/PARENT>/.test(a.xml("Sundry Creditors"))), "each question carries its entries and makes its LEDGER master with the group chosen");
+}
+// 4b. (the re-review) a bank voucher's counter ledger named as an expense / income is not a party; a look-alike Tally has
+// is never passed by silently; a sale's party only a debtor; the purchase's party GSTIN and state from FinCom's bill data
+{
+  const r = await run([vch("x1", "Payment", "Electricity Charges", ["HDFC Sample Bank"], { bank: "HDFC Sample Bank" }), vch("x2", "Payment", "Courier Charges", ["HDFC Sample Bank"], { bank: "HDFC Sample Bank" }),
+    vch("x3", "Payment", "Staff Salary", ["HDFC Sample Bank"], { bank: "HDFC Sample Bank" }), vch("x4", "Receipt", "Commission Received", ["HDFC Sample Bank"], { bank: "HDFC Sample Bank" }),
+    vch("x5", "Purchase", "Office Supplies Made Up", ["Unit 12"])]);
+  const g = Object.fromEntries(r.created.map((c) => [c.name, c.group])), q = Object.fromEntries(r.ask.map((c) => [c.name, c.group]));
+  ok(g["Electricity Charges"] === "Indirect Expenses" && g["Courier Charges"] === "Indirect Expenses" && g["Staff Salary"] === "Indirect Expenses", "a Payment's expense-named ledger: Indirect Expenses, never Sundry Creditors: " + JSON.stringify(g));
+  ok(q["Commission Received"] === "Indirect Incomes" && !("Commission Received" in g), "a Receipt's income-named ledger: asked, Indirect Incomes preselected (never Sundry Debtors)");
+  ok(g["Office Supplies Made Up"] === "Sundry Creditors", "a purchase invoice's party stays the party whatever its name");
+  const L2 = L.concat([{ name: "R.K. Traders", group: "Sundry Creditors" }, { name: "Plain No Group" }, { name: "Travel Exp Made Up", group: "Indirect Expenses" }]);
+  const la = await run([vch("l1", "Sales", "RK Traders", ["Sales 5%"]), vch("l2", "Payment", "plain no-group", ["HDFC Sample Bank"], { bank: "HDFC Sample Bank" }),
+    vch("l3", "Receipt", "TRAVEL EXP MADE UP", ["HDFC Sample Bank"], { bank: "HDFC Sample Bank" })], { ctx: { ledgers: L2 } });
+  const A = Object.fromEntries(la.ask.map((a) => [a.name, a.alike]));
+  ok(!la.created.length && !la.mapped.some((m) => m.from === "RK Traders") && (A["RK Traders"] || []).includes("R.K. Traders"), "a sale's party like a Creditor (R.K. Traders): asked with the existing ledger offered, never made silently");
+  ok(!la.mapped.some((m) => m.from === "plain no-group") && !la.created.some((c) => c.name === "plain no-group") && (A["plain no-group"] || []).includes("Plain No Group"), "a look-alike whose group is not known: asked with it offered, never assumed or made beside it");
+  ok(la.mapped.some((m) => m.from === "TRAVEL EXP MADE UP" && m.to === "Travel Exp Made Up"), "an expense-named counter ledger of a Receipt maps to the expense ledger Tally has (it is no party)");
+  const nb = await run([vch("l5", "Payment", "Hdfc Sample Bank Ltd", ["HDFC Sample Bank"], { bank: "HDFC Sample Bank" })], { ctx: { ledgers: L.concat([{ name: "HDFC Sample Bank Limited" }]) } });
+  ok(!nb.created.length && !nb.mapped.length && (nb.ask[0] || {}).alike, "no group known, the line a party: still never made silently beside a look-alike (" + JSON.stringify(nb.ask.map((a) => a.alike)) + ")");
+  const lb = await run([vch("l4", "Receipt", "R K TRADERS", ["HDFC Sample Bank"], { bank: "HDFC Sample Bank" })], { ctx: { ledgers: L.concat([{ name: "R.K. Traders", group: "Indirect Incomes" }]) } });
+  ok(!lb.mapped.length && !lb.created.length && (lb.ask[0] || {}).alike && lb.ask[0].alike[0] === "R.K. Traders", "a Receipt's party like an income-group ledger: not a party fit, asked with it offered");
+  const p = await run([vch("g1", "Purchase", "New Vendor Made Up Ltd", ["Unit 12"])], { ctx: { partyOf: (id) => (id === "g1" ? { gstin: "27AAAAA0000A1Z5" } : null) } });
+  const px = (p.payload.masters[0] || {}).xml || "";
+  ok(/<PARTYGSTIN>27AAAAA0000A1Z5<\/PARTYGSTIN>/.test(px) && /<LEDSTATENAME>Maharashtra<\/LEDSTATENAME>/.test(px), "a purchase's new supplier: its GSTIN from the bill and the state from the GSTIN's first two digits");
+  ok(stateOfGstin("07AAAAA0000A1Z5") === "Delhi" && stateOfGstin("XX") === "", "the state of a GSTIN");
 }
 // 5. refresh; deleted ledgers; the index kept by content
 {

@@ -49,8 +49,8 @@ export function nameKey(s) {
 }
 
 // the kind of a Tally ledger, by its group and the groups above it
-const KIND = [["bank", /^(bank accounts|bank od a\/c|bank occ a\/c|cash-in-hand)$/i], ["party", /^sundry (debtors|creditors)$/i], ["tax", /^duties & taxes$/i],
-  ["sales", /^sales accounts$/i], ["purchase", /^purchase accounts$/i], ["suspense", /^suspense a\/c$/i]];
+const KIND = [["bank", /^(bank accounts|bank od a\/c|bank occ a\/c|cash-in-hand)$/i], ["debtor", /^sundry debtors$/i], ["creditor", /^sundry creditors$/i], ["tax", /^duties & taxes$/i],
+  ["sales", /^sales accounts$/i], ["purchase", /^purchase accounts$/i], ["suspense", /^suspense a\/c$/i], ["expense", /^(indirect expenses|direct expenses)$/i], ["income", /^(indirect incomes|direct incomes)$/i]];
 export function kindOf(l) {
   const ch = [].concat(Array.isArray(l && l.chain) ? l.chain : [], l && l.group ? [l.group] : []).map(S);
   for (const [k, re] of KIND) if (ch.some((g) => re.test(g.trim()))) return k;
@@ -82,10 +82,13 @@ export function masterIndex(list) {
 // a line's place in its entry: {party, bank (the bank side), base: "sale" | "purchase" | "receipt" | "payment" | "contra" | "journal" | "payroll" | ""}
 const SUSP = /^\s*suspen[cs]e?\s*(?:a\/?c|account)?\s*$/i;
 function fits(l, role) {
+  if (!S(l.group).trim() && !(Array.isArray(l.chain) && l.chain.length)) return false;      // its kind not known: asked, never assumed
   const k = kindOf(l);
   if (role.bank || role.base === "contra") return k === "bank";
   if (k === "bank") return false;
-  if (role.party && (role.base === "sale" || role.base === "purchase")) return k === "party";
+  if (role.party && role.base === "sale") return k === "debtor";
+  if (role.party && role.base === "purchase") return k === "creditor";
+  if (role.party) return !["expense", "income", "sales", "purchase"].includes(k);
   return true;
 }
 // -> {name, how: "exact" | "case" | "renamed" | "alike" | "own" | "suspense"} | {ambiguous: [names]} | {hold: words} | null
@@ -105,9 +108,11 @@ export function resolveName(ix, name, role = {}, own) {
     return { hold: ix.susp.length ? "Tally has " + ix.susp.length + " ledgers under Suspense A/c (" + ix.susp.map((l) => l.name).join(", ") + "), so FinCom did not choose for “" + n + "”. Choose one in FinCom, then send again."
       : "“" + n + "” is a suspense ledger, and Tally has no ledger under Suspense A/c. Create one in Tally (or choose the ledger in FinCom), then send again." };
   }
-  const c = k ? (ix.key.get(k) || []).filter((l) => fits(l, role)) : [];
+  const all = k ? ix.key.get(k) || [] : [], c = all.filter((l) => fits(l, role));
   if (c.length === 1) return { name: c[0].name, how: "alike" };
   if (c.length > 1) return { ambiguous: c.map((l) => l.name) };
+  // (the re-review) a look-alike of another kind (or of no group known): never a new ledger beside it without a question
+  if (all.length) return { lookalike: all.map((l) => ({ name: l.name, group: S(l.group) })) };
   return null;
 }
 
@@ -139,17 +144,30 @@ function linesOf(x) {
   return { lines: out, party: party == null ? "" : unxml(party).trim() };
 }
 
-// the group a missing ledger goes under: {group, sure, why}. sure: created with no question
-const RISKY = /\b(bank|cash|loan|capital|drawings?|suspense|receivables?|received|advances?|prepaid|deposits?|claims?|refund|interest|income|sales?|purchases?|gst|cgst|sgst|igst|utgst|cess|tds|tcs|duty|duties|tax|taxes|od|cc)\b/i;
+// the group a missing ledger goes under: {group, sure, why}. sure: created with no question. What its name says first
+// (an expense, an income, a bank, a tax...), only then its place in the entry (a sale's or purchase's party)
+const RISKY = /\b(bank|cash|loan|capital|drawings?|suspense|receivables?|advances?|prepaid|deposits?|claims?|refund|sales?|purchases?|gst|cgst|sgst|igst|utgst|cess|tds|tcs|duty|duties|tax|taxes|od|cc|payable)\b/i;
+const INCOME = /\b(income|received|receipts?|earned|discount received|commission received|interest received|rent received|dividend|gain|profit on)\b/i;
+const EXPENSE = /\b(expenses?|exp|charges?|salary|salaries|wages|bonus|rent|electricity|telephone|mobile|internet|courier|freight|cartage|postage|repairs?|maintenance|conveyance|travel(l?ing)?|printing|stationery|insurance|depreciation|fees|commission|staff welfare|office|advertisement|advertising|legal|audit)\b/i;
+export const nameSays = (n) => (INCOME.test(S(n)) ? "income" : EXPENSE.test(S(n)) && !RISKY.test(S(n)) ? "expense" : "");
 export function groupFor(name, role, guess) {
-  const n = S(name), g = typeof guess === "function" ? guess(n) : "";
-  if (RISKY.test(n)) return { group: g || (role.party && (role.base === "sale" || role.base === "receipt") ? "Sundry Debtors" : role.party && (role.base === "purchase" || role.base === "payment") ? "Sundry Creditors" : "Suspense A/c"), sure: false,
-    why: "its name reads like a bank, cash, loan, tax, income or similar ledger" };
+  const n = S(name), g = typeof guess === "function" ? guess(n) : "", says = nameSays(n);
+  if (role.party && (role.base === "sale" || role.base === "purchase")) return RISKY.test(n) ? { group: role.base === "sale" ? "Sundry Debtors" : "Sundry Creditors", sure: false, why: "its name reads like a bank, cash, loan, tax or similar ledger" }
+    : { group: role.base === "sale" ? "Sundry Debtors" : "Sundry Creditors", sure: true };
+  if (says === "income") return { group: "Indirect Incomes", sure: false, why: "its name reads like an income" };
+  if (g === "Indirect Expenses" || (says === "expense" && !g)) return { group: "Indirect Expenses", sure: true, expense: true };
+  if (RISKY.test(n) || g) return { group: g || (role.party && (role.base === "sale" || role.base === "receipt") ? "Sundry Debtors" : role.party && (role.base === "purchase" || role.base === "payment") ? "Sundry Creditors" : "Suspense A/c"), sure: false,
+    why: "its name reads like a bank, cash, loan, tax or similar ledger" };
   if (role.party && (role.base === "sale" || role.base === "receipt")) return { group: "Sundry Debtors", sure: true };
   if (role.party && (role.base === "purchase" || role.base === "payment")) return { group: "Sundry Creditors", sure: true };
-  if (g === "Indirect Expenses") return { group: g, sure: true, expense: true };
-  return { group: g || "Indirect Expenses", sure: false, why: role.base ? "FinCom cannot tell its group from the entry" : "the voucher type's kind is not known to FinCom" };
+  return { group: "Indirect Expenses", sure: false, why: role.base ? "FinCom cannot tell its group from the entry" : "the voucher type's kind is not known to FinCom" };
 }
+// a registered party's state: the first two digits of its GSTIN
+const GST_STATE = { "01": "Jammu & Kashmir", "02": "Himachal Pradesh", "03": "Punjab", "04": "Chandigarh", "05": "Uttarakhand", "06": "Haryana", "07": "Delhi", "08": "Rajasthan", "09": "Uttar Pradesh",
+  "10": "Bihar", "11": "Sikkim", "12": "Arunachal Pradesh", "13": "Nagaland", "14": "Manipur", "15": "Mizoram", "16": "Tripura", "17": "Meghalaya", "18": "Assam", "19": "West Bengal", "20": "Jharkhand",
+  "21": "Odisha", "22": "Chhattisgarh", "23": "Madhya Pradesh", "24": "Gujarat", "25": "Daman & Diu", "26": "Dadra & Nagar Haveli and Daman & Diu", "27": "Maharashtra", "29": "Karnataka", "30": "Goa",
+  "31": "Lakshadweep", "32": "Kerala", "33": "Tamil Nadu", "34": "Puducherry", "35": "Andaman & Nicobar Islands", "36": "Telangana", "37": "Andhra Pradesh", "38": "Ladakh" };
+export const stateOfGstin = (g) => (/^\d{2}[A-Z0-9]{13}$/i.test(S(g).trim()) ? GST_STATE[S(g).trim().slice(0, 2)] || "" : "");
 const tagOf = (x, t) => unxml((S(x).match(new RegExp("<" + t + ">([^<]*)</" + t + ">")) || [])[1] || "").trim();
 const typeOf = (x) => unxml((S(x).match(/^\s*<VOUCHER\b[^>]*\bVCHTYPE="([^"]*)"/) || S(x).match(/<VOUCHERTYPENAME>([^<]*)</) || [])[1] || "");
 const nameOfMaster = (x) => unxml((S(x).match(/^\s*<(?:LEDGER|COSTCENTRE)\b[^>]*\bNAME="([^"]*)"/) || [])[1] || "");
@@ -161,16 +179,23 @@ function look(vouchers, ix, own, ctx, bankLedger) {
   const plan = new Map(), missing = new Map(), held = new Map();
   for (const v of vouchers) {
     const x = S(v.xml), { lines, party } = linesOf(x), base = baseOf(typeOf(x), x, ix, ctx), pay = base === "payroll", per = new Map();
-    const roleOf = (n) => ({ base, party: !!party && low(n) === low(party), bank: lines.some((l) => l.bank && low(l.name) === low(n)) || (!!bankLedger && low(n) === low(bankLedger)) });
+    // (the re-review) a bank voucher's counter ledger is its party tag: "Electricity Charges" in a Payment is an expense,
+    // not a creditor. The party of a sale or purchase invoice stays the party whatever its name
+    const roleOf = (n) => ({ base, party: !!party && low(n) === low(party) && (base === "sale" || base === "purchase" || !nameSays(n)), bank: lines.some((l) => l.bank && low(l.name) === low(n)) || (!!bankLedger && low(n) === low(bankLedger)) });
     const names = new Set(lines.map((l) => l.name).concat(party ? [party] : []).filter(Boolean));
     for (const n of names) {
       const role = roleOf(n), r = resolveName(ix, n, role, own);
       if (r && r.hold) { (held.get(v.id) || held.set(v.id, []).get(v.id)).push(r.hold); continue; }
+      if (r && r.lookalike) { const m = missing.get(n) || { name: n, role, ids: [], gstin: "", state: "" }; m.alike = r.lookalike; m.ids.push(v.id); missing.set(n, m); continue; }
       if (r && r.ambiguous) { (held.get(v.id) || held.set(v.id, []).get(v.id)).push("Tally has more than one ledger matching “" + n + "” (" + r.ambiguous.join(", ") + "). Choose the right one in FinCom, then send again."); continue; }
       if (r) { per.set(n, r); continue; }
       if (pay) continue;      // a pay head: the payroll page's check
       const m = missing.get(n) || { name: n, role, ids: [], gstin: "", state: "" };
-      if (role.party) { m.role = role; m.gstin = m.gstin || tagOf(x, "PARTYGSTIN"); m.state = m.state || tagOf(x, "STATENAME") || tagOf(x, "PLACEOFSUPPLY"); }
+      if (role.party) {
+        const info = typeof ctx.partyOf === "function" ? ctx.partyOf(v.id) || {} : {};
+        m.role = role; m.gstin = m.gstin || tagOf(x, "PARTYGSTIN") || S(info.gstin).trim().toUpperCase();
+        m.state = stateOfGstin(m.gstin) || m.state || S(info.state) || tagOf(x, "STATENAME") || tagOf(x, "PLACEOFSUPPLY");
+      }
       m.ids.push(v.id); missing.set(n, m);
     }
     plan.set(v.id, per);
@@ -202,6 +227,7 @@ export async function preSend(payload, ctx = {}) {
   seen.missing.forEach((m) => {
     if (!mk) return;
     const g = groupFor(m.name, m.role, ctx.groupGuess);
+    if (m.alike) { ask.push({ name: m.name, group: g.group, why: "Tally has a ledger with a name like it: " + m.alike.map((l) => l.name + (l.group ? " (" + l.group + ")" : "")).join(", "), alike: m.alike.map((l) => l.name), ids: m.ids.slice(), gstin: m.gstin, state: m.state, xml: (group) => xmlOf(m, group) }); return; }
     if (g.sure) { add.push({ id: "led:" + m.name, xml: xmlOf(m, g.group), auto: true }); created.push(Object.assign({ name: m.name, group: g.group }, g.expense ? { note: indirectWord(m.name) } : {})); }
     else ask.push({ name: m.name, group: g.group, why: g.why, ids: m.ids.slice(), gstin: m.gstin, state: m.state, xml: (group) => xmlOf(m, group) });
   });
@@ -215,7 +241,10 @@ export async function preSend(payload, ctx = {}) {
       if (!r || r.how === "exact" || r.name === n) return all;
       const k = n + "\u0000" + r.name; if (!mappedSet.has(k)) { mappedSet.add(k); mapped.push({ from: n, to: r.name, how: r.how }); }
       return "<" + tag + ">" + toxml(r.name) + "</" + tag + ">";
-    }).replace(RE_EMP, (all, raw) => { const n = unxml(raw).trim(), r = emp && n && resolveName(emp, n); return r && r.name && r.how !== "exact" ? "<EMPLOYEENAME>" + toxml(r.name) + "</EMPLOYEENAME>" : all; });
+    }).replace(RE_EMP, (all, raw) => { const n = unxml(raw).trim(), r0 = emp && n && resolveName(emp, n);
+      // (an employee has no ledger group: one look-alike only is Tally's spelling of the same name)
+      const r = r0 && r0.lookalike ? (r0.lookalike.length === 1 ? { name: r0.lookalike[0].name, how: "alike" } : null) : r0;
+      return r && r.name && r.how !== "exact" ? "<EMPLOYEENAME>" + toxml(r.name) + "</EMPLOYEENAME>" : all; });
     const notes = created.filter((c) => c.note && x.includes(">" + toxml(c.name) + "<")).map((c) => c.note);
     out.push(y === x && !notes.length ? v : Object.assign({}, v, { xml: y }, notes.length ? { note: notes.join(" ") } : {}));
   }

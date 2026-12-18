@@ -4,7 +4,7 @@
 // cloud only when something is missing and the cloud's list changed (Ledgers.load cloudOnly: never a read of Tally),
 // Tally's payroll employees when the books hold them, and the LEDGER master FinCom already sends (ledgerMasterXml).
 /* global Ledgers, ledgerMasterXml, S */
-import { preSend, createdWords } from "./preSend.js";
+import { preSend, createdWords, toxml } from "./preSend.js";
 import { groupGuess } from "./tallyLacks.js";
 export { postReason } from "./postReasons.js";
 export let last = null;
@@ -28,18 +28,23 @@ const groupsOf = (cid) => { try { const h = Ledgers.cur(cid) || {}; return Array
 async function askGroups(ask, company, cid) {
   if (typeof askConfirm !== "function") return null;
   const e = typeof esc === "function" ? esc : (t) => String(t), gs = groupsOf(cid);
-  const sel = (a, i) => '<select data-ask-group="' + i + '">' + Array.from(new Set([a.group].concat(gs))).map((g) => "<option" + (g === a.group ? " selected" : "") + ">" + e(g) + "</option>").join("") + "</select>";
-  const r = await askConfirm({ title: "Tally doesn't have " + (ask.length === 1 ? "this ledger" : "these " + ask.length + " ledgers"), ok: "Create and post", wide: true,
+  // (the re-review) a look-alike Tally has: offered first (preselected), a new ledger only when chosen
+  const opt = (v, t, on) => '<option value="' + e(v) + '"' + (on ? " selected" : "") + ">" + e(t) + "</option>";
+  const sel = (a, i) => '<select data-ask-group="' + i + '">' + (a.alike || []).map((n, k) => opt("use:" + n, "Use “" + n + "” (in Tally)", k === 0)).join("") +
+    Array.from(new Set([a.group].concat(gs))).map((g) => opt(g, (a.alike && a.alike.length ? "Create new under " : "") + g, !(a.alike && a.alike.length) && g === a.group)).join("") + "</select>";
+  const r = await askConfirm({ title: "Tally doesn't have " + (ask.length === 1 ? "this ledger" : "these " + ask.length + " ledgers") + " by this name", ok: "Post", wide: true,
     body: '<div data-ask-ledgers="' + ask.length + '">' + ask.map((a, i) => '<p style="margin:0 0 8px">Ledger <b>' + e(a.name) + "</b> under " + sel(a, i) + (company ? " in <b>" + e(company) + "</b>" : "") + ' <span class="note">(' + e(a.why) + ")</span></p>").join("") +
-      '<p class="note" style="margin:10px 0 0">FinCom suggests a group for each; change it if needed. Nothing is sent to Tally until you press the button.</p></div>',
+      '<p class="note" style="margin:10px 0 0">Use the ledger Tally has, or create a new one under the group chosen (FinCom suggests one). Nothing is sent to Tally until you press the button.</p></div>',
     read: () => ask.map((a, i) => { const el = document.querySelector('#confirmBox [data-ask-group="' + i + '"]'); return (el && el.value) || a.group; }) });
-  return r && r.ok ? (r.data || ask.map((a) => a.group)) : null;
+  return r && r.ok ? (r.data || ask.map((a) => (a.alike && a.alike.length ? "use:" + a.alike[0] : a.group))) : null;
 }
 const employeesOf = (cid) => { try { const b = S.books, p = b && b.cid === cid && b.payroll; return p && Array.isArray(p.employees) ? p.employees.filter((e) => e && e.name && !e.group && !e.gone) : null; } catch (e) { return null; } };
 export async function run(payload, co, refused) {
   if (!co || typeof Ledgers !== "object") return payload;
   const cid = co.id, emp = /<EMPLOYEENAME>/.test(JSON.stringify(payload.vouchers || [])) ? employeesOf(cid) : null;
-  const r = await preSend(payload, { ledgers: Ledgers.list(cid), employees: emp, baseOf: baseOfCo(co),
+  // (the re-review) a bill's or invoice's party: its GSTIN (and state) from FinCom's own entry data, for a ledger made new
+  const ents = (((S.data || {})[cid] || {}).entries) || {}, partyOf = (id) => { const x = (ents[id] || {}).x; return x ? { gstin: x.vendorGstin || x.customerGstin || x.partyGstin || "" } : null; };
+  const r = await preSend(payload, { ledgers: Ledgers.list(cid), employees: emp, baseOf: baseOfCo(co), partyOf,
     refresh: async () => { await Ledgers.load(cid, { cloudOnly: true }); return Ledgers.list(cid); },
     masterXml: typeof ledgerMasterXml === "function" ? ledgerMasterXml : null, groupGuess });
   last = r;
@@ -49,7 +54,16 @@ export async function run(payload, co, refused) {
   if (r.ask.length) {
     const groups = await askGroups(r.ask, payload.company, cid);
     if (groups) {
-      r.ask.forEach((a, i) => { out.masters.push({ id: "led:" + a.name, xml: a.xml(groups[i] || a.group), auto: true }); r.created.push({ name: a.name, group: groups[i] || a.group, asked: true }); });
+      r.ask.forEach((a, i) => {
+        const g = groups[i] || a.group;
+        if (/^use:/.test(g)) {      // the ledger Tally has: the entries naming this one are sent with it
+          const to = g.slice(4), re = new RegExp("<(LEDGERNAME|PARTYLEDGERNAME)>" + toxml(a.name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "</\\1>", "g"), ids = new Set(a.ids);
+          out = Object.assign({}, out, { vouchers: out.vouchers.map((v) => (ids.has(v.id) ? Object.assign({}, v, { xml: String(v.xml).replace(re, (m, t) => "<" + t + ">" + toxml(to) + "</" + t + ">") }) : v)) });
+          r.mapped.push({ from: a.name, to, how: "chosen" });
+          return;
+        }
+        out.masters.push({ id: "led:" + a.name, xml: a.xml(g), auto: true }); r.created.push({ name: a.name, group: g, asked: true });
+      });
     } else {
       const ids = new Set(), by = new Map();
       r.ask.forEach((a) => a.ids.forEach((id) => { ids.add(id); (by.get(id) || by.set(id, []).get(id)).push(a.name); }));

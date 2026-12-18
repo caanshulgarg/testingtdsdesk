@@ -37,7 +37,7 @@ set search_path = public, pg_temp
 as $$
   select case
     when p_state in ('posted', 'in_tally', 'confirmed') then null
-    when coalesce(btrim(p_words), '') = '' then 'no_answer'
+    when coalesce(btrim(p_words), '') = '' then case when p_state = 'queued' then 'not_sent_yet' else 'no_answer' end
     when p_words ~* '^Not sent: .{0,250}(ledgers under Suspense A/c|is a suspense ledger)' then 'suspense_unclear'
     when p_words ~* '^Not sent: Tally has more than one ledger matching' then 'ambiguous_ledger'
     when p_words ~* '^Not sent: Tally doesn.t have ledger .{0,250}not created' then 'ledger_not_created'
