@@ -46,7 +46,6 @@ PLANT = """(a) => {
   b.vouchers = b.vouchers.concat(add); b.map = Books.mapLedgers(b.vouchers, b.map); render();
   return {src: src.no, n: add.length};
 }""" % REG
-SHORT = "HSN too short for turnover"
 # special entries: a mixed invoice and credit note (one value line with 8517 from Tally, one of "ZZ Sales Mixed" with
 # none), a credit note of "ZZ Sales Widgets" with no HSN, an invoice of "ZZ Sales Typed" whose line is Services
 SPECIAL = """(a) => {
@@ -70,6 +69,22 @@ GATE = """(a) => {
   b.vouchers = b.vouchers.concat([mk('hsn-G-07', 'HG/07'), v27]); b.map = Books.mapLedgers(b.vouchers, b.map);
   b.portalFiled = Object.assign({}, b.portalFiled, {['27|r1|' + ym]: {arn: 'AA270426000001X', dof: '2026-04-11'}}); render();
 }"""
+# every line of table 12: an invoice of no Tally HSN over two ledgers (Rs 35,000 "ZZ Split Big" + Rs 15,000 "ZZ Split
+# Small"); one with a Goods line (Rs 37,500 "ZZ Split Goods") and a Services line (Rs 12,500 "ZZ Split Services"); an
+# exempt sale with no HSN
+SPLIT = """(a) => {
+  const [ym] = a, b = S.books, src = b.vouchers.find(v => v.id === 'hsn-A-2');
+  const val = (v) => { const pe = new Set(Books.partyEnts(v)); return v.ent.filter(e => !pe.has(e) && !Books.ledgerOf(e.l).kind); };
+  const mk = (id, no, l1, l2, f1, s1, s2) => { const v = JSON.parse(JSON.stringify(src)); v.id = id; v.no = no; v.hsn = []; const e = val(v)[0], i = v.ent.indexOf(e), x = Object.assign({}, e, {a: r2(e.a * (1 - f1)), l: l2}); e.a = r2(e.a - x.a); e.l = l1; if (s1) { e.sp = s1; x.sp = s2; } v.ent.splice(i + 1, 0, x); return v; };
+  const ex = JSON.parse(JSON.stringify(src)); ex.id = 'hsn-S-ex'; ex.no = 'HS/EX'; ex.taxability = 'Exempt'; ex.hsn = [];
+  b.vouchers = b.vouchers.concat([mk('hsn-S-two', 'HS/TWO', 'ZZ Split Big', 'ZZ Split Small', 0.7), mk('hsn-S-gs', 'HS/GS', 'ZZ Split Goods', 'ZZ Split Services', 0.75, 'Goods', 'Services'), ex]);
+  b.map = Books.mapLedgers(b.vouchers, b.map); render();
+}"""
+# a marketplace sale made in FinCom's Sales (GSTR.fromSales), no HSN
+MARKET = """(a) => { const [ym] = a, f = window.__fromSales = GSTR.fromSales;
+  GSTR.fromSales = function (m) { const o = f.call(this, m); return m === ym ? o.concat([{id: 'mk-hsn-1', date: ym + '20', no: 'MKH/1', party: 'Marketplace buyer', gstin: '', pos: 'Maharashtra', posCode: '27', posFrom: 'tally', cls: 'taxable', rcm: false, hsn: '', supply: 'Goods', eco: 'amazon', tcs: 0,
+    parts: [{rate: 18, hsn: '', supply: 'Goods', taxable: 1000, igst: 180, cgst: 0, sgst: 0, cess: 0}], mixed: false, kind: 'B2C', taxable: 1000, cgst: 0, sgst: 0, igst: 180, cess: 0, rate: 18, total: 1180, note: '', type: 'Sales', src: 'sales'}]) : o; };
+  S.sales = Object.assign({}, S.sales); render(); }"""
 CHK = "(a) => { const c = GSTR.checks(a[0], a[1]).find(c => c.what === a[2]); return c ? {n: c.n, ids: c.all.map(r => r.id)} : {n: 0, ids: []}; }"
 TBL12 = "(a) => { const j = GSTR.toJson(a[0], a[1]).hsn || {}; return [].concat(j.hsn_b2b || [], j.hsn_b2c || [], j.data || []).map(x => [x.hsn_sc, x.rt, x.uqc, x.txval]); }"
 # the books read again from Tally: each entry a fresh copy without FinCom's fields, the map worked out over the one held
@@ -178,11 +193,8 @@ try:
         pg.check('#app [data-hsn-tick="hsn-X-serv"]'); pg.wait_for_timeout(100)
         r = typed('#app [data-hsn-box="tick"]', "8517")
         kind = pg.locator('#app [data-hsn-box="tick"] [data-hsn-kind]')
-        ok(kind.count() == 1 and "Services" in kind.inner_text(), "a goods HSN for an invoice whose line is Services: warned (%s)" % (kind.inner_text() if kind.count() else ""))
-        pg.click('#app [data-hsn-box="tick"] [data-hsn-apply]'); wait_idle(pg, 400)
-        ok("hsn-X-serv" in pg.evaluate(CHK, [YM, REG, MISS])["ids"], "... applied: not used on the Services line, still listed")
-        open_hsn(pg); pg.fill("#app [data-hsn-find]", "HX/SERV"); pg.wait_for_timeout(450)
-        pg.check('#app [data-hsn-tick="hsn-X-serv"]'); pg.wait_for_timeout(100)
+        ok(kind.count() == 1 and "Services" in kind.inner_text() and not r["on"], "a goods HSN for an invoice whose line is Services: refused, said why (%s)" % (kind.inner_text() if kind.count() else ""))
+        ok("hsn-X-serv" in pg.evaluate(CHK, [YM, REG, MISS])["ids"] and not (pg.evaluate("() => (S.books.gstPosFix || {})['hsn-X-serv']") or {}).get("hsn"), "... nothing saved, still listed")
         typed('#app [data-hsn-box="tick"]', "998314"); pg.click('#app [data-hsn-box="tick"] [data-hsn-apply]'); wait_idle(pg, 400)
         ok("hsn-X-serv" not in pg.evaluate(CHK, [YM, REG, MISS])["ids"], "a SAC for it: fixed")
         pg.evaluate("() => { S.books.vouchers = S.books.vouchers.filter(v => !/^hsn-X-/.test(v.id)); const fx = S.books.gstPosFix = Object.assign({}, S.books.gstPosFix); delete fx['hsn-X-serv']; render(); }"); wait_idle(pg, 200)
@@ -255,19 +267,54 @@ try:
         pg.click("#app [data-hsn-clear='hsn-A-12']"); wait_idle(pg, 500)
         ok(pg.evaluate(CHK, [YM, REG, MISS])["n"] == n_after + 1 and not (pg.evaluate("() => S.books.gstPosFix['hsn-A-12']") or {}).get("hsn"), "Clear on an invoice: missing again")
 
-        # ---- 5b. a code shorter than the year needs: listed again, and replaced the same way
+        # ---- 5b. a code shorter than the year needs: listed again under Missing HSN; the ledger's longer code replaces the
+        #      codes typed on those invoices
         pg.evaluate("() => { S.books.gstAato = {'2025-26': 60000000}; render(); }"); wait_idle(pg, 200)
-        sh = pg.evaluate(CHK, [YM, REG, SHORT])
-        ok(sorted(sh["ids"]) == sorted("hsn-A-%d" % i for i in range(20, 25)), "turnover now above Rs 5 crore: the 5 invoices with 8708 are listed as HSN too short for turnover (%s)" % sh["ids"])
-        fix_list(pg)
-        pg.evaluate("(w) => { const g = Array.from(document.querySelectorAll('#app [data-fix-group]')).find(x => x.dataset.fixGroup === w); if (g && !g.querySelector('[data-hsn-fix]')) g.querySelector('[data-fix-toggle]').click(); }", SHORT); wait_idle(pg, 300)
-        ok(pg.locator("#app [data-hsn-fix='short']").count() == 1, "the group opens with the same Fix here")
-        pg.check("#app [data-hsn-fix='short'] [data-hsn-all]"); pg.wait_for_timeout(100)
-        S1 = "#app [data-hsn-fix='short'] [data-hsn-box='tick']"
-        r = typed(S1, "8708"); ok(not r["on"], "4 digits refused there")
-        typed(S1, "870899"); pg.click(S1 + " [data-hsn-apply]"); wait_idle(pg, 400)
-        ok(pg.evaluate(CHK, [YM, REG, SHORT])["n"] == 0, "870899 for the 5: none too short now")
+        sh = pg.evaluate(CHK, [YM, REG, MISS])
+        short5 = sorted("hsn-A-%d" % i for i in range(20, 25))
+        ok(set(short5) <= set(sh["ids"]), "turnover typed above Rs 5 crore: the 5 invoices with 8708 are listed again under Missing HSN (%s)" % sh["ids"])
+        fix_list(pg); open_hsn(pg)
+        ok(pg.get_attribute("#app [data-hsn-fix]", "data-hsn-short") == "5" and pg.locator("#app [data-hsn-short-say]").count() == 1, "the group says 5 carry a code too short for this year")
+        SP = '#app [data-hsn-box="led:ZZ Sales Spares"]'
+        ok(pg.locator(SP).count() == 1, "their ledger is offered again")
+        r = typed(SP, "8708"); ok(not r["on"], "4 digits refused there")
+        typed(SP, "870899"); pg.click(SP + " [data-hsn-apply]"); wait_idle(pg, 400)
+        sh2 = pg.evaluate(CHK, [YM, REG, MISS])
+        ok(not set(short5) & set(sh2["ids"]), "the ledger's 870899 replaces the 5 invoices' own 8708: none listed now")
+        ok(not any((pg.evaluate("(id) => S.books.gstPosFix[id]", i) or {}).get("hsn") for i in short5) and pg.evaluate("() => S.books.gstPosFix['hsn-A-21'].pos") == "27", "their own codes are taken off (the place of supply beside stays)")
+        T = pg.evaluate(TBL12, [YM, REG]); ok(any(x[0] == "870899" for x in T) and not any(x[0] == "8708" for x in T), "table 12: 870899, no 8708")
         pg.evaluate("() => { S.books.gstAato = {'2025-26': 30000000}; render(); }"); wait_idle(pg, 200)
+
+        # ---- 5b2. every line of table 12: an invoice split over two ledgers, one coded; goods + services lines, one coded;
+        #      an exempt sale with no HSN; a marketplace sale (FinCom's Sales) is listed but offers no box
+        pg.evaluate(SPLIT, [YM]); wait_idle(pg, 200)
+        c5 = pg.evaluate(CHK, [YM, REG, MISS])
+        ok({"hsn-S-two", "hsn-S-gs", "hsn-S-ex"} <= set(c5["ids"]), "the split invoice, the goods+services one and the exempt sale are listed (%s)" % [i for i in c5["ids"] if i.startswith("hsn-S")])
+        pg.evaluate("() => { const b = S.books; b.map = Object.assign({}, b.map); ['ZZ Split Big', 'ZZ Split Goods'].forEach((l, i) => { b.map[l] = Object.assign({n: 0}, b.map[l], {hsnFix: {code: i ? '851712' : '940360', by: 't', at: 'x'}}); }); render(); }"); wait_idle(pg, 200)
+        c6 = pg.evaluate(CHK, [YM, REG, MISS])
+        R = pg.evaluate("(a) => Object.fromEntries(GSTR.outward(a[0], a[1]).filter(r => /^hsn-S-/.test(r.id)).map(r => [r.id, r.parts.map(q => [q.hsn, q.taxable])]))", [YM, REG])
+        print("  split rows", json.dumps(R))
+        ok("hsn-S-two" in c6["ids"] and "hsn-S-gs" in c6["ids"], "only the big ledger (Rs 35,000) / the goods line (Rs 37,500) coded: still listed, the other line has none")
+        T = pg.evaluate(TBL12, [YM, REG])
+        ok(any(x[0] == "" for x in T) and pg.evaluate(CHK, [YM, REG, MISS])["n"] > 0, "table 12 has a line with no code only while Missing HSN lists its invoices")
+        fix_list(pg); open_hsn(pg)
+        ok(pg.locator('#app [data-hsn-ledger="ZZ Split Small"]').count() == 1 and pg.locator('#app [data-hsn-ledger="ZZ Split Services"]').count() == 1 and pg.locator('#app [data-hsn-ledger="ZZ Split Big"]').count() == 0, "the ledgers left are offered: Split Small, Split Services")
+        SS = '#app [data-hsn-box="led:ZZ Split Services"]'
+        r = typed(SS, "8517"); ok(not r["on"] and pg.locator(SS + " [data-hsn-kind]").count() == 1, "a goods HSN for the Services ledger: refused")
+        typed(SS, "998314"); pg.click(SS + " [data-hsn-apply]"); wait_idle(pg, 300)
+        SM = '#app [data-hsn-box="led:ZZ Split Small"]'; typed(SM, "940370"); pg.click(SM + " [data-hsn-apply]"); wait_idle(pg, 300)
+        c7 = pg.evaluate(CHK, [YM, REG, MISS])
+        ok("hsn-S-two" not in c7["ids"] and "hsn-S-gs" not in c7["ids"], "both lines coded: off the list")
+        T = pg.evaluate(TBL12, [YM, REG]); ok(any(x[0] == "998314" for x in T) and any(x[0] == "940370" for x in T), "table 12 carries both codes")
+        # a marketplace sale: listed, its row says why there is no box
+        pg.evaluate(MARKET, [YM]); wait_idle(pg, 200)
+        ok("mk-hsn-1" in pg.evaluate(CHK, [YM, REG, MISS])["ids"], "a marketplace sale with no HSN is listed")
+        fix_list(pg); open_hsn(pg)
+        pg.fill("#app [data-hsn-find]", "MKH/1"); pg.wait_for_timeout(450)
+        row = '#app [data-hsn-rows] [data-id="mk-hsn-1"]'
+        ok(pg.locator(row).count() == 1 and pg.locator(row + " [data-hsn-tick]").count() == 0 and pg.locator(row + " [data-hsn-market]").count() == 1, "... with no tick box, and the row says to give the HSN in Sales")
+        ok(pg.locator("#app [data-hsn-markets]").count() == 1, "the panel says marketplace sales take their HSN from Sales")
+        pg.evaluate("() => { GSTR.fromSales = window.__fromSales; S.sales = Object.assign({}, S.sales); S.books.vouchers = S.books.vouchers.filter(v => !/^hsn-S-/.test(v.id)); render(); }"); wait_idle(pg, 200)
 
         # ---- 5c. a filed GSTR-1 of another registration the ledger reaches: asked first, kept as an amendment
         pg.evaluate(GATE, [YM]); wait_idle(pg, 200)
@@ -285,8 +332,25 @@ try:
             pg.fill("#cbxWhy", "test: wrong HSN"); dlg.click(); wait_idle(pg, 500)
         am = pg.evaluate("() => (S.books.map['ZZ Sales Gate'].hsnFix || {}).amend")
         ok(am == [{"reg": "27", "ym": YM}], "the fix keeps the filed month for the amendment (%s)" % am)
+
         ok(pg.locator("#app [data-hsn-fixed-ledger='ZZ Sales Gate'] [data-hsn-amend]").count() == 1, "HSN/SAC set in FinCom says it belongs in the next return's amendment")
-        pg.evaluate("() => { const b = S.books; b.vouchers = b.vouchers.filter(v => !/^hsn-G-/.test(v.id)); b.portalFiled = {}; render(); }"); wait_idle(pg, 200)
+        # both registrations filed: Cancel keeps the ticks and changes nothing; Change anyway: one audit line each
+        pg.evaluate("() => { const b = S.books; b.map = Object.assign({}, b.map); const m = b.map['ZZ Sales Gate'] = Object.assign({}, b.map['ZZ Sales Gate']); delete m.hsnFix; render(); }")
+        pg.evaluate("(ym) => { S.books.portalFiled = Object.assign({}, S.books.portalFiled, {['07|r1|' + ym]: {arn: 'AA070426000001X', dof: '2026-04-11'}}); window.__aud = []; window.__audWas = window.auditEvent; window.auditEvent = (w, d) => { window.__aud.push([w, d.reg, d.months]); }; render(); }", YM); wait_idle(pg, 200)
+        fix_list(pg); open_hsn(pg)
+        pg.fill("#app [data-hsn-find]", "HG/"); pg.wait_for_timeout(450)
+        pg.check('#app [data-hsn-tick="hsn-G-07"]'); pg.wait_for_timeout(100)
+        TB = '#app [data-hsn-box="tick"]'
+        typed(TB, "940361"); pg.click(TB + " [data-hsn-apply]"); pg.wait_for_timeout(400)
+        pg.click("[data-cbx='no']"); pg.wait_for_timeout(300)
+        ok(pg.locator(TB).count() == 1 and "1 ticked" in pg.inner_text(TB) and not (pg.evaluate("() => (S.books.gstPosFix || {})['hsn-G-07']") or {}).get("hsn"), "Cancel: nothing saved, the tick stays")
+        typed(G, "940361"); pg.click(G + " [data-hsn-apply]"); pg.wait_for_timeout(400)
+        pg.fill("#cbxWhy", "test: both"); pg.click("[data-cbx='yes']"); wait_idle(pg, 400)
+        aud = pg.evaluate("() => window.__aud")
+        ok(sorted(x[1] for x in aud) == ["07", "27"] and all(x[0] == "gst_filed_changed" and x[2] == [YM] for x in aud), "the ledger's code, Change anyway: the audit trail has a line for each registration and its month (%s)" % aud)
+        ok((pg.evaluate("() => S.books.map['ZZ Sales Gate'].hsnFix") or {}).get("amend") == [{"reg": "07", "ym": YM}, {"reg": "27", "ym": YM}], "the fix keeps both filed months")
+        pg.evaluate("() => { window.auditEvent = window.__audWas; }")
+        pg.evaluate("() => { const b = S.books; b.vouchers = b.vouchers.filter(v => !/^hsn-G-/.test(v.id)); b.portalFiled = {}; const fx = b.gstPosFix = Object.assign({}, b.gstPosFix); delete fx['hsn-G-07']; delete fx['hsn-G-27']; render(); }"); wait_idle(pg, 200)
 
         # ---- 6. 1,800 invoices
         pg.evaluate(PLANT, [YM, [["ZZ Bulk Ledger One", 900], ["ZZ Bulk Ledger Two", 600], ["ZZ Bulk Ledger Three", 300]], "B"]); wait_idle(pg, 300)

@@ -19,7 +19,7 @@
 // No AI here: M2B.aiLinks only reads the pairs the gst-2b-match function already stored for the year.
 // GST3B_SRC: this file's and names.js's text (this value left out), hashed (tests/run_gst_cloud.js keeps it so): a 3B the
 // cloud worked out carries it, and the 3B page uses the cloud's only when its own is the same (app/src/screens/gst/cloud3b.js)
-const GST3B_SRC = "s7370e842bf7ef5d0";
+const GST3B_SRC = "s4eddbc0d95dcaf1f";
 function num(v){ if (typeof v === "number") return isFinite(v) ? v : 0; const n = parseFloat(String(v == null ? "" : v).replace(/[^0-9.\-]/g, "")); return isFinite(n) ? n : 0; }
 function r2(n){ return Math.round((n + Number.EPSILON) * 100) / 100; }
 const INR = new Intl.NumberFormat("en-IN", {minimumFractionDigits:2, maximumFractionDigits:2});
@@ -333,7 +333,8 @@ const Books = {
       // next-gst-b2cs-summary: the party ledger's "Consolidated B2C" switch (FinCom's own, b2cSum) is kept with the guess;
       // next-gst-isd: so is the ledger's "ISD (Input Service Distributor)" switch (isd, GSTR.isISD)
       // next-gst-fixhere: and the ledger's HSN/SAC typed on GST › What to fix (hsnFix, Books.hsnFix)
-      map[name] = Object.assign({n}, this.guess(name), keep && keep.byHand ? keep : {}, keep && keep.b2cSum ? {b2cSum: keep.b2cSum} : {}, keep && keep.isd ? {isd: keep.isd} : {}, keep && keep.hsnFix ? {hsnFix: keep.hsnFix} : {});
+      const x = map[name] = Object.assign({n}, this.guess(name));
+      if (keep) ["b2cSum", "isd", "hsnFix"].forEach(k => { if (keep[k]) x[k] = keep[k]; });
     });
     // FinCom 2.4.1 (Cause A, 01-Oct-2026: 17 confirms wiped on one refresh): a ledger a person confirmed or set by hand
     // that no entry uses (yet) is kept, with n:0. It was dropped here, LedMaster.refresh put it back as a guess, and the
@@ -408,17 +409,13 @@ const Books = {
   // (partyEnts; TDS.led, src/js/09)
   sundry(e){ return (e.b && e.b.length) || ledGroupPath(S.books || {}, e.l).some(g => /^\s*sundry\s+(debtors|creditors)\s*$/i.test(g)); },
   // GST › What to fix › Missing HSN (next-gst-fixhere, the owner, 18-Dec-2026: "option to put hsn here only for single as
-  // well as multiple invoices"): FinCom's own HSN/SAC for a value line of an entry Tally gives no HSN at all (hsnNone: a
-  // taxable sale or sales note with no HSN on any line, the very entries "Outward invoices with no HSN" lists; never a
-  // line of an entry where Tally has an HSN on another line): the entry's (b.gstPosFix[id].hsn) else its ledger's
-  // (b.map[ledger].hsnFix, kept by mapLedgers); a code of the other kind than the line's type is not used (a goods HSN on
-  // a Services line, a SAC on a Goods line). Both are with the client's books (synced, and in the gst-run function's ctx:
-  // its GSTR-1 shares carry table 12); Tally's own HSN, when the books read again carry one, always wins. Nothing is
-  // written to Tally
-  hsnNone(v){ return !(v.hsn || []).length && !v.ent.some(e => e.h) && this.isSale(v) && this.supplyClass(v) === "taxable"; },
-  hsnFix(v, e){ const b = S.books || {}, t = e.sp || v.supply, a = ((b.gstPosFix || {})[v.id] || {}).hsn, c = ((b.map || {})[e.l] || {}).hsnFix,
-    ok = f => f && (!t || /serv/i.test(t) === /^99/.test(f.code)) ? f.code : "";
-    return (a || c) && this.hsnNone(v) ? ok(a) || ok(c) : ""; },
+  // well as multiple invoices"): FinCom's own HSN/SAC for a value line of a sale or sales note Tally gives no HSN at all
+  // (never a line of an entry where Tally has an HSN on another line): the entry's (b.gstPosFix[id].hsn) else its
+  // ledger's (b.map[ledger].hsnFix, kept by mapLedgers). The page takes a code only of the kind of the lines it serves
+  // (no goods HSN for Services lines, no SAC for Goods lines: app/src/screens/gst/HsnFix.jsx). Both are with the client's
+  // books (synced, and in the gst-run function's ctx: its GSTR-1 shares carry table 12); Tally's own HSN, when the books
+  // read again carry one, always wins. Nothing is written to Tally
+  hsnFix(v, e){ const f = ((S.books.gstPosFix || {})[v.id] || {}).hsn || this.ledgerOf(e.l).hsnFix; return f && !(v.hsn || []).length && this.isSale(v) ? f.code : ""; },
   linesNow(v){
     const out = {taxable: 0, tax: {CGST: 0, SGST: 0, IGST: 0, CESS: 0}, tds: [], tdsPaid: [], tcs: [], tcsPaid: [], party: 0, rates: {}, roundoff: 0}, vals = [];
     const pe = new Set(this.partyEnts(v));

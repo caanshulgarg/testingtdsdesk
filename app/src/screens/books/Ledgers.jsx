@@ -18,6 +18,7 @@
 //
 // State: S.ledQ (the find box), S.ledEdit (the row being changed), S.ledEditPrev (that row before the change, for Undo),
 // S.ledUndo (the last step, for the Undo line).
+import { b2cParties } from "../../lib/b2cParties.js";
 import "../../../../src/js/99-screen-parts.js";
 import CommitBox from "../../parts/CommitBox.jsx";
 import NeedAction from "../../parts/NeedAction.jsx";
@@ -192,7 +193,7 @@ export function Others({ b, rows }) {
   const shown = rows.slice(0, 300);
   // a party ledger of sales with no GSTIN (or with one and a sale numbered as a range or marked a summary): the switch "Consolidated B2C" (GSTR.b2cSumLedger; its sales go in B2C small as
   // totals, never as one B2C large invoice, and their numbers are not checked), FinCom's own
-  const b2c = GSTR.b2cParties(b);
+  const b2c = b2cParties(b);
   return <details className="led-fold" data-led-other="" open={!!S.ledQ || (!!S.ledEdit && rows.some((r) => r.n === S.ledEdit))}>
     <summary>{"Other ledgers (not tax) · " + rows.length}</summary>
     <p className="note">To count one as a GST or TDS ledger, choose Change.</p>

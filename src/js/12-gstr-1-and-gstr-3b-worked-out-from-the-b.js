@@ -22,11 +22,11 @@ Object.assign(GSTR, {
     add("Invoices to a registered party with no GSTIN", out.filter(r => r.kind === "B2B" && !r.gstin), "Fill the GSTIN on the party ledger in Tally.");
     add("Outward invoices with no place of supply", out.filter(r => !r.posCode && r.kind !== "NIL"), "Set the place of supply on the voucher in Tally, or choose the state here (Set place of supply).");
     add("Tax type that does not match the place of supply", out.filter(r => r.posBad && r.kind !== "NIL"), "CGST and SGST are for a sale within your state; IGST for a sale to another state. Correct the tax ledgers or the place of supply on the invoice in Tally.");
-    add("Outward invoices with no HSN", out.filter(r => !r.hsn && r.cls === "taxable"), "HSN is needed in the GSTR-1 summary.");
-    // next-gst-fixhere: an HSN typed in FinCom (the entry has none from Tally) shorter than the year's turnover asks: 6
-    // digits when last year's was above Rs 5 crore or is not known (EINV.aato: typed in GST settings, else the books)
-    const hm = typeof EINV === "object" && EINV.aato(GSTF.fyOf(ym)) <= 5e7 && EINV.aato(GSTF.fyOf(ym)) ? 4 : 6, hv = new Map(this.vIn(ym).map(v => [v.id, v]));
-    add("HSN too short for turnover", out.filter(r => hv.has(r.id) && !(hv.get(r.id).hsn || []).length && r.parts.some(q => q.hsn && q.hsn.length < hm)), "Give a code of " + hm + " digits or more, or type last year's turnover in GST settings.");
+    // (next-gst-fixhere) every part of table 12, not only the first (an entry split over two ledgers, one coded here, stays
+    // listed), of every class table 12 carries; and, when last year's turnover typed in GST settings is above Rs 5 crore,
+    // a code of fewer than 6 digits (notification 78/2020; a code typed here serves every year)
+    const sh = num((S.books.gstAato || {})[GSTF.fyOf(ym)]) > 5e7 ? 6 : 0;
+    add("Outward invoices with no HSN", out.filter(r => r.cls !== "nongst" && [r].concat(r.parts || []).some(q => !q.hsn || q.hsn.length < sh)), "HSN is needed in the GSTR-1 summary.");
     add("Tax that does not fit the taxable value", out.filter(r => r.taxable && this.partsOf([r]).some(q => !Books.GST_RATES.includes(q.rate))), "Check the rate on these invoices.");
     if (typeof GSTF === "object" && (!h || h.cn !== false)) add("Credit notes issued after 30 November following the invoice\u2019s year", GSTF.lateCn(ym, reg).map(x => ({no: x.no + " (for " + x.orig + ")", party: x.party, doc: x})), "Section 34(2): these cannot reduce your tax. Keep them out of 3.1(a) or issue them as financial credit notes without GST.");
     if (typeof GSTF === "object" && (!h || h.irn !== false)){ const e = GSTF.einv(ym, reg);
@@ -123,22 +123,7 @@ Object.assign(GSTR, {
     if (cur.pos || cur.b2cs || cur.hsn) fx[id] = cur; else delete fx[id];
     saveBooks(); render();
   },
-  // the parties with B2C summaries among their sales (the party ledger's switch, or a sale marked or numbered as a range):
-  // What to fix offers their credit and debit notes "This adjusts B2C summaries"
-  b2cSumParties(b){
-    const fx = b.gstPosFix || {}, m = b.map || {}, out = new Set(Object.keys(m).filter(k => m[k] && m[k].b2cSum));
-    (b.vouchers || []).forEach(v => { if (!v.party || v.cancel || out.has(v.party) || !Books.isSale(v) || /NOTE/i.test(v.type)) return;
-      const f = (fx[v.id] || {}).b2cs; if (f && typeof f === "object" ? f.on : this.noRange(v.no || v.ref)) out.add(v.party); });
-    return out;
-  },
-  // the party ledgers of sales with no GSTIN (the Ledgers tab offers them the switch); next-fix-b2cs-gstin: and those with
-  // a GSTIN (a payment gateway's) with a sale that is a B2C summary by its own rule (numbered as a range, or marked)
-  b2cParties(b){
-    const g = b.gstins || {}, fx = b.gstPosFix || {}, out = new Set();
-    (b.vouchers || []).forEach(v => { if (!v.party || v.cancel || out.has(v.party) || !Books.isSale(v)) return;
-      if ((!v.gstin && !g[v.party]) || ((fx[v.id] || {}).b2cs || {}).on || this.noRange(v.no || v.ref)) out.add(v.party); });
-    return out;
-  },
+  // (b2cSumParties and b2cParties: app/src/lib/b2cParties.js, with the screens that show them)
   // G-E1: the errors to fix before filing a month's GSTR-1 (sales side) and 3B (purchase side), for the year's grid
   // errorChecks: the checks it counts, each return's list (GST › What to fix shows the same list, so the counts are one)
   errorChecks(ym, reg){

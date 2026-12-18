@@ -18,7 +18,7 @@ export function posMatches(q) {
 // (an entry in a month whose GSTR-1 or 3B is filed: asked, with a reason, GSTLock.gate in src/js/47)
 const gate = (ids, what, go) => (typeof GSTLock === "object" ? GSTLock.gate(S.gstReg || "", GSTLock.months(ids), ["r1", "r3b"], what, go) : go());
 // what else an entry's correction holds besides its place of supply: the B2C summary mark and the HSN/SAC typed here
-export const otherFix = (f) => { const o = {}; if (f && f.b2cs) o.b2cs = f.b2cs; if (f && f.hsn) o.hsn = f.hsn; return o; };
+const otherFix = (f) => { const o = {}; if (f && f.b2cs) o.b2cs = f.b2cs; if (f && f.hsn) o.hsn = f.hsn; return o; };
 export function posSave(ids, code, sure) {
   const b = S.books; if (!b || !/^\d{2}$/.test(String(code || ""))) return;
   if (!sure) return gate(ids, "place of supply " + code, () => posSave(ids, code, true));
