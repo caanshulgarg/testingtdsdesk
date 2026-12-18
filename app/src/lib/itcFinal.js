@@ -596,6 +596,17 @@ if (typeof GSTQ === "object" && GSTQ.threeBQ && !GSTQ.threeBQ.itcFinal) {
   };
   GSTQ.threeBQ.itcFinal = true;
 }
+// MIS's GST payable by registration (src/js/07-mis.js MIS.byReg adds the months' 3Bs): a QRMP quarter filed counts whole,
+// as filed (its months' working out, the quarter in) - here, so legacy.js is as it was
+if (typeof MIS === "object" && MIS.byReg && !MIS.byReg.itc) {
+  const b0 = MIS.byReg, due = (t) => R(Math.max(0, H.reduce((a, h) => a + N((t.net || {})[h]), 0) + N((t.zero || {}).igst) + N((t.zero || {}).cess) - H.reduce((a, h) => a + N((t.netItc || {})[h]), 0)));
+  MIS.byReg = function () {
+    const out = b0.apply(this, arguments);
+    try { (out || []).forEach((x) => { let d = 0; (x.months || []).forEach((mm) => { const q = ITCF.qFiled(x.reg, mm); if (!q) return; d -= due(GSTR.threeBm(mm, x.reg)); if (q === mm) d += due(GSTQ.threeBQ(q, x.reg)); }); if (d) x.gstPay = R(x.gstPay + d); }); } catch (e) { /* as worked out */ }
+    return out;
+  };
+  MIS.byReg.itc = 1;
+}
 // the filed mark taken off (the date box emptied): what FinCom holds as filed for the period is set aside (Freeze.archive,
 // put back if it is marked filed again with the same date and ARN); the question says so first
 if (typeof GSTMark === "object" && GSTMark.clear && !GSTMark.clear.itc) {

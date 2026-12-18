@@ -495,6 +495,7 @@ with sync_playwright() as p:
       const big = JSON.parse(JSON.stringify(b7)); big.id = 'z1'; big.no = 'Z/1'; big.date = '20260425'; big.ent[0].a = -100000; big.ent[1].a = -10000; big.ent[2].a = -10000; big.ent[3].a = 120000; b.vouchers = b.vouchers.concat([big]);
       const t2 = b.twoBs[g + '|042026'], r0 = t2.rows.find(r => r.no === 'B/7'); t2.rows = t2.rows.concat([Object.assign({}, r0, {no: 'Z/1', noN: 'Z1', date: '20260425', taxable: 100000, cgst: 10000, sgst: 10000, val: 120000, key: '042026|b2b|' + r0.gstin + '|Z/1|20260425'})]); dirty();
       out.Q1 = [Q(), mo(), fc('202604'), ITCF.qFiled(reg, '202604'), JSON.stringify(GSTR.creditIn('202607', reg)) === JSON.stringify(GSTR.threeB('202606', reg).pay.carry)];
+      { const tq = GSTR.threeB('202606', reg), sm = (o) => ['igst','cgst','sgst','cess'].reduce((a, k) => a + (+((o || {})[k]) || 0), 0); out.mis = [(MIS.byReg('20260401', '20260630')[0] || {}).gstPay, Math.round(Math.max(0, sm(tq.net) + (+((tq.zero || {}).igst) || 0) + (+((tq.zero || {}).cess) || 0) - sm(tq.netItc)) * 100) / 100]; }
       S.tab = 'books'; S.booksTab = 'purch-itc'; S.gstYm = '202604'; S.purchRedo = null; render(); await new Promise(q => setTimeout(q, 1500));
       out.page = [(document.querySelector('[data-purch-qfiled]') || {}).textContent || '', (document.querySelector('[data-purch-check]') || {}).textContent || ''];
       S.booksTab = 'purch-register'; S.inregScope = 'year'; render(); await new Promise(q => setTimeout(q, 1500)); out.tie = (document.querySelector('[data-purch-page=register] p.note') || {}).textContent || ''; S.inregScope = 'month';
@@ -504,6 +505,7 @@ with sync_playwright() as p:
       resetAll(); b.meta.to = '20260531'; b.vouchers = b.vouchers.filter(v => v.id !== 's3'); S.gstYm = '202604'; dirty(); return out; }""" % R4)
     ok(x["Q1"][0][0] == 11520 and x["Q1"][0][4] == 5760 and x["Q1"][1][0][0] == 28280 and all(v >= 0 for m in x["Q1"][1] for v in m), "a bill in April's 2B after the quarter was filed: the quarter and its JSON as filed (11,520); April as worked out (28,280), no month below nothing (%s)" % x["Q1"][:2])
     ok("202606:4A5=20000" in " ".join(x["Q1"][2]) and x["Q1"][3] == "202606" and x["Q1"][4], "listed for the quarter; July's credit in is the quarter's carried (%s)" % x["Q1"][2])
+    ok(x["mis"][0] == x["mis"][1], "MIS's GST payable by registration takes the filed quarter whole (%s)" % x["mis"])
     ok("Apr–Jun 2026 was filed — month figures are FinCom's working; the quarter as filed is" in x["page"][0] and "changed after Apr–Jun 2026 was filed" in x["page"][1], "the month labelled, the quarter named (%s | %s)" % (x["page"][0][:120], x["page"][1][:160]))
     ok("Apr–Jun 2026 was filed: the quarter as filed differs from FinCom's working by" in x["tie"], "the register's tie-out says so (%s)" % x["tie"][:300])
     ok(any("This quarter was filed as QRMP; the client is now set to monthly — check the setting" in f for f in x["L1a"]) and any("This month was filed as a monthly return; the client is now set to QRMP — check the setting" in f for f in x["L1b"]), "the period's kind changed after filing: said both ways (%s, %s)" % (x["L1a"], x["L1b"]))
