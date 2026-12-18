@@ -119,13 +119,15 @@ export const STUCK_CODES = {
   notopen: { code: "company_not_open", action: "open_bridge_help" },
   queued: { code: "never_claimed", action: "open_bridge_help" },
 };
+// main (next-problem-tabs; the owner: "If bridge switched off or tally not opened then it should be in ready to post only";
+// any computer of the firm with the company open posts it, so no posting waits for "its own" computer): only a posting
+// taken and silent is stuck (the Didn't go through tab); the bridge off, Tally closed, the company not open or nothing
+// known are a wait (the entry stays under Ready to post, with the line of lib/notThrough.js waitLine)
 export function stuckCode(x) {
   if (!x) return null;
   const c = STUCK_CODES[x.why] || STUCK_CODES.queued;
-  // a posting once taken that waits with nothing known of its bridge: pinned to that computer
-  const code = x.why === "queued" && x.once ? "waiting_for_own_computer" : c.code;
   const actions = [c.action].concat(x.ask ? ["resend_when_back", "take_back"] : []).filter(Boolean);
-  return { code, actions, confirmed: !!x.confirmed };
+  return { code: c.code, main: x.why === "silent" ? "stuck" : "waiting", actions, confirmed: !!x.confirmed };
 }
 // the card's two answers (both tally_post_confirm_old, migration 228)
 export const SEND_LATER = "Send again when Tally is back";

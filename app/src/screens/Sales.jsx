@@ -37,6 +37,8 @@ import "../../../src/js/96-not-in-tally.js";
 // next-fix-posted-marks: FinCom's posting register (src/js/98): an invoice it has in Tally is marked, one waiting, in
 // review or refused there says so
 import "../../../src/js/98-post-register.js";
+// next-problem-tabs: Didn't go through (n), and the grey line of an invoice that waits for Tally
+import { NotThroughPanel, WaitLine, ntOn } from "../parts/NotThrough.jsx";
 const regOf = (v) => (typeof postRegSales === "function" && SL() ? postRegSales(SL().cid, v) : null);
 
 const live = () => Bridge.on() && Bridge.up();
@@ -86,7 +88,7 @@ function salesCols(s, list, nSel) {
     { k: "cust", role: "party", label: "Customer", cls: "pt", filter: <ColFunnel hideIdle t="sales" k="cust" label="Customer" />, v: (v) => v.x.customerName || "",
       cell: (v) => { const x = v.x; return <><div className="pn">{x.customerName || "—"}</div><div className="nr">{x.customerGstin || "Unregistered"}{x.pos ? " · " + (GST_STATES[x.pos] || x.pos) : ""}{gstinFromLedger(v) && <> <span className="src" data-gstin-from={v.id}>GSTIN from Tally ledger</span></>}</div></>; } },
     { k: "val", role: "amount", label: "Total", cls: "n", filter: <ColFunnel hideIdle t="sales" k="val" label="Total" />, v: (v) => num(v.x.total), cell: (v) => <b>{money(num(v.x.total))}</b> },
-    { k: "st", role: "status", label: "Status", v: (v) => { const g = regOf(v); return ((g && g.old) || ST_WORDS[v.refused && v.status === "review" ? "refused" : v.status] || ["", v.status])[1]; }, cell: (v) => { const g = regOf(v), w = (g && g.old) || ST_WORDS[v.refused && v.status === "review" ? "refused" : v.status] || ["no", v.status]; return <><span className={"tag " + w[0]} data-sales-st={v.id} data-reg-state={g ? g.k : undefined}>{w[1]}</span>{g && <div className="nr" data-reg="line" style={{ whiteSpace: "normal" }}>{g.line}{g.amb && <> <button className="linkbtn" data-reg-notthis={v.id} onClick={() => postRegNotThis(v.id)}>Not this Tally entry</button></>}{g.other && <> <button className="linkbtn" data-reg-other={v.id} onClick={() => postRegOtherOk("sales", v.id)}>Post it here</button></>}</div>}{salesOptShown(v) && <div className="nr" data-sales-opt={v.id}>Optional voucher</div>}</>; } },
+    { k: "st", role: "status", label: "Status", v: (v) => { const g = regOf(v); return ((g && g.old) || ST_WORDS[v.refused && v.status === "review" ? "refused" : v.status] || ["", v.status])[1]; }, cell: (v) => { const g = regOf(v), w = (g && g.old) || ST_WORDS[v.refused && v.status === "review" ? "refused" : v.status] || ["no", v.status]; return <><span className={"tag " + w[0]} data-sales-st={v.id} data-reg-state={g ? g.k : undefined}>{w[1]}</span>{v.status === "ready" && g && g.reg && !g.other && <WaitLine g={g.reg} />}{g && <div className="nr" data-reg="line" style={{ whiteSpace: "normal" }}>{g.line}{g.amb && <> <button className="linkbtn" data-reg-notthis={v.id} onClick={() => postRegNotThis(v.id)}>Not this Tally entry</button></>}{g.other && <> <button className="linkbtn" data-reg-other={v.id} onClick={() => postRegOtherOk("sales", v.id)}>Post it here</button></>}</div>}{salesOptShown(v) && <div className="nr" data-sales-opt={v.id}>Optional voucher</div>}</>; } },
     { k: "tx", label: "Taxable", cls: "n", v: (v) => num(v.x.taxable), sum: true, cell: (v) => money(num(v.x.taxable)) },
     { k: "gst", label: "GST", cls: "n", v: (v) => gstOf(v.x), sum: true, cell: (v) => <>{money(gstOf(v.x))}
       {(v.taxPicks || []).map((t, i) => <div key={i} className="nr" data-tax-led={t.kind} title={t.why ? t.ledger + ": " + t.why : t.ledger}>{t.ledger}</div>)}</> },
@@ -506,6 +508,7 @@ export default function Sales() {
   const list = salesVisible(), listed = s.list.filter((v) => !salesOld(v)).length, nSel = list.filter((v) => s.sel.has(v.id)).length, open = s.openId && inv(s.openId);
   return <>
     <div className="bk sl">{head}
+      {ntOn("sales") ? <NotThroughPanel page="sales" /> : <>
       <div className="bk-bar">
         <input type="search" className="bk-search" autoComplete="off" placeholder="Search invoice, customer, GSTIN" aria-label="Search the invoices" value={s.q} onChange={(ev) => salesSearch(ev.target.value)} />
       </div>
@@ -514,7 +517,7 @@ export default function Sales() {
       <ListTable name="sales" className="bk-table gf-off" cols={salesCols(s, list, nSel)} rows={list} rowKey={(v) => v.id} prep={salesPrep} unit={["invoice", "invoices"]} of={listed} selected={s.sel}
         rowProps={(v) => ({ className: s.sel.has(v.id) ? "picked" : undefined })}
         empty={salesColOn() ? <>Nothing matches these filters. <button className="linkbtn" onClick={() => colChipAll("sales")}>Clear all filters</button> to see every invoice.</> : EMPTY[s.filter === "done" && salesCounts().old ? "old" : s.filter]} />
-      <OldPosted kind="sales" />
+      <OldPosted kind="sales" /></>}
     </div>
     {open && <Detail v={open} />}
     {s.showSettings && <SettingsPanel />}

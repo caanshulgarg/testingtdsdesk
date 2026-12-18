@@ -8,4 +8,6 @@ import "./bankCard.js";
 import "../../../src/js/98-link-record.js";
 import "../../../src/js/97-postto-link.js";
 import "../../../src/js/98-post-register.js";
+// next-problem-tabs: what did not go through is never sent by itself (lib/notThrough.js: postRegHeld, bankSendWhy)
+import "./notThrough.js";
 export const AutoPost = globalThis.AutoPost;

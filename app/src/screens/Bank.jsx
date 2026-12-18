@@ -44,6 +44,8 @@ import "../../../src/js/96-bank-sent-heal.js";
 import "../../../src/js/98-link-record.js";
 import "../../../src/js/97-postto-link.js";
 import "../../../src/js/98-post-register.js";
+// next-problem-tabs: Didn't go through (n), and the grey line of a line that waits for Tally
+import { NotThroughPanel, WaitLine, bankWait, ntOn } from "../parts/NotThrough.jsx";
 // an upload that overlapped the statements already here: what it left out, held or marked, and the join (next-bank-overlap)
 import "../../../src/js/96-bank-overlap.js";
 import { DupWords, OverlapPanel, RepMark } from "../parts/bank/Overlap.jsx";
@@ -181,6 +183,8 @@ function bankCols(b, rows, nSel) {
         {goneOpen(r) && <div className="bs-gone" data-gone={r.id}>⚠ {goneLine(r)}</div>}
         {BankNear.open(r) && <div className="bs-gone" data-neardup={r.id}>⚠ {BankNear.line(r)}</div>}
         <RepMark r={r} />
+        {/* next-problem-tabs: a line that waits for Tally, in one grey line (it stays under Ready to post) */}
+        {r.state === "ready" && <WaitLine g={bankWait(r)} />}
         <button type="button" className="linkbtn bs-narr-more" data-narr-more="" aria-expanded={open ? "true" : "false"} title={open ? "Show less" : "Show all of the narration"}
           onClick={(ev) => { ev.stopPropagation(); b.narrOpen = { ...(b.narrOpen || {}), [r.id]: !open }; render(); }}>{open ? "Less" : "More"}</button></div>; } },
     { k: "wd", role: "amount", label: "Withdrawal", cls: "n", filter: <ColFunnel t="bank" k="wd" label="Withdrawal" />, v: (r) => num(r.debit) || null, sum: (r) => num(r.debit), cell: (r) => <>{bkAmt(r.debit)}{r.debit ? flag(r) : null}</> },
@@ -701,13 +705,15 @@ export function BankPage() {
         {b.offerRule && <div className="bk-found" style={{ borderColor: "var(--ledger)" }}><b>Keep this as a rule?</b> Every future line containing “{b.offerRule.text}” would go to <b>{b.offerRule.ledger}</b> by itself.{" "}
           <button className="btn small primary" onClick={() => bankAct("ruleFromBulk")}>Yes, make the rule</button><button className="linkbtn" onClick={() => bankAct("ruleNoThanks")}>No thanks</button></div>}
       </div>
+      {/* next-problem-tabs: the lines that did not go into Tally, with the problem, why and what to do */}
+      {ntOn("bank") && tab !== "rules" ? <NotThroughPanel page="bank" /> : <>
       {tab !== "rules" && <SmartBar rows={shown} base={view} grouped={b.grouped} />}
       {b.q.trim() && tab !== "rules" && <Found key={b.q} shown={shown} />}
       {tab !== "rules" && <AutoFilter kind="bank" all={b.rows} />}
       {tab === "rules" ? <RulesPanel /> : lines ? <Table tab={tab} all={shown} /> : <Groups />}
       {/* a line's details: beside the table on a wide screen (spacious.css, .bk-dr-open), so drawn right after it */}
       {tab !== "rules" && <Drawer rows={onScreen} />}
-      {tab !== "rules" && apView("bank") === "auto" && <RunLine />}
+      {tab !== "rules" && apView("bank") === "auto" && <RunLine />}</>}
     </div>
     {b.showSettings && <BankSettings />}
     {b.nlOpen && <NewLedReview key={b.nlOpen.seq} />}

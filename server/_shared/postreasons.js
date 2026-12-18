@@ -51,7 +51,7 @@ function masterPick(kind) {
   return (m, x, c) => {
     const name = m[m.length - 1].trim(), sub = kind[0], label = kind[1];
     const part = reasonText(x).match(/created\s+(\d+)\s+of\s+(\d+)/i);
-    if (c && Array.isArray(c.names) && c.names.length && !c.names.some((n) => fold(n) === fold(name)) && part) return { sub: "partial_batch", main: "exception",
+    if (c && Array.isArray(c.names) && c.names.length && !c.names.some((n) => fold(n) === fold(name)) && part && Number(part[1]) > 0) return { sub: "partial_batch", main: "exception",
       words: "Tally made " + part[1] + " of the " + part[2] + " entries sent together; it set aside the ones naming " + label.toLowerCase() + " " + q(name) + ", which this entry does not use. This entry was most likely made.",
       fix: "FinCom looks for it in Tally's books (by its FinCom tag) and marks it In Tally when found; if it is not there, Send again.", action: "retake" };
     if (sub === "missing_ledger" && c && typeof c.inCopy === "function" && c.inCopy(name)) return { sub: "ledger_in_other_copy", main: "exception",

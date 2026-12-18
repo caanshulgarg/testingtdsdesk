@@ -77,6 +77,7 @@ ok(L.stuckCode(L.stuckOf(jobA, offDevs, NOW, label)).code === "bridge_offline" &
 ok(L.stuckCode(L.stuckOf(jobB, onDevs, NOW, label)).code === "company_not_open", "B: company_not_open");
 ok(L.stuckCode(L.stuckOf(jobC, offDevs, NOW, label)).code === "claimed_no_answer" && L.stuckCode(L.stuckOf(jobC, offDevs, NOW, label)).actions.join() === "retake", "C: claimed_no_answer, retake only");
 ok(L.stuckCode(L.stuckOf(jobD, offDevs, NOW, label)).code === "never_claimed", "D: never_claimed");
-ok(L.stuckCode(L.stuckOf(jobB, [dev("dev-b", "go-bbb222", { at: iso(NOW - 20000), tallyState: "open", open: ["Demo Traders"] })], NOW, label)).code === "waiting_for_own_computer", "once taken, nothing known: waiting_for_own_computer");
+ok(L.stuckCode(L.stuckOf(jobB, [dev("dev-b", "go-bbb222", { at: iso(NOW - 20000), tallyState: "open", open: ["Demo Traders"] })], NOW, label)).code === "never_claimed", "once taken, nothing known: never_claimed (any computer of the firm posts it; no waiting_for_own_computer)");
+ok(L.stuckCode(L.stuckOf(jobA, offDevs, NOW, label)).main === "waiting" && L.stuckCode(L.stuckOf(jobC, offDevs, NOW, label)).main === "stuck", "bridge off: waiting (Ready to post); silent: stuck (the tab)");
 console.log(fails ? fails + " of " + n + " FAILED" : "all " + n + " passed");
 process.exit(fails ? 1 : 0);

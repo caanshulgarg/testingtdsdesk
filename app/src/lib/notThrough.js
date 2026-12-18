@@ -1,0 +1,193 @@
+// "Didn't go through" (next-problem-tabs, 18-Dec-2026; the owner: "If any of the 3 reasons happens then it should get a new
+// tab in the main field like ready to post, post to tally and exception or refused.. so that user can take action over it..
+// there should be a main reason like refused, held for exception or stuck.. and there should be sub reason behind that
+// also.. and how to mitigate.. a column of every problem, sub problem and its solution"; "if bridge switched off or tally
+// not opened then it should be in ready to post only").
+// One rule for every page (Bank and Credit cards, Sales, Purchase and the journals on its Post page, Payroll), from the
+// posting register's ONE read a client (src/js/98 PostReg.load: one select, by the client's index):
+//   problem(g)  a register record -> null (in Tally, released, nothing to say) or {main, sub, words, fix, action, closed, ...}
+//               main: refused | exception | stuck  -> the record's entry is under "Didn't go through", not Ready to post
+//                     waiting                      -> it stays under Ready to post with one grey line (waitLine)
+//               closed (migration 243: a duplicate or superseded entry an owner closed): in no tab; "Closed (n)" lists it
+//   The reason (main, sub, words, fix, action) is server/_shared/postreasons.js's (lib/postReasons.js entryReason), the same
+//   table as the register's sub_code (migration 240). Only the register's refused and needs_review records, and a queued or
+//   sent one whose words say it is stuck (or, with no words, sent and silent for 2 hours), are a problem.
+// Nothing here asks the cloud, Tally or the bridge; each record's answer is worked out once a read (WeakMap).
+/* global S */
+// Pure apart from the globals it reads when they are there (PcName, CloudJobs, TLight); tests: tests/not_through_test.mjs.
+import { entryReason } from "./postReasons.js";
+import { stuckOf, waitingSince } from "./postStuck.js";
+import { tallyDevs } from "./tallyState.js";
+
+export const PROBLEM = { refused: "Refused", exception: "Held in Import Exceptions", stuck: "Stuck" };
+export const SILENT_MS = 2 * 3600000;
+const OPEN = { refused: 1, needs_review: 1, queued: 1, sent: 1 };
+const MON = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+const ms = (v) => Date.parse(String(v || "")) || 0;
+// "16-Dec" in India time
+export function dayWords(t) { const x = typeof t === "number" ? t : ms(t); if (!x) return ""; const d = new Date(x + 19800000); return String(d.getUTCDate()).padStart(2, "0") + "-" + MON[d.getUTCMonth()]; }
+
+const MEMO = new WeakMap(), HOLDS = { done: false, n: 0 };
+// g: a register row {state, tally_words, sub_code, closed_at, closed_as, closed_note, sent_at, changed_at, ...}
+// names: the entry's ledgers, when the caller has them (a batch's missing ledger that is not this entry's: most likely made)
+export function problem(g, cid, now = Date.now(), names) {
+  if (!g || typeof g !== "object" || !OPEN[g.state]) return null;
+  const c = MEMO.get(g), nk = Array.isArray(names) && names.length ? names.join("|") : "";
+  if (c && c.at > now - 60000 && c.cid === cid && (!nk || c.nk === nk)) return c.p;
+  let r;
+  try { r = entryReason(g, cid, nk ? names : undefined); } catch (e) { r = { main: "exception", sub: "tally_said", words: String(g.tally_words || ""), fix: "", action: "" }; }
+  let main = r.main;
+  if (g.state === "queued" || g.state === "sent") {
+    // on its way: only words that say it is stuck make it a problem; no words at all, only after 2 hours with no word
+    if (main !== "stuck") main = "waiting";
+    else if (r.sub === "no_answer" && !String(g.tally_words || "").trim() && now - ms(g.sent_at || g.changed_at || g.queued_at) < SILENT_MS) main = "waiting";
+  }
+  const p = { main, sub: r.sub, words: r.words, fix: r.fix, action: r.action || "", name: r.name || "", raw: r.raw || "",
+    closed: !!g.closed_at, closedAs: g.closed_as || "", closedNote: g.closed_note || "", closedAt: g.closed_at || "", reg: g,
+    since: g.sent_at || g.queued_at || g.changed_at || "" };
+  MEMO.set(g, { p, at: now, cid, nk });
+  return p;
+}
+// in the tab: a problem, not waiting, not closed
+export const isGone = (p) => !!p && !p.closed && p.main !== "waiting";
+// the tab a record puts its entry under: "gone", "closed" or "" (as before)
+export function tabOf(g, cid) { if (!HOLDS.done) { HOLDS.n++; if (HOLDS.n % 200 === 1) installHolds(); } const p = problem(g, cid); return !p ? "" : p.closed ? "closed" : p.main === "waiting" ? "" : "gone"; }
+
+// the words of each waiting reason, short (the grey line under Ready to post)
+const WAIT_SHORT = { bridge_off: "FinCom Bridge or Tally was not running", tally_closed: "Tally was closed", company_not_open: "the company was not open in Tally",
+  posting_off: "posting was switched off in FinCom Bridge", still_waiting: "no computer of the firm had Tally open", not_sent_yet: "", being_sent: "" };
+const label = (id) => { try { return id && typeof PcName === "object" && PcName.label ? PcName.label(id) : ""; } catch (e) { return ""; } };
+// the computer a waiting posting waits on, by its FinCom label only ("Computer K7R"; never a Windows name), and since when
+export function waitingOn(g, now = Date.now(), jobs, devs) {
+  const list = jobs || (typeof CloudJobs === "object" && CloudJobs.list) || [];
+  const job = g && g.job_id ? list.find((j) => j && j.id === g.job_id) : null;
+  let pc = "", why = "", since = 0;
+  if (job) {
+    try {
+      const x = stuckOf(job, devs || tallyDevs(), now, label);
+      if (x) { why = x.why; since = x.since; if (x.computer && !/^the Tally computer$/.test(x.computer)) pc = x.computer; }
+      else since = waitingSince(job);
+    } catch (e) { /* the record's own times */ }
+  }
+  if (!since) since = ms(g && (g.queued_at || g.sent_at || g.changed_at));
+  return { pc, why, since };
+}
+// one grey line for an entry that waits (it stays under Ready to post): "" when it does not wait
+export function waitLine(g, cid, co, now = Date.now(), jobs, devs) {
+  const p = problem(g, cid, now);
+  if (!p || p.closed || p.main !== "waiting") return "";
+  const company = String((g && g.company) || (co && (co.postTo || co.tallyName)) || "the company").trim();
+  const w = waitingOn(g, now, jobs, devs), day = dayWords(w.since);
+  const both = "Tally and " + company + " are open";
+  if (g.state === "queued" || g.state === "sent") {
+    if (w.why === "off" && w.pc) return "Waiting: " + w.pc + " is off" + (day ? " since " + day : "") + " — posts by itself when it is back with " + both.replace(/ are open$/, " open") + ".";
+    return "Waiting for Tally" + (w.pc ? " on " + w.pc : "") + (day ? " since " + day : "") + " — posts by itself when " + both + (w.pc ? "" : " on a computer of the firm with FinCom Bridge") + ".";
+  }
+  // refused or in review for a reason that is a wait (the bridge off, Tally or the company closed): sent again by Post
+  const why = WAIT_SHORT[p.sub] || "Tally could not be reached";
+  return "Not posted" + (day ? " on " + day : "") + ": " + why + (w.pc ? " on " + w.pc : "") + ". It stays here; Post sends it when " + both + ".";
+}
+
+// the entries one press of Send again lets through the page's own hold (bankSendWhy, postRegHeld): kept a minute
+export const SEND_NOW = new Map();
+export function sendNow(ids) { const t = Date.now(); [].concat(ids || []).forEach((i) => SEND_NOW.set(String(i), t)); }
+export function sendingNow(id) { const t = SEND_NOW.get(String(id)); if (!t) return false; if (Date.now() - t > 60000) { SEND_NOW.delete(String(id)); return false; } return true; }
+
+// the plain words of an action's button (where FinCom has a function for it; the others are words only)
+export const ACT_WORDS = { create_ledger: "Create the ledger", create_employee: "Create the employee", open_company: "Open the Tally page", resend: "Send again", retake: "Check Tally and send again",
+  accept_in_tally: "It is in Tally: mark posted", edit_entry: "Open the entry", install_bridge: "Get FinCom Bridge", move_posting: "Decide on Post to Tally", send_anyway: "Send anyway" };
+
+// the page's globals use these (src/js/98: postRegTab, postRegSt, postRegHeld, postRegBucket)
+const G = typeof globalThis === "object" ? globalThis : {};
+
+// The page's own counts and holds, kept out of legacy.js (its size budget): each wrapped once, as src/js/96-bank-card.js
+// wraps bankSendWhy, when it is there
+//   bankSendWhy (the Bank page's Post and its number): a line under Didn't go through goes only by its own Send again; a
+//               closed one never;
+//   salesCounts (Sales' row of states): an invoice under Didn't go through or closed is not counted In Tally;
+//   postTabRows (Purchase's Post to Tally lists and their counts): a bill or a journal under Didn't go through, or closed,
+//               is not under Errors or To post (bank lines and sales invoices keep their line there, as before).
+export function installHolds() {
+  const sw = G.bankSendWhy;
+  if (typeof sw === "function" && !sw.ntHold) {
+    const f = G.bankSendWhy = function (r) { const w = sw.apply(this, arguments); if (w) return w; const t = typeof G.postRegTab === "function" && r ? G.postRegTab(r) : ""; return t === "closed" || (t === "gone" && !sendingNow(r.id)) ? t : ""; };
+    f.ntHold = true;
+  }
+  const sc = G.salesCounts;
+  if (typeof sc === "function" && !sc.ntHold) {
+    const f = G.salesCounts = function () {
+      const c = sc.apply(this, arguments), s = typeof G.SL === "function" ? G.SL() : null;
+      if (c && s && s.list && typeof G.salesSt === "function") s.list.forEach((v) => { const st = G.salesSt(v); if ((st === "gone" || st === "closed") && !(typeof G.salesOld === "function" && G.salesOld(v))) c.done--; });
+      return c;
+    };
+    f.ntHold = true;
+  }
+  const tr = G.postTabRows;
+  if (typeof tr === "function" && !tr.ntHold) {
+    const f = G.postTabRows = function (cid, tab) {
+      const o = tr.apply(this, arguments);
+      if (!o || (tab !== "errors" && tab !== "topost")) return o;
+      const keep = (x) => !billGone(x, cid);
+      return Object.assign({}, o, { shown: o.shown.filter(keep), hidden: o.hidden.filter(keep), removed: o.removed.filter(keep) });
+    };
+    f.ntHold = true;
+    f.orig = tr;
+  }
+  // the bridge's own record of an earlier send (bridge-go accepted.go, by the line's FinCom tag): a line whose entry an owner
+  // deleted from FinCom's list (its record closed) and that was uploaded again goes with a release of that record, once
+  const pr = G.postReleased;
+  if (typeof pr === "function" && !pr.ntHold) {
+    const f = G.postReleased = function (list) {
+      const out = pr.apply(this, arguments) || [];
+      try {
+        const cid = typeof S === "object" && S ? S.coId : "", have = new Set(out.map((x) => String(x.id)));
+        [].concat(list || []).forEach((x) => {
+          if (!x || have.has(String(x.id)) || !x.fp || typeof G.postRegTag !== "function" || !G.PostReg || !G.PostReg.by[cid]) return;
+          const g = G.PostReg.by[cid].m.get(String(G.postRegTag(x)));
+          if (g && g.closed_at && String(g.entry_id || "") !== String(x.id)) out.push({ id: x.id, at: String(g.closed_at), by: "", why: "Deleted from FinCom's list (" + String(g.closed_note || "closed").slice(0, 200) + "); uploaded again" });
+        });
+      } catch (e) { /* as before */ }
+      return out;
+    };
+    f.ntHold = true;
+  }
+  // a statement uploaded again (bankNewRows, src/js/22): a line whose earlier copy was deleted from FinCom's list (ntDel) is
+  // not "already here"; it comes in again as a new line
+  const nr = G.bankNewRows;
+  if (typeof nr === "function" && !nr.ntHold) {
+    const f = G.bankNewRows = function (list, acc, keys) {
+      const b = typeof G.B === "function" ? G.B() : null, del = b && b.rows ? b.rows.filter((r) => r && r.ntDel && r.fp) : [];
+      if (!del.length || !keys) return nr.apply(this, arguments);
+      const k2 = Object.assign({}, keys); del.forEach((r) => { delete k2[r.fp]; });
+      const a = Array.prototype.slice.call(arguments); a[2] = k2;
+      const o = nr.apply(this, a);
+      // (the keys kept for the statement: the new line's, the deleted one's only where no new line took it)
+      return o;
+    };
+    f.ntHold = true;
+  }
+  HOLDS.done = !!(G.bankSendWhy && G.bankSendWhy.ntHold && G.salesCounts && G.salesCounts.ntHold && G.postTabRows && G.postTabRows.ntHold);
+}
+// a row of Post to Tally (postEntryRows, src/js/62) that is under Purchase's Didn't go through: a bill, or an entry that is
+// neither a bank line, a sales invoice nor a payroll voucher (the journals), whose record did not go through or is closed
+export function postKind(x) {
+  const g = x && x.reg;
+  if (!x) return "";
+  if (x.kind === "bill") return "bill";
+  if (x.kind === "bank" || (g && (g.kind === "bank" || g.kind === "sales"))) return "";
+  const id = String(x.id || "");
+  if (/^dc-t[pe]-/.test(id)) return "payroll";
+  if (typeof S === "object" && S && S.sales && (S.sales.list || []).some((v) => String(v.id) === id)) return "";
+  return "journal";
+}
+export function billGone(x, cid) {
+  if (!x || !x.reg || x.st && x.st.other) return "";
+  const k = postKind(x); if (k !== "bill" && k !== "journal") return "";
+  if (x.kind === "bill" && x.e && x.e.status !== "approved") return "";
+  return tabOf(x.reg, cid);
+}
+// the rows of Post to Tally with their own lists, as they were (for Purchase's Didn't go through)
+export function postRowsAll(cid, tab) { const f = G.postTabRows; return f ? (f.orig || f)(cid, tab) : null; }
+
+G.FCGone = { problem, isGone, tabOf, waitLine, sendingNow, sendNow, PROBLEM, installHolds };
+installHolds();
