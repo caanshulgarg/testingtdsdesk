@@ -10,7 +10,8 @@
 //   of FinCom's cloud copy (migration 245's tally_voucher_numbers_taken), stopped at 1.5 s; no answer, or a cloud
 //   without 245: not judged (sent). Never a Tally request, never once an entry.
 // A type known to be numbered by hand, with no number: only through a bridge that numbers it (2.5.31+, 2.5.34
-// preferred), those entries alone (the rest go their usual way); none: waits in Ready to post with the setup's link.
+// preferred), those entries alone, queued as a posting of their own and never waited for (the rest posted at once, each
+// posting with the masters its own entries need); none: waits in Ready to post with the setup's link.
 // The firm runs 2.5.34 somewhere (strict): a type of no known numbering goes through such a bridge when one can take it.
 /* global Ledgers, S, TCloud, PostReg, CloudJobs, Payroll, Bridge, pcCap, tallyPcLabel, postOwner, toast */
 import { gate, route, numberingSeen, unxml, MANUAL_NEEDS, atLeast } from "./zeroExc.js";
@@ -95,9 +96,85 @@ async function setupLinkOf() {
   return setupHref;
 }
 
+// the masters a posting's entries need: a master is needed when an entry (or a needed master: a ledger's group, say)
+// names it in its XML; one no entry names (or whose name is not read) is kept with the main posting only. Each computer's
+// posting carries the masters its own entries need (computers may hold separate copies of the company): never dropped
+// because another computer reported making them
+const textsOf = (xml) => { const o = new Set(); String(xml || "").replace(/>([^<>]+)</g, (m, t) => { o.add(lc(unxml(t))); return m; }); return o; };
+const masterName = (m) => { const x = /^\s*(?:<[A-Z.]+\b[^>]*>\s*)*?<[A-Z.]+\b[^>]*\bNAME="([^"]*)"/.exec(String((m && m.xml) || "")); return x ? lc(unxml(x[1])) : ""; };
+export function mastersFor(masters, vouchers, all) {
+  const list = [].concat(masters || []), want = new Set();
+  const close = (seed, keep) => {
+    const names = new Set(), out = new Set();
+    seed.forEach((v) => textsOf(v.xml).forEach((t) => names.add(t)));
+    for (let grew = true; grew;) { grew = false; for (const m of list) { const n = masterName(m); if (n && !out.has(m) && names.has(n)) { out.add(m); textsOf(m.xml).forEach((t) => names.add(t)); grew = true; } } }
+    out.forEach((m) => keep.add(m));
+    return out;
+  };
+  close(vouchers || [], want);
+  // the main posting (all: every entry of the press): also the masters no entry of it needs
+  if (all) { const any = close(all, new Set()); list.forEach((m) => { if (!any.has(m)) want.add(m); }); }
+  return list.filter((m) => want.has(m));
+}
+
+// the plain reason on a line that waits for a bridge that numbers by hand (the owner's rule: never waiting silently)
+export const needsWords = (v) => "Needs FinCom Bridge " + v + " or later \u2014 open Tally and FinCom on a computer that has it, or update the bridge on this computer.";
+// the entries routed to another computer's bridge: queued there as a posting of their own (one request to FinCom's cloud),
+// never waited for: each stays in Ready to post as held by that posting, with the plain reason, and is marked from that
+// posting's result when it comes (postReconcile, src/js/59). Never sent twice: an entry an earlier posting holds is
+// followed there (the cloud's dupes, migration 184)
+export async function queueOnly(cid, sub, t, said) {
+  const co = (typeof S === "object" && S.companies ? S.companies[cid] : null) || null;
+  if (typeof TCloud.linkIfLocal === "function") await TCloud.linkIfLocal(t);
+  const id = CloudPost.uuid(), trow = ((TCloud.bridgesHeard && TCloud.bridgesHeard()) || []).find((x) => x && x.id === t);
+  const vouchers = typeof vchNoMark === "function" ? vchNoMark(co, sub.vouchers) : sub.vouchers;
+  const r = await TCloud.rpc("tally_post_enqueue_to", { p_id: id, p_client: cid, p_payload: { masters: sub.masters || [], vouchers, ledger: sub.ledger || "" }, p_target: t, p_device: trow && trow.device ? trow.device.id : null });
+  const ids = sub.vouchers.map((v) => String(v.id));
+  if (r && !r.ok && r.notAllowed) return ids.map((x) => ({ id: x, ok: false, notAllowed: true, message: r.error || "Choose the Tally company this client may post to (Client setup \u203a Tally)." }));
+  const dup = new Map([].concat((r && r.dupes) || []).map((d) => [String(d.id), d]));
+  if (!(r && r.none && dup.size) && (!r || !r.ok)) throw { message: r && r.error ? (typeof postCloudSay === "function" ? postCloudSay(r.error) : r.error) : "The entries could not be queued" };
+  const own = r.none ? "" : id, out = [];
+  for (const x of ids) {
+    const d = dup.get(x), job = d ? d.job : own;
+    if (!job) { out.push({ id: x, ok: false, gate: true, message: "Not sent: the posting through the other computer did not start." }); continue; }
+    if (typeof postMarkNew === "function") postMarkNew(cid, [x], job);
+    out.push(Object.assign({ id: x, ok: false, held: true, job, status: "waiting", message: d ? "Already in an earlier posting (it stays queued there until its result is marked here); not sent twice." : said }, d && d.job !== own ? { fromJob: d.job } : {}));
+  }
+  try { if (typeof CloudJobs === "object" && CloudJobs.load) CloudJobs.load(true); } catch (e) { /* read on its next turn */ }
+  return out;
+}
+// CloudPost.run (src/js/51) with a posting the gate split (payload._away: {bridge: [entry ids]}, after every other check
+// of Bridge.post, the new ledgers confirmed): those entries queued at once through their bridge, each with the masters
+// it needs, and the rest posted as usual, at once, never waiting on them
+export async function splitRun(self, orig, cid, payload, onProgress, onChecked, opt) {
+  const away = payload._away || {}, said = payload._awayWords || {}, all = payload.vouchers || [];
+  const awayIds = new Set([].concat(...Object.values(away)).map(String)), rest = all.filter((v) => !awayIds.has(String(v.id)));
+  const base = Object.assign({}, payload); delete base._away; delete base._awayWords;
+  const routed = Promise.all(Object.entries(away).map(async ([t, ids]) => {
+    const set = new Set(ids.map(String)), mine = all.filter((v) => set.has(String(v.id)));
+    if (!mine.length) return [];
+    try { return await queueOnly(cid, Object.assign({}, base, { vouchers: mine, masters: mastersFor(payload.masters, mine) }), t, said[t] || ""); }
+    catch (e) { return mine.map((v) => ({ id: v.id, ok: false, gate: true, message: "Not sent: " + String((e && e.message) || "the posting through the other computer did not start").replace(/\.$/, "") + "." })); }
+  })).then((a) => [].concat(...a));
+  const main = Object.assign({}, base, { vouchers: rest, masters: mastersFor(payload.masters, rest, all) });
+  if (!rest.length && !main.masters.length) { const res = await routed; return { ok: true, company: payload.company, results: res, viaCloud: true, job: { id: (res.find((x) => x.job) || {}).job || "", status: "waiting", message: "" } }; }
+  let out;
+  try { out = await orig.call(self, cid, main, onProgress, onChecked, opt); } finally { await routed.catch(() => []); }
+  out.results = [].concat(out.results || []).concat(await routed);
+  return out;
+}
+// installed once this file is in (the first posting): CloudPost.run follows payload._away, every other posting as before
+export function wrapQueue() {
+  if (typeof CloudPost !== "object" || !CloudPost || typeof CloudPost.run !== "function" || CloudPost.run.zeroExc) return;
+  const orig = CloudPost.run;
+  CloudPost.run = function (cid, payload, onProgress, onChecked, opt) { return payload && payload._away ? splitRun(this, orig, cid, payload, onProgress, onChecked, opt) : orig.call(this, cid, payload, onProgress, onChecked, opt); };
+  CloudPost.run.zeroExc = true;
+}
+try { wrapQueue(); } catch (e) { /* no queue on this page: nothing split */ }
+
 // payload in, payload out; held entries pushed to refused (gate: true, never held: true: they are no earlier posting's).
-// Entries that need a bridge that numbers by hand go through it on their own (a posting of their own, its results added
-// to refused); every other entry goes its usual way. payload._routed: a posting this file made (not routed again)
+// Entries that need a bridge that numbers by hand go through it on their own (a posting of their own, queued in FinCom's
+// cloud and never waited for: CloudPost.run's wrap above); every other entry goes its usual way, at once
 export async function run(payload, co, refused, viaCloud) {
   if (!co || !(payload.vouchers || []).length) return payload;
   const br = bridgesFor(co, viaCloud), f = factsOf(co, payload, br.strict);
@@ -107,7 +184,7 @@ export async function run(payload, co, refused, viaCloud) {
   if (Array.isArray(refused)) refused.push(...r.results);
   if (r.warnings.length && typeof toast === "function") toast(r.warnings.length + " entr" + (r.warnings.length === 1 ? "y" : "ies") + " sent with a note: " + r.warnings[0].message);
   let out = r.payload;
-  if (!r.needs.size || payload._routed) return out;
+  if (!r.needs.size) return out;
   const href = await setupLinkOf(), go = new Map();
   r.needs.forEach((n, id) => go.set(id, Object.assign({ n }, route({ need: n, current: br.current, others: br.others, href, why: n.why }))));
   // an entry an earlier posting still waiting holds (the cloud follows that posting, never queues it twice) on a bridge
@@ -126,20 +203,20 @@ export async function run(payload, co, refused, viaCloud) {
   out = Object.assign({}, out, { vouchers: out.vouchers.filter((v) => !wait.has(v.id)).map(stamp) });
   const away = ids((g) => g.via && g.via !== "current"), targets = new Set(Array.from(away).map((id) => go.get(id).via));
   if (!away.size) return out;
-  const word = (t) => "Sent through FinCom Bridge on " + (Array.from(go.values()).find((g) => g.via === t).label || "another computer of the firm") + ": it numbers voucher types Tally numbers by hand.";
+  const labelOf = (t) => Array.from(go.values()).find((g) => g.via === t).label || "another computer of the firm";
+  const word = (t) => "Sent through FinCom Bridge on " + labelOf(t) + ": it numbers voucher types Tally numbers by hand.";
   // every entry goes there: the posting's target
   if (away.size === out.vouchers.length && targets.size === 1) { const t = Array.from(targets)[0]; if (typeof toast === "function") toast(word(t)); return Object.assign({}, out, { target: t }); }
-  // only those entries: a posting of their own through that bridge (first, with the posting's masters), the rest as usual
-  for (const t of targets) {
-    const mine = out.vouchers.filter((v) => away.has(v.id) && go.get(v.id).via === t);
-    let sub = null;
-    try { sub = await Bridge.post(Object.assign({}, out, { vouchers: mine, target: t, _routed: true })); } catch (e) { sub = { results: mine.map((v) => ({ id: v.id, ok: false, gate: true, message: "Not sent: " + ((e && e.message) || "the posting through the other computer did not start") + "." })) }; }
-    const res = [].concat((sub && sub.results) || []);
-    (refused || []).push(...res.filter((x) => x && !/^led:/.test(String(x.id))));
-    const madeOk = new Set(res.filter((x) => x && x.ok).map((x) => String(x.id)));
-    out = Object.assign({}, out, { masters: (out.masters || []).filter((m) => !madeOk.has(String(m.id))) });
+  // only those entries: a posting of their own through that bridge, queued and not waited for (CloudPost.run's wrap);
+  // the rest posted at once as usual. The split is made after Bridge.post's other checks (new ledgers confirmed)
+  wrapQueue();
+  const _away = {}, _awayWords = {};
+  away.forEach((id) => { const t = go.get(id).via; (_away[t] = _away[t] || []).push(id); });
+  targets.forEach((t) => {
+    const need = Array.from(away).map((id) => go.get(id)).filter((g) => g.via === t).reduce((m, g) => (!m || atLeast(g.n.version, m) ? g.n.version : m), "");
+    _awayWords[t] = "Waiting: sent on its own through FinCom Bridge on " + labelOf(t) + " (it numbers voucher types Tally numbers by hand); it posts by itself there. " + needsWords(need);
     if (typeof toast === "function") toast(word(t));
-  }
-  return Object.assign({}, out, { vouchers: out.vouchers.filter((v) => !away.has(v.id)) });
+  });
+  return Object.assign({}, out, { _away, _awayWords });
 }
 export { atLeast };

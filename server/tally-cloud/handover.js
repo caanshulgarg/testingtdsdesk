@@ -552,3 +552,16 @@ export function payloadNeeds(payload) {
   }
   return best;
 }
+// the plain reason a posting gives while it waits for a bridge that numbers by hand (the owner's rule: nothing waits
+// silently; anyone's computer may post it): written on the posting by tally-ingest, read on the Post page (postWait.js)
+export const needsWords = (v) => "Needs FinCom Bridge " + v + " or later \u2014 open Tally and FinCom on a computer that has it, or update the bridge on this computer.";
+// a never-taken posting queued for a bridge that cannot take it (its computer's own beat says an older version, after a
+// downgrade say, or it is gone from that computer) may be moved to a bridge that can (tally-ingest needsTake): the bridge
+// it names never takes it, and while that bridge has the company open, 142's pick-up never hands it to another
+export function needsStuck(j, heard, mine) {
+  if (!j || j.status !== "waiting" || j.taken_by || j.taken_at || Number(j.attempts || 0) > 0 || j.resend_only != null || j.checking || !j.target_bridge) return "";
+  const nd = payloadNeeds(j.payload);
+  if (!nd || !verAtLeast(mine, nd)) return "";
+  return heard && heard.version && verAtLeast(heard.version, nd) ? "" : nd;
+}
+

@@ -346,6 +346,21 @@ with sync_playwright() as p:
       const a = postRegHeld(S.coId, v); g.closed_at = new Date().toISOString(); g.closed_as = 'superseded'; g.closed_note = 'Deleted from FinCom demo'; await PostReg.load(S.coId, true); PostStep.memo = null;
       const b = postRegHeld(S.coId, v); window.__reg.pop(); await PostReg.load(S.coId, true); return [a, b]; }""")
     ok(nc == [False, True], "an invoice not confirmed: its Try again goes (it looks in Tally first); closed, held (%s)" % nc)
+    # next-zero-exceptions (second review, 4): an invoice the check before sending holds (no created count: nothing went to
+    # Tally), sent one by one or with Send anyway: the check's own words, never "Not confirmed: check Tally", and not sent
+    gw = E("""async () => { const said = 'Not sent: voucher type \u201cMade Up Sales\u201d is numbered by hand in Tally, but this client is set to let Tally number its entries. Give it a number, then send again.';
+      const b0 = Bridge.post, e0 = window.ensureTallyCompany, c0 = window.salesCheckSafe, sent = [];
+      Bridge.post = async (p) => { sent.push(p.vouchers.map(v => v.id + (v.dupNoOk ? '|' + v.dupNoOk : '')).join()); return {ok: true, results: p.vouchers.map(v => ({id: v.id, ok: false, gate: true, sub: 'voucher_no_missing', message: said}))}; };
+      window.ensureTallyCompany = async () => CO(); window.salesCheckSafe = async () => {};
+      const mk = (id, o) => { const v = Object.assign({}, S.sales.list[3], {id, status: 'review', hash: 'h-' + id, postError: '', x: Object.assign({}, S.sales.list[3].x, {number: 'G-' + id})}, o); delete v.ntDel; S.sales.list.push(v); return v; };
+      const a = mk('svg1', {refused: {single: true, hint: 'demo'}}), b = mk('svg2', {dupNo: {number: 'G-svg2'}});
+      try { await salesPostOneByOne(['svg1']); await salesSendAnyway('svg2'); } finally { Bridge.post = b0; window.ensureTallyCompany = e0; window.salesCheckSafe = c0; }
+      const st = (v) => ({status: v.status, needsCheck: !!v.needsCheck, err: v.postError, posted: !!v.postedAt});
+      return {sent, a: st(a), b: st(b), rows: (S.sales.oneByOne || {}).rows || [], said}; }""")
+    ok(gw["a"]["err"] == gw["said"] and not gw["a"]["needsCheck"] and gw["a"]["status"] != "posted" and not gw["a"]["posted"],
+       "one by one, held by the check before sending: its own words, not \"Not confirmed: check Tally\", and not sent (%s)" % gw["a"])
+    ok(gw["b"]["err"] == gw["said"] and not gw["b"]["needsCheck"] and gw["b"]["status"] != "posted" and gw["sent"] == ["svg1", "svg2|G-svg2"] and gw["rows"] and gw["rows"][-1]["word"].startswith("Not sent: voucher type"),
+       "  Send anyway, held the same way: the check's words, the invoice stays unsent (%s, %s)" % (gw["b"], gw["rows"][-1:] if gw["rows"] else None))
     pg.click('#app [data-nt-row="sv1"] [data-nt-del]'); confirm(pg)
     re_up = E("""() => { const v = S.sales.list.find(x => x.id === 'sv1'); return {ntDel: !!v.ntDel, hash: v.hash, st: salesSt(v), same: S.sales.list.some(x => x.hash === 'h-sv1' && !x.ntDel), twin: S.sales.list.some(x => !x.ntDel && x.x.number === 'INV-1')}; }""")
     ok(re_up["ntDel"] and re_up["hash"] == "" and re_up["st"] == "closed" and not re_up["same"] and not re_up["twin"], "sales deleted: the same file and number are not 'already uploaded' (%s)" % re_up)

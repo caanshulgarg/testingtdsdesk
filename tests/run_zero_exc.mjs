@@ -24,11 +24,12 @@
 //  16. speed: 1,000 entries under 30 ms, no Tally request.
 import { readFileSync } from "node:fs";
 import { gate, readVoucher, gstinOk, stateName, route, numberingSeen, cleanXml, lacks, paise } from "../app/src/lib/zeroExc.js";
-import { payloadNeeds } from "../server/tally-cloud/handover.js";
+import { payloadNeeds, needsWords, needsStuck } from "../server/tally-cloud/handover.js";
+import { NEEDS_RX } from "../app/src/lib/postWait.js";
 import { attributeBatch, BATCH_UNSURE } from "../server/_shared/batchattr.js";
 import { postReason } from "../server/_shared/postreasons.js";
 import { preSend, toxml } from "../app/src/lib/preSend.js";
-import { numbersTaken, run } from "../app/src/lib/zeroExcGlue.js";   // (the page loads it before any posting's results: its reasons first)
+import { numbersTaken, run, wrapQueue, needsWords as glueNeedsWords } from "../app/src/lib/zeroExcGlue.js";   // (the page loads it before any posting's results: its reasons first)
 let fails = 0;
 const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
 
@@ -205,7 +206,17 @@ ok(/attributeBatch\(results\)[\s\S]{0,400}x\.sub = postSub\(x\)/.test(ing), "tal
 
 // 12. the cloud never hands an entry that needs a newer bridge to an older one
 ok(payloadNeeds({ vouchers: [{ id: "a" }, { id: "b", needs: "2.5.31" }, { id: "c", needs: "2.5.34" }] }) === "2.5.34" && payloadNeeds({ vouchers: [{ id: "a" }] }) === "" && payloadNeeds(null) === "", "a posting's need: the newest of its entries'");
-ok(/contains\("payload", \{ vouchers: \[\{ needs: nv \}\] \}\)/.test(ing) && /verAtLeast\(myVer, nv\)/.test(ing), "posts_take: a posting needing a newer bridge is skipped for an older one");
+ok(/contains\("payload", \{ vouchers: \[\{ needs: nv \}\] \}\)/.test(ing) && /async function needsSkip\([\s\S]{0,200}if \(verAtLeast\(ver, nv\)/.test(ing) && /await needsSkip\(firm, dev, myVer, skip\);/.test(ing),
+  "posts_take: a posting needing a newer bridge is skipped for an older one, its own computer's and another's (142's pick-up)");
+ok(/async function handoverAsk\([^)]*ver = ""\)[\s\S]{0,500}if \(!\(await needsMet\(j, ver\)\)\) continue;\n\s*const gate = await handoverGate/.test(ing) && /handoverAsk\(firm, dev, meT, myVer\)/.test(ing)
+  && /async function handoverWaiting\([^)]*ver = ""\)[\s\S]{0,400}needsMet\(j, ver\)/.test(ing), "  a take-over is never offered to, nor taken at once by, an older bridge (before any ask or move)");
+ok(needsWords("2.5.34") === "Needs FinCom Bridge 2.5.34 or later \u2014 open Tally and FinCom on a computer that has it, or update the bridge on this computer." && glueNeedsWords("2.5.31") === needsWords("2.5.31") && NEEDS_RX.test(needsWords("2.5.31")),
+  "  the plain reason: the same words on the page and in the cloud; the Post page shows them on the waiting line (postWait.js)");
+{ const jj = (o) => Object.assign({ status: "waiting", target_bridge: "go-a", taken_by: null, taken_at: null, attempts: 0, payload: { vouchers: [{ id: "a", needs: "2.5.31" }] } }, o);
+  ok(needsStuck(jj({}), { version: "2.5.30" }, "2.5.34") === "2.5.31" && needsStuck(jj({}), null, "2.5.34") === "2.5.31", "  stuck on a bridge that cannot take it (downgraded, or gone from its computer): a bridge that can may take it");
+  ok(!needsStuck(jj({}), { version: "2.5.34" }, "2.5.34") && !needsStuck(jj({ taken_by: "go-a" }), null, "2.5.34") && !needsStuck(jj({}), null, "2.5.30") && !needsStuck(jj({ attempts: 1 }), null, "2.5.34"),
+    "  never one its own capable bridge waits for, one taken before, or by a bridge that cannot either"); }
+ok(/needsWaiting\(firm, dev, me\.id/.test(ing) && /await needsTake\(firm, dev, meT, myVer, true\)/.test(ing), "  the beat of a bridge that can counts it; posts_take moves it there (tests/run_zero_exc_server.py runs it)");
 ok((ing.match(/payloadNeeds\(payload\)/g) || []).length === 2, "handover (take-over and its re-hand-out): never to an older bridge");
 
 // 13. the numbers read once a posting, only for types that prevent duplicates, 1.5 s at most, failing open
@@ -250,7 +261,7 @@ ok(lacks().length >= 4, "the facts FinCom lacks are listed");
     TCloud: { rpc: async () => [], bridgesHeard: () => rows, companyOf: () => "ZZ Co", postThrough: () => rows[0], postTargets: () => rows, hasOpen: (r, c) => r.open.includes(c), isOwn: (r) => r.id === "go-new" } });
   const co = { id: "c1", postTo: "ZZ Co" }, refused = [];
   let p = await run({ company: "ZZ Co", masters: [], vouchers: [jv("u1", "Contra"), V("u2", { type: "Payment" })] }, co, refused, true);
-  ok(posts.length === 1 && posts[0].target === "go-new" && posts[0].vouchers.map((v) => v.id).join() === "u1" && p.vouchers.map((v) => v.id).join() === "u2" && !refused.some((x) => !x.ok),
+  ok(!posts.length && p._away && p._away["go-new"].join() === "u1" && p.vouchers.map((v) => v.id).join() === "u1,u2" && !p.target && !refused.some((x) => !x.ok),
     "the firm runs 2.5.34 (strict): a Contra of no known numbering goes through that bridge (it can take it); the bank Payment its usual way");
 }
 {
@@ -264,16 +275,43 @@ ok(lacks().length >= 4, "the facts FinCom lacks are listed");
     "the client says Contra is numbered by hand, no bridge numbers it: that entry waits with the link; the Payment goes");
 }
 {
-  const posts = []; globalThis.Bridge.post = async (p) => { posts.push(p); return { results: p.vouchers.map((v) => ({ id: v.id, ok: true })).concat((p.masters || []).map((x) => ({ id: x.id, ok: true }))) }; };
+  const posts = []; globalThis.Bridge.post = async (p) => { posts.push(p); return { results: p.vouchers.map((v) => ({ id: v.id, ok: true })) }; };
   const rows = [{ id: "go-old", version: "2.5.30", device: { id: "d1" }, online: true, open: ["ZZ Co"], go: true }, { id: "go-new", version: "2.5.34", device: { id: "d2" }, online: true, open: ["ZZ Co"], go: true }];
   globalThis.TCloud.bridgesHeard = () => rows; globalThis.TCloud.postTargets = () => rows; globalThis.TCloud.postThrough = () => rows[0];
   const refused = [], co = { id: "c1", postTo: "ZZ Co", vchMethods: { Contra: "manual" } };
-  const p = await run({ company: "ZZ Co", masters: [{ id: "led:X", xml: "<LEDGER NAME=\"X\"/>" }], vouchers: [jv("x1", "Contra"), V("x2", { type: "Payment" })] }, co, refused, true);
-  ok(posts.length === 1 && posts[0].target === "go-new" && posts[0]._routed && posts[0].vouchers.length === 1 && posts[0].vouchers[0].id === "x1" && posts[0].vouchers[0].needs === "2.5.31",
-    "Manual: only that entry goes through 2.5.34 on Computer D2 (its own posting, stamped with what it needs); ");
-  ok(p.vouchers.length === 1 && p.vouchers[0].id === "x2" && !p.target && !p.masters.length && refused.some((x) => x.id === "x1" && x.ok), "  the Payment goes its usual way; the master made in the first posting is not sent twice; its result is the posting's");
+  const M = (n, parent) => ({ id: "led:" + n, xml: '<LEDGER NAME="' + n + '" ACTION="Create">\n<NAME.LIST>\n<NAME>' + n + "</NAME>\n</NAME.LIST>\n<PARENT>" + (parent || "Sundry Creditors") + "</PARENT>\n</LEDGER>\n" });
+  const masters = [M("Office Rent", "Made Up Rent Group"), M("Sample Bank", "Bank Accounts"), M("Sample Supplier"), M("Made Up Unused"), { id: "grp:Made Up Rent Group", xml: '<GROUP NAME="Made Up Rent Group" ACTION="Create">\n<PARENT>Indirect Expenses</PARENT>\n</GROUP>\n' }];
+  const p = await run({ company: "ZZ Co", client: "c1", masters, vouchers: [jv("x1", "Contra"), V("x2", { type: "Payment" })] }, co, refused, true);
+  ok(!posts.length && p._away && p._away["go-new"].join() === "x1" && p.vouchers.length === 2 && p.vouchers.find((v) => v.id === "x1").needs === "2.5.31" && !p.target && /Needs FinCom Bridge 2\.5\.31 or later \u2014 open Tally and FinCom on a computer that has it, or update the bridge on this computer\./.test(p._awayWords["go-new"]),
+    "Manual: only that entry is marked for 2.5.34 on Computer D2 (stamped with what it needs); nothing posted or waited for by the gate itself");
+  // CloudPost.run (src/js/51) after Bridge.post's other checks: the marked entries queued at once through that bridge, the rest posted at once
+  let mainCalled = null, mainP = null; const enq = [], marked = [];
+  let release; const gateOpen = new Promise((res) => { release = res; });
+  Object.assign(globalThis, { postMarkNew: (cid, ids, job) => marked.push([cid, ids.join(), job]), vchNoMark: (c, v) => v,
+    CloudPost: { uuid: () => "job-routed-1", run: async (cid, pl) => { mainCalled = Date.now(); mainP = pl; release(); return { ok: true, results: pl.vouchers.map((v) => ({ id: v.id, ok: true })), viaCloud: true, job: { id: "job-main", status: "done" } }; } } });
+  globalThis.TCloud.linkIfLocal = async () => {};
+  globalThis.TCloud.rpc = async (n, a) => { enq.push([n, a]); await Promise.race([gateOpen, new Promise((r) => setTimeout(r, 1500))]); return { ok: true }; };
+  wrapQueue();
+  const t1 = Date.now(), outQ = await globalThis.CloudPost.run("c1", p, null, null, {});
+  ok(mainCalled && mainCalled - t1 < 1000 && enq.length === 1, "the rest is posted at once, never after the routed part (" + (mainCalled ? mainCalled - t1 : "never") + " ms)");
+  const sub = enq[0] && enq[0][1];
+  ok(sub && enq[0][0] === "tally_post_enqueue_to" && sub.p_target === "go-new" && sub.p_device === "d2" && sub.p_payload.vouchers.map((v) => v.id).join() === "x1",
+    "the routed entries are their own posting in FinCom's cloud, through that bridge (one request; never waited for)");
+  const names = (l) => l.map((m) => m.id).sort().join();
+  ok(sub && names(sub.p_payload.masters) === "grp:Made Up Rent Group,led:Office Rent,led:Sample Supplier", "  it carries only the masters its own entries need (" + (sub ? names(sub.p_payload.masters) : "") + ")");
+  ok(mainP && mainP.vouchers.map((v) => v.id).join() === "x2" && names(mainP.masters) === "led:Made Up Unused,led:Sample Bank,led:Sample Supplier" && !mainP._away,
+    "  the main posting keeps every master its own entries need, a master both need in both (computers may hold separate copies), and one no entry needs (" + (mainP ? names(mainP.masters) : "") + ")");
+  const rx1 = outQ.results.find((x) => x.id === "x1");
+  ok(rx1 && rx1.held && !rx1.ok && rx1.job === "job-routed-1" && /Needs FinCom Bridge 2\.5\.31 or later/.test(rx1.message) && marked.some((m) => m[1] === "x1" && m[2] === "job-routed-1") && outQ.results.find((x) => x.id === "x2").ok,
+    "  the routed entry stays in Ready to post, held by its own posting, with the plain reason; marked from that posting's result when it comes");
+  globalThis.TCloud.rpc = async () => ({ ok: false, error: "made-up refusal" });
+  const outE = await globalThis.CloudPost.run("c1", Object.assign({}, p), null, null, {});
+  ok(outE.results.find((x) => x.id === "x1").gate && !outE.results.find((x) => x.id === "x1").ok && outE.results.find((x) => x.id === "x2").ok, "  the routed part not queued: that entry not sent, with why; the rest posted");
+  const plain = await globalThis.CloudPost.run("c1", { company: "ZZ Co", masters: [], vouchers: [V("x9")] }, null, null, {});
+  ok(plain.results.length === 1 && mainP.vouchers[0].id === "x9", "  any other posting: CloudPost.run as before");
+  globalThis.TCloud.rpc = async () => [];
   const p3 = await run({ company: "ZZ Co", masters: [], vouchers: [jv("x3", "Contra")] }, co, [], true);
-  ok(p3.target === "go-new" && p3.vouchers[0].needs === "2.5.31", "every entry needs it: the whole posting's target");
+  ok(p3.target === "go-new" && p3.vouchers[0].needs === "2.5.31" && !p3._away, "every entry needs it: the whole posting's target");
   globalThis.CloudJobs.list = [{ id: "j0", client_id: "c1", status: "waiting", target_bridge: "go-old", entry_ids: ["x4"] }];
   const r4 = [], p4 = await run({ company: "ZZ Co", masters: [], vouchers: [jv("x4", "Contra")] }, co, r4, true);
   ok(!p4.vouchers.length && r4[0].gate && /earlier posting/.test(r4[0].message), "an earlier waiting posting holds it on a bridge that does not number: waits, said (never followed there)");
@@ -283,6 +321,11 @@ const glue = readFileSync(new URL("../app/src/lib/zeroExcGlue.js", import.meta.u
 ok(!/PostReg\.load\(|refreshPane\(|tally_vouchers_in/.test(glue), "nothing waited for: no register or computers read, no copy pulled");
 
 // 15. speed: the ledger check and the gate together, 1,000 entries, under 30 ms
+// (second review, 5: one run read 31.4 ms) Measured on the shared test machine, HEAD's code and this one side by side in one
+// process: the best of 60 was 15-18 ms, the median 23-24 ms and the slowest tenth 32-33 ms while other programs' browsers
+// held the CPUs (load 6-10 on 4 cores): the run that failed was the machine, not the code. The code was made quicker all
+// the same (a voucher's ledger lines and tags found by indexOf, an entry with nothing to rename not rewritten): best 12 ms,
+// median 19 ms, slowest tenth 23-26 ms, the same output. The threshold is unchanged: 30 ms
 const many = []; for (let i = 0; i < 1000; i++) many.push(V("z" + i, { type: i % 2 ? "Sales" : "Payment", no: i % 2 ? "INV-" + i : null, party: "Sample Supplier", lines: [["Sample Supplier", "-100.00", "<BILLALLOCATIONS.LIST>\n<NAME>B" + i + "</NAME>\n<BILLTYPE>New Ref</BILLTYPE>\n<AMOUNT>-100.00</AMOUNT>\n</BILLALLOCATIONS.LIST>\n"], ["Sample Bank", "100.00", "<BANKALLOCATIONS.LIST>\n<AMOUNT>100.00</AMOUNT>\n</BANKALLOCATIONS.LIST>\n"]] }));
 const big = new Map(); for (let i = 0; i < 20000; i++) big.set("sales|old-" + i, { date: "20261101" });
 const L5 = L.concat(Array.from({ length: 5000 }, (_, i) => ({ name: "Made Up Ledger " + i, group: "Sundry Creditors" })));

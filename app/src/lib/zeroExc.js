@@ -35,7 +35,14 @@ export const unxml = (s) => (S(s).indexOf("&") < 0 ? S(s) : S(s).replace(/&(?:am
 const q = (n) => "“" + n + "”";
 const RX1 = new Map(), RXG = new Map();
 const rx1 = (t) => RX1.get(t) || RX1.set(t, new RegExp("<" + t + ">([^<]*)</" + t + ">")).get(t);
-const tag1 = (x, t) => { if (x.indexOf("<" + t + ">") < 0) return null; const m = rx1(t).exec(x); return m ? unxml(m[1]).trim() : null; };
+// (speed) the first <t>text</t> by indexOf; the pattern only when that first one is not plain text
+const tag1 = (x, t) => {
+  const o = "<" + t + ">", i = x.indexOf(o);
+  if (i < 0) return null;
+  const a = i + o.length, j = x.indexOf("<", a);
+  if (j >= 0 && x.charCodeAt(j + 1) === 47 && x.startsWith(t + ">", j + 2)) return unxml(x.slice(a, j)).trim();
+  const m = rx1(t).exec(x); return m ? unxml(m[1]).trim() : null;
+};
 // to the paisa, a half paisa away from zero on either side (-0.005 is -1 paisa as 0.005 is 1); the float's own error aside
 export const paise = (a) => { const n = Number(S(a).replace(/[,\s]/g, "")) * 100; return isFinite(n) ? Math.sign(n) * Math.round(Math.abs(n) + 1e-7) : NaN; };
 const rupees = (p) => "₹" + (Math.abs(p) / 100).toFixed(2);
@@ -48,7 +55,25 @@ const RE_NEST = /<([A-Z][A-Z0-9.]*\.LIST)>[\s\S]*?<\/\1>/g;
 const own = (b) => { if (b.indexOf(".LIST>") < 0) return b; let t = b, p; for (let i = 0; i < 4 && t !== p; i++) { p = t; t = t.replace(RE_NEST, ""); } return t; };
 // a block's own tags when they come before its first nested list (as FinCom writes them): that head alone, else own()
 const RE_LIST1 = /<[A-Z][A-Z0-9.]*\.LIST>/;
-const ownHead = (b, need) => { const k = b.search(RE_LIST1); if (k < 0) return b; const h = b.slice(0, k); return need.every((t) => h.indexOf("<" + t + ">") >= 0) ? h : own(b); };
+// (speed) where the first nested list opens: the first ".LIST>" of a block is an opening tag (a list closes after it
+// opens), found by indexOf; the pattern's own search only when that is not so
+const list1 = (b) => { const e = b.indexOf(".LIST>"); if (e < 0) return -1; const k = b.lastIndexOf("<", e); return k >= 0 && b.charCodeAt(k + 1) !== 47 && /^<[A-Z][A-Z0-9.]*$/.test(b.slice(k, e)) ? k : b.search(RE_LIST1); };
+const ownHead = (b, need) => { const k = list1(b); if (k < 0) return b; const h = b.slice(0, k); return need.every((t) => h.indexOf("<" + t + ">") >= 0) ? h : own(b); };
+// (speed) a voucher's ledger lines in order, as RE_LINE finds them (each from its opening tag to the first closing tag of
+// the same name), by indexOf: [whole, tag, body]
+const LN_A = "<ALLLEDGERENTRIES.LIST>", LN_L = "<LEDGERENTRIES.LIST>";
+function ledgerLines(x) {
+  const o = [];
+  if (x.indexOf("LEDGERENTRIES.LIST>") < 0) return o;
+  for (let p = 0; ;) {
+    const a = x.indexOf(LN_A, p), l = x.indexOf(LN_L, p);
+    if (a < 0 && l < 0) return o;
+    const t = a >= 0 && (l < 0 || a < l) ? LN_A : LN_L, i = t === LN_A ? a : l, end = "</" + t.slice(1), j = x.indexOf(end, i + t.length);
+    if (j < 0) return o;
+    o.push([x.slice(i, j + end.length), t.slice(1, -1), x.slice(i + t.length, j)]);
+    p = j + end.length;
+  }
+}
 const RE_LINE = /<((?:ALL)?LEDGERENTRIES\.LIST)>([\s\S]*?)<\/\1>/g, RE_INV = /<((?:ALL)?INVENTORYENTRIES\.LIST)>([\s\S]*?)<\/\1>/g;
 const RE_BILL = /<BILLALLOCATIONS\.LIST>([\s\S]*?)<\/BILLALLOCATIONS\.LIST>/g, RE_CAT = /<CATEGORYALLOCATIONS\.LIST>([\s\S]*?)<\/CATEGORYALLOCATIONS\.LIST>/g;
 const RE_HEAD = /<(DATE|VOUCHERTYPENAME|VOUCHERNUMBER|PARTYLEDGERNAME|PARTYGSTIN|STATENAME|PLACEOFSUPPLY|GSTREGISTRATIONTYPE)>([^<]*)<\//g;
@@ -59,7 +84,7 @@ const names = (x, t) => (x.indexOf("<" + t + ">") < 0 ? [] : Array.from(x.matchA
 export function readVoucher(xml) {
   const x = S(xml), head = x.slice(0, 400);
   const type = unxml((/^\s*<VOUCHER\b[^>]*\bVCHTYPE="([^"]*)"/.exec(head) || [])[1] || "");
-  const lines = all(x, RE_LINE, (m) => {
+  const lines = ledgerLines(x).map((m) => {
     const b = m[2], o = ownHead(b, ["LEDGERNAME", "AMOUNT"]);
     return { name: tag1(o, "LEDGERNAME") || "", amt: paise(tag1(o, "AMOUNT") || 0), bank: b.includes("<BANKALLOCATIONS.LIST>"),
       bills: all(b, RE_BILL, (k) => ({ name: tag1(k[1], "NAME"), type: tag1(k[1], "BILLTYPE"), amt: paise(tag1(k[1], "AMOUNT") || 0), hasAmt: k[1].indexOf("<AMOUNT>") >= 0 }), "<BILLALLOCATIONS.LIST>"),
@@ -71,7 +96,7 @@ export function readVoucher(xml) {
   const pay = x.indexOf("<EMPLOYEEENTRIES.LIST>") < 0 ? [] : all(x.replace(RE_LINE, ""), RE_EMPE, (m) => { const o = own(m[1]); return { name: tag1(o, "EMPLOYEENAME") || "", amt: paise(tag1(o, "AMOUNT") || 0), heads: all(m[1], RE_PH, (k) => paise(tag1(k[1], "AMOUNT") || 0)) }; });
   // the voucher's own head tags in one pass (the first of each: a bank allocation's DATE comes after the voucher's)
   // (read from the voucher's head, before its first list, as FinCom writes it; the whole text when the head has no DATE)
-  const h = {}, k1 = x.search(RE_LIST1), hd = k1 > 0 ? x.slice(0, k1) : x;
+  const h = {}, k1 = list1(x), hd = k1 > 0 ? x.slice(0, k1) : x;
   const scan = (t) => { RE_HEAD.lastIndex = 0; let m; while ((m = RE_HEAD.exec(t))) if (!(m[1] in h)) h[m[1]] = unxml(m[2]).trim(); };
   scan(hd); if (!("DATE" in h) && hd !== x) scan(x);
   const date = h.DATE || "";
@@ -178,7 +203,9 @@ export function checkEntry(v, f, ctx) {
   }
   // the masters other than ledgers (preSend's): judged only when FinCom's copy holds the full list
   const own2 = (ctx && ctx.made) || new Set();
+  // (speed) what an entry names is gathered only when it names any (most name none of these)
   const miss = (kind, list, sub, what, fix) => {
+    if (!what.length) return;
     const have = f.sets ? f.sets.get(list) : setOf(list);
     if (!have) { if (what.length) unknown.push(kind); return; }
     const m = Array.from(new Set(what.filter((n) => n && !have.has(lc(n)) && !own2.has(lc(n)))));
@@ -186,11 +213,14 @@ export function checkEntry(v, f, ctx) {
   };
   miss("employee", f.employees, "missing_employee", v.employees, "Create the employee first (Payroll › Create employees), then send again.");
   miss("pay head", f.payHeads, "missing_pay_head", v.payHeads, "Choose the pay head on the Payroll page (or create it in Tally), then send again.");
-  miss("cost centre", f.costCentres, "missing_cost_centre", [].concat(...v.lines.map((l) => [].concat(...l.cats.map((c) => c.cc)))), "Create it in Tally (or choose an existing one in FinCom), then send again.");
-  miss("cost category", f.costCategories, "missing_cost_category", v.lines.flatMap((l) => l.cats.map((c) => c.cat)).filter(Boolean), "Create it in Tally (or choose an existing one), then send again.");
-  miss("stock item", f.stockItems, "missing_stock_item", v.inv.map((i) => i.item), "Create the item in Tally (or map it in FinCom), then send again.");
-  miss("godown", f.godowns, "missing_godown", v.inv.flatMap((i) => i.godowns), "Create the godown in Tally (or choose an existing one), then send again.");
-  miss("unit", f.units, "missing_unit", v.inv.map((i) => UNIT_OF(i.qty)), "Create the unit in Tally (or use one Tally has), then send again.");
+  const cats = v.lines.some((l) => l.cats.length);
+  if (cats) miss("cost centre", f.costCentres, "missing_cost_centre", [].concat(...v.lines.map((l) => [].concat(...l.cats.map((c) => c.cc)))), "Create it in Tally (or choose an existing one in FinCom), then send again.");
+  if (cats) miss("cost category", f.costCategories, "missing_cost_category", v.lines.flatMap((l) => l.cats.map((c) => c.cat)).filter(Boolean), "Create it in Tally (or choose an existing one), then send again.");
+  if (v.inv.length) {
+    miss("stock item", f.stockItems, "missing_stock_item", v.inv.map((i) => i.item), "Create the item in Tally (or map it in FinCom), then send again.");
+    miss("godown", f.godowns, "missing_godown", v.inv.flatMap((i) => i.godowns), "Create the godown in Tally (or choose an existing one), then send again.");
+    miss("unit", f.units, "missing_unit", v.inv.map((i) => UNIT_OF(i.qty)), "Create the unit in Tally (or use one Tally has), then send again.");
+  }
   // GST: a GSTIN that is one; the state and place of supply in Tally's spelling (only a plain misspelling is fixed; one
   // Tally does not know is held, never replaced by a guess; nothing is ever added)
   if (v.gstin && !gstinOk(v.gstin)) hold("gst_details", "the party's GSTIN " + v.gstin + " is not a valid GSTIN (its check digit or form is wrong), so Tally would set the entry aside. Correct it in FinCom, then send again.");

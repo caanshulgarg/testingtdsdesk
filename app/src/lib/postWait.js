@@ -28,8 +28,13 @@ function bridgeOf(job, devs, now) {
 // timing.handedOver once that computer proved in its Tally that it holds the same books) says so, naming neither computer
 export const POST_MOVED = "Moved to another computer of the firm that has the same books open";
 const movedOf = (job) => !!(job && job.timing && typeof job.timing === "object" && job.timing.handedOver);
+// next-zero-exceptions: a posting whose entries need a newer bridge (a voucher type Tally numbers by hand) says so, whatever
+// its bridge's beat says (tally-ingest writes it: server/tally-cloud/handover.js needsWords): any computer that has that
+// bridge posts it
+export const NEEDS_RX = /^Needs FinCom Bridge \d+\.\d+\.\d+ or later \u2014 /;
 function waitWhy(job, devs, now) {
   if (!job || !["waiting", "taken", "running"].includes(job.status)) return "";
+  if (job.status === "waiting" && NEEDS_RX.test(String(job.message || ""))) return String(job.message);
   const b = bridgeOf(job, devs || tallyDevs(), now), co = String(job.company || "the company").trim();
   if (!b) return "";
   // next-any-computer (the owner, 18-Dec-2026: "Anyone opening Tally and FinCom can post that entry"; the review's rule): the

@@ -140,11 +140,26 @@ function baseOf(type, x, ix, ctx) {
   return "";
 }
 // each ledger line of an entry: {name, bank}; and the party
+// (next-zero-exceptions, speed) each block from its opening tag to the first closing tag of the same name, by indexOf
+// (as /<((?:ALL)?LEDGERENTRIES\.LIST)>([\s\S]*?)<\/\1>/g finds them, in order): the blocks' bodies
+const LN_A = "<ALLLEDGERENTRIES.LIST>", LN_L = "<LEDGERENTRIES.LIST>";
+function lineBodies(x) {
+  const o = [];
+  if (x.indexOf("LEDGERENTRIES.LIST>") < 0) return o;
+  for (let p = 0; ;) {
+    const a = x.indexOf(LN_A, p), l = x.indexOf(LN_L, p);
+    if (a < 0 && l < 0) return o;
+    const t = a >= 0 && (l < 0 || a < l) ? LN_A : LN_L, i = t === LN_A ? a : l, end = "</" + t.slice(1), j = x.indexOf(end, i + t.length);
+    if (j < 0) return o;
+    o.push(x.slice(i + t.length, j));
+    p = j + end.length;
+  }
+}
 function linesOf(x) {
   const out = [], party = (x.match(/<PARTYLEDGERNAME>([^<]*)<\/PARTYLEDGERNAME>/) || [])[1];
-  for (const m of x.matchAll(/<((?:ALL)?LEDGERENTRIES\.LIST)>([\s\S]*?)<\/\1>/g)) {
-    const n = (m[2].match(/<LEDGERNAME>([^<]*)<\/LEDGERNAME>/) || [])[1];
-    if (n != null) out.push({ name: unxml(n).trim(), bank: m[2].includes("<BANKALLOCATIONS.LIST>") });
+  for (const b of lineBodies(x)) {
+    const n = (b.match(/<LEDGERNAME>([^<]*)<\/LEDGERNAME>/) || [])[1];
+    if (n != null) out.push({ name: unxml(n).trim(), bank: b.includes("<BANKALLOCATIONS.LIST>") });
   }
   return { lines: out, party: party == null ? "" : unxml(party).trim() };
 }
@@ -250,7 +265,10 @@ export async function preSend(payload, ctx = {}) {
   for (const v of vouchers) {
     if (held.has(v.id)) continue;
     const per = seen.plan.get(v.id) || new Map(), x = S(v.xml);
-    const y = x.replace(RE_LED, (all, tag, raw) => {
+    // (speed) an entry whose names are all Tally's exact ones, with no employee to look at: not rewritten
+    let change = !!emp && x.indexOf("<EMPLOYEENAME>") >= 0;
+    if (!change) for (const [n, r] of per) if (r && r.how !== "exact" && r.name !== n) { change = true; break; }
+    const y = !change ? x : x.replace(RE_LED, (all, tag, raw) => {
       const n = unxml(raw).trim(), r = per.get(n);
       if (!r || r.how === "exact" || r.name === n) return all;
       const k = n + "\u0000" + r.name; if (!mappedSet.has(k)) { mappedSet.add(k); mapped.push({ from: n, to: r.name, how: r.how }); }

@@ -114,6 +114,10 @@ def _term(row, t):   # one term of or=(...): col.op.val, and(...) or or(...)
             return all(r) if g == "and" else any(r)
     col, _, rest = t.partition(".")
     return match(row, {col: [rest]})
+def _contains(a, b):   # jsonb a @> b: every key of an object in a, every element of an array matched by one of a's
+    if isinstance(b, dict): return isinstance(a, dict) and all(k in a and _contains(a[k], v) for k, v in b.items())
+    if isinstance(b, list): return isinstance(a, list) and all(any(_contains(x, y) for x in a) for y in b)
+    return a == b
 def match(row, q):
     for k, vs in q.items():
         if k in ("select", "order", "limit", "offset", "on_conflict", "columns"): continue
@@ -133,6 +137,7 @@ def match(row, q):
         if op == "ilike" and not re.fullmatch(like_re(val), cs, re.I | re.S): return False   # bridge 2.3.1: a name in other capitals
         if op == "like" and not re.fullmatch(like_re(val), cs, re.S): return False
         if op == "not" and val == "is.null" and cell is None: return False   # not.is.null
+        if op == "cs" and not _contains(cell, json.loads(val)): return False   # next-zero-exceptions: jsonb @> (PostgREST's cs.)
     return True
 def rpc(fn, a):
     ARGS.setdefault(fn, []).append(a)

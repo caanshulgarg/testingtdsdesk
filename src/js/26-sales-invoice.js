@@ -259,6 +259,9 @@ function* salesOneByOneRun(ids){
       delete v.refused; delete v.needsCheck;
       if (postTaken(r)){ v.status = "posted"; v.postedAt = now; v.postError = ""; v.postedInto = r.company || ""; v.postedOptional = salesOptional(r, co); v.sentOptional = salesSentOptional(co, now); learnCustomer(v); word = "Posted"; }
       else if (r && r.held){ v.status = "ready"; v.postError = tallySaid; v.postJob = r.job; word = "Queued: " + tallySaid; }
+      // (next-zero-exceptions) held by the check before sending (app/src/lib/zeroExc.js; Send anyway goes this way too): nothing
+      // went to Tally, so never "not confirmed": the check's own words, and the invoice stays unsent until put right
+      else if (r && r.gate){ v.postError = tallySaid; mapInvoice(v); word = "Not sent: " + tallySaid.replace(/^Not sent: /, ""); }
       else if (no){ salesMarkRefused(v, r, {n: 1, exceptions: no.exceptions}, true); word = "Refused by Tally on its own, with no reason given: this voucher is one that stops the batch"; }
       else if (told){ v.postError = tallySaid; mapInvoice(v); word = "Not posted: " + tallySaid; }
       // (no answer, a timeout, an answer not read back, anything else: it may be in Tally; held until the check runs again)
