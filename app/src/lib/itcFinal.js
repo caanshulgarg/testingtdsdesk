@@ -463,8 +463,9 @@ export const qW = (qEnd) => { const s = typeof GSTSet === "object" && GSTSet.qSt
 const perW = (reg, ym, p) => ((p || kindOf(reg, ym)) === "q" ? qW(ym) : lab(ym));
 // the period's filed mark, the fetched 3B left out (it never proves itself)
 // Its filing day (on): the portal's return status list's when it has one, else the latest of the dates typed and of the
-// return's PDF (the sixth review: a date typed earlier never beats a later one); typedOnly: nothing but a typed date (no
-// ARN, no status list, no PDF, not filed or kept through the app), too little to take a fetched 3B as the one filed
+// return's PDF (the sixth review: a date typed earlier never beats a later one); typedOnly: the date only typed, an ARN
+// beside it or not (the seventh review): no status list, no PDF, not filed or kept through the app - too little to take a
+// fetched 3B as the one filed
 const filed0 = (reg, ym) => { const f = GSTLock.filed; return f.orig ? f.orig.call(GSTLock, reg, ym, "r3b") : f.call(GSTLock, reg, ym, "r3b"); };
 export function markOf(reg, ym) {
   const b = S.books; if (!b || typeof GSTLock !== "object" || !GSTLock.filed) return null;
@@ -476,7 +477,7 @@ export function markOf(reg, ym) {
   const list = p && p.dof ? isoDay(p.dof) : "", dates = [r.r3b, v && v.arnDate].map(isoDay).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x)).sort();
   const on = list || dates.pop() || (/^\d{4}-\d{2}-\d{2}/.test(String(fm.on || "")) && !r.r3b && !(v && v.arnDate) ? isoDay(fm.on) : "");
   const arn = fm.arn || (p && p.arn) || r.r3bArn || (v && v.arn) || "";
-  return Object.assign({}, fm, { on, arn, typedOnly: !p && !v && !arn && !r.r3bVia && !r.snap });
+  return Object.assign({}, fm, { on, arn, typedOnly: !p && !v && r.r3bVia !== "api" && !r.snap });
 }
 const todayI = () => istDay(new Date().toISOString());
 const mkOf = (fm) => (fm ? isoDay(fm.on) + "|" + (fm.arn || "") : "");
@@ -787,7 +788,7 @@ export const ITCF = {
   qFiled(reg, ym) { if (!quarterOf(reg, ym) || typeof GSTLock !== "object" || !GSTLock.per) return ""; const q = GSTLock.per(reg, ym); return markOf(reg, q) ? q : ""; },
   canChoose, markOf, qW,
   // the filing date typed for a period (where FinCom asks for it: an ARN with no date), never one in the future
-  setFiledOn(reg, per, d) { if (!/^\d{4}-\d{2}-\d{2}$/.test(d || "")) return { ok: false, why: "Type the date the return was filed." }; if (d > todayI()) return { ok: false, why: "A filing date can't be in the future." }; GSTF.rec(per, reg).r3b = d; GSTR._carry = null; keep(); return { ok: true }; },
+  setFiledOn(reg, per, d) { if (!canChoose()) return { ok: false, why: "Only the owner or staff can type the date a return was filed." }; if (!/^\d{4}-\d{2}-\d{2}$/.test(d || "")) return { ok: false, why: "Type the date the return was filed." }; if (d > todayI()) return { ok: false, why: "A filing date can't be in the future." }; GSTF.rec(per, reg).r3b = d; GSTR._carry = null; keep(); return { ok: true }; },
   logSent(reg, key) { if (typeof ITCT !== "object") return; const st = ITCT.store(reg); st.sent[key] = (st.sent[key] || []).concat([ITCT.today()]); saveBooks(); },
   // ---- the Excel's data (the workbook itself is screens/gst/itcExcel.js, with ExcelJS)
   months(M) { const all = GSTR.months(), out = new Set(all); for (let i = 0, y = +M.slice(0, 4), m = +M.slice(4); i < 15; i++) { out.add(y + String(m).padStart(2, "0")); m++; if (m > 12) { m = 1; y++; } } return Array.from(out).sort(); },

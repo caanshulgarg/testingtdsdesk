@@ -172,7 +172,7 @@ function FiledActs({ reg, f }) {
     {can && f.chose && <>{" "}<button type="button" className="linkbtn" data-purch-freeze-undo="" onClick={() => ask("Undo the last choice?", "Undo", "The figures held for " + L + " before the last choice are used again. It is kept in the audit trail.", () => ITCF.Freeze.undo(reg, f.ym))}>Undo</button></>}
     {/* the fetch: where FinCom says to fetch again, or to confirm figures held (never on the filing day itself) */}
     {(f.fetch || ((f.first || f.choose) && !f.note)) && live && <>{" "}<button type="button" className="linkbtn" data-purch-fetch3b="" onClick={fetch3b}>Fetch the filed 3B from the portal</button></>}
-    {f.needDate && <>{" "}<label className="linkbtn" data-purch-filedon="">Filed on <input type="date" aria-label="The date the return was filed" max={new Date(Date.now() + 19800000).toISOString().slice(0, 10)}
+    {can && f.needDate && <>{" "}<label className="linkbtn" data-purch-filedon="">Filed on <input type="date" aria-label="The date the return was filed" max={new Date(Date.now() + 19800000).toISOString().slice(0, 10)}
       onChange={(ev) => { const x = ITCF.setFiledOn(reg, f.ym, ev.target.value); if (!x.ok) toast(x.why); render(); }} /></label></>}
   </span>;
 }

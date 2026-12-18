@@ -374,7 +374,7 @@ with sync_playwright() as p:
     print("22. a GSTR-3B fetched from the portal: used only when it is the filed return with table 4(A), else said why")
     x = E(pg, """async () => { %s const out = {}, g = '09AAACZ1234A1Z5', put = (json, at) => { b.filed3b = {[g + '|202604']: {gstin: g, ym: '202604', fetchedAt: at, json}}; dirty(); };
       const full = {itc_elg: {itc_avl: [{ty: 'OTH', iamt: 0, camt: 4000, samt: 4000, csamt: 0}], itc_rev: [{ty: 'RUL', iamt: 0, camt: 180, samt: 180, csamt: 0}, {ty: 'OTH', iamt: 0, camt: 10, samt: 10, csamt: 0}], itc_inelg: [{ty: 'RUL', iamt: 0, camt: 5, samt: 5, csamt: 0}, {ty: 'OTH', iamt: 0, camt: 7, samt: 7, csamt: 0}]}};
-      rec().r3b = '2026-05-20'; rec().r3bArn = 'AA0904260000009'; dirty(); T4();
+      b.portalFiled = {'09|r3b|202604': {arn: 'AA0904260000009', dof: '20-05-2026'}}; dirty(); T4();
       put({itc_elg: {itc_net: {iamt: 0, camt: 3960, samt: 3960, csamt: 0}}}, '2026-05-21T10:00:00Z'); out.net = [T4()['4A5'], fc()];
       put(full, '2026-05-19T10:00:00Z'); out.early = [T4()['4A5'], fc()];
       put(Object.assign({ret_period: '052026'}, full), '2026-05-22T10:00:00Z'); out.other = [T4()['4A5'], fc()];
@@ -399,7 +399,7 @@ with sync_playwright() as p:
       out.open = q(); GSTF.rec('202606', reg).r3b = '2026-07-20'; dirty(); out.marked = q(); out.items = Object.keys(b.reco2b).filter(k => k.startsWith('t4|'));
       rmV('b1'); out.deleted = [q(), mo()]; back();
       const r = GSTF.rec('202606', reg); r.snap = GSTF.snapOf(GSTR.threeB('202606', reg)); r.snapAt = new Date().toISOString(); dirty(); out.snap = [tt(r.snap.other), q()]; delete r.snap; delete r.snapAt; dirty();
-      GSTF.rec('202606', reg).r3bArn = 'AA0906260000009'; b.filed3b = {'09AAACZ1234A1Z5|202606': {gstin: '09AAACZ1234A1Z5', ym: '202606', fetchedAt: '2026-07-21T10:00:00Z', json: {itc_elg: {itc_avl: [{ty: 'OTH', iamt: 0, camt: 5940, samt: 5940, csamt: 0}], itc_rev: [{ty: 'RUL', iamt: 0, camt: 180, samt: 180, csamt: 0}], itc_inelg: []}}}}; dirty();
+      b.portalFiled = {'09|r3b|202606': {arn: 'AA0906260000009', dof: '20-07-2026'}}; b.filed3b = {'09AAACZ1234A1Z5|202606': {gstin: '09AAACZ1234A1Z5', ym: '202606', fetchedAt: '2026-07-21T10:00:00Z', json: {itc_elg: {itc_avl: [{ty: 'OTH', iamt: 0, camt: 5940, samt: 5940, csamt: 0}], itc_rev: [{ty: 'RUL', iamt: 0, camt: 180, samt: 180, csamt: 0}], itc_inelg: []}}}}; dirty();
       out.portal = [q(), mo(), fc('202606')];
       resetAll(); b.meta.to = '20260531'; b.vouchers = b.vouchers.filter(v => v.id !== 's3'); dirty(); return out; }""" % R4)
     ok(x["marked"] == x["open"] and x["items"] == ["t4|09|202606|" + x["items"][0].split("|")[3]] if x["items"] else False, "the quarter marked filed: one freeze, of the quarter (%s)" % x["items"])
@@ -456,14 +456,14 @@ with sync_playwright() as p:
       const put = (json, at) => { b.filed3b = {[g + '|202604']: {gstin: g, ym: '202604', fetchedAt: at, json}}; dirty(); }, fm = () => { const z = ITCF.markOf(reg, M); return z ? z.how : null; };
       resetAll(); put(full(2000), '2026-05-15T05:00:00Z'); out.A = [fm(), T4()['4A5'], fc()];
       b.portalFiled = {'09|r3b|202604': {arn: 'AA0904260000009', dof: '20-05-2026'}}; dirty(); out.B = [fm(), T4()['4A5'], fc()];
-      resetAll(); rec().r3b = '2026-05-20'; rec().r3bArn = 'AA0904260000009'; dirty(); put(full(2000), '2026-05-20T03:30:00Z'); out.C = [T4()['4A5'], fc()];
+      resetAll(); b.portalFiled = {'09|r3b|202604': {arn: 'AA0904260000009', dof: '20-05-2026'}}; dirty(); put(full(2000), '2026-05-20T03:30:00Z'); out.C = [T4()['4A5'], fc()];
       resetAll(); rec().r3b = '2026-05-20'; rec().r3bArn = 'AA0904260000009'; dirty(); put(full(2000), '2026-05-10T10:00:00Z'); out.E = [T4()['4A5'], fc()];
       resetAll(); b.portalFiled = {'09|r3b|202604': {dof: '20-05-2026'}}; dirty(); put(full(2000), '2026-05-19T20:00:00Z'); out.F = [T4()['4A5'], fc()];
       put(full(2000), '2026-05-21T04:00:00Z'); out.G = T4()['4A5'];
       resetAll(); return out; }""" % R4)
     ok(x["A"][0] is None and x["A"][1] == 8280 and x["A"][2] == [], "a saved 3B fetched, nothing marked: not filed, not used (%s)" % x["A"])
     ok(x["B"][1] == 8280 and "the 3B FinCom fetched on 15-05-2026 was fetched before the return was filed (20-05-2026) — fetch it again" in " ".join(x["B"][2]), "then marked filed by the portal's list on 20 May: the 15 May 3B not used, said (%s)" % x["B"])
-    ok(x["C"][0] == 8280 and "fetch it again" in " ".join(x["C"][1]) and x["E"][0] == 8280 and "fetch it again" in " ".join(x["E"][1]) and x["F"][0] == 8280, "fetched earlier on the filing day, or before it with an ARN typed, or late on the 19th (the 20th in India): not used (%s, %s, %s)" % (x["C"], x["E"], x["F"]))
+    ok(x["C"][0] == 8280 and "fetch it again" in " ".join(x["C"][1]) and x["E"][0] == 8280 and "the filing date is only typed (20-05-2026)" in " ".join(x["E"][1]) and x["F"][0] == 8280, "fetched earlier on the filing day, or with only a date and ARN typed, or late on the 19th (the 20th in India): not used (%s, %s, %s)" % (x["C"], x["E"], x["F"]))
     ok(x["G"] == 4000, "fetched on the 21st: the 3B as filed (%s)" % x["G"])
 
     print("28. a mark put back with another date or ARN, two computers, and a person's choice: asked, recorded, undone")
@@ -535,7 +535,11 @@ with sync_playwright() as p:
       resetAll(); rec().r3b = '2026-05-10'; b.portalFiled = {'09|r3b|202604': {arn: 'AA0904260000009', dof: '25-05-2026'}}; dirty(); put(full(2000), '2026-05-15T05:00:00Z'); out.h4 = [T4()['4A5'], inf()];
       resetAll(); rec().r3b = '2026-05-10'; dirty(); put(full(2000), '2026-05-15T05:00:00Z'); out.h4b = [T4()['4A5'], inf()];
       resetAll(); rec().r3bArn = 'AA0904260000009'; dirty(); put(full(2000), '2026-06-15T05:00:00Z'); out.h5 = [T4()['4A5'], inf(), fc()];
-      out.h5set = [ITCF.setFiledOn(reg, M, '2099-01-01'), ITCF.setFiledOn(reg, M, '2026-05-20'), (dirty(), T4()['4A5'])];
+      out.h5set = [ITCF.setFiledOn(reg, M, '2099-01-01'), ITCF.setFiledOn(reg, M, '2026-05-20'), (dirty(), T4()['4A5']), (inf() || {}).note, rec().r3b];
+      // the seventh review (its probe x.js): an ARN beside a date typed by hand, or typed in the box, is still only typed
+      resetAll(); rec().r3bArn = 'AA0904260000009'; dirty(); put(full(2000), '2026-05-15T05:00:00Z'); ITCF.setFiledOn(reg, M, '2026-05-10'); dirty(); out.xA = [T4()['4A5'], (inf() || {}).note];
+      resetAll(); rec().r3bArn = 'AA0904260000009'; rec().r3bVia = ''; rec().r3b = '2026-05-10'; dirty(); put(full(2000), '2026-05-15T05:00:00Z'); out.xB = [T4()['4A5'], (inf() || {}).note];
+      resetAll(); rec().r3bArn = 'AA0904260000009'; dirty(); { const acc = S.account; S.account = {me: {role: 'viewer'}}; try { out.xC = [ITCF.canChoose(), ITCF.setFiledOn(reg, M, '2026-05-20'), rec().r3b || '']; } finally { S.account = acc; } }
       resetAll(); b.portalFiled = {'09|r3b|202604': {arn: 'AA0904260000009', dof: ''}}; dirty(); put(full(2000), '2026-06-15T05:00:00Z'); out.h5b = [T4()['4A5'], inf(), fc()];
       resetAll(); put(full(2000), '2026-05-22T05:00:00Z'); out.h7 = GSTLock.why(reg, [M]);
       resetAll(); const yg = S.gstYm, rg = S.gstReg, tst = window.toast, said = []; window.toast = (m) => said.push(m); S.gstYm = M; S.gstReg = reg;
@@ -560,7 +564,10 @@ with sync_playwright() as p:
     ok(x["h4"][0] == 8280 and "was fetched before the return was filed (25-05-2026)" in x["h4"][1]["note"], "typed 10 May, the status list 25 May, fetched 15 May: the latest date (the list's) - the saved 3B refused (%s)" % x["h4"])
     ok(x["h4b"][0] == 8280 and "the filing date is only typed (10-05-2026)" in x["h4b"][1]["note"], "a typed date alone, fetched after it: not taken as the one filed, said (%s)" % x["h4b"])
     ok(x["h5"][0] == 8280 and x["h5"][1]["needDate"] and "the filing date isn't known — type the date the return was filed" in x["h5"][1]["note"] and not any("()" in f for f in x["h5"][2]), "an ARN with no date: the date asked for, never () (%s)" % x["h5"])
-    ok(x["h5set"][0]["ok"] is False and "future" in x["h5set"][0]["why"] and x["h5set"][1]["ok"] and x["h5set"][2] == 4000, "the date typed there: one in the future refused; 20 May taken, the 3B fetched on 15 June then used (%s)" % x["h5set"])
+    ok(x["h5set"][0]["ok"] is False and "future" in x["h5set"][0]["why"] and x["h5set"][1]["ok"] and x["h5set"][4] == "2026-05-20" and x["h5set"][2] == 8280 and "the filing date is only typed (20-05-2026) — bring in the portal's list of returns filed, or the return's PDF" in x["h5set"][3], "the date typed there: one in the future refused; 20 May kept, but only typed: the 3B not taken as filed, said (%s)" % x["h5set"])
+    ok(x["xA"][0] == 8280 and "the filing date is only typed (10-05-2026)" in (x["xA"][1] or ""), "x.js A: the helper's ARN, 10 May typed in the box, a 3B fetched 15 May: not taken as filed (%s)" % x["xA"])
+    ok(x["xB"][0] == 8280 and "the filing date is only typed (10-05-2026)" in (x["xB"][1] or ""), "x.js B: an ARN and a date typed by hand, a 3B fetched 15 May: not taken as filed (%s)" % x["xB"])
+    ok(x["xC"][0] is False and x["xC"][1]["ok"] is False and "owner or staff" in x["xC"][1]["why"] and x["xC"][2] == "", "a viewer may not type the filing date there (%s)" % x["xC"])
     ok(x["h5b"][0] == 8280 and x["h5b"][1]["needDate"] and not any("()" in f for f in x["h5b"][2]), "the status list with an ARN and no date: the date asked for (%s)" % x["h5b"])
     ok(any("A GSTR-3B for Apr-2026 was fetched from the portal — mark the month filed if it was" in w for w in (x["h7"] if isinstance(x["h7"], list) else [str(x["h7"])])), "a fetched 3B alone: the month held, said as fetched, not filed (%s)" % x["h7"])
     ok(x["typed"] == ["", ["A filing date can't be in the future."]], "a filing date typed in the future: refused, said (%s)" % x["typed"])
