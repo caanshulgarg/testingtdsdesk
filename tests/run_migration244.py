@@ -1,8 +1,9 @@
 """python3 run_migration244.py - migration 244 (next-problem-tabs): the claim of an entry deleted from FinCom's list, on a
 throwaway PostgreSQL (pg_stand; nothing of a real database is touched). 243 then 244 twice (idempotent); a member claims a
-deleted entry for its line, another line is refused (naming the holder), force is refused while the holder's line is
-there and takes over once it is marked deleted or its statement is deleted; a record closed as a duplicate is never
-claimed; reopen, a new close and a state change (243's unclose) clear the claim; someone not of the firm is refused; a
+deleted entry for its line, another line is refused (naming the holder); force is refused while the claim is under
+15 minutes old, while the holder's line is there, or when its statement was never saved, and takes over once the line is
+marked deleted or its saved statement is deleted; a record closed as a duplicate is never
+claimed; reopen and a new close clear the claim, a state change (243's unclose: posted) keeps it; someone not of the firm is refused; a
 tally_post_register_claim of another signature stops 244. Made-up firm, client, statements and lines."""
 import sys, os, json
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -32,10 +33,15 @@ try:
     r = J("select tally_post_register_claim('tagX', 's2-0')"); ok(r == {"ok": True, "claimed_by": "s2-0"}, "a member claims a deleted entry for its line (%s)" % r)
     r = J("select tally_post_register_claim('tagX', 's2-0')"); ok(r.get("ok") is True, "the same line again: ok")
     r = J("select tally_post_register_claim('tagX', 's3-0')"); ok(r == {"ok": False, "claimed_by": "s2-0"}, "another line: refused, names the holder (%s)" % r)
-    r = J("select tally_post_register_claim('tagX', 's3-0', true)"); ok(r == {"ok": False, "claimed_by": "s2-0"}, "force while the holder's line is there: refused (%s)" % r)
     db.sql("""update records set data = '{"rows": [{"id": "s2-0", "ntDel": "2026-12-18"}]}' where id = 'a1:s2:0'""")
+    r = J("select tally_post_register_claim('tagX', 's3-0', true)"); ok(r.get("ok") is False and r.get("claimed_by") == "s2-0" and "15 minutes" in r.get("error", ""), "force while the claim is under 15 minutes old: refused (%s)" % r)
+    db.sql("""update records set data = '{"rows": [{"id": "s2-0"}]}' where id = 'a1:s2:0'; update tally_post_register set claimed_at = now() - interval '20 minutes' where fincom_id = 'tagX'""")
+    r = J("select tally_post_register_claim('tagX', 's3-0', true)"); ok(r == {"ok": False, "claimed_by": "s2-0"}, "force while the holder's line is there: refused (%s)" % r)
+    db.sql("""update tally_post_register set claimed_by = 's9-0' where fincom_id = 'tagX'""")
+    r = J("select tally_post_register_claim('tagX', 's3-0', true)"); ok(r == {"ok": False, "claimed_by": "s9-0"}, "force when the holder's statement was never saved (deletion not proven): refused (%s)" % r)
+    db.sql("""update tally_post_register set claimed_by = 's2-0' where fincom_id = 'tagX'; update records set data = '{"rows": [{"id": "s2-0", "ntDel": "2026-12-18"}]}' where id = 'a1:s2:0'""")
     r = J("select tally_post_register_claim('tagX', 's3-0', true)"); ok(r.get("ok") is True and r.get("taken_over") == "s2-0", "force when the holder's line is marked deleted: taken over (%s)" % r)
-    db.sql("update records set deleted = true where id in ('a1:s3', 'a1:s3:0')")
+    db.sql("update records set deleted = true where id in ('a1:s3', 'a1:s3:0'); update tally_post_register set claimed_at = now() - interval '20 minutes' where fincom_id = 'tagX'")
     r = J("select tally_post_register_claim('tagX', 's4-0', true)"); ok(r.get("ok") is True and r.get("taken_over") == "s3-0", "force when the holder's statement is deleted: taken over (%s)" % r)
     r = J("select tally_post_register_claim('tagD', 's2-4')"); ok(r.get("ok") is False and "not an entry deleted" in r.get("error", ""), "a record closed as a duplicate is never claimed (%s)" % r)
     db.sql("select tally_post_register_close(array['tagX'], null, 'not a duplicate', true)", O)
@@ -43,7 +49,8 @@ try:
     db.sql("select tally_post_register_close(array['tagX'], 'superseded', 'Deleted from FinCom''s list again', false)", O)
     r = J("select tally_post_register_claim('tagX', 's5-0')"); ok(r.get("ok") is True, "closed again: claimable afresh (%s)" % r)
     db.sql("update tally_post_register set state = 'queued' where fincom_id = 'tagX'")
-    ok(db.one("select coalesce(claimed_by, '-') || '|' || coalesce(closed_at::text, '-') from tally_post_register where fincom_id = 'tagX'") == "-|-", "posted again (state changed): unclosed by 243, the claim cleared too")
+    ok(db.one("select coalesce(claimed_by, '-') || '|' || coalesce(closed_at::text, '-') from tally_post_register where fincom_id = 'tagX'") == "s5-0|-", "posted again (state changed): unclosed by 243, the claim KEPT (the line being posted)")
+    r = J("select tally_post_register_claim('tagX', 's6-0', true)"); ok(r.get("ok") is False, "another copy then: refused (no longer an entry deleted from the list) (%s)" % r)
     try: J("select tally_post_register_claim('tagX', 's2-0')", "44444444-4444-4444-4444-444444444444"); ok(False, "a stranger refused")
     except Exception as e: ok("only a member" in str(e), "someone not of the firm: refused")
     db.sql("drop function tally_post_register_claim(text, text, boolean); create function tally_post_register_claim(a text, b text) returns jsonb language sql as $$ select '{}'::jsonb $$;")

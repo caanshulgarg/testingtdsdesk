@@ -284,6 +284,11 @@ with sync_playwright() as p:
       const n2 = window.__rpc.length; out.gone5 = {afresh: !!postRegAfreshFor(x6), lost: await FCGone.claimAll(b, [x6])};
       out.gone5.args = window.__rpc.slice(n2).filter(x => x[0] === 'tally_post_register_claim').map(x => x[1]);
       out.first = window.__rpc.filter(x => x[0] === 'tally_post_register_claim')[0][1];
+      // (re-review) any "not ok", also with no holder named (it was just sent from another copy): not sent, said plainly
+      const rpc0 = TCloud.rpc; TCloud.rpc = async (fn, a) => fn === 'tally_post_register_claim' ? {ok: false, error: "not an entry deleted from FinCom's list", claimed_by: null} : rpc0(fn, a);
+      window.__t = []; window.toast = (m) => window.__t.push(String(m));
+      const g6 = PostReg.by[S.coId].m.get(String(postRegTag(x6))); if (g6) g6.claimed_by = null;
+      out.nok = {lost: await FCGone.claimAll(b, [x6]), said: window.__t.slice(-1)[0] || ''}; TCloud.rpc = rpc0;
       const x5 = s1.find(r => r.id === 's1-5'), keep = b.rows; b.rows = []; out.live = FCNotThrough.liveCopy({kind: 'bank', id: 's1-5', x: x5, p: {reg: PostReg.by[S.coId].m.get(String(postRegTag(x5)))}}); b.rows = keep;
       return out; }""")
     ok(str(sep.get("live", "")).startswith("the same line uploaded again in the statement of Demo Bank"), "Reopen's guard finds the copy in another statement (not open), by the account's index (%s)" % sep.get("live"))
@@ -296,6 +301,7 @@ with sync_playwright() as p:
     ok(sep["live5"] == {"afresh": False, "lost": [], "asked": 0} and sep["gone5"]["afresh"] and sep["gone5"]["lost"] == []
        and [a.get("p_force_if_gone") for a in sep["gone5"]["args"]] == [True] and "p_force_if_gone" not in sep["first"],
        "a claim is taken over (p_force_if_gone) only when the holder's statement is gone by the account's index; never while it is there; a first claim never forces (%s)" % {k: sep[k] for k in ("live5", "gone5", "first")})
+    ok(sep["nok"]["lost"] == ["s5-0"] and sep["nok"]["said"].startswith("This entry was just sent from another copy"), "a claim not ok with no holder named: not sent, said plainly (%s)" % sep["nok"])
     ok(sep["dupTab"] == "closed" and not sep["dupSends"], "a line closed as a duplicate, in the separate statement: held, never sent (%s)" % sep)
     ctx.close()
 

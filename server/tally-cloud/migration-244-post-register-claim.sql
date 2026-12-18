@@ -9,11 +9,13 @@
 --   2. tally_post_register_claim(fincom id, line, force_if_gone): any member of the firm, before posting such a line.
 --      Claims only a record closed by a Delete, and only when no other line holds it (compare-and-set under the row's
 --      lock). p_force_if_gone: the page says the line that holds it is gone (its statement deleted, or the line deleted
---      from the list); the cloud checks that against the firm's saved bank statements (records: bank_stmt, bank_rows)
---      and takes it over only when that line is really not there, or is marked deleted (ntDel);
---   3. a trigger that clears the claim whenever the record is closed, reopened or unclosed (243's close function, its
---      reopen, and its unclose trigger on a state change): a stale claim can never hold the entry. It is named so that it
---      runs after 243's unclose trigger (triggers of one event run in name order).
+--      from the list); the cloud takes it over only when it can prove it from the firm's saved bank statements (records:
+--      bank_stmt, bank_rows): the holder's statement was saved and is deleted, or the line is marked deleted (ntDel) in
+--      its saved rows; never a statement never saved, and never while the claim is under 15 minutes old;
+--   3. a trigger that clears the claim when a person closes or reopens the record (243's tally_post_register_close: the
+--      close fields change, the state does not). A record un-closed because it was posted (243's unclose trigger, on a
+--      state change) KEEPS its claim: the line that claimed it is the one being posted. It is named so that it runs after
+--      243's unclose trigger (triggers of one event run in name order).
 -- Every writer of the register is untouched. Add-only and idempotent. One transaction, lock_timeout 5 s. SECURITY DEFINER
 -- with search_path public, pg_temp; grants explicit.
 begin;
@@ -45,14 +47,18 @@ alter table public.tally_post_register add column if not exists claimed_at times
 -- id '<…>:<statement id>:<part>', data.rows)
 create or replace function public.tally_post_register_line_gone(p_firm uuid, p_client text, p_line text)
 returns boolean language sql stable security definer set search_path = public, pg_temp as $function$
+  -- proven gone only: the statement was saved and is deleted now (no live copy of it), or the line is marked deleted from
+  -- the list in its live saved rows. A statement never saved, or a line not found, proves nothing: false
   with s as (select regexp_replace(coalesce(p_line, ''), '-[0-9]+$', '') as sid)
-  select coalesce(p_line, '') = '' or not exists (
-      select 1 from records st, s where st.firm_id = p_firm and st.client_id = p_client and st.kind = 'bank_stmt' and not coalesce(st.deleted, false)
-        and split_part(st.id, ':', 2) = s.sid)
-    or not exists (
+  select coalesce(p_line, '') <> '' and (
+      (exists (select 1 from records st, s where st.firm_id = p_firm and st.client_id = p_client and st.kind = 'bank_stmt' and coalesce(st.deleted, false)
+                 and split_part(st.id, ':', 2) = s.sid)
+       and not exists (select 1 from records st, s where st.firm_id = p_firm and st.client_id = p_client and st.kind = 'bank_stmt' and not coalesce(st.deleted, false)
+                 and split_part(st.id, ':', 2) = s.sid))
+    or exists (
       select 1 from records x, s, jsonb_array_elements(case when jsonb_typeof(x.data->'rows') = 'array' then x.data->'rows' else '[]'::jsonb end) e
        where x.firm_id = p_firm and x.client_id = p_client and x.kind = 'bank_rows' and not coalesce(x.deleted, false)
-         and split_part(x.id, ':', 2) = s.sid and e->>'id' = p_line and coalesce(e->>'ntDel', '') = '')
+         and split_part(x.id, ':', 2) = s.sid and e->>'id' = p_line and coalesce(e->>'ntDel', '') <> ''))
 $function$;
 revoke all on function public.tally_post_register_line_gone(uuid, text, text) from public, anon, authenticated;
 
@@ -70,8 +76,9 @@ begin
   if g.closed_at is null or g.closed_as is distinct from 'superseded' or coalesce(g.closed_note, '') not like 'Deleted from FinCom%' then
     return jsonb_build_object('ok', false, 'error', 'not an entry deleted from FinCom''s list', 'claimed_by', g.claimed_by); end if;
   if g.claimed_by is not null and g.claimed_by <> p_entry_id then
-    if not (coalesce(p_force_if_gone, false) and tally_post_register_line_gone(f, g.client_id, g.claimed_by)) then
-      return jsonb_build_object('ok', false, 'claimed_by', g.claimed_by); end if;
+    if not coalesce(p_force_if_gone, false) or g.claimed_at > now() - interval '15 minutes' or not tally_post_register_line_gone(f, g.client_id, g.claimed_by) then
+      return jsonb_build_object('ok', false, 'claimed_by', g.claimed_by) || case when coalesce(p_force_if_gone, false) and g.claimed_at > now() - interval '15 minutes'
+        then jsonb_build_object('error', 'claimed under 15 minutes ago') else '{}'::jsonb end; end if;
     took := true;
   end if;
   update tally_post_register set claimed_by = p_entry_id, claimed_at = case when took or claimed_at is null then now() else claimed_at end where tally_post_register.id = g.id;
@@ -81,11 +88,13 @@ comment on function public.tally_post_register_claim(text, text, boolean) is 'ta
 revoke all on function public.tally_post_register_claim(text, text, boolean) from public, anon;
 grant execute on function public.tally_post_register_claim(text, text, boolean) to authenticated;
 
--- a record closed, reopened or unclosed (243): its claim goes with it
+-- a record a person closes or reopens (243: the close fields change, the state does not): its claim goes. Un-closed because
+-- it was posted (a state change): kept
 create or replace function public.tally_post_register_claim_reset()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $function$
 begin
-  if (new.closed_at is distinct from old.closed_at or new.closed_as is distinct from old.closed_as or new.closed_note is distinct from old.closed_note)
+  if new.state is not distinct from old.state
+     and (new.closed_at is distinct from old.closed_at or new.closed_as is distinct from old.closed_as or new.closed_note is distinct from old.closed_note)
      and (new.claimed_by is not null or new.claimed_at is not null) then
     new.claimed_by := null; new.claimed_at := null;
   end if;
