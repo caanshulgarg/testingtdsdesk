@@ -17,19 +17,21 @@ export function posMatches(q) {
 }
 // (an entry in a month whose GSTR-1 or 3B is filed: asked, with a reason, GSTLock.gate in src/js/47)
 const gate = (ids, what, go) => (typeof GSTLock === "object" ? GSTLock.gate(S.gstReg || "", GSTLock.months(ids), ["r1", "r3b"], what, go) : go());
+// what else an entry's correction holds besides its place of supply: the B2C summary mark and the HSN/SAC typed here
+export const otherFix = (f) => { const o = {}; if (f && f.b2cs) o.b2cs = f.b2cs; if (f && f.hsn) o.hsn = f.hsn; return o; };
 export function posSave(ids, code, sure) {
   const b = S.books; if (!b || !/^\d{2}$/.test(String(code || ""))) return;
   if (!sure) return gate(ids, "place of supply " + code, () => posSave(ids, code, true));
   const fx = (b.gstPosFix = Object.assign({}, b.gstPosFix || {})), by = (typeof Cloud === "object" && Cloud.st && Cloud.st.email) || "", at = new Date().toISOString();
-  // an entry's B2C summary mark (b2cs, GSTR.b2cSumEntry) is kept with it
-  ids.forEach((id) => { if (id) fx[id] = Object.assign(fx[id] && fx[id].b2cs ? { b2cs: fx[id].b2cs } : {}, { pos: String(code), by, at }); });
+  // an entry's B2C summary mark (b2cs, GSTR.b2cSumEntry) and its HSN/SAC typed here (hsn, HsnFix.jsx) are kept with it
+  ids.forEach((id) => { if (id) fx[id] = Object.assign(otherFix(fx[id]), { pos: String(code), by, at }); });
   saveBooks(); render();
 }
 export function posClear(ids, sure) {
   const b = S.books; if (!b || !b.gstPosFix) return;
   if (!sure) return gate(ids, "place of supply cleared", () => posClear(ids, true));
   const fx = (b.gstPosFix = Object.assign({}, b.gstPosFix));
-  ids.forEach((id) => { if (fx[id] && fx[id].b2cs) fx[id] = { b2cs: fx[id].b2cs }; else delete fx[id]; });
+  ids.forEach((id) => { const o = otherFix(fx[id]); if (Object.keys(o).length) fx[id] = o; else delete fx[id]; });
   saveBooks(); render();
 }
 export const POS_FROM = { tally: "from Tally", fincom: "set in FinCom", tax: "from the CGST and SGST charged", gstin: "from the party's GSTIN" };
