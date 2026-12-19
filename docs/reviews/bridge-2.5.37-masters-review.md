@@ -1,7 +1,7 @@
 # FinCom Bridge 2.5.37: masters read automatically (next-bridge-masters)
 
 Branch `next-bridge-masters`, based on `origin/next-bridge-datafolder` (bridge 2.5.35, being released; not yet on
-`staging-next` when this branch was made). Written by the author of the change: this is the author's own review and
+`staging-next` when this branch was made), then `origin/staging-next` merged in (2.5.35 and post-to-books). Written by the author of the change: this is the author's own review and
 record, **not** an independent review.
 
 Goal: Tally's masters (groups and ledgers) read 100% automatically whenever the company is open in this user's own
@@ -70,7 +70,7 @@ Cloud (`server/tally-cloud/`):
 8. `migration-255-ledger-progress-why.sql` (written, **not applied**): adds `why` and `tally_of` to
    `tally_ledger_progress`; one function, SECURITY DEFINER with `search_path = public, pg_temp`, service_role only.
    Add-only, idempotent, one transaction with `lock_timeout 10s`, a guard that stops on a database without 98.
-   md5 `9f60716052fd6e3f7b659aab3f85683b`.
+   md5 `a4009ca441b805ec65bed9229d1aceb2`.
    (A first version also had the cloud ask a whole-list re-read when Tally's count differed from FinCom's live
    ledgers; it was dropped for the owner's "precise, in one go": the bridge now re-reads only the missing ledgers.)
 
@@ -106,7 +106,7 @@ in-memory day-limit test removed; an empty answer is kept on the company, the st
 `events_test.go` (its stand-in Tally now names the company in the company check, as a real one does: C reads nothing of
 a company the check does not find).
 
-Run: see the commit message for the exact runs and results. The new Go tests were written before the bridge code (not run red on the base); the
+Run on the merged tree (with origin/staging-next): go vet (Linux, Windows); the whole Go suite `go test -timeout 65m .`: ok (2,492 s); tests/run_migration255.py, run_masters_why_ingest.py, run_masters_progress_ingest.py, run_ledger_fetch_server.py: all passed. The new Go tests were written before the bridge code (not run red on the base); the
 cloud code came before its two Python tests (not run red against the old cloud), and `run_migration255.py` fails as
 expected without the file (`RED_WITHOUT_255=1`).
 
