@@ -994,6 +994,7 @@ func (k *keepRun) step(company string, port int, booksFrom string) error {
 	}
 	// 2.1.4 (02-Oct-2026): the plain ledger and group lists (ledgers.go), in chunks, before the day book
 	done, err := true, error(nil)
+	k.mastersAutoGate(company) // 2.5.37 (review C): the day's budget of automatic masters reads (masters2537.go)
 	if !k.told["mfail:"+company] {
 		done, err = k.ledgerList(company, port, dir, st, inBudget, save)
 	}
@@ -1601,14 +1602,18 @@ func keepWorker(r runReq) {
 			case errors.Is(err, errBackoff):
 			case errors.Is(err, errTallySaid):
 				// 2.5.37 (the owner: "precise .. in one go", never hanging): Tally answered its masters with an error: one
-				// try a run, said, the company done for this run (Tally is not left alone: it answered); the bounded
-				// automatic retry (mastersretry.go) or Update from Tally asks again
+				// try a run, said (Tally is not left alone: it answered); the company done for this run, except the
+				// nightly run, which goes on to its entries (review); the bounded automatic retry (mastersretry.go) or
+				// Update from Tally asks again
+				k.told["mfail:"+o.name] = true
 				writeLog("Keeping " + o.name + ": " + err.Error() + "; not asked again in this run")
 				setKeepTrouble(o.name, err.Error())
 				if r.kind == "now" || r.kind == "nightly" {
 					dayCheckNote(o.name, false, err.Error())
 				}
-				upToDate[o.name] = true
+				if r.kind != "nightly" {
+					upToDate[o.name] = true
+				}
 			default:
 				until := setBgBackoff(o.port)
 				// one line; nothing is sent to Tally until then

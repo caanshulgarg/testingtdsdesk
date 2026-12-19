@@ -74,7 +74,11 @@ func TestM2537NoGroupsReason(t *testing.T) {
 func TestM2537RetryBoundedAndKeptOnDisk(t *testing.T) {
 	_, f := mrSetup(t)
 	var asked []runReq
-	mrStart = func(r runReq) bool { asked = append(asked, r); return true }
+	mrStart = func(r runReq) bool { // (the run's own count: keepRun.mastersAutoGate)
+		asked = append(asked, r)
+		(&keepRun{kind: r.kind, short: r.short, told: map[string]bool{}}).mastersAutoGate(zz)
+		return true
+	}
 	f.mu.Lock()
 	f.behave = func(w http.ResponseWriter, r *http.Request, id, body string) bool {
 		if id == ledListID {
@@ -107,7 +111,7 @@ func TestM2537RetryBoundedAndKeptOnDisk(t *testing.T) {
 	}
 	// a restart: nothing in memory, the day's count on disk
 	mrMu.Lock()
-	mrTold = map[string]string{}
+	mrTold, mrAt = map[string]string{}, map[string]time.Time{}
 	mrMu.Unlock()
 	for h := 1; h <= 10; h++ {
 		nowFn = func() time.Time { return at.Add(time.Duration(h) * time.Hour) }
@@ -119,7 +123,7 @@ func TestM2537RetryBoundedAndKeptOnDisk(t *testing.T) {
 		t.Fatalf("reads started: %d", len(asked))
 	}
 	why := str(obj(keepStateOf(zz)["trouble"])["why"])
-	if !strings.HasPrefix(why, "Tally gave no ledgers for "+zz+" on computer "+computerName()+" (groups came, ledgers empty).") || !strings.Contains(why, "Update from Tally") {
+	if !strings.HasPrefix(why, "Tally gave no ledgers for "+zz+" on this computer (groups came, ledgers empty).") || strings.Contains(why, computerName()) || !strings.Contains(why, "Update from Tally") {
 		t.Fatalf("the line for staff: %q", why)
 	}
 	// the next day: tried again
@@ -175,7 +179,7 @@ func TestM2537FollowUpPreciseAndBounded(t *testing.T) {
 	// three missing, two of them together: 2 requests, all three back
 	before := f.n(ledListID)
 	read := without(7, 8, 150)
-	if n := k.ledFollowUp(zz, bf, f.port, dir, ls, read, nil, nil); n != 2 || len(read) != 300 || f.n(ledListID)-before != 2 {
+	if n := k.ledFollowUp(zz, bf, f.port, dir, M{}, ls, read, nil); n != 2 || len(read) != 300 || f.n(ledListID)-before != 2 {
 		t.Fatalf("precise: %d requests, %d read", n, len(read))
 	}
 	// 15 apart: 10 requests at most (the run's limit), the rest left
@@ -184,12 +188,12 @@ func TestM2537FollowUpPreciseAndBounded(t *testing.T) {
 		spread = append(spread, i*10)
 	}
 	read = without(spread...)
-	if n := k.ledFollowUp(zz, bf, f.port, dir, ls, read, nil, nil); n != ledFollowMaxReqs || len(read) != 300-5 {
+	if n := k.ledFollowUp(zz, bf, f.port, dir, M{}, ls, read, nil); n != ledFollowMaxReqs || len(read) != 300-5 {
 		t.Fatalf("bounded: %d requests, %d read", n, len(read))
 	}
 	// the run's budget spent: nothing asked
 	before = f.n(ledListID)
-	if n := k.ledFollowUp(zz, bf, f.port, dir, ls, without(5), nil, func() bool { return false }); n != 0 || f.n(ledListID) != before {
+	if n := k.ledFollowUp(zz, bf, f.port, dir, M{}, ls, without(5), func() bool { return false }); n != 0 || f.n(ledListID) != before {
 		t.Fatal("asked past the run's budget")
 	}
 	// more than 200 missing: never a whole-list re-read
@@ -197,16 +201,16 @@ func TestM2537FollowUpPreciseAndBounded(t *testing.T) {
 	for i := int64(1); i <= 250; i++ {
 		many = append(many, i)
 	}
-	if n := k.ledFollowUp(zz, bf, f.port, dir, ls, without(many...), nil, nil); n != 0 {
+	if n := k.ledFollowUp(zz, bf, f.port, dir, M{}, ls, without(many...), nil); n != 0 {
 		t.Fatalf("a mass re-read: %d requests", n)
 	}
 	// a ledger known to hang Tally: never asked again here
 	before = f.n(ledListID)
-	if n := k.ledFollowUp(zz, bf, f.port, dir, ls, without(42), []int64{42}, nil); n != 0 || f.n(ledListID) != before {
+	if n := k.ledFollowUp(zz, bf, f.port, dir, M{"ledPoison": []any{[]any{42, "", "x"}}}, ls, without(42), nil); n != 0 || f.n(ledListID) != before {
 		t.Fatal("a hanging ledger asked again")
 	}
 	// another round's MasterIDs: nothing
-	if n := k.ledFollowUp(zz, bf, f.port, dir, M{"round": "other"}, without(9), nil, nil); n != 0 {
+	if n := k.ledFollowUp(zz, bf, f.port, dir, M{}, M{"round": "other"}, without(9), nil); n != 0 {
 		t.Fatal("followed up on another round's count")
 	}
 }
@@ -312,5 +316,86 @@ func TestM2537DayRefresh(t *testing.T) {
 	t.Cleanup(func() { keepTypingFn = typing })
 	if mastersRetryAfterLightCheck(zz, f.port) {
 		t.Fatal("refreshed while someone types")
+	}
+}
+
+// review B1: no reason the bridge sends names this computer
+func TestM2537NoComputerNameSent(t *testing.T) {
+	for _, why := range []string{
+		mastersStopWords("ZZ CO", "Tally gave no masters for this company: the ledger list came back empty (Tally's answer: <ENVELOPE></ENVELOPE>)"),
+		mastersStopWords("ZZ CO", "Tally gave no masters for this company: the group list came back empty (Tally's answer: none)"),
+		mastersStopWords("ZZ CO", "Tally answered with an error for the group list: Could not set 'SVCurrentCompany'"),
+		notOpenHereWords, mastersFreshWords, ledEmptyErr("ZZ CO").Error(),
+	} {
+		if n := computerName(); n != "" && strings.Contains(strings.ToLower(why), strings.ToLower(n)) {
+			t.Fatalf("the computer's name in a reason sent: %q", why)
+		}
+	}
+}
+
+// review B2: an empty answer on a company that holds a ledger known to hang Tally fails; nothing is said gone
+func TestM2537EmptyWithHeldPoisonFails(t *testing.T) {
+	c := newStandCloud(t)
+	f := ledgerTally(t, 20, c.cfg())
+	noteCompanyGUID(zz, f.guid)
+	if err := newRun("now", "r1").step(zz, f.port, ""); err != nil {
+		t.Fatal(err)
+	}
+	keepReleaseLeases()
+	dir := syncFolder(zz)
+	st := keepStateOf(zz)
+	addPoisonWhy(dir, st, 7, "Party 00007", ledSlowWhy())
+	ledAt := str(st["ledAt"])
+	saveKeepState(dir, st)
+	list := readText(ledListFile(dir))
+	out := readText(ledOutFile(dir))
+	f.mu.Lock()
+	f.led = nil
+	f.mu.Unlock()
+	if err := newRun("now", "r2").step(zz, f.port, ""); err != nil {
+		t.Fatal(err)
+	}
+	st = keepStateOf(zz)
+	if obj(st["mastersFail"]) == nil || str(st["ledAt"]) != ledAt || readText(ledListFile(dir)) != list || readText(ledOutFile(dir)) != out {
+		t.Fatalf("an empty answer with a held slow ledger taken as a round: fail %v, ledAt %v -> %v", st["mastersFail"], ledAt, st["ledAt"])
+	}
+}
+
+// review C: the day's automatic reads used up after a failure: no wake and no automatic run reads the masters; a
+// person's Update from Tally does
+func TestM2537WakesCountAgainstTheDay(t *testing.T) {
+	_, f := mrSetup(t)
+	f.mu.Lock()
+	f.grp = [][2]string{}
+	f.mu.Unlock()
+	_ = newRun("now", "r0").step(zz, f.port, "") // a person's read: it fails (no group)
+	keepReleaseLeases()
+	if obj(keepStateOf(zz)["mastersFail"]) == nil {
+		t.Fatal("no failure kept")
+	}
+	for i := 0; i < mastersAutoDayMax(); i++ {
+		k := newRun("ledgers", "w"+string(rune('a'+i)))
+		_ = k.step(zz, f.port, "")
+		keepReleaseLeases()
+	}
+	if n, _ := mastersAutoToday(zz); n != mastersAutoDayMax() {
+		t.Fatalf("the wakes' reads not counted: %d", n)
+	}
+	before := f.n(grpListID)
+	for i := 0; i < 5; i++ {
+		if r := wakeLedgers(zz, "the ledger chooser opened in FinCom", false); r["started"] == true || !isMastersStop(str(r["why"])) {
+			t.Fatalf("a wake after the day's tries: %v", r)
+		}
+	}
+	for _, k := range []*keepRun{newRun("ledgers", "w9"), newRun("nightly", "n9"), {tc: &TC{copier: true}, kind: "now", short: true, told: map[string]bool{}, id: "s9", alter: map[string]int64{}}} {
+		_ = k.step(zz, f.port, "")
+		keepReleaseLeases()
+	}
+	if f.n(grpListID) != before {
+		t.Fatalf("masters asked by itself after the day's tries: %d", f.n(grpListID)-before)
+	}
+	_ = newRun("now", "p1").step(zz, f.port, "") // a person's Update from Tally
+	if f.n(grpListID) != before+1 {
+		t.Fatal("a person's Update from Tally did not read the masters")
 	}
 }

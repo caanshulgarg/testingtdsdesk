@@ -813,6 +813,7 @@ func (k *keepRun) ledgerList(company string, port int, dir string, st M, inBudge
 	}
 	round := str(ls["round"])
 	held := loadLedList(dir)
+	fromTally := len(read) // 2.5.37 (review B2): what Tally gave, before the held ledgers that hang Tally are added
 	// a ledger skipped because it hangs Tally is not gone: it stays as held, and its GUID counts as seen
 	for _, p := range poisonMids(st) {
 		for g, h := range held {
@@ -823,14 +824,15 @@ func (k *keepRun) ledgerList(company string, port int, dir string, st M, inBudge
 			}
 		}
 	}
-	if len(read) > 0 {
-		k.ledFollowUp(company, bf, port, dir, ls, read, poisonMids(st), inBudget) // 2.5.37 (D): only the ledgers Tally lists that the read missed
+	if fromTally > 0 {
+		k.ledFollowUp(company, bf, port, dir, st, ls, read, inBudget) // 2.5.37 (D): only the ledgers Tally lists that the read missed
 	}
-	if len(read) == 0 {
+	if fromTally == 0 {
 		// 2.5.14: every chunk answered and none named a ledger: not a list (errNoMasters). The list held and FinCom's
 		// are left as they are (no ledger is said gone), and the round starts again at the next try. 2.5.37 (A): with
 		// nothing held too (a real company always has ledgers): never a complete round of 0, ledAt not set, so the
-		// retry goes on
+		// retry goes on. Review B2: judged on what Tally gave, so a held ledger that hangs Tally never makes an empty
+		// answer a round (every other ledger would be said gone)
 		round := str(ls["round"])
 		delete(st, "led")
 		_ = os.Remove(ledReadFile(dir))

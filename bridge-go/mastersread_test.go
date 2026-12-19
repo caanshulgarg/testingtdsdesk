@@ -144,7 +144,7 @@ func mrSetup(t *testing.T) (*standCloud, *standTally) {
 	holdLinks(map[string]bool{zz: true})
 	t.Cleanup(func() { holdLinks(map[string]bool{}) })
 	mrMu.Lock()
-	mrTold = map[string]string{}
+	mrTold, mrAt = map[string]string{}, map[string]time.Time{}
 	mrMu.Unlock()
 	own, start := mrOwnTally, mrStart
 	mrOwnTally = func(string, int) string { return "" }

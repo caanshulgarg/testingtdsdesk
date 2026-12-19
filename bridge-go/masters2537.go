@@ -21,6 +21,7 @@ package main
 //   F. by day, a company open here whose last full read is over 24 h old is read in full once more (B's gate)
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -120,11 +121,37 @@ func mastersStopWords(company, why string) string {
 	case strings.Contains(why, "the group list came back empty"):
 		what = "no groups came either"
 	}
-	return fmt.Sprintf("%s%s on computer %s (%s). Open the company in Tally and press Update from Tally; FinCom tries again by itself tomorrow.",
-		mastersStopHead, company, computerName(), what)
+	// review B1: never the computer's own name in what goes to FinCom
+	return fmt.Sprintf("%s%s on this computer (%s). Open the company in Tally and press Update from Tally; FinCom tries again by itself tomorrow.",
+		mastersStopHead, company, what)
 }
 
 func isMastersStop(why string) bool { return strings.HasPrefix(why, mastersStopHead) }
+
+// review C: the day's automatic masters reads used up after a failure (no read by itself until tomorrow)
+func mastersAutoSpent(company string) bool {
+	if obj(keepStateOf(company)["mastersFail"]) == nil {
+		return false
+	}
+	n, _ := mastersAutoToday(company)
+	return n >= mastersAutoDayMax()
+}
+
+// review C: every masters read a run nobody pressed makes (the retry, the "ledgers" wake, the nightly and daily
+// catch-ups) counts against the same day's budget, once a run; after a failure with the budget used up it is not made
+// (the entries are read all the same). A person's Update from Tally always reads them
+func (k *keepRun) mastersAutoGate(company string) {
+	if k.told["mfail:"+company] || k.told["mauto:"+company] || (k.kind == "now" && !k.short) {
+		return
+	}
+	if mastersAutoSpent(company) {
+		k.told["mfail:"+company] = true
+		writeLog("Keeping " + company + ": its masters are not read by itself again today (" + mastersStopWords(company, str(obj(keepStateOf(company)["mastersFail"])["why"])) + ")")
+		return
+	}
+	k.told["mauto:"+company] = true
+	mastersAutoTried(company)
+}
 
 const mastersFreshWords = "its masters were read in full in the last 24 h"
 
@@ -175,10 +202,10 @@ const (
 	ledFollowMaxReqs    = 10
 )
 
-// D: the ledgers Tally listed (FinComLedgerIds) that the round's read did not bring (skip: the ones known to hang Tally,
-// left out), read again by MasterID in this same run; read (by GUID) gets what came. Never more than ledFollowMaxReqs requests, never past the run's budget or while
+// D: the ledgers Tally listed (FinComLedgerIds) that the round's read did not bring (the ones known to hang Tally, st's
+// ledPoison, left out), read again by MasterID in this same run; read (by GUID) gets what came. Never more than ledFollowMaxReqs requests, never past the run's budget or while
 // someone types (holdNow); what is left stays for the next full read. Returns the requests made
-func (k *keepRun) ledFollowUp(company, bf string, port int, dir string, ls M, read map[string]ledRow, skip []int64, inBudget func() bool) int {
+func (k *keepRun) ledFollowUp(company, bf string, port int, dir string, st, ls M, read map[string]ledRow, inBudget func() bool) int {
 	ids := ledIdsOf(company, str(ls["round"]))
 	if len(ids) <= len(read) {
 		return 0
@@ -187,7 +214,7 @@ func (k *keepRun) ledFollowUp(company, bf string, port int, dir string, ls M, re
 	for _, r := range read {
 		have[r.mid] = true
 	}
-	for _, m := range skip {
+	for _, m := range poisonMids(st) {
 		have[m] = true // a ledger known to hang Tally (or over 2 s) is never asked again here: its own weekly retry does
 	}
 	var miss []int64
@@ -221,6 +248,11 @@ func (k *keepRun) ledFollowUp(company, bf string, port int, dir string, ls M, re
 		reqs++
 		rows, _, err := readLedgerChunkAt(k.tc, company, bf, port, rg[0]-1, rg[1])
 		if err != nil {
+			if errors.Is(err, errRecorderStop) && rg[0] == rg[1] {
+				// review: one ledger stopped at 2 s is recorded like any ledger that holds Tally (skipped, asked again
+				// at a later night's run)
+				addPoisonWhy(dir, st, rg[0], ledNameOf(dir, rg[0]), ledSlowWhy())
+			}
 			writeLog("Keeping " + company + ": reading the missing ledgers again stopped: " + err.Error())
 			break
 		}

@@ -18,11 +18,13 @@ package main
 import (
 	"fmt"
 	"sync"
+	"time"
 )
 
 var (
 	mrMu    sync.Mutex
-	mrTold  = map[string]string{} // company key -> the last reason a retry was not asked (said once)
+	mrTold  = map[string]string{}    // company key -> the last reason a retry was not asked (said once)
+	mrAt    = map[string]time.Time{} // company key -> when its last retry was started (its run counts the read, review C)
 	mrStart = func(r runReq) bool { return startKeepRun(r) }
 	// the port of this bridge's own Tally with the company open ("" : yes; else why not; tests replace it)
 	mrOwnTally = func(company string, port int) string {
@@ -62,6 +64,11 @@ func mastersRetryWhyNot(company string, port int) string {
 		return "its masters are held"
 	}
 	n, last := mastersAutoToday(company)
+	mrMu.Lock()
+	if t := mrAt[companyKey(company)]; t.After(last) {
+		last = t
+	}
+	mrMu.Unlock()
 	if f != nil {
 		if t, ok := parseTime(str(f["at"])); ok && t.After(last) {
 			last = t
@@ -108,9 +115,8 @@ func mastersRetryAfterLightCheck(company string, port int) bool {
 	}
 	f := obj(keepStateOf(company)["mastersFail"])
 	mrMu.Lock()
-	mrTold[key] = ""
+	mrTold[key], mrAt[key] = "", nowFn() // (the run counts its masters read in masters-auto.json: keepRun.mastersAutoGate)
 	mrMu.Unlock()
-	mastersAutoTried(company) // every read started counts, whatever came of it (held, left alone, failed)
 	if f == nil {
 		writeLog("Masters of " + company + ": the last full read is over 24 h old; the company is open in this user's own Tally and Tally is idle, so they are read in full once more")
 		return mrStart(runReq{kind: "now", only: []string{company}, why: "masters' last full read over 24 h old", short: true})
