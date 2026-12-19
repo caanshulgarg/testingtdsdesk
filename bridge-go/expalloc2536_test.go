@@ -245,7 +245,7 @@ func allowListSamples2535() map[string]string {
 }
 
 // the requests 2.5.36 adds (none for the expense allocations)
-var added2536 []string
+var added2536 = []string{stockPosID} // the stock positions (stockpos2536_test.go)
 
 func requestsBefore2536() int { return len(tallyAllowList) - len(added2536) }
 

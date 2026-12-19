@@ -257,6 +257,7 @@ import { linkDevice, beatNewOpen, cleanCompany, latestEntryDay, linkPlace, coTri
 import { gateTrack, checkWindow, busyWhy, peerNear } from "./updategate.js";   // migration 139: the gated rollout of bridge updates
 import { updateNowAnswer } from "./updatenow.js";   // bridge 2.5.31: Update now for the company pressed
 import { periodPace, speedOf, speedBooks, olderNextMax, fastOn } from "./periodpace.js";   // next-fast-entries: 30 days an answer by day to a bridge reading windows
+import { stockPosPart } from "./stockpos.js";   // FinCom Bridge 2.5.36 (migration 251): the stock positions
 import { renameRefused } from "./renamerefusal.js";   // FINCOM-CLOUD-STAGING-7: a rename the guard refuses is an answer, not a fault (left out of Sentry)
 import { storeFailReport } from "./recorderfail.js";   // migration 225: a recorder line the database could not store goes to Sentry (codes only)
 import { cleanFastMeasure, fastMeasurePass } from "./fastmeasure.js";   // next-fast-measure (migration 148): the fast-read measurement
@@ -7211,6 +7212,26 @@ Deno.serve(sentry.wrap(async (req) => {
         // next-book-start: after the entries are stored, the day just sent counted when they were taken
         await bookStartFromState(book, { day: stored.status === 200 ? String(body.day || "") : "" });
         return stored;
+      }
+      case "stock_positions": {
+        // FinCom Bridge 2.5.36 (migration 251): a part of a day's stock positions, from the computer that named the company
+        // in its own heartbeat, its GUID the book's (as "stock" below)
+        if (!periodAllowed(String(dev.id))) return reply(429, { ok: false, error: "This computer has sent too many calls in the last minute; try again in a minute." });
+        const book = await bookFor(firm, String(body.company || ""));
+        if (!book) return reply(409, { ok: false, notLinked: true, error: "This Tally company is not linked to a FinCom client yet." });
+        { const elsewhere = await otherPlace(firm, book, dev, body); if (elsewhere) return reply(409, elsewhere); }
+        if (!(await deviceNamed(dev, book, String(body.company || "")))) return reply(403, { ok: false, notMine: true, error: "This computer has not named this Tally company in its own heartbeat; FinCom answers it only for its own companies." });
+        const recorded = await bookGuidOf(book), sent = typeof body.company_guid === "string" ? body.company_guid.trim() : "";
+        if (recorded && sent.toLowerCase() !== recorded.toLowerCase()) return reply(409, { ok: false, otherGuid: true, error: "This Tally company's GUID is not the one FinCom keeps for this client's books." });
+        const sp = stockPosPart(body);
+        if (!sp) return reply(400, { ok: false, error: "Not a part of the stock positions FinCom takes." });
+        const { data, error } = await db.rpc("tally_stock_positions_put", { p_firm: firm, p_book: book, p_as_of: sp.asOf, p_part: sp.part, p_rows: sp.rows });
+        if (error) {
+          if (missingFn(String(error.message || ""))) return reply(409, { ok: false, notSetUp: true, error: "Keeping the stock positions is not set up in FinCom's cloud yet." });
+          throw new Error(error.message);
+        }
+        if (!data || data.ok !== true) return reply(409, { ok: false, error: String(data?.error || "not taken") });
+        return reply(200, { ok: true, kept: data.kept, skipped: data.skipped });
       }
       case "stock": {
         // FinCom Bridge 2.5.2 (migration 134): Tally's answer to a person's click for the stock (stockAnswer)

@@ -342,6 +342,11 @@ func computedFigure(x string) string {
 	if groupClosingRead(x) {
 		return ""
 	}
+	// 2.5.36 (the owner's decision of 2026-12-19, read stock positions): each stock item's closing quantity and value at a
+	// day, exactly FinComStockPositions as built (stockpos2536.go)
+	if stockPosRead(x) {
+		return ""
+	}
 	if m := reBalField.FindString(x); m != "" && (strings.Contains(x, "SVFROMDATE") || strings.Contains(x, "SVTODATE")) && !booksYearLedgerRead(x) {
 		return m + " with a period"
 	}
@@ -357,6 +362,10 @@ func computedFigure(x string) string {
 func stockClickRead(x string) bool {
 	return tallyRequestID(x) == stockID && stockExact(x) && strings.Count(x, "SVFROMDATE") == 2 && strings.Count(x, "SVTODATE") == 2 &&
 		strings.Count(x, "<COLLECTION ") == 1 && strings.Count(x, "<SYSTEM ") == 1
+}
+
+func stockPosRead(x string) bool {
+	return tallyRequestID(x) == stockPosID && x == stockPosRebuild(x) && strings.Count(x, "<COLLECTION ") == 1 && strings.Count(x, "<SYSTEM ") == 1
 }
 
 func groupClosingRead(x string) bool {

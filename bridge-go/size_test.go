@@ -162,6 +162,18 @@ func (b *bigTally) handle(w http.ResponseWriter, r *http.Request, id, body strin
 		for mid := after + 1; mid <= upto && mid <= n; mid++ {
 			sr.rows++
 		}
+	case strings.Contains(body, "<TYPE>StockItem</TYPE>"):
+		// 2.5.36: a big company's stock items (4,000, MasterIDs from 1); a slice reads those of its MasterID span
+		var after, upto int64 = 0, 1 << 62
+		if m := reMidRange.FindStringSubmatch(body); m != nil {
+			after = toI64(m[1])
+			if m[2] != "" {
+				upto = toI64(m[2])
+			}
+		}
+		for mid := after + 1; mid <= upto && mid <= 4000; mid++ {
+			sr.rows++
+		}
 	case strings.Contains(body, "<TYPE>Group</TYPE>"):
 		sr.rows = 40
 		for i := 1; i <= 40; i++ {

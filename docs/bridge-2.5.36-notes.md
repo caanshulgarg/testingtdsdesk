@@ -1,7 +1,7 @@
 # FinCom Bridge 2.5.36
 
-By the owner's decision of 19-Dec-2026: an item invoice whose lines Tally keeps under its items' expense allocations is
-read (it was held).
+Two changes, each by the owner's decision of 19-Dec-2026: an item invoice whose lines Tally keeps under its items'
+expense allocations is read (it was held), and each stock item's closing quantity and value are read once a day.
 
 ## 1. Expense allocation lines (the owner: "Approved, read expense allocation lines too")
 
@@ -30,6 +30,25 @@ an item (2.5.35 held it), far under the 2 s stop. FinCom's reader (server/tally-
 the kept entry's lines whole, totalling zero, the GST worked out on the items and the expense lines matching the GST
 lines (tests/run_parse_expalloc.mjs).
 
+## 2. Stock positions (the owner: "Approved, read stock positions too")
+
+One new request, FinComStockPositions (stockpos2536.go): Tally's StockItem collection, GUID, MASTERID, NAME, BASEUNITS,
+CLOSINGBALANCE and CLOSINGVALUE at a day D (SVFROMDATE the first day of D's financial year, SVTODATE D), in slices of 500
+MasterIDs up to the company's highest master AlterID and one last open slice. Figures Tally works out: the narrow
+exception is this request as built only. Per item, all godowns together: no request that gives a godown's closing is
+proven on real Tally.
+
+When: at most once a day per company in the daily idle catch-up (after the company's other reads and the tie-out), and
+on Update now; only once Tally was left alone a minute, never while a posting goes or someone types in Tally, one
+request in flight, each slice stopped at 2 s. A slice stopped at 2 s (or Tally's window held 2 s) ends that company's
+read for the day with nothing sent. The rows go to FinCom's cloud in parts of 2,000 ({kind:"stock_positions"}),
+kept in tally_stock_positions (migration 251, NOT run).
+
+Why not tally_stock_reads (migration 134): it keeps one pair of figures per book and period (the Stock-in-Hand group,
+on a person's click of "Bring stock from Tally"); it has no rows on staging because nobody has clicked it.
+
+NOT yet measured on real Tally: its row says so until it is timed on ZZ BIG TEST (the test sheet, item 3).
+
 ## Rules kept
 
 Each request under the 2 s stop; one request in flight; postings first; the typing gate; only this Windows user's own
@@ -37,10 +56,11 @@ Tally; nothing written to Tally and no tally.ini written; No AI. No Windows buil
 
 ## Server
 
-No server change: FinCom's reader (server/tally-cloud/parse.js) reads the kept entry as it is; no tally-ingest deploy
-needed for it.
+tally-ingest: the new kind stock_positions (stockpos.js; index.ts), after migration 251. parse.js unchanged. Deploy:
+migration 251, then tally-ingest, then the bridge.
 
 ## Tests
 
-expalloc2536_test.go, tests/run_parse_expalloc.mjs; the earlier versions' tests read 2.5.35's table and entry request (expalloc2536_test.go
+expalloc2536_test.go, stockpos2536_test.go, tests/run_parse_expalloc.mjs, server/tally-cloud/stockpos_test.mjs,
+tests/run_migration251.py; the earlier versions' tests read 2.5.35's table and entry request (expalloc2536_test.go
 allowListRows2535, voucherObject2535).

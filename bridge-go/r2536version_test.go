@@ -1,7 +1,9 @@
 package main
 
 // bridge 2.5.36 (next-bridge-expalloc): the version. The entry request reads expense allocation lines (the owner's
-// decision of 19-Dec-2026: "Approved, read expense allocation lines too"; expalloc2536_test.go). Made-up names only.
+// decision of 19-Dec-2026: "Approved, read expense allocation lines too"; expalloc2536_test.go) and one request is added,
+// FinComStockPositions (the owner's decision of 19-Dec-2026: "Approved, read stock positions too"; stockpos2536_test.go).
+// Made-up names only.
 import (
 	"os"
 	"strings"

@@ -466,6 +466,13 @@ func datedRefused(tc *TC, x string) error {
 			return nil
 		}
 		return errLedgerPeriodRefused // review of 2.5.0: whoever asks and whatever ReadDays says (never readsOffErr: nil with ReadDays on)
+	case stockPosID:
+		// 2.5.36 (the owner's decision of 19-Dec-2026): exactly the stock positions' slice being asked now, as built, under the
+		// 2 s stop; refused otherwise whoever asks (stockpos2536.go)
+		if stockPosAsking(tc, x) {
+			return nil
+		}
+		return errStockPosRefused
 	case stockID:
 		// 2.5.2 (the owner's decision of 30-Oct-2026, a person's click only; stock.go): exactly the click's request, as built,
 		// while it is in flight, whatever ReadDays says; refused otherwise whoever asks
