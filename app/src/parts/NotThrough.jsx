@@ -14,8 +14,10 @@ import { problem, isGone, waitLine, waitingOn, sendNow, ACT_WORDS, installHolds,
 import { PostDup, regTwins, shortFix, subWords } from "../lib/problemTable.js";
 import { ProblemTable } from "./ProblemTable.jsx";
 import { goTallyPage } from "./HomeLink.jsx";
+import LedgerSelect from "./LedgerSelect.jsx";
+import { fixGroups, postStep, tallySteps } from "../lib/fixPost.js";
 /* global PcName, postRegSidOf, cardStmtIs, revOf, BANK_REV, SALES_REV, ENTRY_REV, CloudJobs, PostChecks, PostFlags, postRegTag, D, Store, whoAmI, curStmt, bankUntag, unapply, softDeleteEntry, billRestore, saveBank, saveSales, refreshStats, S, B, SL, CO, render, fmtDate, money, num, toast, askConfirm, esc, TCloud, PostReg, postRegShow, postRegSales, postRegOf, postRegOn, bankRangeRows, bankTabOf, bankAside,
-   salesSt, salesOld, postBankToTally, salesPostOneByOne, postAllToTally, txnGo, openCreateLedger, postOwner, postCanSettle, goState, goStep, bankTabGo, salesTabGo */
+   salesSt, salesOld, PostRun, acMatches, exactLedger, ledgerInfo, setRowLedger, postBankToTally, salesPostOneByOne, postAllToTally, txnGo, openCreateLedger, postOwner, postCanSettle, goState, goStep, bankTabGo, salesTabGo */
 
 const G = globalThis;
 // S, Store and the like are the program's own top-level consts (not on globalThis): read by name
@@ -513,6 +515,112 @@ function closedRowOf(it, own) {
   };
 }
 
+// ---- Fix and post (next-fix-and-post, 19-Dec-2026; the owner: "if any problem persist while posting it should open a posting
+// page and offer to solve it right there like no ledger, no voucher number .. and offer to post it right there"). Above the
+// table: one card a fix (every entry naming the same missing ledger together), the fix done here, the steps in Tally for what
+// only Tally can do, and Post now. The rules are lib/fixPost.js; posting is the page's own (postBankToTally,
+// salesPostOneByOne, postAllToTally) or the cloud's existing send-again-once after Check Tally (tally_post_check_confirm).
+const FIXT = { ledger: (g) => "Ledger “" + g.name + "” is not in Tally", bridge: () => "No voucher number: the voucher type is numbered by hand in Tally",
+  open: () => "Tally, the company or FinCom Bridge was not open", check: () => "Tally's answer is not known" };
+const chosenOf = (g) => (S.notThrough && S.notThrough.chosen && S.notThrough.chosen[g.key]) || "";
+// the ledger's fix is done: for a fresh post (refused), the lines now name another ledger or it is in (or going into) Tally;
+// for a send again of the posting as it was (held), Tally itself has that very ledger
+function ledgerFixed(g, it) {
+  const have = fn("exactLedger") ? exactLedger(g.name) : "", info = have && fn("ledgerInfo") ? ledgerInfo(g.name) : null;
+  return it.p.reg.state === "refused" ? !!(chosenOf(g) || have) : !!have && !(info && info.pending);
+}
+function ledgerIdeas(name) {
+  if (!fn("acMatches")) return [];
+  try { return acMatches(name).map((x) => x.l).filter((l) => l && !l.pending && l.name.toLowerCase() !== String(name).toLowerCase()).slice(0, 3).map((l) => l.name); } catch (e) { return []; }
+}
+// every bank line here that names the missing ledger takes the one chosen (the entries held, and those not sent yet)
+function useLedger(g, name) {
+  const b = fn("B") ? B() : null;
+  if (!b || b.cid !== S.coId || !fn("setRowLedger")) return;
+  const want = String(g.name).toLowerCase(), lines = b.rows.filter((r) => String(r.ledger || "").toLowerCase() === want && !["intally", "posted"].includes(r.state));
+  lines.forEach((r) => setRowLedger(r, name));
+  if (fn("saveBank")) saveBank({ rows: true });
+  S.notThrough = Object.assign({}, S.notThrough, { chosen: Object.assign({}, S.notThrough && S.notThrough.chosen, { [g.key]: name }) });
+  toast(lines.length ? lines.length + (lines.length === 1 ? " line now uses “" : " lines now use “") + name + "”." : "No line here names “" + g.name + "”: open each entry to change it.");
+  render();
+}
+async function checkMany(list, done) {
+  let n = 0; const bad = [];
+  for (const it of list) {
+    const g = it.p.reg;
+    try {
+      const r = await TCloud.rpc("tally_post_settle_ask", { p_job: String(g.job_id), p_id: String(g.entry_id || g.fincom_id), p_why: (done ? "Fixed in Tally (Fix and post): " : "Fix and post: is it in Tally? ") + meName() });
+      if (r && r.ok === false) bad.push(String(r.error || "not asked")); else n++;
+    } catch (e) { bad.push(String((e && e.message) || e).replace(/^ERROR:\s*/i, "")); }
+  }
+  toast(n ? "Asked: FinCom Bridge looks in Tally for " + (n === 1 ? "it" : "these " + n) + "; nothing is sent. Found ones are marked In Tally; the rest can then be posted here." + (bad.length ? " Not asked (" + bad.length + "): " + bad[0] + "." : "") : "Not asked: " + (bad[0] || "nothing to check") + ".");
+  if (typeof PostChecks === "object") await PostChecks.load(S.coId, true);
+  render();
+}
+async function postMany(post, confirm) {
+  const all = post.concat(confirm), what = (it) => [day(it.date), it.party, amt(it.amount)].filter(Boolean).join(" · ");
+  const a = await askConfirm({ title: "Post " + (all.length === 1 ? "this entry" : all.length + " entries") + " to Tally now?", ok: "Post now",
+    body: (confirm.length ? "<p>FinCom Bridge did not find " + (confirm.length === 1 ? "this entry" : "these " + confirm.length) + " in Tally. Post only if " + (confirm.length === 1 ? "its copy was" : "their copies were") + " deleted from Tally's Import Exceptions (not accepted there): a copy accepted later is booked twice. Each is sent again once.</p>" +
+      '<label class="chk"><input type="checkbox" id="fpSure"> I deleted them from Tally’s Import Exceptions (or Tally never had them)</label>' : "<p>Tally made nothing of these: they are sent now, once.</p>") +
+      (all.length > 1 ? '<details><summary>All ' + all.length + "</summary><ul>" + all.map((it) => "<li>" + e1(what(it)) + "</li>").join("") + "</ul></details>" : ""),
+    read: () => ({ sure: !!(document.getElementById("fpSure") || {}).checked }), validate: (d) => (confirm.length && !(d && d.sure) ? "Tick that the copies in Tally's Import Exceptions were deleted." : "") });
+  if (!a || !a.ok) return;
+  const cid = S.coId, ids = (k) => post.filter((it) => it.kind === k).map((it) => it.id), bank = ids("bank"), sale = ids("sale");
+  let bad = 0;
+  for (const it of confirm) {
+    const g = it.p.reg;
+    try { const r = await TCloud.rpc("tally_post_check_confirm", { p_job: String(g.job_id), p_id: String(g.entry_id || g.fincom_id), p_why: "Deleted from Tally’s Import Exceptions (Fix and post, " + meName() + ")" }); if (r && r.ok === false) bad++; } catch (e) { bad++; }
+  }
+  if (bad) toast(bad + " not sent again: Check Tally again first.");
+  if (bank.length && fn("postBankToTally")) { sendNow(bank); await postBankToTally(bank); }
+  if (sale.length && fn("salesPostOneByOne")) { sendNow(sale); await salesPostOneByOne(sale); }
+  for (const id of ids("bill")) if (fn("postAllToTally")) await postAllToTally({ kind: "bill", id }, cid);
+  if (typeof PostChecks === "object") await PostChecks.load(cid, true);
+  await PostReg.load(cid, true); render();
+}
+function FixCard({ g, page }) {
+  const held = g.items.filter((it) => it.p.reg.state === "needs_review").length, chosen = chosenOf(g), b = fn("B") ? B() : null;
+  const steps = g.items.map((it) => [it, postStep(it, checkOf(it), g.kind === "ledger" ? ledgerFixed(g, it) : true)]);
+  const of = (k) => steps.filter((x) => x[1] === k).map((x) => x[0]), post = of("post"), confirm = of("confirm"), check = of("check").concat(of("fix").filter((it) => it.p.reg.state === "needs_review")), checking = of("checking"), fixFirst = of("fix");
+  const bankLines = g.kind === "ledger" && page === "bank" && b && b.cid === S.coId && b.rows.some((r) => String(r.ledger || "").toLowerCase() === String(g.name).toLowerCase());
+  const ideas = g.kind === "ledger" ? ledgerIdeas(g.name) : [], act = g.kind === "bridge" || g.kind === "open" ? ntAction(g.items[0], page) : null, how = held ? tallySteps(g, chosen) : "";
+  const total = g.items.reduce((s, it) => s + Math.abs(num(it.amount) || 0), 0);
+  return <div className="fp-card" data-fp-card={g.kind} data-fp-name={g.name || undefined} style={{ border: "1px solid var(--line, #e5e7eb)", borderRadius: 8, padding: "10px 12px", margin: "0 0 8px", minWidth: 0 }}>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "baseline" }}>
+      <b data-fp-title="">{FIXT[g.kind](g)}</b>
+      <span className="note" data-fp-n={g.items.length}>{g.items.length === 1 ? "1 entry" : g.items.length + " entries"}{total ? " · " + amt(total) : ""}{held ? " · " + held + " in Tally’s Import Exceptions" : ""}</span>
+    </div>
+    {g.kind === "ledger" && <div className="fp-fix" style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", margin: "6px 0 0" }}>
+      {chosen ? <span data-fp-chosen="">Fixed: the lines use “{chosen}”.</span> : bankLines && <>
+        {ideas.length > 0 && <span className="note">Closest in Tally:</span>}
+        {ideas.map((n) => <button key={n} type="button" className="btn small" data-fp-use={n} onClick={() => useLedger(g, n)}>Use “{n}”</button>)}
+        <LedgerSelect aria-label={"Another Tally ledger for " + g.name} selected="" onPick={(v) => v && useLedger(g, v)} data-fp-pick="" style={{ maxWidth: 260 }} />
+      </>}
+      {!chosen && fn("openCreateLedger") && b && b.cid === S.coId && !(fn("exactLedger") && exactLedger(g.name)) && <button type="button" className="btn small" data-fp-create="" onClick={() => openCreateLedger(g.name, null, null, { onCreated: () => render() })}>Create “{g.name}” in Tally</button>}
+    </div>}
+    {act && <div style={{ margin: "6px 0 0" }}><button type="button" className="btn small" data-fp-act={g.kind} onClick={act.run}>{act.label}</button></div>}
+    {how && <p className="note" data-fp-steps="" style={{ margin: "6px 0 0" }}>{how}</p>}
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", margin: "8px 0 0" }}>
+      {post.length + confirm.length > 0 && <button type="button" className="btn small primary" data-fp-post={post.length + confirm.length} onClick={() => postMany(post, confirm)}>Post now ({post.length + confirm.length})</button>}
+      {check.length > 0 && <button type="button" className="btn small" data-fp-check={check.length} onClick={() => checkMany(check, !!how)}>{how ? "I've done it — check Tally" : "Check Tally"} ({check.length})</button>}
+      {checking.length > 0 && <span className="note" data-fp-checking={checking.length}>Checking Tally for {checking.length}…</span>}
+      {fixFirst.length > 0 && <span className="note" data-fp-fixfirst={fixFirst.length}>{fixFirst.length === 1 ? "1 entry posts" : fixFirst.length + " entries post"} once the ledger is fixed{held ? " in Tally" : ""}.</span>}
+    </div>
+  </div>;
+}
+export function FixPost({ page, rows }) {
+  // an entry FinCom thinks may already be in Tally (alike there, a stale copy, deleted there after posting): the table's own
+  // buttons decide it, never Post now here
+  const cid = S.coId, maybeIn = (it) => !!(it.stale || it.sug || PostDup.of(cid, it.p.reg.fincom_id) || (PostDup.off && twinOf(it)));
+  const groups = fixGroups(rows.filter((it) => !maybeIn(it))).filter((g) => g.kind !== "entry" && (g.kind !== "ledger" || g.name));
+  if (!groups.length) return null;
+  return <section className="fp" data-fp-panel={page} aria-label="Fix and post" style={{ margin: "0 0 12px", minWidth: 0 }}>
+    <h3 style={{ margin: "0 0 4px", fontSize: 15 }}>Fix and post</h3>
+    <p className="note" style={{ margin: "0 0 8px" }}>{S.notThrough && S.notThrough.fix ? "The last posting left some entries out. " : ""}Fix each problem here, then Post now. FinCom never sends an entry twice: one Tally may already hold is checked in Tally first.</p>
+    {groups.map((g) => <FixCard key={g.key} g={g} page={page} />)}
+  </section>;
+}
+
 const HELP = "Entries that did not go into Tally: one row each, with the problem, the sub problem and what to do. An entry that only waits for Tally (FinCom Bridge off, Tally or the company not open) is not here: it stays under Ready to post and goes by itself. Duplicates FinCom can prove from Tally's books are closed by themselves (under Closed).";
 // the tab's list
 export function NotThroughPanel({ page }) {
@@ -530,6 +638,7 @@ export function NotThroughPanel({ page }) {
     {(l.closed.length > 0 || showClosed) && <p className="note nt-foot"><button type="button" className="linkbtn" data-nt-closed-link="" onClick={toggle}>{showClosed ? "← Didn't go through (" + l.rows.length + ")" : "Closed (" + l.closed.length + ")"}</button></p>}
   </>;
   return <section className="nt" data-nt-panel={page} data-nt-n={l.rows.length} data-nt-closed-n={l.closed.length} role="tabpanel">
+    {!showClosed && <FixPost page={page} rows={l.rows} />}
     <ProblemTable id={"nt-" + page + (showClosed ? "-closed" : "")} key={showClosed ? "c" : "o"} items={items} closed={showClosed} tick={own && !showClosed && items.some((x) => x.tick)} bulk={bulk}
       allAttrs={{ "data-nt-all": "" }} label="Didn't go through"
       help={showClosed ? "Entries deleted from FinCom's list, or closed as a duplicate or superseded (by an owner, or by FinCom when Tally's books prove it): nothing of them goes to Tally. Reopen brings one back." : HELP}
@@ -538,8 +647,18 @@ export function NotThroughPanel({ page }) {
 }
 
 // the trigger beside the row of states (parts/StateBar.jsx loads this file when a posting page shows)
+// (next-fix-and-post) a posting that ends with more entries out than before opens the tab, with Fix and post on top (once)
+const RUN = {};
+function openAfterRun(page, n, on) {
+  const busy = typeof PostRun === "object" && !!PostRun && PostRun.busy(), r = RUN[page];
+  if (busy) { if (!r || !r.busy) RUN[page] = { n, busy: true }; return; }
+  if (r && r.busy) { r.busy = false; r.until = Date.now() + 600000; }
+  if (!r || r.busy || Date.now() > r.until) return;
+  if (n > r.n && !on) { delete RUN[page]; setTimeout(() => { ntOpen(page); if (S.notThrough) { S.notThrough.fix = true; render(); } }, 0); }
+}
 export function NotThroughTab({ page, className, nClass }) {
   const n = ntCount(page), on = ntOn(page);
+  openAfterRun(page, n, on);
   // (as Errors: shown only while it has entries or is open; the row of states stays one row on the usual day)
   if (!n && !on) return null;
   return <button type="button" role="tab" aria-selected={on} className={className + (on ? " nt-on" : "")} data-state="notthrough" data-nt-tab={page}

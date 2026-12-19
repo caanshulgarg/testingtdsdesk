@@ -1,0 +1,47 @@
+// node tests/fix_post_test.mjs - next-fix-and-post: the reason -> fix of "Fix and post" (app/src/lib/fixPost.js), with
+// made-up register records: missing ledgers grouped by name (biggest first), and Post now never offered for an entry Tally
+// kept or never answered until Check Tally (asked after it was held) did not find it.
+import path from "path"; import { fileURLToPath } from "url";
+const HERE = path.dirname(fileURLToPath(import.meta.url)), SRC = process.env.SRC || path.join(HERE, "..");
+const F = await import(path.join(SRC, "app/src/lib/fixPost.js"));
+const N = await import(path.join(SRC, "app/src/lib/notThrough.js"));
+let fails = 0; const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
+const reg = (state, words, more) => Object.assign({ fincom_id: "f-" + Math.random().toString(36).slice(2), state, tally_words: words, job_id: "j1", changed_at: "2026-12-18T05:00:00Z" }, more || {});
+const it = (g) => ({ id: g.fincom_id, kind: "bank", p: N.problem(g, "c1", Date.parse("2026-12-18T06:00:00Z")) });
+const ML = (n) => "Tally's reply: created 0 of 1, exceptions 1: Ledger '" + n + "' does not exist!";
+
+console.log("1. reason -> fix");
+ok(F.fixKind("missing_ledger") === "ledger" && F.fixKind("exception_no_reason") === "bridge" && F.fixKind("voucher_no_missing") === "bridge", "ledger, voucher number");
+ok(F.fixKind("company_not_open") === "open" && F.fixKind("bridge_off") === "open", "Tally / company / bridge not open");
+ok(F.fixKind("duplicate_guard") === "check" && F.fixKind("not_finished") === "check" && F.fixKind("partial_batch") === "check", "outcome not known: check");
+ok(F.fixKind("gst_details") === "entry" && F.fixKind("whatever") === "entry", "the rest: the entry (the table's own button)");
+
+console.log("2. groups: one card a missing ledger, biggest first");
+const items = [it(reg("needs_review", ML("Demo Suspens"))), it(reg("needs_review", ML("demo  suspens"))), it(reg("needs_review", ML("Demo Rent Co"))),
+  it(reg("needs_review", "Tally's reply: created 0 of 1, exceptions 1")), it(reg("refused", "Tally's reply: created 0 of 1: GSTIN of the party is not valid"))];
+const gs = F.fixGroups(items);
+ok(gs[0].kind === "ledger" && gs[0].items.length === 2 && gs[0].name === "Demo Suspens", "the two entries naming Demo Suspens (any spacing, case) together, first");
+ok(gs.filter((g) => g.kind === "ledger").length === 2 && gs.some((g) => g.kind === "bridge") && gs.some((g) => g.kind === "entry" && g.sub === "gst_details"), "Demo Rent Co, the voucher number and the GSTIN apart");
+
+console.log("3. Post now only when safe");
+const held = items[0], asked = (state, at) => ({ state, asked_at: at || "2026-12-18T05:30:00Z" });
+ok(F.postStep(held, null, true) === "check", "held in Import Exceptions, not checked: Check Tally first");
+ok(F.postStep(held, asked("notseen", "2026-12-17T05:00:00Z"), true) === "check", "a check asked BEFORE it was held does not count");
+ok(F.postStep(held, asked("waiting"), true) === "checking", "asked: checking");
+ok(F.postStep(held, asked("notseen"), false) === "fix", "not found, ledger still missing in Tally: fix first (sending as it was would be held again)");
+ok(F.postStep(held, asked("notseen"), true) === "confirm", "not found, ledger now in Tally: sent again once (with the person's word)");
+ok(F.postStep(held, asked("found"), true) === "" && F.postStep(held, asked("confirmed"), true) === "", "found / already confirmed: nothing to press");
+ok(F.postStep(held, asked("given_up"), true) === "check", "a check given up: ask again");
+const ref = it(reg("refused", ML("Demo Rent Co")));
+ok(F.postStep(ref, null, false) === "fix" && F.postStep(ref, null, true) === "post", "refused (nothing in Tally): post once the ledger is fixed");
+ok(F.postStep(it(reg("refused", "Could not set 'SVCurrentCompany'")), null) === "post", "refused, company not open: post now");
+ok(F.postStep(it(reg("sent", "No word from the FinCom Bridge on this posting for 2 hours")), null) === "", "still with the bridge: nothing here");
+ok(F.postStep(it(reg("needs_review", "already sent from this computer")), null) === "check", "the resend guard: Check Tally first");
+ok(F.postStep(items[4], null) === "", "a reason the panel cannot fix: nothing");
+
+console.log("4. the steps in Tally");
+ok(/create ledger “Demo Suspens”/.test(F.tallySteps(gs[0], "")) && /Import Exceptions/.test(F.tallySteps(gs[0], "")), "missing ledger: create it, accept in Import Exceptions");
+ok(/change ledger “Demo Suspens” to “Suspense A\/c”/.test(F.tallySteps(gs[0], "Suspense A/c")), "another ledger chosen: change it there, accept");
+ok(!/\\|[A-Z]:\\|PC-/.test(F.tallySteps(gs[0], "")), "no computer names");
+console.log(fails ? fails + " FAILED" : "all ok");
+process.exit(fails ? 1 : 0);
