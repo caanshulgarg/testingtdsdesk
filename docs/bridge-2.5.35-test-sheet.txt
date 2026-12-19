@@ -1,6 +1,6 @@
 FinCom Bridge 2.5.35 - test sheet (made-up data only; for ZZ TEST only)
 
-File: FinComBridge-Setup-2.5.35.exe (not built yet: the owner decides the build)
+File: FinComBridge-Setup-2.5.35.exe (sha256 85a87d686f080e9930a7f96bbd7368cdeaed591f53074bc06e3efc8144c60739)
       The paper: docs/bridge-2.5.35-notes.md. Branch next-bridge-datafolder.
 
 One test computer with FinComBridge-Setup-2.5.35.exe over 2.5.34, ZZ TEST open. Do not type in Tally while a step runs

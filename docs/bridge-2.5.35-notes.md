@@ -59,4 +59,5 @@ dataFolder as sent (cut to 260). No customer setting of Tally changed. Tests: da
 "Data:", missing, UNC, a mapped drive, \\?\ values and exe paths, %VARIABLE%, "\Data", the Load line, VirtualStore,
 Program Files with a possible redirect, the ini changed after Tally started, a switched Tally at the next beat, and the
 beat end to end from made-up folders), r2535version_test.go.
-No Windows build made, nothing published.
+No Windows build made from the branch while it was reviewed; built afterwards, 18-Dec-2026, with bridge-go/build.sh from
+9f9eb69c7 (staging download; the update list not signed, as before).
