@@ -92,6 +92,11 @@ ok(res.sub === "missing_ledger" && res.action === "create_ledger" && res.name ==
 // the copy rule: Tally said missing, FinCom's copy has it (with entries) -> another copy of the company took the posting
 const cp = postReason("Tally's reply: created 0 of 1, exceptions 1: Ledger 'Sample Poly Works' does not exist!", { inCopy: (n) => n === "Sample Poly Works" });
 ok(cp.sub === "ledger_in_other_copy" && cp.action === "open_company", "a ledger FinCom's copy has: another copy of the company: " + cp.sub);
+// part of the batch made by the same Tally, the entry's ledgers unknown (a line of another statement): not another copy
+const cpb = postReason("Tally's reply: created 9 of 10, exceptions 1: Ledger 'Sample Poly Works' does not exist!", { inCopy: (n) => n === "Sample Poly Works" });
+ok(cpb.sub === "partial_batch" && cpb.action === "retake" && !/most likely made/.test(cpb.words), "9 of 10 made, ledger in FinCom's copy, names unknown: partial_batch, not another copy (" + cpb.sub + ")");
+const cpn = postReason("Tally's reply: created 9 of 10, exceptions 1: Ledger 'Sample Poly Works' does not exist!", { inCopy: (n) => n === "Sample Poly Works", names: ["Bank OD 1", "Sample Poly Works"] });
+ok(cpn.sub === "ledger_in_other_copy", "the entry that names it, names known: the copy rule as before (" + cpn.sub + ")");
 // the batch-mate rule: the entry does not use the ledger Tally named
 const bm = postReason("Tally's reply: created 9 of 10, exceptions 1: Ledger 'Sample Person' does not exist!", { names: ["Bank OD 1", "Suspense"] });
 ok(bm.sub === "partial_batch" && bm.action === "retake", "an entry sent beside the one naming the ledger: partial_batch (" + bm.sub + ")");

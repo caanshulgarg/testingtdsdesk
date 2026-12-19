@@ -54,6 +54,11 @@ function masterPick(kind) {
     if (c && Array.isArray(c.names) && c.names.length && !c.names.some((n) => fold(n) === fold(name)) && part && Number(part[1]) > 0) return { sub: "partial_batch", main: "exception",
       words: "Tally made " + part[1] + " of the " + part[2] + " entries sent together; it set aside the ones naming " + label.toLowerCase() + " " + q(name) + ", which this entry does not use. This entry was most likely made.",
       fix: "FinCom looks for it in Tally's books (by its FinCom tag) and marks it In Tally when found; if it is not there, Send again.", action: "retake" };
+    // the same Tally window made part of the batch, and the entry's ledgers are not known here: not another copy, and
+    // which entry named the ledger cannot be told (a line of another statement), so each is looked for in Tally first
+    if (sub === "missing_ledger" && c && typeof c.inCopy === "function" && c.inCopy(name) && part && Number(part[1]) > 0 && !(Array.isArray(c.names) && c.names.length)) return { sub: "partial_batch", main: "exception",
+      words: "Tally made " + part[1] + " of the " + part[2] + " entries sent together and set aside the one naming ledger " + q(name) + " (FinCom's copy has it; the same Tally took the rest, so this is not another copy of the company). FinCom cannot tell from here whether this entry is that one.",
+      fix: "Check Tally and send again: the FinCom Bridge looks for each entry in Tally's books (by its FinCom tag) first, marks the ones it finds In Tally and sends only the rest, so nothing is doubled.", action: "retake" };
     if (sub === "missing_ledger" && c && typeof c.inCopy === "function" && c.inCopy(name)) return { sub: "ledger_in_other_copy", main: "exception",
       words: "Tally said ledger " + q(name) + " does not exist, but FinCom's copy of this company has it (with entries). The Tally window that took the posting holds another copy of the company (opened from a different data folder) that lacks it.",
       fix: "Close the other copy and open the company from its usual data folder on the posting computer, then Send again (FinCom checks Tally's books first, so nothing is doubled).", action: "open_company" };
