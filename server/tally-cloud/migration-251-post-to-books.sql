@@ -36,7 +36,7 @@
 --                                    counts it unread, so even an edited Tally row the exact match cannot pair is settled
 --        tally_post_ids_books_out    an id released, withdrawn or undone (unless another live acceptance of it keeps it)
 --        tally_post_books_cap        the hard cap: 24 hours after the acceptance, whatever else happened (pg_cron, every 30
---                                    minutes, the job 'tally-post-books-cap'); never in a locked month
+--                                    minutes, the job 'tally-post-books-cap'); never in a locked month nor a GST-filed month
 --   3. The checks that ask "what has Tally's read told us" (in the database, tally-ingest and the browser) leave the
 --      'fincom' rows out, so each answers exactly as before 251 (each the staging text, every changed line marked "251"):
 --        tally_unread_status, tally_period_next_paced (238's count)   a day holding only FinCom's row is still unread
@@ -47,7 +47,7 @@
 --        tally_post_recheck_step (202)            never matched against it
 --      The rest include it as an entry of the books: the voucher-number reservations (245), the day cache and every
 --      report, GST and TDS reader, the self-check's totals. A function this cloud does not have is skipped.
--- Add-only: eight functions, five triggers and one pg_cron job added; ten functions replaced (same signatures, same grants); no column, no
+-- Add-only: nine functions, five triggers and one pg_cron job added; ten functions replaced (same signatures, same grants); no column, no
 -- row of the file's own; no new Tally request, no bridge change. One transaction, lock_timeout 10 s; safe to run twice.
 -- SECURITY DEFINER with search_path public, pg_temp; grants explicit.
 begin;
@@ -156,10 +156,27 @@ $function$;
 comment on function public.tally_post_books_due(uuid, date) is 'an accepted entry''s day overdue for a read (migration 251)';
 revoke all on function public.tally_post_books_due(uuid, date) from public, anon, authenticated, service_role;
 
+-- a month a GST return was filed for (gst_returns, status ok, the company's GSTIN or the entry's: the month, or its
+-- quarter's last month): never changed by 251 (the put and the hard cap use this one rule)
+create or replace function public.tally_post_books_filed(p_firm uuid, p_book uuid, p_day date, p_cmp text) returns boolean
+language plpgsql stable security definer set search_path = public, pg_temp as $function$
+declare regs text[]; filed boolean := false;
+begin
+  if p_day is null or to_regclass('public.gst_returns') is null then return false; end if;
+  select array_agg(distinct upper(btrim(z))) into regs from (
+    select p_cmp as z union all select c.gstin from tally_companies c where c.book_id = p_book) q where coalesce(btrim(z), '') <> '';
+  if regs is null then return false; end if;
+  execute 'select exists (select 1 from public.gst_returns r where r.firm_id = $1 and r.status = ''ok'' and upper(btrim(r.gstin)) = any($2) and r.period = any($3))'
+    into filed using p_firm, regs, array[to_char(p_day, 'MMYYYY'), to_char((date_trunc('quarter', p_day) + interval '2 months')::date, 'MMYYYY')];
+  return coalesce(filed, false);
+end $function$;
+comment on function public.tally_post_books_filed(uuid, uuid, date, text) is 'a GST-filed month (migration 251)';
+revoke all on function public.tally_post_books_filed(uuid, uuid, date, text) from public, anon, authenticated, service_role;
+
 -- ---------------------------------------------------------------- 1. accepted entries into the books, one call per book
 create or replace function public.tally_post_books_put(p_firm uuid, p_book uuid, p_items jsonb)
 returns jsonb language plpgsql security definer set search_path = public, pg_temp as $function$
-declare it jsonb; fid text; x jsonb; d date; g text; g0 text; acc timestamptz; cur record; lk date; regs text[]; filed boolean; ls jsonb; res jsonb;
+declare it jsonb; fid text; x jsonb; d date; g text; g0 text; acc timestamptz; cur record; lk date; ls jsonb; res jsonb;
   outs jsonb := '[]'::jsonb; days date[] := '{}'; r jsonb; n int := 0;
 begin
   if coalesce(auth.role(), '') <> 'service_role' then raise exception 'not allowed' using errcode = '42501'; end if;
@@ -199,15 +216,8 @@ begin
           if lk is not null then r := jsonb_build_object('skipped', 'month locked: ' || to_char(lk, 'YYYY-MM')); end if;
         end if;
       end if;
-      if r is null and to_regclass('public.gst_returns') is not null then
-        regs := null; filed := false;
-        select array_agg(distinct upper(btrim(z))) into regs from (
-          select x->>'cmp' as z union all select c.gstin from tally_companies c where c.book_id = p_book) q where coalesce(btrim(z), '') <> '';
-        if regs is not null then
-          execute 'select exists (select 1 from public.gst_returns r where r.firm_id = $1 and r.status = ''ok'' and upper(btrim(r.gstin)) = any($2) and r.period = any($3))'
-            into filed using p_firm, regs, array[to_char(d, 'MMYYYY'), to_char((date_trunc('quarter', d) + interval '2 months')::date, 'MMYYYY')];
-        end if;
-        if filed then r := jsonb_build_object('skipped', 'a GST return is filed for ' || to_char(d, 'YYYY-MM')); end if;
+      if r is null and tally_post_books_filed(p_firm, p_book, d, x->>'cmp') then
+        r := jsonb_build_object('skipped', 'a GST return is filed for ' || to_char(d, 'YYYY-MM'));
       end if;
       if r is null then
         if cur.guid is not null then g := cur.guid; end if;     -- one row per FinCom id
@@ -360,7 +370,8 @@ create trigger tally_post_ids_books_out after update of released_at, withdrawn_a
 -- ---------------------------------------------------------------- 2. retired: the hard cap, 24 hours after the acceptance
 -- Whatever else happened (a book whose pull is not going, a day outside its part), a FinCom row never lives more than 24
 -- hours past its acceptance: retired as a read takes an entry out, book by book under the book's lock (one book's error
--- never stops the run), never in a locked month. From then on Tally's read alone is the truth for that entry, exactly as
+-- never stops the run), never in a locked month nor a GST-filed month (a return filed inside the 24 hours never sees
+-- its month change). From then on Tally's read alone is the truth for that entry, exactly as
 -- before 251; the checks of Tally's read (3) never take the retired row for a delete in Tally. pg_cron, every 30 minutes
 create or replace function public.tally_post_books_cap() returns jsonb
 language plpgsql security definer set search_path = public, pg_temp set lock_timeout = '5s' as $function$
@@ -368,7 +379,8 @@ declare b record; n int := 0; k int := 0; errs jsonb := '[]'::jsonb;
 begin
   if coalesce(auth.role(), 'service_role') <> 'service_role' then raise exception 'service role only' using errcode = '42501'; end if;
   for b in select f.book_id, array_agg(f.guid) as gs from tally_vouchers f
-            where f.source = 'fincom' and f.deleted_at is null
+            where f.fincom_id is not null and f.source = 'fincom' and f.deleted_at is null     -- (the partial index tally_vouchers_fincom)
+              and not tally_post_books_filed(f.firm_id, f.book_id, f.day, f.cmp_gstin)     -- never a GST-filed month (as the put)
               and coalesce((select max(i.accepted_at) from tally_post_ids i where i.firm_id = f.firm_id and i.fincom_id = f.fincom_id and i.accepted_at is not null),
                            (select min(w.seen_at) from tally_voucher_versions w where w.book_id = f.book_id and w.tally_guid = f.guid), now()) < now() - interval '24 hours'
             group by f.book_id order by f.book_id loop

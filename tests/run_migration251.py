@@ -358,6 +358,10 @@ try:
     lm2 = FY + datetime.timedelta(days=130)
     x52 = post(52, "pbk-052", lm2); put("pbk-052", x52)
     db.sql("insert into tally_month_locks (firm_id, client_id, book_id, month) values (%s, 'c1', %s, %s)" % (q(F), q(BK), q(lm2.replace(day=1).isoformat())))
+    gm2 = FY + datetime.timedelta(days=160)     # a month whose GST return is filed after the entry went in (inside the 24 hours)
+    x53 = post(53, "pbk-053", gm2); put("pbk-053", x53)
+    db.sql("insert into gst_returns (firm_id, gstin, form, period, status) values (%s, %s, 'GSTR1', %s, 'ok')" % (q(F), q(GST), q(gm2.strftime("%m%Y"))))
+    db.sql("update tally_post_ids set accepted_at = now() - interval '25 hours' where job_id = %s" % q(JOB(53)))
     db.sql("update tally_post_ids set accepted_at = now() - interval '25 hours' where job_id in (%s, %s); update tally_post_ids set accepted_at = now() - interval '23 hours' where job_id = %s"
            % (q(JOB(50)), q(JOB(52)), q(JOB(51))))
     ok(day_tot(D10, "Rent") == -20000.0, "before: both on the day's totals")
@@ -365,6 +369,11 @@ try:
     ok(live("pbk-050") == [] and len(live("pbk-051")) == 1 and len(live("pbk-052")) == 1 and cap.get("retired") == 1,
        "the job: 25 hours on retired, 23 hours kept, a locked month untouched (%s)" % cap)
     ok(day_tot(D10, "Rent") == -10000.0, "the day's totals rebuilt (%s)" % day_tot(D10, "Rent"))
+    ok(len(live("pbk-053")) == 1 and day_tot(gm2, "Rent") == -10000.0, "a month whose GST return was filed since: untouched, its figures as filed (%s)" % day_tot(gm2, "Rent"))
+    src = db.one("select prosrc from pg_proc where proname = 'tally_post_books_cap'")
+    ok("f.fincom_id is not null and f.source = 'fincom'" in src, "the cap's filter names fincom_id is not null")
+    pl = " ".join(str(list(x.values())[0]) for x in db.rows("set enable_seqscan = off; explain select f.book_id from tally_vouchers f where f.fincom_id is not null and f.source = 'fincom' and f.deleted_at is null"))
+    ok("tally_vouchers_fincom" in str(pl), "its rows found through the partial index tally_vouchers_fincom (%s)" % pl[:200])
     ok(db.one("select (released_at is null and withdrawn_at is null and undone_at is null)::text from tally_post_ids where job_id = %s" % q(JOB(50))) == "true",
        "its post id untouched: nothing released or marked")
     cap = j("select tally_post_books_cap()::text"); ok(cap.get("retired") == 0, "again: nothing more (%s)" % cap)
