@@ -127,11 +127,13 @@ func healMissingLedgers(port int, company, job, guid string, r importReq, res []
 		}
 		switch {
 		case kept:
-			w := healKeptWords
+			// Tally's own words first (the register reads its reason from them), then what a person does
+			w := strings.TrimSpace(strings.Replace(str(b["message"]), missingParkedTail, "", 1))
 			if len(gone) > 0 {
-				w = strings.Join(gone, " ") + " " + w
+				w += " " + strings.Join(gone, " ")
 				b["ledgerGone"] = names
 			}
+			w = strings.TrimSpace(w + " " + healKeptWords)
 			b["message"] = w
 			if b["reason"] != nil {
 				b["reason"] = w

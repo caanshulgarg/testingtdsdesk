@@ -43,6 +43,13 @@ rs = [Object.assign({ id: "e1" }, base, { batchN: 2, created: 0, exceptions: 2, 
   Object.assign({ id: "e2" }, base, { batchN: 2, created: 0, exceptions: 2, ok: false, lineError: [LE], message: "Tally's reply: created 0 of 2, exceptions 2: " + LE })];
 ok(attributeBatch(rs) === 0 && rs.every((r) => postSub(r) === "missing_ledger"), "Tally made none and excepted both: each its own reason");
 
+console.log("== 3b. Tally KEPT it in Import Exceptions (bridge 2.5.38's words): never 'create' or 'send again'");
+rs = Array.from({ length: 3 }, (_, i) => Object.assign({ id: "mk-" + i }, base, { batchN: 3, created: 2 }, i === 1
+  ? { ok: false, parked: true, readBack: true, readBackNotFound: true, lineError: [LE], message: "Tally's reply: created 2 of 3, exceptions 1: " + LE + " Tally kept this entry in Import Exceptions: open Import Exceptions in Tally, check the ledger, then accept it there. FinCom will not send it again." }
+  : { ok: true, readBack: true, masterId: "9" + i }));
+attributeBatch(rs);
+const kp = postReason(rs[1], { entry: true });
+ok(kp.sub === "missing_ledger" && kp.action === "" && /accept it there/.test(kp.fix) && /will not send it again/.test(kp.fix) && sqlSub(rs[1].message) === "missing_ledger", "kept: accept it in Tally, no button that sends or creates (" + kp.action + ": " + kp.fix + ")");
 console.log("== 4. tally-ingest");
 const ing = readFileSync(new URL("../server/tally-cloud/index.ts", import.meta.url), "utf8");
 ok(/attributeBatch\(results\)[\s\S]{0,400}x\.sub = postSub\(x\)/.test(ing), "attributeBatch runs on every posting's results before the codes are written");

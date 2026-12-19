@@ -112,7 +112,7 @@ func TestR2538KeptNeverSentAgain(t *testing.T) {
 	reads := 0
 	healReads2288(t, &reads)
 	r := r15Results(r15Job(t, "job-r2538-k", healBatch("hk")))["hk2"]
-	if r["ok"] == true || f.n("Import") != 1 || str(r["message"]) != healKeptWords || acceptedInfo("hk2") == nil {
+	if r["ok"] == true || f.n("Import") != 1 || !strings.HasSuffix(str(r["message"]), healKeptWords) || !strings.HasPrefix(str(r["message"]), "Tally's reply: created 2 of 3, exceptions 1: Ledger '"+healGhost+"' does not exist!") || acceptedInfo("hk2") == nil {
 		t.Fatalf("kept in Import Exceptions: not sent again, said, on the record: %v (%d imports)", r, f.n("Import"))
 	}
 	if reads != 1 {

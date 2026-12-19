@@ -57,6 +57,10 @@ function masterPick(kind) {
     const name = m[m.length - 1].trim(), sub = kind[0], label = kind[1];
     const part = reasonText(x).match(/created\s+(\d+)\s+of\s+(\d+)/i), many = part && Number(part[2]) > 1, made = part && Number(part[1]) > 0;
     const known = c && Array.isArray(c.names) && c.names.length;
+    // (the review, B2) the FinCom Bridge 2.5.38 said Tally KEPT this entry in its Import Exceptions: never sent again by FinCom
+    if (/Tally kept this entry in Import Exceptions/.test(reasonText(x))) return { sub, main: "exception", name,
+      words: "Tally does not have " + label.toLowerCase() + " " + q(name) + " by that name, so it kept this entry in its Import Exceptions.",
+      fix: "Open Import Exceptions in Tally, check the " + label.toLowerCase() + ", then accept it there. FinCom will not send it again (it is marked In Tally once FinCom finds it there).", action: "" };
     if (known && !c.names.some((n) => fold(n) === fold(name)) && made) return { sub: "partial_batch", main: "exception",
       words: "Tally made " + part[1] + " of the " + part[2] + " entries sent together; it set aside the ones naming " + label.toLowerCase() + " " + q(name) + ", which this entry does not use.",
       fix: "FinCom looks for it in Tally's books (by its FinCom tag) and marks it In Tally when found; if it is not there, it is sent again once by itself.", action: "retake" };
