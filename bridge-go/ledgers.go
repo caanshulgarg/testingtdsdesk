@@ -824,7 +824,7 @@ func (k *keepRun) ledgerList(company string, port int, dir string, st M, inBudge
 		}
 	}
 	if len(read) > 0 {
-		k.ledFollowUp(company, bf, port, dir, ls, read, inBudget) // 2.5.37 (D): only the ledgers Tally lists that the read missed
+		k.ledFollowUp(company, bf, port, dir, ls, read, poisonMids(st), inBudget) // 2.5.37 (D): only the ledgers Tally lists that the read missed
 	}
 	if len(read) == 0 {
 		// 2.5.14: every chunk answered and none named a ledger: not a list (errNoMasters). The list held and FinCom's

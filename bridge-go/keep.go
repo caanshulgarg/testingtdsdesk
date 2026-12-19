@@ -877,7 +877,7 @@ func useKeepPosted(dir string, st M) int {
 // slice saved as it comes, so a stop resumes from the last slice saved. Nothing else is read: no balance, no list of
 // changes. A light update (a client opened, a posting) asks Tally nothing: the entries just posted go into the copy and
 // to the cloud from what the posting read back
-func (k *keepRun) step(company string, port int, booksFrom string) error {
+func (k *keepRun) step(company string, port int, booksFrom string) (stepErr error) {
 	keepMu.Lock()
 	defer keepMu.Unlock()
 	dir, err := companyDir(company)
@@ -993,12 +993,27 @@ func (k *keepRun) step(company string, port int, booksFrom string) error {
 		k.alter[company] = companyAlter(company)
 	}
 	// 2.1.4 (02-Oct-2026): the plain ledger and group lists (ledgers.go), in chunks, before the day book
-	done, err := k.ledgerList(company, port, dir, st, inBudget, save)
+	done, err := true, error(nil)
+	if !k.told["mfail:"+company] {
+		done, err = k.ledgerList(company, port, dir, st, inBudget, save)
+	}
+	if errors.Is(err, errNoMasters) {
+		// 2.5.37: Tally answered without masters (kept as mastersFail for the bounded retry, mastersretry.go): not asked
+		// again in this run (one go), and the entries are read all the same; the step ends with it
+		k.told["mfail:"+company] = true
+		mErr := err
+		defer func() {
+			if stepErr == nil {
+				stepErr = mErr
+			}
+		}()
+		err = nil
+	}
 	if err != nil {
 		k.ledStopNote(company, st, err)
 		return err
 	}
-	if done {
+	if done && !k.told["mfail:"+company] {
 		if k.full == nil {
 			k.full = map[string]bool{}
 		}
@@ -1589,6 +1604,18 @@ func keepWorker(r runReq) {
 					writeLog("Keeping " + o.name + ": paused for FinCom's request (a posting goes first); it resumes from where it was")
 				}
 			case errors.Is(err, errBackoff):
+			case errors.Is(err, errNoMasters) || errors.Is(err, errTallySaid):
+				// 2.5.37 (the owner: "precise .. in one go", never hanging): Tally answered, without masters: one try a run,
+				// said (Tally is not left alone: it answered); its entries go on (errNoMasters) or the company is done for
+				// this run (Tally's error); the bounded automatic retry (mastersretry.go) or Update from Tally asks again
+				writeLog("Keeping " + o.name + ": " + err.Error() + "; not asked again in this run")
+				setKeepTrouble(o.name, err.Error())
+				if r.kind == "now" || r.kind == "nightly" {
+					dayCheckNote(o.name, false, err.Error())
+				}
+				if k.caughtUp || errors.Is(err, errTallySaid) {
+					upToDate[o.name] = true
+				}
 			default:
 				until := setBgBackoff(o.port)
 				// one line; nothing is sent to Tally until then

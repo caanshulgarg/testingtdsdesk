@@ -37,6 +37,10 @@ Bridge (Go, `bridge-go/`; most of it in the new `masters2537.go` so it merges cl
    company's trouble), e.g. `Tally gave no ledgers for ZZ CO on computer <this computer> (groups came, ledgers empty). Open the
    company in Tally and press Update from Tally; FinCom tries again by itself tomorrow.` It tries again the next day.
    The old in-memory limits (`MastersRetryMax`, `MastersRetryDayMax`, `MastersRetryMin`) are replaced by these.
+   Within one run, a masters read that came back empty is not asked again (one go): the run reads the company's
+   entries all the same and ends with the masters error (the keep loop says it once, keeps it as the company's trouble,
+   and does not leave Tally alone for it, since Tally answered); Tally's own error to the masters ends the company for
+   that run. Before, such a run asked again every minute until the run's end.
 3. **C.** The company check notes whether Tally's answer named the company (`noteCoListed`, one deferred line in
    `companyCheckAllRead`). The keep step reads masters (and anything else of the company) only when it did. Otherwise
    the company's trouble says "not open in this Tally: ..." and the step ends; this is not a masters failure, nothing is
@@ -48,7 +52,8 @@ Bridge (Go, `bridge-go/`; most of it in the new `masters2537.go` so it merges cl
 5. **D.** One go: FinComLedgerIds is asked on every full read (Update now, the nightly and daily catch-ups, the
    retry), in the same pass as the list (it was the ledgers-only read's alone); the same request as before, under the
    2 s stop, chunked by 2,000 MasterIDs when stopped, skipped for a company with a ledger known to hang Tally. At the
-   round's end Tally's MasterIDs are compared with those read; only the missing ones are read again, by MasterID
+   round's end Tally's MasterIDs are compared with those read; only the missing ones are read again, by MasterID (never a ledger known to hang Tally: its own weekly retry
+   does that)
    (FinComLedgers over a narrower MasterID range, the request the list already uses), in the same run: consecutive
    MasterIDs in one request, at most 10 requests, only when 200 or fewer are missing, and never past the run's own
    budget or while someone types. What is left waits for the next full read; nothing re-reads the whole list. The

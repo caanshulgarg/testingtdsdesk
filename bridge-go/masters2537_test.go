@@ -171,7 +171,7 @@ func TestM2537FollowUpPreciseAndBounded(t *testing.T) {
 	// three missing, two of them together: 2 requests, all three back
 	before := f.n(ledListID)
 	read := without(7, 8, 150)
-	if n := k.ledFollowUp(zz, bf, f.port, dir, ls, read, nil); n != 2 || len(read) != 300 || f.n(ledListID)-before != 2 {
+	if n := k.ledFollowUp(zz, bf, f.port, dir, ls, read, nil, nil); n != 2 || len(read) != 300 || f.n(ledListID)-before != 2 {
 		t.Fatalf("precise: %d requests, %d read", n, len(read))
 	}
 	// 15 apart: 10 requests at most (the run's limit), the rest left
@@ -180,12 +180,12 @@ func TestM2537FollowUpPreciseAndBounded(t *testing.T) {
 		spread = append(spread, i*10)
 	}
 	read = without(spread...)
-	if n := k.ledFollowUp(zz, bf, f.port, dir, ls, read, nil); n != ledFollowMaxReqs || len(read) != 300-5 {
+	if n := k.ledFollowUp(zz, bf, f.port, dir, ls, read, nil, nil); n != ledFollowMaxReqs || len(read) != 300-5 {
 		t.Fatalf("bounded: %d requests, %d read", n, len(read))
 	}
 	// the run's budget spent: nothing asked
 	before = f.n(ledListID)
-	if n := k.ledFollowUp(zz, bf, f.port, dir, ls, without(5), func() bool { return false }); n != 0 || f.n(ledListID) != before {
+	if n := k.ledFollowUp(zz, bf, f.port, dir, ls, without(5), nil, func() bool { return false }); n != 0 || f.n(ledListID) != before {
 		t.Fatal("asked past the run's budget")
 	}
 	// more than 200 missing: never a whole-list re-read
@@ -193,11 +193,16 @@ func TestM2537FollowUpPreciseAndBounded(t *testing.T) {
 	for i := int64(1); i <= 250; i++ {
 		many = append(many, i)
 	}
-	if n := k.ledFollowUp(zz, bf, f.port, dir, ls, without(many...), nil); n != 0 {
+	if n := k.ledFollowUp(zz, bf, f.port, dir, ls, without(many...), nil, nil); n != 0 {
 		t.Fatalf("a mass re-read: %d requests", n)
 	}
+	// a ledger known to hang Tally: never asked again here
+	before = f.n(ledListID)
+	if n := k.ledFollowUp(zz, bf, f.port, dir, ls, without(42), []int64{42}, nil); n != 0 || f.n(ledListID) != before {
+		t.Fatal("a hanging ledger asked again")
+	}
 	// another round's MasterIDs: nothing
-	if n := k.ledFollowUp(zz, bf, f.port, dir, M{"round": "other"}, without(9), nil); n != 0 {
+	if n := k.ledFollowUp(zz, bf, f.port, dir, M{"round": "other"}, without(9), nil, nil); n != 0 {
 		t.Fatal("followed up on another round's count")
 	}
 }

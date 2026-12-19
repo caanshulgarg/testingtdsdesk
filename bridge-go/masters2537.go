@@ -175,10 +175,10 @@ const (
 	ledFollowMaxReqs    = 10
 )
 
-// D: the ledgers Tally listed (FinComLedgerIds) that the round's read did not bring, read again by MasterID in this same
-// run; read (by GUID) gets what came. Never more than ledFollowMaxReqs requests, never past the run's budget or while
+// D: the ledgers Tally listed (FinComLedgerIds) that the round's read did not bring (skip: the ones known to hang Tally,
+// left out), read again by MasterID in this same run; read (by GUID) gets what came. Never more than ledFollowMaxReqs requests, never past the run's budget or while
 // someone types (holdNow); what is left stays for the next full read. Returns the requests made
-func (k *keepRun) ledFollowUp(company, bf string, port int, dir string, ls M, read map[string]ledRow, inBudget func() bool) int {
+func (k *keepRun) ledFollowUp(company, bf string, port int, dir string, ls M, read map[string]ledRow, skip []int64, inBudget func() bool) int {
 	ids := ledIdsOf(company, str(ls["round"]))
 	if len(ids) <= len(read) {
 		return 0
@@ -186,6 +186,9 @@ func (k *keepRun) ledFollowUp(company, bf string, port int, dir string, ls M, re
 	have := map[int64]bool{}
 	for _, r := range read {
 		have[r.mid] = true
+	}
+	for _, m := range skip {
+		have[m] = true // a ledger known to hang Tally (or over 2 s) is never asked again here: its own weekly retry does
 	}
 	var miss []int64
 	for m := range ids {
