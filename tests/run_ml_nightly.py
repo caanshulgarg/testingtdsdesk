@@ -69,6 +69,8 @@ try:
     r = job("--dry-run")
     ok(r.returncode == 0 and '"status": "ok"' in r.stdout, "dry run: reads and prints the metrics %s" % r.stderr[-300:])
     ok(db.one("select (select count(*) from ml_runs) + (select count(*) from ml_client_metrics) + (select count(*) from ml_predictions) + (select count(*) from ml_learned)") == "0", "dry run writes nothing")
+    os.environ["FINCOM_ML_DRYRUN"] = "1"; r = job(); del os.environ["FINCOM_ML_DRYRUN"]
+    ok(r.returncode == 0 and db.one("select count(*) from ml_runs") == "0", "FINCOM_ML_DRYRUN=1 (install.sh's dry run inside the unit) also writes nothing")
 
     r = job()
     ok(r.returncode == 0, "the nightly run %s" % r.stderr[-400:])

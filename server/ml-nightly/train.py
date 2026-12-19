@@ -7,7 +7,7 @@ that client's lines only, score it on the last 20% by date, and write what it wo
 in the app's lines. One client failing, running past its time box or losing the connection never stops the others.
 
   python3 train.py               the nightly run (DSN from FINCOM_ML_DSN, else the file /etc/fincom-ml/env)
-  python3 train.py --dry-run     reads only and prints the metrics; writes nothing
+  python3 train.py --dry-run     reads only and prints the metrics; writes nothing (also with FINCOM_ML_DRYRUN=1)
 Exit code: 0 when every client ran (or was skipped for too few examples), 1 when any failed, 2 with no database address.
 """
 import argparse, json, logging, math, os, re, signal, sys, time
@@ -216,6 +216,7 @@ def main(argv=None):
     ap.add_argument("--client-seconds", type=int, default=600, help="time box for one client")
     ap.add_argument("--env", default="/etc/fincom-ml/env")
     a = ap.parse_args(argv)
+    a.dry_run = a.dry_run or os.environ.get("FINCOM_ML_DRYRUN") == "1"   # install.sh: a dry run inside the real unit's sandbox
     logging.basicConfig(stream=sys.stdout, level=logging.INFO, format="%(levelname)s %(message)s")   # journald under systemd
     dsn = os.environ.get("FINCOM_ML_DSN")
     if not dsn and os.path.exists(a.env):   # read here, not by systemd, so a password with quotes or $ needs no escaping

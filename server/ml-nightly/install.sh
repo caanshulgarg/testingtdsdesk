@@ -24,7 +24,7 @@ that client's lines only, score it on the last 20% by date, and write what it wo
 in the app's lines. One client failing, running past its time box or losing the connection never stops the others.
 
   python3 train.py               the nightly run (DSN from FINCOM_ML_DSN, else the file /etc/fincom-ml/env)
-  python3 train.py --dry-run     reads only and prints the metrics; writes nothing
+  python3 train.py --dry-run     reads only and prints the metrics; writes nothing (also with FINCOM_ML_DRYRUN=1)
 Exit code: 0 when every client ran (or was skipped for too few examples), 1 when any failed, 2 with no database address.
 """
 import argparse, json, logging, math, os, re, signal, sys, time
@@ -233,6 +233,7 @@ def main(argv=None):
     ap.add_argument("--client-seconds", type=int, default=600, help="time box for one client")
     ap.add_argument("--env", default="/etc/fincom-ml/env")
     a = ap.parse_args(argv)
+    a.dry_run = a.dry_run or os.environ.get("FINCOM_ML_DRYRUN") == "1"   # install.sh: a dry run inside the real unit's sandbox
     logging.basicConfig(stream=sys.stdout, level=logging.INFO, format="%(levelname)s %(message)s")   # journald under systemd
     dsn = os.environ.get("FINCOM_ML_DSN")
     if not dsn and os.path.exists(a.env):   # read here, not by systemd, so a password with quotes or $ needs no escaping
@@ -386,19 +387,31 @@ UNIT
 systemctl daemon-reload
 systemctl enable --now fincom-ml.timer >/dev/null
 
-# 5. one dry run: reads the database, trains, prints the accuracy; writes nothing
-echo "Dry run (a few minutes)..."
-OUT="$(mktemp)"
-if runuser -u fincom-ml -- "$PY" "$APP/job/train.py" --dry-run > "$OUT" 2>&1; then
-  grep -E '^(INFO|ERROR) (run|client)' "$OUT" | tail -n 25 || true
+# 5. one dry run inside the real unit (same user, sandbox and syscall filter as at 02:30): reads, trains, prints the
+# accuracy; writes nothing. A runtime drop-in sets FINCOM_ML_DRYRUN=1 for this one start, then is removed.
+echo "Dry run inside the service (a few minutes)..."
+DROPIN=/run/systemd/system/fincom-ml.service.d
+mkdir -p "$DROPIN"
+printf '[Service]\nEnvironment=FINCOM_ML_DRYRUN=1\n' > "$DROPIN/dryrun.conf"
+systemctl daemon-reload
+if systemctl start fincom-ml.service; then RESULT=ok; else RESULT=failed; fi
+INV="$(systemctl show fincom-ml.service -p InvocationID --value)"
+DRYCONF="$DROPIN/dryrun.conf"
+rm -f "${DRYCONF:?}"
+systemctl daemon-reload
+LOGS="$(journalctl -o cat --no-pager "_SYSTEMD_INVOCATION_ID=$INV" 2>/dev/null || true)"
+echo
+if [ "$RESULT" = ok ]; then
+  printf '%s\n' "$LOGS" | grep -E '^(INFO|ERROR) (run|client)' | tail -n 25 || true
   echo
   echo "Next run: $(systemctl show fincom-ml.timer -p NextElapseUSecRealtime --value)"
   echo "FINCOM-ML-JOB-READY"
 else
-  tail -n 25 "$OUT"
+  printf '%s\n' "$LOGS" | grep -v '^ ' | tail -n 25
+  echo "Service result: $(systemctl show fincom-ml.service -p Result --value), exit status $(systemctl show fincom-ml.service -p ExecMainStatus --value)"
   echo
-  echo "FINCOM-ML-JOB-NOT-READY: the dry run failed (the lines above say why). Nothing was written to the database."
+  echo "FINCOM-ML-JOB-NOT-READY: the dry run failed (the lines above say why: 'signal SYS' or 'exit status 159' means the"
+  echo "sandbox's syscall filter stopped it). Nothing was written to the database."
 fi
-rm -f "${OUT:?}"
 FINCOM_INSTALL
 sudo bash /tmp/fincom-ml-install.sh; FINCOM_ML_SCRIPT=/tmp/fincom-ml-install.sh; rm -f "${FINCOM_ML_SCRIPT:?}"
