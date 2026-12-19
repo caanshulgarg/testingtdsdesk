@@ -59,6 +59,16 @@ func r2515HotPaths(t *testing.T) map[string]func(i int) (string, error) {
 	}
 }
 
+func r2515Min(d []time.Duration) time.Duration {
+	m := d[0]
+	for _, x := range d {
+		if x < m {
+			m = x
+		}
+	}
+	return m
+}
+
 func r2515Median(d []time.Duration) time.Duration {
 	sort.Slice(d, func(i, j int) bool { return d[i] < d[j] })
 	return d[len(d)/2]
@@ -328,27 +338,48 @@ func TestR2515BurstAs2514(t *testing.T) {
 	})
 	text := strings.Repeat(`{"Fast": {"sent": true, "job": "job-made-up"}},`, 400)
 	p, ref := filepath.Join(dir, "burst.json"), filepath.Join(dir, "burst-ref.json")
-	var now, old []time.Duration
-	for round := 0; round < 5; round++ {
+	// 2.5.37 (release-check of 19-Dec-2026: failed once in the full suite, 152 ms against 96 ms; reproduced alone under
+	// CPU load, 4 of 30, and still 4 of 20 with 9 bursts' best): the time is wall-clock, and with more runnable work than
+	// cores the scheduler cuts any burst of 70 ms several times, landing on either kind at random. Load from outside only
+	// ever adds time, so the kinds are timed in short bursts of 50 saves (a few ms: most run uncut), alternating (ABBA),
+	// each burst's background flush finished outside the timing, and the best burst of each kind compared: what a burst
+	// costs by itself. The rule checked is the same: a burst no slower than 2.5.14's (+20 %)
+	// A measurement over the bound is taken again, up to 3 times: one cut by the scheduler does not repeat, a burst
+	// that is slower by itself does, every time.
+	burst := func(f func()) time.Duration {
 		t0 := time.Now()
-		for i := 0; i < 500; i++ {
-			_ = saveFileMirror(p, text)
+		for i := 0; i < 50; i++ {
+			f()
 		}
-		now = append(now, time.Since(t0))
-		t1 := time.Now()
-		for i := 0; i < 500; i++ {
-			_ = r2515Write2514(ref, text)
+		d := time.Since(t0)
+		durableWaitAll()
+		return d
+	}
+	for try := 1; ; try++ {
+		var now, old []time.Duration
+		n0 := n.Load()
+		for round := 0; round < 80; round++ {
+			a := func() { now = append(now, burst(func() { _ = saveFileMirror(p, text) })) }
+			b := func() { old = append(old, burst(func() { _ = r2515Write2514(ref, text) })) }
+			if round%2 == 0 {
+				a()
+				b()
+			} else {
+				b()
+				a()
+			}
 		}
-		old = append(old, time.Since(t1))
-	}
-	durableWaitAll()
-	mn, mo := r2515Median(now), r2515Median(old)
-	t.Logf("500 saves back to back: median %s now, %s as 2.5.14; %d flushes of the file in 2,500 saves", mn, mo, n.Load())
-	if mn > mo*6/5 {
-		t.Errorf("a burst takes %s, 2.5.14's %s", mn, mo)
-	}
-	if n.Load() > 15 {
-		t.Errorf("%d flushes in 5 bursts of 500 saves: not coalesced", n.Load())
+		mn, mo, fl := r2515Min(now), r2515Min(old), n.Load()-n0
+		t.Logf("try %d: 50 saves back to back: best %s now, %s as 2.5.14 (medians %s, %s); %d flushes of the file in 4,000 saves", try, mn, mo, r2515Median(now), r2515Median(old), fl)
+		if fl > 240 {
+			t.Fatalf("%d flushes in 80 bursts of 50 saves: not coalesced", fl)
+		}
+		if mn <= mo*6/5 {
+			return
+		}
+		if try == 3 {
+			t.Fatalf("a burst takes %s, 2.5.14's %s (3 measurements in a row)", mn, mo)
+		}
 	}
 }
 
