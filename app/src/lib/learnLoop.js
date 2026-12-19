@@ -496,7 +496,7 @@ function tell(key, err, extra) {
 const eid = () => Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
 // (lib/mlShow.js, the ML plan's phase 1) the model's suggestion the person saw on the line, and why none was shown
 function snap(b) { const M = W.__mlShow; return new Map((b.rows || []).map((r) => { const m = M ? M.mlFor(r, b) : null;
-  return [r.id, { ledger: r.ledger || "", state: r.state, userSet: !!r.userSet, source: r.source || "", level: r.level || "", ml: m && m.why, hint: m && m.show }]; })); }
+  return [r.id, { ledger: r.ledger || "", state: r.state, userSet: !!r.userSet, source: r.source || "", level: r.level || "", ml: m && m.why, hint: m && m.show && (m.why === "filled" || M.drawn(r)) ? m.show : null }]; })); }
 function feats(r, label) {
   const d = r.dec || {};
   const o = { narr: String(r.narr || "").slice(0, 160), amt: Number(r.debit || r.credit) || 0, dir: r.debit ? "out" : "in", date: r.date || "", mode: d.mode || "", key: d.key || "", upi: d.upi || "", name: d.name || "" };

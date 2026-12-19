@@ -20,8 +20,18 @@ export const WHY = { shown: "shown", filled: "filled by FinCom", bar: "below the
 
 const cloudOn = () => typeof Cloud === "object" && Cloud && typeof Cloud.api === "function" && (typeof Cloud.on !== "function" || Cloud.on()) && Cloud.st && Cloud.st.firm;
 // the query the page sends (exported: the test checks it names this firm and client)
-export function mlQuery(firm, cid, what, off) {
-  const f = "firm_id=eq." + encodeURIComponent(firm) + "&client_id=eq." + encodeURIComponent(cid);
+// (migration 256 adds a task column: a client has rows for several tasks; here only bank_ledger's. Before 256 the column
+// is not there: the read is made without it, once found missing, for the rest of the page's life)
+let noTask = false;
+const taskGone = (e) => /42703|task[^\n]*does not exist|does not exist[^\n]*task/i.test(String((e && e.message) || e || ""));
+async function read(firm, cid, what, off) {
+  if (!noTask) {
+    try { return await Cloud.api(mlQuery(firm, cid, what, off, true)); } catch (e) { if (!taskGone(e)) throw e; noTask = true; }
+  }
+  return Cloud.api(mlQuery(firm, cid, what, off, false));
+}
+export function mlQuery(firm, cid, what, off, task) {
+  const f = "firm_id=eq." + encodeURIComponent(firm) + "&client_id=eq." + encodeURIComponent(cid) + (task ? "&task=eq.bank_ledger" : "");
   return what === "metrics" ? "ml_client_metrics?select=run_id,all_top1,threshold98,coverage98,holdout&" + f + "&status=eq.ok&order=run_id.desc&limit=1"
     : "ml_predictions?select=item_ref,ledger,certainty,top3&" + f + "&open_line=is.true&order=item_ref&limit=" + PAGE + "&offset=" + (off || 0);
 }
@@ -41,12 +51,12 @@ async function load(cid) {
   D.set(cid, d);
   try {
     if (typeof Cloud.afterFirstPaint === "function") await Cloud.afterFirstPaint();
-    const firm = Cloud.st.firm, m = ((await Cloud.api(mlQuery(firm, cid, "metrics"))) || [])[0] || null, p = new Map();
+    const firm = Cloud.st.firm, m = ((await read(firm, cid, "metrics")) || [])[0] || null, p = new Map();
     // a client below both bars shows nothing: its suggestions are not read
     if (barOk(m) || sureOk(m)) {
       for (let i = 0; i < PAGES; i++) {
         // shortcut: 20,000 open lines a client at most; more waits for the next half hour's read (raise PAGES if a client has more)
-        const rows = (await Cloud.api(mlQuery(firm, cid, "lines", i * PAGE))) || [];
+        const rows = (await read(firm, cid, "lines", i * PAGE)) || [];
         rows.forEach((x) => { if (x && x.item_ref && x.ledger) p.set(String(x.item_ref), { ledger: x.ledger, certainty: Number(x.certainty) || 0, top3: Array.isArray(x.top3) ? x.top3 : [] }); });
         if (rows.length < PAGE) break;
       }
@@ -91,6 +101,17 @@ export function fillAll(b) {
   if (n) try { saveBank({ rows: true }); } catch (e) { /* saved with the next change */ }
   return n;
 }
+// the owner turned the fill-in off: the lines it filled that no person has confirmed go back to no ledger
+export function unfillAll(b) {
+  let n = 0;
+  (b.rows || []).forEach((r) => { if (r.source === "model" && !r.userSet && r.state === "suggested") {
+    Object.assign(r, { ledger: "", source: "", level: "none", srcLabel: "", why: "", state: "attention" }); n++; } });
+  if (n) try { saveBank({ rows: true }); } catch (e) { /* saved with the next change */ }
+  return n;
+}
+// the hints MlHint drew (screens/Bank.jsx): an example names the model's suggestion only where a person could see it
+const DRAWN = new WeakSet();
+export const mlSeen = (r) => { if (r) DRAWN.add(r); };
 export const pct = (p) => Math.round((Number(p) || 0) * 100) + "%";
 // the open lines of the statement, by why the model's suggestion is or is not shown
 export function mlStats(b) {
@@ -101,7 +122,7 @@ export function mlStats(b) {
 }
 export function mlClient(cid) { const d = D.get(cid); return d ? { m: d.m, n: d.p.size, busy: d.busy } : null; }
 // (tests) forget what was read
-export function mlForget() { D.clear(); }
+export function mlForget() { D.clear(); noTask = false; }
 
 // a line suggested again (src/js/22 suggestAll) that has nothing else: filled again where the owner turned it on
 function wrapSuggest() {
@@ -117,4 +138,4 @@ function wrapSuggest() {
   W.suggestRow = g;
 }
 wrapSuggest();
-W.__mlShow = { mlFor, mlStats, want, fillAll, mlClient, mlForget, mlQuery };
+W.__mlShow = { mlSeen, drawn: (r) => DRAWN.has(r), mlFor, mlStats, want, fillAll, unfillAll, mlClient, mlForget, mlQuery };

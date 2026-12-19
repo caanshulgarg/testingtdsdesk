@@ -14,7 +14,7 @@ import { useRef, useState, useEffect } from "react";
 import { useDismiss } from "./dismiss.js";
 import { newLook } from "../newlook/flag.js";
 import { listLayouts, removeLayout, storedWhere, canWrite as mayKeep } from "../lib/bankLayout.js";
-import { isSuspense, crossSuspense, crossClean, mlStats, mlClient, mlWant, mlFillAll, mlPct } from "../lib/bankCard.js";
+import { isSuspense, crossSuspense, crossClean, mlStats, mlClient, mlWant, mlFillAll, mlUnfillAll, mlPct } from "../lib/bankCard.js";
 import "./bank/layoutAsk.css";
 
 const Btn = ({ act, className = "btn small", children, disabled }) => <button className={className} disabled={disabled} onClick={() => bankAct(act)}>{children}</button>;
@@ -59,7 +59,7 @@ function PanelBody({ b, co, std, pendingNew, nh }) {
 function Learned({ b, co }) {
   mlWant(b.cid);
   const c = mlClient(b.cid), m = c && c.m, st = mlStats(b), owner = !!(S.account && S.account.me && S.account.me.role === "owner");
-  const set = (on) => { bankOptSet("mlAutofill", on); if (on) { mlFillAll(B()); render(); } };
+  const set = (on) => { bankOptSet("mlAutofill", on); if (on) mlFillAll(B()); else mlUnfillAll(B()); render(); };
   return <div data-ml-settings="">
     <label className="chk"><input type="checkbox" data-ml-autofill="" disabled={!owner} checked={!!co.mlAutofill} onChange={(ev) => set(ev.target.checked)} /> Fill in lines FinCom has learned it is 98% sure of (shown amber, “Filled by FinCom, check”; never posted by itself){!owner && " — only the firm’s owner can change this"}</label>
     <p className="note" data-ml-stats={JSON.stringify(st)}>{!m ? "Learned suggestions: none for this client yet (they come from the nightly learning once it has enough of your choices)."

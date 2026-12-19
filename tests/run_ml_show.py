@@ -7,6 +7,8 @@ Made-up firms, clients, ledgers and lines only; the cloud is a stub in the page,
   2. A rule's suggestion keeps priority (no model hint on its line, features.ml "rule"); a line with no prediction shows
      none ("none"); a line a person set is "decided".
   3. A client below the bar (60%, no 98% zone) shows none, and its suggestions are not even read.
+  3b. Migration 256 (a task column): only bank_ledger rows are read; another task's metrics are never the bank's
+     accuracy; before 256 (no column) the read goes without the task.
   4. A client at 60% whose lines at >= 98% are right: a 99% line is shown, a 90% one is not; with the owner's setting
      on, the 99% line is filled in amber ("Filled by FinCom, check"), never Ready; off by default.
   5. Another firm's suggestions are never read: every read names this firm and client (the stub hands back the other
@@ -42,14 +44,17 @@ CLOUD = r"""([FA, FB]) => {
     ml_client_metrics: [{firm_id: FA, client_id: "cGood", status: "ok", run_id: 3, all_top1: 0.85, threshold98: 0.97, coverage98: 0.4, holdout: 200},
       {firm_id: FA, client_id: "cLow", status: "ok", run_id: 3, all_top1: 0.6, threshold98: null, coverage98: 0, holdout: 50},
       {firm_id: FA, client_id: "cSure", status: "ok", run_id: 3, all_top1: 0.6, threshold98: 0.95, coverage98: 0.2, holdout: 80},
-      {firm_id: FB, client_id: "cGood", status: "ok", run_id: 3, all_top1: 0.99, threshold98: 0.5, coverage98: 1, holdout: 900}],
+      {firm_id: FB, client_id: "cGood", status: "ok", run_id: 3, all_top1: 0.99, threshold98: 0.5, coverage98: 1, holdout: 900},
+      // (migration 256) another task's metrics of the same client, newer and far better: never the bank's accuracy
+      {firm_id: FA, client_id: "cLow", task: "schedule3", status: "ok", run_id: 4, all_top1: 0.99, threshold98: 0.5, coverage98: 1, holdout: 300}].map((r) => Object.assign({task: "bank_ledger"}, r)),
     ml_predictions: [P(FA, "cGood", "fp-0", "Office Rent", 0.92, [{ledger: "Repairs and Maintenance", p: 0.05}, {ledger: "Freight Outward", p: 0.02}]),
       P(FA, "cGood", "fp-1", "Printing and Stationery", 0.7, [{ledger: "Courier Charges", p: 0.2}]),
       P(FA, "cGood", "fp-2", "Staff Welfare", 0.9),
       P(FA, "cGood", "fp-4", "Staff Welfare", 0.95),
       P(FA, "cLow", "fp-0", "Office Rent", 0.99),
-      P(FA, "cSure", "fp-0", "Software Expenses", 0.99), P(FA, "cSure", "fp-1", "Office Rent", 0.9),
-      P(FB, "cGood", "fp-3", "Other Firm Secret Ledger", 0.99)]};
+      P(FA, "cSure", "fp-0", "Software Expenses", 0.99), P(FA, "cSure", "fp-1", "Office Rent", 0.9), P(FA, "cSure", "fp-3", "Office Rent", 0.99),
+      Object.assign(P(FA, "cLow", "fp-1", "Staff Welfare", 0.99), {task: "schedule3"}),
+      P(FB, "cGood", "fp-3", "Other Firm Secret Ledger", 0.99)].map((r) => Object.assign({task: "bank_ledger"}, r))};
   window.__reads = []; window.__ml = [];
   Cloud.on = () => true; Cloud.sess = () => ({access_token: "t", at: Date.now(), expires_in: 3600, user_id: "u-demo"});
   Cloud.st.firm = FA; Cloud.afterFirstPaint = async () => {};
@@ -59,7 +64,9 @@ CLOUD = r"""([FA, FB]) => {
     if (!m) throw new Error("Signed out");
     window.__reads.push(path);
     const q = new URLSearchParams(m[2]), eq = (k) => { const v = q.get(k); return v && v.startsWith("eq.") ? v.slice(3) : null; };
-    let rows = window.__db[m[1]].filter((r) => (!eq("firm_id") || r.firm_id === eq("firm_id")) && (!eq("client_id") || r.client_id === eq("client_id")) && (!eq("status") || r.status === eq("status")));
+    // before migration 256: no task column (PostgREST's answer)
+    if (window.__no256 && q.get("task")) throw new Error("column " + m[1] + ".task does not exist");
+    let rows = window.__db[m[1]].filter((r) => (!eq("firm_id") || r.firm_id === eq("firm_id")) && (!eq("client_id") || r.client_id === eq("client_id")) && (!eq("status") || r.status === eq("status")) && (!eq("task") || r.task === eq("task")));
     if (m[1] === "ml_client_metrics") rows.sort((a, b) => b.run_id - a.run_id);
     const off = Number(q.get("offset") || 0), lim = Number(q.get("limit") || 1e9);
     return rows.slice(off, off + lim).map((r) => { const s = (q.get("select") || "").split(","); const o = {}; s.forEach((k) => { o[k] = r[k]; }); return o; });
@@ -117,6 +124,7 @@ with sync_playwright() as p:
     ok(pg.evaluate("() => !document.querySelector(\"[data-ml-hint='r2']\") && !document.querySelector(\"[data-ml-hint='r3']\") && !document.querySelector(\"[data-ml-hint='r4']\")"),
        "no hint on the rule's line, the line with no prediction, nor the person's line")
     ok(pg.evaluate("() => S.bank.rows[2].ledger === 'Courier Charges' && S.bank.rows[2].source === 'rule'"), "the rule's suggestion keeps priority (its ledger, not the model's Staff Welfare)")
+    ok(pg.evaluate("() => { const tr = document.querySelector(\"[data-ml-hint='r0']\").closest('tr'); return !tr.textContent.includes('No match found'); }"), "a line showing the model's hint does not also say 'No match found'")
     row = pg.query_selector("[data-ml-hint='r0']")
     if row: row.evaluate("e => e.closest('tr').scrollIntoView({block: 'center'})"); pg.wait_for_timeout(200); pg.screenshot(path=os.path.join(SHOTS, "1-hint-shown.png"))
     pg.click("[data-ml-accept='r0']"); pg.wait_for_timeout(300)
@@ -136,7 +144,7 @@ with sync_playwright() as p:
     ok(e2 is not None and e2["suggested_by"] == "rule" and e2["features"].get("ml") == "rule", "a rule's line confirmed: suggested_by rule, features.ml 'rule' (%r)" % ((e2 and (e2["suggested_by"], e2["features"].get("ml"))),))
     # 5a. every read names this firm and client; firm B's rows never reached the page
     reads = pg.evaluate("() => window.__reads")
-    ok(reads and all(("firm_id=eq." + FA) in r and "client_id=eq.cGood" in r for r in reads), "every read names this firm and client (%d reads)" % len(reads))
+    ok(reads and all(("firm_id=eq." + FA) in r and "client_id=eq.cGood" in r and "task=eq.bank_ledger" in r for r in reads), "every read names this firm, client and the bank task (%d reads)" % len(reads))
     ok(pg.evaluate("() => !document.body.textContent.includes('Other Firm Secret Ledger') && !window.__mlShow.mlFor(S.bank.rows[3]).show"), "another firm's suggestion is never shown")
     # settings: the owner's switch is off by default, with the counts
     pg.evaluate("() => { bankSettingsShow(true); }"); pg.wait_for_timeout(400)
@@ -152,6 +160,7 @@ with sync_playwright() as p:
     low = pg.evaluate("() => ({st: window.__mlShow.mlStats(), hint: !!document.querySelector('[data-ml-hint]'), reads: window.__reads.slice(%d)})" % n0)
     ok(not low["hint"] and low["st"]["bar"] == 3 and low["st"]["shown"] == 0, "a client below the bar shows none, counted 'below the bar' (%s)" % low["st"])
     ok(all("ml_client_metrics" in r for r in low["reads"]) and len(low["reads"]) == 1, "   and its suggestions are not read (%s)" % low["reads"])
+    ok(not low["hint"], "   a newer schedule3 metrics row (99%%) of the same client is never taken as its bank accuracy")
 
     # 4. the 98% zone; the owner's fill-in
     pg.evaluate(SETUP, "cSure"); pg.wait_for_timeout(1200)
@@ -166,10 +175,40 @@ with sync_playwright() as p:
     ok(pg.evaluate("() => { const e = document.querySelector(\"[data-bled='r0']\"); const x = e && (e.classList.contains('lgbox') ? e : e.closest('.lgbox')); return !!(x && x.classList.contains('sugg')); }"), "   shown as a suggestion to check (amber box)")
     el = pg.query_selector("[data-accept='r0']")
     if el: el.evaluate("e => e.closest('tr').scrollIntoView({block: 'center'})"); pg.wait_for_timeout(200); pg.screenshot(path=os.path.join(SHOTS, "3-filled-amber.png"))
+    # (review of 37bbe713b) never confirmed in bulk: Confirm all, a selected bulk accept; nothing learned before a person's ✓
+    need = pg.evaluate("() => { const e = document.querySelector('[data-ml-need]'); return e ? [e.getAttribute('data-ml-need'), e.textContent] : null; }")
+    ok(need == ["2", "2 filled by FinCom need a look"], "the count beside Confirm all: %s" % need)
+    ok(pg.evaluate("() => !bankConfirmable().some((r) => r.source === 'model')"), "Confirm all does not count the filled lines")
+    pg.evaluate("() => { bankAct('bankAcceptAll'); }"); pg.wait_for_timeout(300)
+    pg.evaluate("() => { S.bank.sel = new Set(['r0', 'r3']); bulkAction('accept'); }"); pg.wait_for_timeout(300)
+    bulk = pg.evaluate("() => ({r0: [S.bank.rows[0].state, S.bank.rows[0].userSet], r3: [S.bank.rows[3].state, S.bank.rows[3].userSet], r2: S.bank.rows[2].state, h0: !!S.bank.hist.rows['fp-0'], h3: !!S.bank.hist.rows['fp-3'], need: (document.querySelector('[data-ml-need]') || {}).textContent})")
+    ok(bulk == {"r0": ["suggested", False], "r3": ["suggested", False], "r2": "ready", "h0": False, "h3": False, "need": "2 filled by FinCom need a look"},
+       "Confirm all and a selected bulk accept leave the filled lines amber (the rule's line is confirmed), nothing remembered (%s)" % bulk)
+    pg.evaluate("() => window.__learnLoop.mlRetry()"); pg.wait_for_timeout(400)
+    ok(not [x for x in pg.evaluate("() => window.__ml") if x["item_ref"] in ("fp-0", "fp-3") and x["client_id"] == "cSure"], "   and no example sent for them")
     pg.click("[data-accept='r0']"); pg.wait_for_timeout(300); pg.evaluate("() => window.__learnLoop.mlRetry()"); pg.wait_for_timeout(400)
-    e3 = [x for x in pg.evaluate("() => window.__ml") if x["client_id"] == "cSure"]
-    ok(len(e3) == 1 and e3[0]["event"] == "confirm" and e3[0]["suggested_by"] == "model" and e3[0]["suggested_p"] == 0.99 and e3[0]["features"].get("ml") == "filled",
+    e3 = [x for x in pg.evaluate("() => window.__ml") if x["client_id"] == "cSure" and x["item_ref"] == "fp-0"]
+    ok(pg.evaluate("() => S.bank.rows[0].state === 'ready' && S.bank.rows[0].userSet === true && !!S.bank.hist.rows['fp-0'] && !S.bank.hist.rows['fp-3']"), "its own ✓: Ready, and only then remembered")
+    ok(len(e3) == 1 and e3[0]["is_human"] is True and e3[0]["event"] == "confirm" and e3[0]["suggested_by"] == "model" and e3[0]["suggested_p"] == 0.99 and e3[0]["features"].get("ml") == "filled",
        "a filled line confirmed: confirm, suggested_by model, 0.99, features.ml filled (%s)" % (e3 and {k: e3[0][k] for k in ("event", "suggested_by", "suggested_p")}))
+    # the switch off: lines it filled that nobody confirmed go back to no ledger; the confirmed one stays
+    f3 = pg.evaluate("() => ({l: S.bank.rows[3].ledger, s: S.bank.rows[3].state, src: S.bank.rows[3].source})")
+    ok(f3 == {"l": "Office Rent", "s": "suggested", "src": "model"}, "   a second 99%% line filled too (%s)" % f3)
+    pg.evaluate("() => { bankSettingsShow(true); }"); pg.wait_for_timeout(400)
+    pg.click("[data-ml-autofill]"); pg.wait_for_timeout(300)
+    pg.evaluate("() => { bankSettingsShow(false); }"); pg.wait_for_timeout(300)
+    off = pg.evaluate("() => ({on: !!CO(S.bank.cid).mlAutofill, r3: [S.bank.rows[3].ledger, S.bank.rows[3].state, S.bank.rows[3].source], r0: [S.bank.rows[0].ledger, S.bank.rows[0].state]})")
+    ok(off == {"on": False, "r3": ["", "attention", ""], "r0": ["Software Expenses", "ready"]}, "switch off: the unconfirmed filled line is cleared, the confirmed one kept (%s)" % off)
+    # the switch is the owner's: staff cannot set it, even by the setter
+    st_ = pg.evaluate("() => { S.account.me.role = 'staff'; bankOptSet('mlAutofill', true); const v = !!CO(S.bank.cid).mlAutofill; S.account.me.role = 'owner'; return v; }")
+    ok(st_ is False, "a staff member cannot turn the fill-in on (bankOptSet refuses)")
+    # before migration 256 (no task column): read again without it, still shown
+    n1 = len(pg.evaluate("() => window.__reads"))
+    pg.evaluate("() => { window.__no256 = true; window.__mlShow.mlForget(); }")
+    pg.evaluate(SETUP, "cGood"); pg.wait_for_timeout(1500)
+    old = pg.evaluate("() => ({hint: !!document.querySelector(\"[data-ml-hint='r0']\"), reads: window.__reads.slice(%d).filter((r) => r.includes('client_id=eq.cGood'))})" % n1)
+    ok(old["hint"] and len(old["reads"]) == 3 and "task=" in old["reads"][0] and all("task=" not in r for r in old["reads"][1:]),
+       "before migration 256: one read with the task fails, the rest go without it, and the hint still shows (%s)" % [r[:40] + ("+task" if "task=" in r else "") for r in old["reads"]])
     ok(not [e for e in errors if "Signed out" not in e], "no page errors (%s)" % errors[:3])
     br.close()
 

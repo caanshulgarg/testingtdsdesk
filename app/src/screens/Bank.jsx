@@ -61,7 +61,7 @@ import { NL_BST } from "../newlook/words.js";
 import AutoMastersWords from "../parts/AutoMastersWords.jsx";
 // credit cards (Purchase › Credit cards, the owner 17-Dec-2026): the same page for the client's cards (S.cardTab), with
 // the card's question, ledger and figures (parts/cards/Card.jsx; src/js/96-bank-card.js through lib/bankCard.js)
-import { mlFor, mlWant, mlPct } from "../lib/bankCard.js";
+import { mlFor, mlWant, mlPct, mlSeen } from "../lib/bankCard.js";
 import { CardAsk, CardLedger, CardFigures, CardSay, CardEmpty } from "../parts/cards/Card.jsx";
 // the statements of the page shown: the cards' in Purchase › Credit cards, the others on the Bank page
 const pageStmts = (b) => (typeof cardStmts === "function" ? cardStmts(b, !!S.cardTab) : b.stmts);
@@ -97,6 +97,7 @@ function MlHint({ r }) {
   mlWant(b.cid);
   const m = r.state === "attention" && !b.sugRun ? mlFor(r, b).show : null;
   if (!m) return null;
+  mlSeen(r);
   return <span className="ml-hint" data-ml-hint={r.id}>Suggested (learned from your books): <b>{m.ledger}</b> · {mlPct(m.p)}{" "}
     <button className="btn small primary" data-ml-accept={r.id} title={"Use " + m.ledger} onClick={() => bankSetLedger(r.id, m.ledger)}>Use it</button>
     {m.alts.length > 0 && " or "}{m.alts.map((a, i) => <button key={a.ledger} className="linkbtn" data-ml-alt={a.ledger} onClick={() => bankSetLedger(r.id, a.ledger)}>{(i ? ", " : "") + a.ledger + " · " + mlPct(a.p)}</button>)}</span>;
@@ -116,7 +117,8 @@ function RowLedger({ r }) {
   }
   const held = b.postedTags && String(b.postedTags[fpHash(r.fp || r.id)] || "").startsWith("unconfirmed");
   const rule = r.ruleId && (allRules().find((x) => x.id === r.ruleId) || { name: "gone" });
-  const said = r.state === "suggested" ? "Suggested · " + (r.srcLabel || "Match") : r.state === "ready" ? (r.source === "you" || r.userSet ? "Set by you" : r.srcLabel || "Confirmed")
+  // (a line showing the model's suggestion, MlHint, says nothing of "No match found")
+  const said = r.state === "attention" && !b.sugRun && mlFor(r, b).show ? "" : r.state === "suggested" ? "Suggested · " + (r.srcLabel || "Match") : r.state === "ready" ? (r.source === "you" || r.userSet ? "Set by you" : r.srcLabel || "Confirmed")
     : hasLedgerList() ? "No match found" : "Import the ledger list";
   // (next-fix-bank-open) no new ledger offered for a line while the statement's lines are being suggested (b.sugRun)
   // (FINCOM-APP-STAGING-G) nor in a drawing whose ledger list is new and long: worked out in parts first (NewLed.ready)
@@ -135,7 +137,7 @@ function RowLedger({ r }) {
       {r.state === "suggested" && <button className="btn small primary bs-ok" data-accept={r.id} title={"Confirm " + (r.ledger || "") + " (" + said + ")"} aria-label={"Confirm " + (r.ledger || "")} onClick={() => bankRowAct("accept", r.id)}>✓</button>}
       {nl && <NewLedTag r={r} g={nl} />}
     </div>
-    <span className={"src" + (r.state === "ready" ? " ok" : r.state === "attention" ? " muted" : "")} title={tip}>{said}{r.state === "ready" && r.billRef ? " · Bill " + r.billRef : ""}</span>
+    {said && <span className={"src" + (r.state === "ready" ? " ok" : r.state === "attention" ? " muted" : "")} title={tip}>{said}{r.state === "ready" && r.billRef ? " · Bill " + r.billRef : ""}</span>}
     {nl && <NewLedHint r={r} g={nl} />}
     <MlHint r={r} />
     {/* the rule's name opens it in the old rule editor */}
@@ -568,12 +570,14 @@ function NewLedAll({ rows }) {
 }
 let downUndo;
 function ConfirmAll({ c }) {
-  const n = c.rows.length;
-  if (!n) return null;
+  const n = c.rows.length, m = B().rows.filter((r) => r.source === "model" && r.state === "suggested" && !r.userSet).length;
+  // (lib/mlShow.js) the lines FinCom's learning filled in are never confirmed in bulk: said, each confirmed by its own ✓
+  const need = m > 0 && <span className="note" data-ml-need={m} title="Check each and press its ✓">{m + " filled by FinCom need a look"}</span>;
+  if (!n) return need || null;
   const words = c.focus ? "Confirm " + n + " shown" : c.limited ? "Confirm " + n + " matching" : n === 1 ? "Confirm 1 suggestion" : "Confirm all " + n + " suggestions";
-  return <button type="button" className="btn small" data-nl-confirm-all="" data-n={n} title={c.focus ? "Confirm the suggested ledger of the lines shown" : c.limited ? "Confirm the suggested ledger of every line that matches the filter, including those not yet shown" : "Confirm the suggested ledger of every line that has one"}
+  return <><button type="button" className="btn small" data-nl-confirm-all="" data-n={n} title={c.focus ? "Confirm the suggested ledger of the lines shown" : c.limited ? "Confirm the suggested ledger of every line that matches the filter, including those not yet shown" : "Confirm the suggested ledger of every line that has one"}
     onPointerDown={() => { downUndo = { u: B().undo || null, t: Date.now() }; }} onPointerCancel={() => { downUndo = undefined; }} onBlur={() => { downUndo = undefined; }}
-    onClick={(ev) => { const d = downUndo, u = B().undo, prev = d && ev.detail > 0 && Date.now() - d.t < 1500 && u && u !== d.u ? u : null; downUndo = undefined; bankAcceptRows(c.seen, prev); }}>{words}</button>;
+    onClick={(ev) => { const d = downUndo, u = B().undo, prev = d && ev.detail > 0 && Date.now() - d.t < 1500 && u && u !== d.u ? u : null; downUndo = undefined; bankAcceptRows(c.seen, prev); }}>{words}</button>{need && " "}{need}</>;
 }
 
 export function BankPage() {
