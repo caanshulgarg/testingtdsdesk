@@ -23,7 +23,7 @@ const cloudOn = () => typeof Cloud === "object" && Cloud && typeof Cloud.api ===
 // (migration 256 adds a task column: a client has rows for several tasks; here only bank_ledger's. Before 256 the column
 // is not there: the read is made without it, once found missing, for the rest of the page's life)
 let noTask = false;
-const taskGone = (e) => /42703|task[^\n]*does not exist|does not exist[^\n]*task/i.test(String((e && e.message) || e || ""));
+const taskGone = (e) => /task[^\n]*does not exist|does not exist[^\n]*task/i.test(String((e && e.message) || e || ""));
 async function read(firm, cid, what, off) {
   if (!noTask) {
     try { return await Cloud.api(mlQuery(firm, cid, what, off, true)); } catch (e) { if (!taskGone(e)) throw e; noTask = true; }
