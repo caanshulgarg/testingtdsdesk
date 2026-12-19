@@ -1,6 +1,6 @@
 # Security review: FinCom Bridge 2.5.39 (FinCom sees Tally's parked entries)
 
-Range: 13c9b8a5a..876363173
+Range: 13c9b8a5a..ed30e70d3
 
 **Self-review by the building session, NOT an independent review.** An independent security review is still to be
 done before the build.

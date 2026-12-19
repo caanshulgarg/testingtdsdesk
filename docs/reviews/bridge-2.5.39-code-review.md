@@ -1,6 +1,6 @@
 # Code review: FinCom Bridge 2.5.39 (FinCom sees Tally's parked entries)
 
-Range: 13c9b8a5a..876363173
+Range: 13c9b8a5a..ed30e70d3
 
 **Self-review by the building session, NOT an independent review.** An independent review of this range is still to
 be done before the build (docs/RELEASE-CHECKLIST.md); this note lets release-check.sh run and says what was looked at.
@@ -25,6 +25,8 @@ be done before the build (docs/RELEASE-CHECKLIST.md); this note lets release-che
   30 minutes a computer and never fails the beat. deno check: the same 25 errors as before the change, none in new code.
 - **App**: the line is read per book (tally_parked_lists, the firm's rows by row security), at most every 5 minutes a
   book, last 9 days; nothing is sent, settled or closed by it (run_fix_post_ui.py checks no such call follows).
+- **Allow-list tests**: FinComParked is driven with every request (TestEveryRequestOnList) and its CHILDOF Import is
+  exempt from the computed-figure check only exactly as built (TestNoComputedFigure; commit ed30e70d3).
 - **Not changed**: migration 258's resend rules; no delete, alter or resend of a parked entry.
 
 ## Open
