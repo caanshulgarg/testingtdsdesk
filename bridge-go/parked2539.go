@@ -114,11 +114,14 @@ func parkedAsked(company string) bool {
 }
 
 // --- one row a parked entry: [mark, error type, date, voucher type, number, GUID]; the narration's FinCom mark only
-var reParkedRefusal = regexp.MustCompile(`(?i)<LINEERROR[\s>]|<ERRORMSG[\s>]|unknown request|could not find|no such|not a valid`)
+var (
+	reParkedErrTag = regexp.MustCompile(`(?i)<LINEERROR[\s>]|<ERRORMSG[\s>]`)
+	reParkedNoList = regexp.MustCompile(`(?i)unknown request|could not find|no such|not a valid`) // only an answer with no rows: an entry's own words may say so
+)
 
 // rows, and whether the answer is a list at all (false: an error, no such collection, an answer cut short)
 func parkedRowsOf(raw string) ([]any, bool) {
-	if !wholeEnvelope(raw) || reParkedRefusal.MatchString(raw) {
+	if !wholeEnvelope(raw) || reParkedErrTag.MatchString(raw) {
 		return nil, false
 	}
 	out := []any{}
@@ -138,6 +141,9 @@ func parkedRowsOf(raw string) ([]any, bool) {
 		}
 	}
 	walk(xmlDoc(raw))
+	if len(out) == 0 && reParkedNoList.MatchString(raw) {
+		return nil, false
+	}
 	return out, true
 }
 

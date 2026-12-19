@@ -98,6 +98,13 @@ func TestParked2539Rows(t *testing.T) {
 			t.Fatalf("not a list, taken as one: %s", raw)
 		}
 	}
+	// Tally's own words in an entry ("Could not find ...") are an entry's, not a refusal
+	if r, ok := parkedRowsOf(strings.Replace(parkedSample, "Referenced master is missing", "Could not find Ledger ZZ Rent", 1)); !ok || len(r) != 3 {
+		t.Fatal("an error type that says could not find taken as a refusal")
+	}
+	if r, ok := parkedRowsOf(`<ENVELOPE><BODY><DATA>Could not find Collection</DATA></BODY></ENVELOPE>`); ok || len(r) != 0 {
+		t.Fatal("no rows and Tally's could not find: a list")
+	}
 	if r, ok := parkedRowsOf(`<ENVELOPE><BODY><DATA><COLLECTION></COLLECTION></DATA></BODY></ENVELOPE>`); !ok || len(r) != 0 {
 		t.Fatal("an empty list")
 	}
