@@ -39,7 +39,21 @@ ok(F.postStep(it(reg("sent", "No word from the FinCom Bridge on this posting for
 ok(F.postStep(it(reg("needs_review", "already sent from this computer")), null) === "check", "the resend guard: Check Tally first");
 ok(F.postStep(items[4], null) === "", "a reason the panel cannot fix: nothing");
 
-console.log("4. the steps in Tally");
+ok(F.postStep(it(reg("refused", "already sent from this computer")), null) === "check", "refused by the resend guard: Check Tally, never straight Post now");
+ok(F.postStep(it(reg("refused", "already sent from this computer")), asked("notseen", "2026-12-18T05:30:00Z"), true) === "confirm", "  ... and once not found: sent again once (confirm)");
+ok(F.postStep(it(reg("refused", "Tally's reply: created 2 of 3, exceptions 1")), null) === "check", "refused, a batch made in part: Check Tally");
+ok(F.postStep(it(reg("refused", "Not linked: choose the Tally company this client posts to")), null) === "", "the company not linked: no Post now until it is");
+
+console.log("4. which bank lines the panel may re-ledger");
+const live = (j) => j === "jlive";
+ok(F.lineEdit({ state: "ready", ledger: "X" }, live) === "", "a ready line: yes");
+ok(F.lineEdit({ state: "sent" }, live) === "sending" && F.lineEdit({ state: "intally" }, live) === "sending" && F.lineEdit({ state: "posted" }, live) === "sending", "sent, in Tally, posted: never");
+ok(F.lineEdit({ state: "ready", postJob: "jlive" }, live) === "sending" && F.lineEdit({ state: "ready", postJob: "jdone" }, live) === "", "a line whose posting is still with the bridge: never; a finished one: yes");
+ok(F.lineEdit({ state: "ready", checking: true }, live) === "sending", "being checked: never");
+ok(["tdsAtPay", "billId", "billRef", "tdsLedger", "sal"].every((k) => F.lineEdit({ state: "ready", [k]: k === "tdsAtPay" ? 100 : "x" }, live) === "linked") && F.lineEdit({ state: "ready", splits: [{}] }, live) === "linked" && F.lineEdit({ state: "ready", salesIds: ["v1"] }, live) === "linked", "TDS, bill, invoice, split: opened, not changed here");
+ok(F.lineEdit({ state: "ready", splits: [], salesIds: [], tdsAtPay: 0 }, live) === "", "empty links: yes");
+
+console.log("5. the steps in Tally");
 ok(/create ledger “Demo Suspens”/.test(F.tallySteps(gs[0], "")) && /Import Exceptions/.test(F.tallySteps(gs[0], "")), "missing ledger: create it, accept in Import Exceptions");
 ok(/change ledger “Demo Suspens” to “Suspense A\/c”/.test(F.tallySteps(gs[0], "Suspense A/c")), "another ledger chosen: change it there, accept");
 ok(!/\\|[A-Z]:\\|PC-/.test(F.tallySteps(gs[0], "")), "no computer names");

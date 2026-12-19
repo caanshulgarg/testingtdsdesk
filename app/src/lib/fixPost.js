@@ -14,7 +14,7 @@ const KIND = {
   duplicate_guard: "check", not_finished: "check", no_answer: "check", partial_batch: "check", ignored: "check", being_checked: "check", stopped_part_way: "check",
 };
 export const fixKind = (sub) => KIND[sub] || "entry";
-const fold = (t) => String(t || "").normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
+export const fold = (t) => String(t || "").normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
 
 // items: NotThrough's rows ({p: {sub, name, reg}, ...}) -> [{key, kind, sub, name, items}], biggest first
 export function fixGroups(items) {
@@ -40,14 +40,31 @@ export function fixGroups(items) {
 export function postStep(it, ck, fixed) {
   const g = it && it.p && it.p.reg, kind = fixKind(it && it.p && it.p.sub);
   if (!g || kind === "entry") return "";
-  if (g.state === "refused") return kind === "ledger" && !fixed ? "fix" : "post";
-  if (g.state !== "needs_review" || !g.job_id) return "";
+  // the company the client posts to is not set: nothing to post until it is linked (Client setup › Tally)
+  if (it.p.sub === "company_not_linked") return "";
+  // refused with words that say nothing of the outcome (the resend guard, a batch made in part, no answer): Tally may have
+  // it, so it goes the way of a held entry (Check Tally, then send again once); only a plain refusal is posted at once
+  if (g.state === "refused" && kind !== "check") return kind === "ledger" && !fixed ? "fix" : "post";
+  if (!["needs_review", "refused"].includes(g.state) || !g.job_id) return "";
   const at = Date.parse(String(g.changed_at || "")) || 0, asked = ck ? Date.parse(String(ck.asked_at || "")) || 0 : 0;
   if (!ck || !(asked >= at) || ck.state === "given_up") return "check";
   if (ck.state === "waiting") return "checking";
   if (ck.state !== "notseen") return "";
   return kind === "ledger" && !fixed ? "fix" : "confirm";
 }
+
+// whether the panel may change a bank line's ledger (this only reads the line): "" yes; "sending" never (on its way to
+// Tally, in Tally or posted: a live posting would go out with words that no longer match); "linked" not here (a bill,
+// invoice, TDS at payment or split goes with the ledger it was set for: the person opens the line)
+const GONE = new Set(["sent", "intally", "posted"]);
+// live(jobId): that posting is still with the bridge (waiting, taken, running)
+export function lineEdit(r, live) {
+  const on = (j) => !!j && (typeof live !== "function" || live(String(j)));
+  if (!r || GONE.has(r.state) || r.checking || on(r.postJob) || on(r.postJobNew)) return "sending";
+  if (r.billId || r.billRef || num(r.tdsAtPay) || r.tdsLedger || (Array.isArray(r.salesIds) && r.salesIds.length) || r.sal || (Array.isArray(r.splits) && r.splits.length)) return "linked";
+  return "";
+}
+const num = (v) => Number(v) || 0;
 
 // the steps in Tally for entries Tally keeps in its Import Exceptions (only Tally can accept them)
 export const EXC_PATH = "Gateway of Tally › Display More Reports › Exception Reports › Import Exceptions";

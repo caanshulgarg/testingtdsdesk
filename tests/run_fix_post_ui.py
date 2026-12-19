@@ -17,9 +17,13 @@ def ok(c, w):
 # made-up: two lines name a ledger Tally lacks ("Demo Ofice Rent", a typo of "Office Rent"); one Tally refused, one it holds
 TWEAK = r"""async () => {
   const b = S.bank, R = window.__reg, ML = "Tally's reply: created 0 of 1, exceptions 1: Ledger 'Demo Ofice Rent' does not exist!";
-  [1, 3, 9].forEach(i => { b.rows[i].ledger = "Demo Ofice Rent"; });
+  [1, 3, 9, 10, 11].forEach(i => { b.rows[i].ledger = "Demo Ofice Rent"; });
+  // 9: a TDS at payment line (opened, not changed here); 10: names it but is not on the card (never changed); 11: sent
+  Object.assign(b.rows[9], {tdsAtPay: 300, tdsLedger: "TDS Payable - Professional"}); b.rows[11].state = "sent"; b.rows[11].postJob = "jw";
   const fp = (i) => fpHash(b.rows[i].fp);
   R.forEach(g => { if (g.fincom_id === fp(1)) { g.state = "refused"; g.tally_words = ML; } if (g.fincom_id === fp(3)) { g.state = "needs_review"; g.tally_words = ML; g.job_id = "jq"; } });
+  [9, 11].forEach(i => R.push(Object.assign({}, R[0], {fincom_id: fp(i), entry_id: b.rows[i].id, state: "refused", tally_words: ML, job_id: "jq"})));
+  window.__before = JSON.stringify({rules: b.rules, hist: b.hist, r10: b.rows[10], r11: b.rows[11], r9: b.rows[9]});
   await PostReg.load(S.coId, true); render(); }"""
 with sync_playwright() as p:
     br = p.chromium.launch()
@@ -47,9 +51,15 @@ with sync_playwright() as p:
     pg.locator(card).scroll_into_view_if_needed(); pg.evaluate("() => window.scrollTo(0, 0)")
     pg.screenshot(path=os.path.join(OUT, "fix-post-1.png"))
     pg.click(card + " [data-fp-use]"); pg.wait_for_timeout(800)
-    ok(pg.evaluate("() => [1, 3, 9].every(i => S.bank.rows[i].ledger === 'Office Rent')"), "Use: the lines naming the missing ledger now use Office Rent")
-    ok(pg.locator(card + " [data-fp-chosen]").count() == 1, "the card says fixed")
-    ok(pg.locator(card + " [data-fp-post='1']").count() == 1, "Post now (1) for the refused one (nothing in Tally)")
+    ok(pg.evaluate("() => [1, 3].every(i => S.bank.rows[i].ledger === 'Office Rent')"), "Use: the card's own lines now use Office Rent")
+    after = pg.evaluate("() => { const b = S.bank, x = JSON.parse(window.__before); return {rules: JSON.stringify(b.rules) === JSON.stringify(x.rules), hist: JSON.stringify(b.hist) === JSON.stringify(x.hist), r10: JSON.stringify(b.rows[10]) === JSON.stringify(x.r10), r11: JSON.stringify(b.rows[11]) === JSON.stringify(x.r11), r9: JSON.stringify(b.rows[9]) === JSON.stringify(x.r9), tds: b.rows[9].tdsAtPay}; }")
+    ok(after["r9"] and after["tds"] == 300, "the TDS at payment line is untouched (%s)" % after)
+    ok(after["r10"], "a line naming it that is not on the card is untouched")
+    ok(after["r11"], "the sent line is untouched")
+    ok(after["rules"] and after["hist"], "no rule written and nothing learnt")
+    ok("remembered" not in pg.inner_text("body"), "no remembered pop-up")
+    ok(pg.evaluate("() => !FCNotThrough.ntList('bank').rows.some(x => x.id === 's1-11')") and pg.locator(card + " [data-fp-open-entry]").count() == 1 and pg.locator(card + " [data-fp-chosen]").count() == 0 and pg.locator(card + " [data-fp-part]").count() == 1, "the TDS line: Open the entry (the sent one is not on the card at all); the card is not called fixed")
+    ok(pg.locator(card + " [data-fp-post='1']").count() == 1, "Post now (1) for the refused one re-ledgered here (nothing in Tally)")
     ok("change ledger" in pg.inner_text(card + " [data-fp-steps]"), "the held one: change the ledger in Tally's Import Exceptions and accept it")
     pg.screenshot(path=os.path.join(OUT, "fix-post-2.png"))
     # Post now goes through the page's own posting (postBankToTally), only the refused line
