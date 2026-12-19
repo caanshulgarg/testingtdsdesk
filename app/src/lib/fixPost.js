@@ -67,12 +67,13 @@ export function lineEdit(r, live) {
 const num = (v) => Number(v) || 0;
 
 // the steps in Tally for entries Tally keeps in its Import Exceptions (only Tally can accept them)
-export const EXC_PATH = "Gateway of Tally › Display More Reports › Exception Reports › Import Exceptions";
+// Tally's held entries: TallyPrime 3.0 and later, Alt+O (Import) › Exceptions
+export const EXC_PATH = "In Tally press Alt+O (Import) › Exceptions";
 export function tallySteps(group, chosen) {
   const k = group && group.kind, name = group && group.name;
   if (k === "ledger") return chosen && fold(chosen) !== fold(name)
-    ? "In Tally open " + EXC_PATH + ", open each entry, change ledger “" + name + "” to “" + chosen + "” and accept it. Then press I've done it — check Tally."
-    : "In Tally create ledger “" + name + "” (or press Create here: it goes into Tally with the next posting), then open " + EXC_PATH + " and accept the entries. Then press I've done it — check Tally.";
-  if (k === "bridge") return "In Tally open " + EXC_PATH + ", type a voucher number in each entry and accept it; or delete them there and press Check Tally, then Post now (FinCom Bridge 2.5.34 or later numbers them).";
+    ? EXC_PATH + ", open each entry, change ledger “" + name + "” to “" + chosen + "” and accept it. Then press I've done it — check Tally."
+    : "In Tally create ledger “" + name + "” (or press Create here: it goes into Tally with the next posting). Creating the ledger in Tally lets Tally book its waiting entries itself; then press I've done it — check Tally. (" + EXC_PATH + " shows them.)";
+  if (k === "bridge") return EXC_PATH + ", type a voucher number in each entry and accept it; or delete them there and press Check Tally, then Post now (FinCom Bridge 2.5.34 or later numbers them).";
   return "";
 }

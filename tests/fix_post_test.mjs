@@ -54,7 +54,8 @@ ok(["tdsAtPay", "billId", "billRef", "tdsLedger", "sal"].every((k) => F.lineEdit
 ok(F.lineEdit({ state: "ready", splits: [], salesIds: [], tdsAtPay: 0 }, live) === "", "empty links: yes");
 
 console.log("5. the steps in Tally");
-ok(/create ledger “Demo Suspens”/.test(F.tallySteps(gs[0], "")) && /Import Exceptions/.test(F.tallySteps(gs[0], "")), "missing ledger: create it, accept in Import Exceptions");
+ok(/create ledger “Demo Suspens”/.test(F.tallySteps(gs[0], "")) && /Creating the ledger in Tally lets Tally book its waiting entries itself; then press I've done it — check Tally/.test(F.tallySteps(gs[0], "")), "missing ledger: create it in Tally, Tally books the waiting entries, then check");
+ok([F.tallySteps(gs[0], ""), F.tallySteps(gs[0], "Suspense A/c"), F.tallySteps({ kind: "bridge" })].every((t) => /In Tally press Alt\+O \(Import\) › Exceptions/.test(t) && !/Display More Reports|Gateway of Tally/.test(t)), "Tally's path: Alt+O (Import) › Exceptions, everywhere");
 ok(/change ledger “Demo Suspens” to “Suspense A\/c”/.test(F.tallySteps(gs[0], "Suspense A/c")), "another ledger chosen: change it there, accept");
 ok(!/\\|[A-Z]:\\|PC-/.test(F.tallySteps(gs[0], "")), "no computer names");
 console.log(fails ? fails + " FAILED" : "all ok");

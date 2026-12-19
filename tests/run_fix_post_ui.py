@@ -45,7 +45,7 @@ with sync_playwright() as p:
     ok(pg.locator(card).count() == 1, "one card for the missing ledger")
     ok("Office Rent" in (pg.locator(card + " [data-fp-use]").first.get_attribute("data-fp-use") or ""), "closest ledger in Tally suggested: Office Rent")
     ok(pg.locator(card + " [data-fp-post]").count() == 0, "before the fix: no Post now")
-    ok(pg.locator(card + " [data-fp-check]").count() == 1 and "Import Exceptions" in pg.inner_text(card + " [data-fp-steps]"), "the held one: steps in Tally and I've done it — check Tally")
+    ok(pg.locator(card + " [data-fp-check]").count() == 1 and "Alt+O (Import) › Exceptions" in pg.inner_text(card + " [data-fp-steps]") and "Display More Reports" not in pg.inner_text("#app [data-fp-panel]"), "the held one: steps in Tally and I've done it — check Tally")
     body = pg.inner_text("#app [data-fp-panel]")
     ok(not re.search(r"PC-SECRET|SECRET\\\\|asha", body), "no computer names or Windows logins")
     pg.locator(card).scroll_into_view_if_needed(); pg.evaluate("() => window.scrollTo(0, 0)")
