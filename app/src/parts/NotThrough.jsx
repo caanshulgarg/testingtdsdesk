@@ -11,6 +11,7 @@
 // its Post to Tally), Payroll. Kept out of the app's first file and of legacy.js (their size budgets).
 import "../../../src/js/98-post-register.js";
 import { problem, isGone, waitLine, waitingOn, sendNow, ACT_WORDS, installHolds, postRowsAll, billGone, postKind, bridgeOf, verLess, heldEta } from "../lib/notThrough.js";
+import { parkedLine, parkedSummary } from "../../../server/_shared/parkedlist.js";   // 2.5.39: Tally's parked entries (migration 259)
 import { PostDup, regTwins, shortFix, subWords } from "../lib/problemTable.js";
 import { ProblemTable } from "./ProblemTable.jsx";
 import { goTallyPage } from "./HomeLink.jsx";
@@ -222,6 +223,26 @@ function recheckOf(g) {
   }
   return (RK.m && RK.m.get(g.job_id + "|" + g.fincom_id)) || null;
 }
+// (2.5.39, next-parked-read) a held entry's book's latest list of Tally's parked entries (tally_parked_lists, migration 259:
+// the firm's own rows), read at most once in 5 minutes a book while a held entry is drawn; not readable (no 259 yet): no line. Shown only:
+// nothing is sent or settled by it
+const PK = new Map();   // book -> {row, at, busy}
+function parkedOf(g) {
+  const k = g && g.book_id ? String(g.book_id) : "";
+  if (!k) return null;
+  const c = PK.get(k) || { row: null, at: 0, busy: false };
+  PK.set(k, c);
+  if (!c.busy && Date.now() - c.at > 300000 && typeof TCloud === "object" && TCloud.on()) {
+    c.busy = true;
+    // the last 9 days only (a "can't list" stands 7 days; restAll pages by its own limit)
+    TCloud.restAll("tally_parked_lists?select=read_at,ok,items,more&book_id=eq." + encodeURIComponent(k) + "&read_on=gte." + new Date(Date.now() - 9 * 864e5).toISOString().slice(0, 10) + "&order=read_on.desc")
+      .then((rows) => { c.row = [].concat(rows || [])[0] || null; if (typeof render === "function") render(); })
+      .catch(() => { /* the next look, in 5 minutes */ })
+      .finally(() => { c.busy = false; c.at = Date.now(); });
+  }
+  return c.row;
+}
+const parkedOfReg = (g) => (g && g.state === "needs_review" ? parkedLine(g.fincom_id, parkedOf(g), g.sent_at) : "");
 const checkOf = (it) => { const g = it.p.reg; return typeof PostChecks === "object" && g.job_id ? PostChecks.of(S.coId, g.job_id, String(g.entry_id || g.fincom_id)) : null; };
 export function delKind(it) {
   if (!closable(it)) return "";
@@ -491,7 +512,7 @@ function rowOf(it, page, own) {
   if (main === "duplicate" && settle() && G.PostReg && typeof PostReg.markPosted === "function" && !(v && v.verdict === "deleted") && p.action !== "accept_in_tally") menu.push({ label: "It is in Tally: mark posted", run: () => PostReg.markPosted(cid, stub(it)), attr: { "data-nt-mark": it.id } });
   const vt = it.vt || g.vch_type || "";
   // (next-held-eta) when it posts once fixed: only beside the reason's own fix (not a duplicate or a stale copy)
-  const eta = !it.stale && main === p.main && sub === p.sub ? heldEta(g, p, recheckOf(g), checkOf(it)) : "";
+  const eta = [!it.stale && main === p.main && sub === p.sub ? heldEta(g, p, recheckOf(g), checkOf(it)) : "", parkedOfReg(g)].filter(Boolean).join(" ");   // 2.5.39: and what Tally's parked list says
   return {
     key: it.key, it, date: it.date, vtype: vt, party: it.who || (it.kind === "journal" ? "Journal entry" : it.party), narr: it.narr || "", no: it.no || "", amount: it.amount, dr: it.kind === "bank" ? !!it.dr : null,
     tag: it.kind === "journal" ? "journal" : "", main, subWords: subWords(sub, p.words), todo, eta, primary, menu, dupNote, dupLedgers,
@@ -608,6 +629,7 @@ function FixCard({ g, page }) {
   const allDone = g.kind === "ledger" && g.items.every((it) => redoneOf(it));
   const ideas = g.kind === "ledger" && can.length ? ledgerIdeas(g.name) : [], act = g.kind === "bridge" || g.kind === "open" ? ntAction(g.items[0], page) : null, how = held ? tallySteps(g, chosen) : "";
   const total = g.items.reduce((s, it) => s + Math.abs(num(it.amount) || 0), 0), busy = FP.busy;
+  const parked = parkedSummary(g.items.map((it) => parkedOfReg(it.p.reg)));   // 2.5.39: what Tally's parked list says of the card's held entries
   return <div className="fp-card" data-fp-card={g.kind} data-fp-name={g.name || undefined} style={{ border: "1px solid var(--line, #e5e7eb)", borderRadius: 8, padding: "10px 12px", margin: "0 0 8px", minWidth: 0 }}>
     <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "baseline" }}>
       <b data-fp-title="">{FIXT[g.kind](g)}</b>
@@ -631,6 +653,7 @@ function FixCard({ g, page }) {
     </div>}
     {act && <div style={{ margin: "6px 0 0" }}><button type="button" className="btn small" data-fp-act={g.kind} onClick={act.run}>{act.label}</button></div>}
     {how && <p className="note" data-fp-steps="" style={{ margin: "6px 0 0" }}>{how}</p>}
+    {parked && <p className="note" data-fp-parked="" style={{ margin: "6px 0 0" }}>{parked}</p>}
     <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", margin: "8px 0 0" }}>
       {post.length + confirm.length > 0 && <button type="button" className="btn small primary" disabled={busy} data-fp-post={post.length + confirm.length} onClick={once(() => postMany(post, confirm))}>Post now ({post.length + confirm.length})</button>}
       {check.length > 0 && <button type="button" className="btn small" disabled={busy} data-fp-check={check.length} onClick={once(() => checkMany(check, !!how))}>{how ? "I've done it — check Tally" : "Check Tally"} ({check.length})</button>}

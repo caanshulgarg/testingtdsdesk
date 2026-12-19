@@ -71,6 +71,18 @@ with sync_playwright() as p:
     pg.click(card + " [data-fp-check]"); pg.wait_for_timeout(800)
     rpc = pg.evaluate("() => window.__rpc.filter(x => /settle_ask|check_confirm/.test(x[0])).map(x => x[0])")
     ok(rpc == ["tally_post_settle_ask"], "I've done it — check Tally: one look in Tally, nothing sent (%s)" % rpc)
+    # 2.5.39 (migration 259): what Tally's parked list says, beside the held entry, on the card and in its row (IST date)
+    pg.evaluate("""async () => { window.__rpc0 = window.__rpc.length; const fp = fpHash(S.bank.rows[3].fp), g = window.__reg.find(x => x.fincom_id === fp); g.book_id = 'bk-demo-1';
+      const ra0 = TCloud.restAll; TCloud.restAll = async (u) => /^tally_parked_lists/.test(u) ? (window.__pkAsked = (window.__pkAsked || []).concat([u]),
+        [{read_at: '2026-12-19T20:00:00Z', ok: true, more: false, items: [[fp, 'Referenced master is missing', '20261205', 'Payment', '', 'g-1']]}]) : ra0(u);
+      await PostReg.load(S.coId, true); render(); }""")
+    pg.wait_for_timeout(1200)
+    want = "Seen parked in Tally’s Import Exceptions on 20-Dec-2026: Referenced master is missing."
+    ok(pg.locator(card + " [data-fp-parked]").count() == 1 and want in pg.inner_text(card + " [data-fp-parked]"), "Fix and post: the held entry's line from Tally's parked list (%s)" % (pg.inner_text(card + " [data-fp-parked]") if pg.locator(card + " [data-fp-parked]").count() else "none"))
+    ok(want in pg.inner_text('#app [data-nt-row="s1-3"]'), "Didn't go through: the same line in the entry's row")
+    ok(pg.evaluate("() => (window.__pkAsked || []).length === 1 && /book_id=eq\\.bk-demo-1/.test(window.__pkAsked[0])"), "the list read once, for the entry's own book (%s)" % pg.evaluate("() => window.__pkAsked"))
+    n_rpc = pg.evaluate("() => window.__rpc.slice(window.__rpc0).map(x => x[0])"); ok(not [f for f in n_rpc if re.search(r"settle|resend|confirm|resolve|post_|send|close|delete", f)], "nothing sent, settled or closed by the list: %s" % n_rpc)
+    pg.screenshot(path=os.path.join(OUT, "fix-post-3-parked.png"))
     ok(not errors, "no page errors %s" % errors[:2])
     br.close()
 print("FAILED: %d" % len(fails) if fails else "all passed")

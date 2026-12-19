@@ -12,7 +12,7 @@
 // budget, tests/run_stability.py): callers in src/js/59, 62 and 96 check that these names exist.
 const PostReg = {
   by: {}, readable: null, busy: {}, missingAt: 0, GIVE_UP: 30000,
-  COLS: "fincom_id,entry_id,kind,company,state,master_id,id_inferred,vch_type,vch_no,vch_date,amount,tally_words,job_id,source,changed_by,changed_at,queued_at,sent_at,settled_at",
+  COLS: "fincom_id,entry_id,kind,company,state,master_id,id_inferred,vch_type,vch_no,vch_date,amount,tally_words,job_id,source,changed_by,changed_at,queued_at,sent_at,settled_at,book_id",   // book_id: 2.5.39, Tally's parked list of its book (migration 259)
   // (next-problem-tabs) the reason's code (migration 240) and an owner's close (migration 243), in the same one read; a cloud
   // without them: read without them (MORE off for the page), nothing else changes
   // (and migration 244's claimed_by: the one line uploaded again that may post a deleted entry afresh)

@@ -5,10 +5,10 @@ package main
 import "testing"
 
 func TestR2537Version(t *testing.T) {
-	if BridgeVersion != "2.5.38" /* 2.5.38 (r2538version_test.go) */ || !newerVersion("2.5.37", "2.5.36") || newerVersion("2.5.36", "2.5.37") {
+	if BridgeVersion != "2.5.39" /* 2.5.39 (r2539version_test.go); 2.5.38 (r2538version_test.go) */ || !newerVersion("2.5.37", "2.5.36") || newerVersion("2.5.36", "2.5.37") {
 		t.Fatalf("version %s", BridgeVersion)
 	}
-	if requestsBefore2536() != r2521Requests+1 || len(tallyAllowList) != r2521Requests+1+len(added2536) {
+	if requestsBefore2536() != r2521Requests+1 || len(tallyAllowList) != r2521Requests+1+len(added2536)+len(added2539) /* 2.5.39 (r2539version_test.go) */ {
 		t.Errorf("a request added or removed after 2.5.36: %d on the allow-list", len(tallyAllowList))
 	}
 }

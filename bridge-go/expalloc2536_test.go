@@ -247,7 +247,7 @@ func allowListSamples2535() map[string]string {
 // the requests 2.5.36 adds (none for the expense allocations)
 var added2536 = []string{stockPosID} // the stock positions (stockpos2536_test.go)
 
-func requestsBefore2536() int { return len(tallyAllowList) - len(added2536) }
+func requestsBefore2536() int { return len(tallyAllowList) - len(added2536) - len(added2539) } // 2.5.39's too (r2539version_test.go)
 
 // the list in force without 2.5.36's requests
 func allowListNow2535() map[string]allowedReq {
@@ -255,7 +255,7 @@ func allowListNow2535() map[string]allowedReq {
 	for k, v := range allowListNow() {
 		m[k] = v
 	}
-	for _, id := range added2536 {
+	for _, id := range append(append([]string{}, added2536...), added2539...) { // 2.5.39's too (r2539version_test.go)
 		delete(m, id)
 	}
 	a := m[vchObjectID]

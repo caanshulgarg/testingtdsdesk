@@ -10,10 +10,10 @@ import (
 )
 
 func TestR2538Version(t *testing.T) {
-	if BridgeVersion != "2.5.38" || !newerVersion("2.5.38", "2.5.37") || newerVersion("2.5.37", "2.5.38") {
+	if BridgeVersion != "2.5.39" /* 2.5.39 (r2539version_test.go) */ || !newerVersion("2.5.38", "2.5.37") || newerVersion("2.5.37", "2.5.38") {
 		t.Fatalf("version %s", BridgeVersion)
 	}
-	if requestsBefore2536() != r2521Requests+1 || len(tallyAllowList) != r2521Requests+1+len(added2536) {
+	if requestsBefore2536() != r2521Requests+1 || len(tallyAllowList) != r2521Requests+1+len(added2536)+len(added2539) /* 2.5.39 (r2539version_test.go) */ {
 		t.Errorf("a request added or removed after 2.5.36: %d on the allow-list", len(tallyAllowList))
 	}
 	if _, err := os.Stat("../docs/bridge-2.5.38-notes.md"); err != nil {

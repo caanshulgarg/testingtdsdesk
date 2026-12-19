@@ -1314,3 +1314,16 @@ check looks for an entry by its FinCom mark on its date, any financial year):
 **Apply, in this order:** 1. review; 2. release FinCom Bridge 2.5.38 (full release check); 3. `sbq.sh
 server/tally-cloud/migration-258-post-autoheal.sql`; 4. `select tally_post_recheck_reopen(true)` (service role). Tested:
 `tests/run_migration258.py` (RED_WITHOUT_258=1 fails).
+
+## 259: Tally's parked entries, shown beside each held entry (not run yet; branch next-parked-read, 19-Dec-2026)
+
+**259** (`server/tally-cloud/migration-259-parked-list.sql`, md5 in the branch's report; **written, not run yet**). Needs
+nothing of 258 (runs after it by number). One new table `tally_parked_lists` (a book and day: Tally's parked entries as
+FinCom Bridge 2.5.39 read them, FinCom marks and Tally's error types only, or "can't list here"; held_n / seen_n log the
+match by FinCom mark; 90 days kept a book), two new functions: `tally_parked_put` (tally-ingest's kind parked_list) and
+`tally_parked_wanted` (the books whose held entries carry Tally's exception words and have no list today nor a "can't
+list" within 7 days: the heartbeat's parkedAsk). Add-only, one transaction, lock_timeout 10 s, safe twice, SECURITY
+DEFINER search_path public, pg_temp; grants explicit (the table: authenticated reads its firm's rows, service_role
+writes; the functions: service_role only). Shown and logged only: nothing is sent, resent or settled by it; 258's
+rules unchanged. **Apply, in this order:** 1. review; 2. `sbq.sh server/tally-cloud/migration-259-parked-list.sql`;
+3. deploy tally-ingest; 4. release FinCom Bridge 2.5.39 (after 2.5.38). Tested: `tests/run_migration259.py`.
