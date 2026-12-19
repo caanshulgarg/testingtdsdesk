@@ -413,10 +413,11 @@ const Ledgers = {
   chain(cid, name){
     const s = this.st[cid], bk = S.books && S.books.cid === cid ? S.books : null;
     // (FINCOM-APP-STAGING-M: a client not the one on screen, mid-switch, went through its whole list for each ledger asked:
-    // 20,000 x 20,000 in bankLedsOf) by name, kept per list and its length, the first of a name as find gave it
+    // 20,000 x 20,000 in bankLedsOf) by name, kept per list for this task only (a rename in place never reads a stale name),
+    // the first of a name as find gave it
     const k = String(name).toLowerCase(), l = typeof knownLedgers === "function" && cid === this.cid() ? knownLedgers().get(k) : (() => {
       const a = this.list(cid); let x = this._byNm.get(a);
-      if (!x || x.n !== a.length){ x = {n: a.length, m: new Map()}; a.forEach(o => { const j = o.name.toLowerCase(); if (!x.m.has(j)) x.m.set(j, o); }); this._byNm.set(a, x); }
+      if (!x || x.n !== a.length){ x = {n: a.length, m: new Map()}; a.forEach(o => { const j = o.name.toLowerCase(); if (!x.m.has(j)) x.m.set(j, o); }); this._byNm.set(a, x); setTimeout(() => { if (this._byNm.get(a) === x) this._byNm.delete(a); }, 0); }
       return x.m.get(k); })();
     if (l && Array.isArray(l.chain) && l.chain.length) return l.chain;
     const parents = this.parentsOf(cid, (bk && bk.groups) || null, (S.bank && S.bank.cid === cid && S.bank.ledgers && S.bank.ledgers.parents) || null, (s && s.parents) || null);
