@@ -1303,7 +1303,8 @@ as staging runs it on 19-Dec-2026). 257 is next-ml-shared's. One function replac
 one added; add-only, one transaction, lock_timeout 10 s, safe twice; service_role only. With FinCom Bridge 2.5.38 (its
 check looks for an entry by its FinCom mark on its date, any financial year):
 - found by its mark: In Tally. Not found since it needed review: released and sent again once by its posting (the bridge
-  looks once more before it goes) ONLY when nothing of Tally's says it made or kept the entry; Tally kept it in Import
+  looks once more before it goes) ONLY when nothing of Tally's says it made, kept or may have taken the entry (a send
+  Tally did not answer counts as taken: a person checks the Day Book) and FinCom's read is complete since the posting; Tally kept it in Import
   Exceptions: a person accepts it there (plain words), never sent; Tally said it made it: never sent, a person once
   FinCom's read of that date is complete with no voucher like it; seen in Tally once and deleted since: a person;
 - Tally is asked at most once a day for an entry (was: 2, 10, 30 minutes, then hourly), the cloud reads the answers every

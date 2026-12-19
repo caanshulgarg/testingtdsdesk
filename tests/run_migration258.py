@@ -145,10 +145,10 @@ try:
     recheck(2); answer(2, xm, "notseen", words=TAGW % (CO, xm)); o = recheck(2)
     ok(o.get("released", 0) == 0 and holders(xm) == [J(2)] and rc(2, xm).get("state") == "person" and "a person looks in Tally" in (rc(2, xm).get("words") or ""), "complete, no voucher like it: a person, never sent (%s)" % rc(2, xm).get("words"))
 
-    print("== B3. nothing of Tally's says it made it (the reply was lost), not found by its mark: sent again once by its posting")
+    print("== B3. nothing of Tally's says it took it (its reply came and made nothing), not found by its mark, FinCom's read complete: sent again once")
     def lost_result(x): return {"id": x, "kind": "voucher", "ok": False, "state": "sent", "outcomeUnknown": True, "message": "made-up: the reply was lost"}
-    xl = posting(6, [vx("pl-1", "601.00")], results=[lost_result("pl-1")])[0]
-    db.sql("delete from tally_sync_cursor where book_id = %s" % q(PS.BK))   # FinCom's copy of that date not complete (an earlier year)
+    def none_result(x): return {"id": x, "kind": "voucher", "ok": False, "needsReview": True, "message": "made-up: Tally's reply made nothing of it"}
+    xl = posting(6, [vx("pl-1", "601.00")], results=[none_result("pl-1")])[0]
     recheck(6); answer(6, xl, "notseen", words=TAGW % (CO, xl))
     o = recheck(6); r = row(6)
     ok(not RED and o.get("released") == 1 and r["status"] == "waiting" and r["resend_only"] == [xl] and rc(6, xl).get("state") == "resent" and "FinCom mark" in (rc(6, xl).get("words") or ""),
@@ -159,6 +159,18 @@ try:
     recheck(7); answer(7, xp, "notseen")   # a plain "not seen" (one-day read by number or id): no proof
     o = recheck(7)
     ok(o.get("released", 0) == 0 and row(7)["status"] == "done" and holders(xp) == [J(7)], "a plain 'not seen' with FinCom's read not complete: never sent (%s)" % rc(7, xp).get("words"))
+
+    print("== B5. Tally did not answer its send (it may be in Tally), not found by its mark on its date: a person, never sent")
+    xn = posting(9, [vx("pn-1", "901.00")], results=[lost_result("pn-1")])[0]
+    recheck(9); answer(9, xn, "notseen", words=TAGW % (CO, xn)); o = recheck(9)
+    w = rc(9, xn).get("words") or ""
+    ok(not RED and o.get("released", 0) == 0 and holders(xn) == [J(9)] and rc(9, xn).get("state") == "person" and not (row(9)["resend_only"] or [])
+       and w.startswith("Tally did not answer when this entry was sent, so it may already be in Tally. Check Tally's Day Book for 08-Feb-2026; if it is not there, use Check Tally and send again"),
+       "no answer, mark missing: a person, in plain words, never 'out' (%s)" % w)
+    db.sql("delete from tally_sync_cursor where book_id = %s" % q(PS.BK))
+    xn2 = posting(10, [vx("pn-2", "1001.00")], results=[none_result("pn-2")])[0]
+    recheck(10); answer(10, xn2, "notseen", words=TAGW % (CO, xn2)); o = recheck(10)
+    ok(o.get("released", 0) == 0 and holders(xn2) == [J(10)] and rc(10, xn2).get("state") == "open", "FinCom's read not complete: never sent, looked for again (%s)" % rc(10, xn2).get("words"))
 
     print("== B4. an entry FinCom's read saw in Tally and saw deleted since: a person, never sent")
     xg = posting(8, [vx("pg-1", "801.00")], results=[lost_result("pg-1")])[0]

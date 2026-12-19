@@ -15,7 +15,8 @@
 --         that company and date, any financial year): the check's "found" marks it In Tally (55, as before);
 --      b. not found by its mark ("Not in Tally by its FinCom mark:"), since it needed review: sent again once by its posting
 --         (200's hand-back; the bridge looks by its mark once more before it goes) ONLY when nothing of Tally's says it made
---         or kept the entry (no acceptance, no reply id, no batch end, nothing created, altered or excepted). Tally said it
+--         or kept the entry (no acceptance, no reply id, no batch end, nothing created, altered or excepted, and an answer
+--         came to its send: a send with no answer may be in Tally) and FinCom's read is complete since. Tally said it
 --         made or kept it, wholly or as part of a batch: never sent again by itself. Kept in Import Exceptions (its reply
 --         said "exceptions"): a person accepts it there, in those words; else, FinCom's read of that date complete and no
 --         voucher like it: a person looks (a date or narration changed in Tally); else looked for again daily;
@@ -153,7 +154,11 @@ begin
            bool_or(lower(coalesce(r.r->>'accepted', '')) in ('true', 't', '1') or lower(coalesce(r.r->>'held', '')) in ('true', 't', '1')
                    or (coalesce(r.r->>'created', '') ~ '^\d+$' and (r.r->>'created')::int > 0) or (coalesce(r.r->>'altered', '') ~ '^\d+$' and (r.r->>'altered')::int > 0)
                    or coalesce(r.r->>'lastVchId', '') <> '' or coalesce(r.r->>'vchNumber', '') <> '' or coalesce(r.r->>'masterId', '') <> '' or coalesce(r.r->>'guid', '') <> ''
-                   or coalesce(r.r->>'batchEnd', '') <> '' or (lower(coalesce(r.r->>'ok', '')) in ('true', 't', '1') and not coalesce(r.r->>'byItself', '') = 'true')) as took,   -- 258: a comma
+                   or coalesce(r.r->>'batchEnd', '') <> '' or (lower(coalesce(r.r->>'ok', '')) in ('true', 't', '1')  and not coalesce(r.r->>'byItself', '') = 'true')   -- 258: split
+                   or (lower(coalesce(r.r->>'outcomeUnknown', '')) in ('true', 't', '1') or coalesce(r.r->>'state', '') in ('sent', 'unknown'))) as took,   -- 258: sent with no answer from Tally: it may be in Tally
+           bool_or((lower(coalesce(r.r->>'outcomeUnknown', '')) in ('true', 't', '1') or coalesce(r.r->>'state', '') in ('sent', 'unknown'))   -- 258
+                   and coalesce(r.r->>'lastVchId', '') = '' and coalesce(r.r->>'batchEnd', '') = '' and not coalesce(r.r->>'message', '') ~* 'Tally''s reply'   -- 258
+                   and not (coalesce(r.r->>'created', '') ~ '^[1-9]' or coalesce(r.r->>'altered', '') ~ '^[1-9]' or coalesce(r.r->>'exceptions', '') ~ '^[1-9]' or coalesce(r.r->>'errors', '') ~ '^[1-9]')) as noans,   -- 258: Tally did not answer its send
            bool_or(lower(coalesce(r.r->>'parked', '')) in ('true', 't', '1') or (coalesce(r.r->>'exceptions', '') ~ '^\d+$' and (r.r->>'exceptions')::int > 0)) as exc   -- 258: Tally kept one in Import Exceptions
       from (select d.fid, x.r from d cross join lateral jsonb_array_elements(coalesce(rim -> d.eid, '[]'::jsonb) || case when d.fid <> d.eid then coalesce(rim -> d.fid, '[]'::jsonb) else '[]'::jsonb end) x(r)) r
      group by r.fid),
@@ -168,7 +173,7 @@ begin
   c0 as materialized (
     select dz.fid, dz.eid, dz.since, dz.tries, dz.matched_at, dz.mvch, dz.mid, dz.accepted_at, dz.reply_vch, dz.batch_end, dz.released_at, dz.still,
            coalesce((dz.cs_->>'n_alike')::int, 0) as n_alike, coalesce((dz.cs_->>'n_loose')::int, 0) as n_loose, dz.cs_->>'vch' as vch, dz.cs_->>'vchs' as vchs,
-           dz.ev_->>'wc' as wc, coalesce((dz.ev_->>'took')::boolean, false) as took, (dz.lc_->>'id')::bigint as cid, dz.lc_->>'state' as cst, dz.lc_->>'k_words' as c_words, coalesce((dz.ev_->>'exc')::boolean, false) as exc, (gdm ? dz.fid or gdm ? dz.eid) as gone, (dz.lc_->>'checked_at')::timestamptz as c_at,   -- 258: c_words
+           dz.ev_->>'wc' as wc, coalesce((dz.ev_->>'took')::boolean, false) as took, (dz.lc_->>'id')::bigint as cid, dz.lc_->>'state' as cst, dz.lc_->>'k_words' as c_words, coalesce((dz.ev_->>'exc')::boolean, false) as exc, coalesce((dz.ev_->>'noans')::boolean, false) as noans, (gdm ? dz.fid or gdm ? dz.eid) as gone, (dz.lc_->>'checked_at')::timestamptz as c_at,   -- 258: c_words
            dz.lc_->>'checked_bridge' as cb, (dz.lc_->>'checked_device')::uuid as cd, (dz.lc_->>'c_last')::timestamptz as c_last, (dz.lc_->>'asked_at')::timestamptz as c_asked, dz.pm_::timestamptz as marked_at
       from dz),
   c as materialized (
@@ -188,9 +193,10 @@ begin
                      and tally_post_check_bridge_ok(p_job, c0.cd, c0.cb, true) then 'out'
                 -- 258: the posting's own FinCom Bridge looked for it by its FinCom mark on its date (FinComTag: Tally's whole answer
                 -- for that company and date, any financial year) since it needed review, and no entry carries the mark, and nothing
-                -- of Tally's says it made or kept the entry: sent again once (FinCom's copy of the Day Book need not be complete)
+                -- of Tally's says it made, kept or may have taken the entry (a send with no answer counts as taken), and FinCom's
+                -- read of Tally is complete since the posting: sent again once
                 when c0.cst = 'notseen' and c0.c_at > c0.since and coalesce(c0.c_words, '') like 'Not in Tally by its FinCom mark:%' and (c0.marked_at is null or c0.marked_at <= c0.c_asked)   -- 258
-                     and c0.accepted_at is null and c0.reply_vch is null and c0.batch_end is null and not c0.took   -- 258
+                     and c0.accepted_at is null and c0.reply_vch is null and c0.batch_end is null and not c0.took and complete   -- 258
                      and tally_post_check_bridge_ok(p_job, c0.cd, c0.cb, true) then 'out'   -- 258
                 -- 258: Tally said it made or kept it (wholly or as part of a batch): never sent again by itself. Kept in Import
                 -- Exceptions: a person accepts it there; else, the mark not found on its date and FinCom's read of that date
@@ -203,7 +209,7 @@ begin
   select coalesce(jsonb_agg(jsonb_build_object('fid', c.fid, 'eid', c.eid, 'cls', c.cls, 'tries', c.tries, 'since', c.since, 'cst', c.cst, 'c_last', c.c_last, 'cid', c.cid,
                                                'vch', coalesce(c.mvch, c.vch), 'mid', c.mid, 'vchs', c.vchs, 'n', c.n_alike, 'nl', c.n_loose, 'wc', c.wc, 'took', c.took,
                                                'by', case when c.matched_at is not null then 'readback' else 'content' end,
-                                               'tag', c.cls = 'out' and coalesce(c.c_words, '') like 'Not in Tally by its FinCom mark:%') order by c.fid), '[]'::jsonb)   -- 258: tag
+                                               'tag', c.cls = 'out' and coalesce(c.c_words, '') like 'Not in Tally by its FinCom mark:%', 'noans', c.noans, 'day', fem -> c.fid ->> 'day') order by c.fid), '[]'::jsonb)   -- 258: tag
     into e from c;
   if p_mode = 'judge' then
     -- (the sixth review) judged only: the plan kept for the next transaction (tally_post_work_then 'recheck'), nothing else written
@@ -297,15 +303,17 @@ begin
            when 'settled' then 'Settled meanwhile'
            when 'gone' then 'FinCom''s read of ' || j.company || ' saw this entry in Tally once, and it is deleted there now: a person decides (Post again if it was deleted by mistake). It is never sent again by itself'   -- 258
            when 'exc' then 'Tally kept this entry in Import Exceptions: open Import Exceptions in Tally, check the ledger, then accept it there. FinCom will not send it again'   -- 258
-           when 'lost' then 'Tally said it made this entry, yet FinCom finds it neither by its FinCom mark on its date nor in its read of ' || j.company || ' for that date: a person looks in Tally (its date or narration may have been changed there). It is never sent again by itself'   -- 258
+           when 'lost' then case when z.noans then 'Tally did not answer when this entry was sent, so it may already be in Tally. Check Tally''s Day Book for ' || coalesce(to_char(z.day, 'DD-Mon-YYYY'), 'its date') || '; if it is not there, use Check Tally and send again' else 'Tally said it made this entry, yet FinCom finds it neither by its FinCom mark on its date nor in its read of ' || j.company || ' for that date: a person looks in Tally (its date or narration may have been changed there). It is never sent again by itself' end   -- 258
            when 'pick' then 'Found ' || z.n || ' vouchers like it in ' || j.company || ' (' || coalesce(z.vchs, '') || '): a person picks the one it is (Mark posted). It is never sent again by itself'
            when 'unread' then 'Its date or amount could not be read from the posting, so FinCom cannot prove it is not in ' || j.company || ': a person must look in Tally (Mark posted if it is there, else Not in Tally). It is never sent again by itself'
            when 'wrong' then 'Tally created it in ' || z.wc || ', not in ' || j.company || ' (the company its client is linked to): a person must look in Tally. It is never sent again by itself'
-           when 'kept' then case when coalesce(z.nl, 0) > 0 then 'A voucher of the same day and amount is in ' || j.company || ' (' || coalesce(z.vchs, '') || ') but not like it in every field: a person must look. It is never sent again by itself'
+           when 'kept' then case when z.noans and coalesce(z.nl, 0) = 0 then 'Tally did not answer when this entry was sent, so it may already be in Tally. Check Tally''s Day Book for ' || coalesce(to_char(z.day, 'DD-Mon-YYYY'), 'its date') || '; if it is not there, use Check Tally and send again'   -- 258
+                                 when coalesce(z.nl, 0) > 0 then   -- 258: split
+                                  'A voucher of the same day and amount is in ' || j.company || ' (' || coalesce(z.vchs, '') || ') but not like it in every field: a person must look. It is never sent again by itself'   -- 258: split
                                  else 'Tally''s reply says it took this entry (or part of its batch), yet it is not found yet: looked for by its FinCom mark once a day; never sent again by itself' end   -- 258
            else 'Being rechecked in Tally by itself, once a day (by its FinCom mark on its date)' end   -- 258
            || case when z.cls in ('wait', 'kept') and x.since < now() - interval '30 days' then '. FinCom stopped looking by itself after 30 days of daily looks: a person must look in Tally (Mark posted if it is there, else Not in Tally)' else '' end, 500)   -- 258
-    from (select x0->>'fid' fid, x0->>'cls' cls, x0->>'by' by, x0->>'vch' vch, x0->>'vchs' vchs, (x0->>'n')::int n, (x0->>'nl')::int nl, x0->>'wc' wc from jsonb_array_elements(e) x0) z
+    from (select x0->>'fid' fid, x0->>'cls' cls, x0->>'by' by, x0->>'vch' vch, x0->>'vchs' vchs, (x0->>'n')::int n, (x0->>'nl')::int nl, x0->>'wc' wc, coalesce((x0->>'noans')::boolean, false) noans, (x0->>'day')::date as day from jsonb_array_elements(e) x0) z   -- 258: noans, day
    where x.job_id = p_job and x.fincom_id = z.fid;
   select count(*) into n_person from tally_post_rechecks x where x.job_id = p_job and x.state = 'person' and x.last_at = now();
   perform set_config('lock_timeout', lt0, true);
