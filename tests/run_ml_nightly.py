@@ -12,6 +12,7 @@ import pg_stand
 ROOT = os.path.join(HERE, "..")
 M246 = os.path.join(ROOT, "server", "tally-cloud", "migration-246-ml-examples.sql")
 M249 = os.path.join(ROOT, "server", "tally-cloud", "migration-249-ml-nightly.sql")
+M252 = os.path.join(ROOT, "server", "tally-cloud", "migration-252-ml-tally-history.sql")
 JOB = os.path.join(ROOT, "server", "ml-nightly", "train.py")
 FA, FB = "11111111-1111-1111-1111-111111111111", "55555555-5555-5555-5555-555555555555"
 UA, UB = "22222222-2222-2222-2222-222222222222", "66666666-6666-6666-6666-666666666666"
@@ -169,6 +170,75 @@ print("%%.0f s, %%.0f MB" %% (time.time() - t, resource.getrusage(resource.RUSAG
 """ % os.path.dirname(JOB)], capture_output=True, text=True, timeout=600)
     secs, mb = (float(x.split()[0]) for x in unit.stdout.split(",")) if unit.returncode == 0 else (0, 0)
     ok(unit.returncode == 0 and secs < 300 and mb < 1500, "coverage ties never split; 6,000 lines and 40 ledgers train in %.0f s, %.0f MB (under the unit's 1500 MB) %s" % (secs, mb, unit.stderr[-300:]))
+
+    # migration 252: each client's own past Tally bank entries as examples (made-up books; firm B's book holds the same client id)
+    db.sql("""drop trigger fail_b on ml_predictions;
+      alter table tally_vouchers add column if not exists deleted_at timestamptz, add column if not exists origin text, add column if not exists source text, add column if not exists fincom_id text;
+      alter table tally_ledgers add column if not exists deleted_at timestamptz;""")
+    r0 = db.rows("select count(*) n from ml_runs")
+    for _ in range(2): db.sql(open(M252).read())
+    ok(True, "252 twice (idempotent)")
+    pv = db.rows("""select r, has_function_privilege(r, 'public.ml_tally_history_rows(uuid,text)', 'execute') h, has_function_privilege(r, 'public.ml_tally_history_clients()', 'execute') c
+                    from unnest(array['anon', 'authenticated', 'ml_worker', 'service_role']) r""")
+    ok([x["h"] + x["c"] for x in pv] == ["ff", "ff", "tt", "tt"], "252 under Supabase's default privileges: only ml_worker and service_role run it (%s)" % pv)
+    TA, TB, TD = "aaaaaaaa-0000-0000-0000-00000000000a", "bbbbbbbb-0000-0000-0000-00000000000b", "dddddddd-0000-0000-0000-00000000000d"
+    db.sql("""insert into clients (id, firm_id) values ('cT', '%s'), ('cT', '%s'), ('cGone', '%s');
+      update clients set deleted = true where id = 'cGone';
+      insert into tally_books (book_id, firm_id, client_id) values ('%s', '%s', 'cT'), ('%s', '%s', 'cT'), ('%s', '%s', 'cGone');""" % (FA, FB, FA, TA, FA, TB, FB, TD, FA))
+    led = [("HDFC Bank", "Bank Accounts", "{Bank Accounts,Current Assets}"), ("Demo OD", "Demo OD Group", "{Demo OD Group,Bank OD A/c,Loans (Liability)}"),
+           ("Office Rent", "Indirect Expenses", "{Indirect Expenses}"), ("Staff Salary", "Indirect Expenses", "{Indirect Expenses}"), ("Electricity Charges", "Indirect Expenses", "{Indirect Expenses}"),
+           ("Demo Buyer", "Sundry Debtors", "{Sundry Debtors,Current Assets}"), ("TDS On Rent", "Duties & Taxes", "{Duties & Taxes,Current Liabilities}"),
+           ("Unknown Receipts", "Suspense A/c", "{Suspense A/c}"), ("Old Ledger", "Indirect Expenses", "{Indirect Expenses}")]
+    db.sql("insert into tally_ledgers (book_id, firm_id, name, parent, chain) values " + ",".join("('%s', '%s', %s, %s, %s)" % (b, f, q(n), q(p), q(c)) for b, f in ((TA, FA), (TD, FA)) for n, p, c in led)
+           + ",('%s', '%s', 'HDFC Bank', 'Bank Accounts', '{Bank Accounts}'), ('%s', '%s', 'Freight Inward B', 'Direct Expenses', '{Direct Expenses}')" % (TB, FB, TB, FB))
+    db.sql("update tally_ledgers set deleted_at = now() where name = 'Old Ledger'")
+    V, L = [], []
+    def vch(book, firm, g, vt, narr, lines, **k):   # lines: (ledger, amount); amount > 0 is credit, as in tally_lines
+        V.append(dict(dict(book_id=book, firm_id=firm, guid=g, day="2026-%02d-%02d" % (4 + len(V) % 8, 1 + len(V) % 28), vtype=vt, party="", narration=narr, cancelled=False, optional=False), **k))
+        L.extend((book, firm, g, V[-1]["day"], l, a) for l, a in lines)
+    kinds = [("Payment", "NEFT RENT DEMO LANDLORD %d", "Office Rent", 1), ("Payment", "SALARY STAFF MONTH %d", "Staff Salary", 1),
+             ("Payment", "ELEC BILL DEMOPOWER %d", "Electricity Charges", 1), ("Receipt", "NEFT FROM DEMO BUYER %d", "Demo Buyer", -1)]
+    for i in range(200):
+        vt, n, l, s = kinds[i % 4]; amt = rnd.choice([5000, 12000, 30000])
+        if l == "Office Rent":   # rent with TDS: the contra is the larger debit (rent), never the TDS
+            vch(TA, FA, "g%d" % i, vt, n % i, [("Office Rent", -amt), ("TDS On Rent", amt // 10), ("HDFC Bank", amt - amt // 10)])
+        else:
+            vch(TA, FA, "g%d" % i, vt, n % i, [(l, -s * amt), ("HDFC Bank", s * amt)])
+    vch(TA, FA, "tr1", "Contra", "TRANSFER TO OD", [("HDFC Bank", 7000), ("Demo OD", -7000)])   # both bank lines, each the other's contra
+    for i, k in enumerate([dict(cancelled=True), dict(optional=True), dict(deleted_at="2026-12-01"), dict(origin="fincom"), dict(source="fincom"), dict(fincom_id="F1")]):
+        vch(TA, FA, "x%d" % i, "Payment", "SALARY STAFF LEFT OUT", [("Staff Salary", -100), ("HDFC Bank", 100)], **k)
+    vch(TA, FA, "s1", "Receipt", "UNKNOWN CREDIT", [("Unknown Receipts", 900), ("HDFC Bank", -900)])
+    vch(TA, FA, "o1", "Payment", "OLD LEDGER", [("Old Ledger", -50), ("HDFC Bank", 50)])
+    vch(TA, FA, "j1", "Journal", "NO BANK", [("Office Rent", -10), ("Staff Salary", 10)])
+    vch(TB, FB, "b1", "Payment", "FREIGHT B", [("Freight Inward B", -10), ("HDFC Bank", 10)])
+    vch(TD, FA, "d1", "Payment", "GONE CLIENT", [("Office Rent", -10), ("HDFC Bank", 10)])
+    cols = ["book_id", "firm_id", "guid", "day", "vtype", "party", "narration", "cancelled", "optional", "deleted_at", "origin", "source", "fincom_id"]
+    db.sql("insert into tally_vouchers (%s) values " % ",".join(cols) + ",".join("(" + ",".join("null" if v.get(c) is None else q(v[c]) for c in cols) + ")" for v in V))
+    db.sql("insert into tally_lines (book_id, firm_id, guid, day, ledger, amount) values " + ",".join("(%s, %s, %s, %s, %s, %s)" % tuple(map(q, x)) for x in L))
+    h = db.rows("set role ml_worker; select label, features->>'dir' d, item_ref from ml_tally_history_rows('%s', 'cT')" % FA)
+    ok(len(h) == 202 and {x["label"] for x in h} == {"Office Rent", "Staff Salary", "Electricity Charges", "Demo Buyer", "HDFC Bank", "Demo OD"},
+       "ml_tally_history_rows: 200 bank lines and both sides of a transfer; never cancelled, optional, deleted, FinCom's own, Suspense, a gone ledger, TDS or a line with no bank (%d)" % len(h))
+    ok({(x["label"], x["d"]) for x in h if x["label"] in ("Office Rent", "Demo Buyer")} == {("Office Rent", "out"), ("Demo Buyer", "in")}, "   a bank credit is money out, a bank debit money in")
+    ok(db.one("set role ml_worker; select count(*) from ml_tally_history_rows('%s', 'cT') where label = 'Freight Inward B'" % FB) == "1" and not any(x["label"] == "Freight Inward B" for x in h),
+       "   strictly per client and firm: firm B's book of the same client id stays firm B's")
+    ok(db.one("set role ml_worker; select count(*) from ml_tally_history_rows('%s', 'cGone')" % FA) == "0" and
+       db.one("set role ml_worker; select string_agg(x, ',' order by x) from (select client_id || '/' || (firm_id = '%s') x from ml_tally_history_clients()) s" % FA) == "cT/false,cT/true",
+       "   a deleted client gives nothing; the client list holds each firm's own")
+    try: db.sql("set role ml_worker; select count(*) from tally_vouchers"); ok(False, "worker reads no tally_vouchers")
+    except Exception as e: ok("permission denied" in str(e), "ml_worker cannot read tally_vouchers directly (only through 252's functions)")
+    db.sql("alter function ml_open_bank_lines(uuid, text) rename to ml_open_bank_lines_slow; alter function ml_open_bank_lines_real(uuid, text) rename to ml_open_bank_lines")
+    r = job()
+    run5 = db.one("select max(id) from ml_runs")
+    mt = {(x["firm_id"] == FA, x["client_id"]): x for x in db.rows("select firm_id, client_id, status, examples, all_top1, error from ml_client_metrics where run_id = %s" % run5)}
+    t = mt.get((True, "cT")) or {}
+    ok(t.get("status") == "ok" and t.get("examples") == "202" and float(t.get("all_top1") or 0) > 0.9,
+       "the nightly run trains client T on its Tally history alone: 202 examples, top-1 on the last 20%% above 90%% (%s)" % t)
+    ok((mt.get((False, "cT")) or {}).get("status") == "skipped" and (mt.get((False, "cT")) or {}).get("error") == "too few examples (1)", "   firm B's client T is its own: 1 example, skipped")
+    ok(db.one("select count(*) from ml_predictions p, jsonb_array_elements(p.top3) x where p.client_id = 'cT' and p.firm_id = '%s' and (x->>'ledger' in ('Freight Inward B', 'Unknown Receipts', 'Old Ledger', 'TDS On Rent') or x->>'ledger' ilike '%%suspense%%')" % FA) == "0"
+       and db.one("select count(*) from ml_predictions where client_id = 'cT' and firm_id = '%s'" % FA) != "0",
+       "   its suggestions (shadow mode, top 3 included) never hold firm B's, a Suspense, a gone or a never-contra ledger")
+    ok(mt.get((True, "cA"), {}).get("status") == "ok" and mt.get((True, "cA"), {}).get("examples") == db.one("select count(*) from ml_training_rows where client_id = 'cA'"),
+       "   a client with no Tally book learns from ml_training_rows as before")
 
     # install.sh carries train.py unchanged
     b = subprocess.run([sys.executable, os.path.join(ROOT, "server", "ml-nightly", "build_install.py"), "--check"], capture_output=True, text=True)
