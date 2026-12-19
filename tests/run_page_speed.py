@@ -19,6 +19,12 @@ in the branch's report). Each part below is one slowdown found there, held to it
      whole list (Ledgers.chain for a client not Ledgers.cid(): 20,000 x 20,000). Now by name, kept per list: the same
      bank ledgers found, in one short task.
 
+  K. Bank, Post (FINCOM-APP-STAGING-G, a press of Post froze the page 4 s) and the read of the bank ledger's Tally copy
+     (FINCOM-APP-STAGING-M, 4.2 s in the cloud read's continuation): matchTallyBook (src/js/22) went through every entry of
+     the ledger for each line, upper-casing and stripping each narration again (3,000 lines x 6,000 entries: 2.2 s in one
+     task). Now the entries a line can take are found by index (tag, amount), in the same order, with the same test: the
+     same entries taken (held here to the earlier search, kept in this test word for word), the same posting sent.
+
 Made-up books only (seeded here; no client's name or figure). Run on the React build: app/dist-test, or TDSDESK_SITE."""
 import os, sys, json, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -428,10 +434,136 @@ def part_j(br):
     ok(r["got"] == want and "Made Up Bank" in want, "the same bank ledgers found as on its own page (%r)" % want[:3])
     pg.close()
 
+# the earlier matchTallyBook, word for word (before next-fix-bank-hang2), on a copy of the lines: what the new one must take
+OLD_MATCH = r"""(acc, rows, force) => {
+  const b = B();
+  let learnedFromTally = false;
+  const book = acc && b.books[acc.id];
+  if (!book) return 0;
+  const used = new Set(), was = new Map(), now = new Date().toISOString();
+  rows.forEach(r => { if (r.state === "intally") was.set(r.id, r.tallyKey); });
+  if (force){
+    rows.forEach(r => { if (r.state === "intally"){ r.state = r.prevState && r.prevState !== "intally" ? r.prevState : (r.ledger ? "ready" : "attention"); delete r.tallyIdx; delete r.tallyKey; delete r.tallyHow; delete r.tallyRef; } });
+  } else rows.forEach(r => { if (r.state === "intally" && r.tallyIdx !== undefined) used.add(r.tallyIdx); });
+  const refOf = s => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^0+/, "");
+  const days = (a1, b1) => Math.abs((new Date(a1) - new Date(b1)) / 864e5);
+  let n = 0;
+  const no = bankNotHit;
+  rows.forEach(r => { const s = b.postedTags && b.postedTags["nt:" + fpHash(r.fp || r.id)]; if (s && !r.notTally) r.notTally = s.split("\n"); });
+  const take = (r, i, how) => {
+    used.add(i); n++;
+    const t = book.entries[i];
+    r.prevState = r.state; r.state = "intally"; r.tallyIdx = i; r.tallyKey = bankTallyKey(t); r.tallyHow = how;
+    if (!r.matchedAt || was.get(r.id) !== r.tallyKey) r.matchedAt = now;
+    r.tallyRef = [t.vt, t.vn, t.party].filter(Boolean).join(" \u00b7 ");
+  };
+  const open = () => rows.filter(r => r.state !== "intally" && r.state !== "sent" && !bankAside(r));
+  open().forEach(r => {
+    const tag = "TDSDESK:" + fpHash(r.fp || r.id).toUpperCase();
+    const i = book.entries.findIndex((t, k) => !used.has(k) && !no(r, t) && String(t.narr).toUpperCase().includes(tag));
+    if (i >= 0) take(r, i, "posted by FinCom earlier");
+  });
+  open().forEach(r => {
+    const refs = [r.dec.utr, r.dec.chq, r.ref].map(refOf).filter(x => x.length >= 6);
+    if (!refs.length) return;
+    const amt = r.debit || r.credit, out = !!r.debit;
+    const i = book.entries.findIndex((t, k) => !used.has(k) && !no(r, t) && Math.abs((out ? t.credit : t.debit) - amt) <= 0.01 && days(t.date, r.date) <= 45 && refs.some(x => refOf(t.inst).includes(x) || x.includes(refOf(t.inst) || "#") || refOf(t.narr).includes(x)));
+    if (i >= 0) take(r, i, "same reference number");
+  });
+  open().forEach(r => {
+    const amt = r.debit || r.credit, out = !!r.debit;
+    const win = r.dec.mode === "CHQ" ? 15 : 3;
+    let best = -1, bestGap = 1e9;
+    book.entries.forEach((t, i) => {
+      if (used.has(i) || no(r, t)) return;
+      if (Math.abs((out ? t.credit : t.debit) - amt) > 0.01) return;
+      const gap = days(t.date, r.date);
+      if (gap > win) return;
+      const g = gap - (r.dec.name && nameSim(r.dec.name, t.party) > 0.6 ? 2 : 0);
+      if (g < bestGap){ bestGap = g; best = i; }
+    });
+    if (best >= 0) take(r, best, "same amount and date");
+  });
+  return n;
+}"""
+# the copy of Tally's bank ledger FinCom's cloud gives (6,000 entries of other payments), with some lines of the statement
+# in it: by FinCom's tag (one with a longer tag that only starts with the line's), by the UTR, by amount and date, a
+# cheque 10 days on, two entries for one line (the first is taken), a line marked "not this entry"
+COPY = r"""(n) => { const b = B(), V = [], E = (i, amt, narr, inst, d) => V.push({date: d || '202505' + String(1 + i % 28).padStart(2, '0'), type: 'Payment', number: 'C' + i, guid: 'gc' + i, narration: narr, entries: [{ledger: 'Made Up Bank', amount: String(amt), instrument: inst || ''}, {ledger: 'Made Up Ledger ' + i, amount: String(-amt)}]});
+  for (let i = 0; i < n; i++) E(i, 70000 + i, 'Being amount paid to made up party number ' + i + ' by NEFT ref XYZ' + (900000 + i), 'UTR' + (900000 + i));
+  const r = (i) => b.rows[i], amt = (i) => r(i).debit || r(i).credit, tag = (i) => 'TDSDesk:' + fpHash(r(i).fp || r(i).id);
+  E(9001, amt(5), 'Paid ' + tag(5) + ' made up', ''); E(9002, amt(6), 'Paid ' + tag(6) + 'X1 made up', ''); E(9003, amt(7), 'NEFT ' + 'U' + 7, 'U7');
+  r(8).dec.utr = 'UTR00123456'; E(9004, amt(8), 'Made up neft', '00123456');
+  E(9005, amt(9), 'Made up', '', '20250510'); r(10).dec.mode = 'CHQ'; E(9006, amt(10), 'Made up cheque', '', '20250521');
+  E(9007, amt(11), 'Made up one', '', '20250512'); E(9008, amt(11), 'Made up two', '', '20250512');
+  E(9009, amt(12), 'Made up', '', '20250513'); r(12).notTally = ['gc9009'];
+  E(9010, amt(13) + 0.004, 'Made up paise', '', '20250514');
+  return {vouchers: V}; }"""
+
+def part_k(br):
+    print("K. Bank: Post of a few hundred Ready lines, and the bank ledger's Tally copy read in (20,003 ledgers, 3,000 lines)")
+    pg = br.new_page(viewport={"width": 1440, "height": 900}); pg.on("pageerror", lambda e: errors.append(str(e)[:300]))
+    pg.goto(URL); pg.evaluate(READY)
+    big = pg.evaluate(BANK, [20000, 3000])
+    pg.goto("about:blank"); pg.goto(URL + "#/today"); pg.evaluate(READY); pg.wait_for_timeout(800)
+    pg.evaluate("(cid) => { openCompany(cid).then(() => goClient('bank')); }", big)
+    pg.wait_for_selector(SEL, timeout=120000)
+    pg.wait_for_function("() => typeof B === 'function' && B() && B().rows.length === 3000 && !B().sugRun && typeof cardPairHeal === 'function'", timeout=180000); pg.wait_for_timeout(2000)
+    # the account's ledger confirmed, the company linked; the bridge stood in for: it takes every voucher; 820 lines Ready
+    pg.evaluate("""(cid) => { const co = CO(cid); co.tallyName = 'MADE UP CO'; co.bankAccounts[0].ledger = 'Made Up Bank'; choiceConfirm(co, 'bank:a1', 'Made Up Bank'); choiceConfirm(co, 'postTo', 'MADE UP CO'); Store.saveCompany(co);
+      B().rows.forEach((r, i) => { if (i >= 820){ r.state = 'attention'; } });
+      window.ensureTallyCompany = async () => 'MADE UP CO'; window.__copy = null;
+      window.dupCopy = () => new Promise((res) => setTimeout(() => res(window.__copy), 30));
+      Object.assign(Bridge.st, {state: 'up', version: '2.5.36', tallyUp: true, open: [{name: 'MADE UP CO', port: 9000}], allowImport: true}); Bridge.on = () => true; Bridge.up = () => true;
+      window.__sent = []; Bridge.post = async (p) => { window.__sent.push(p); return {ok: true, company: 'MADE UP CO', results: p.vouchers.map(v => ({id: v.id, ok: true, verified: true, guid: 'g-' + v.id, vchNumber: 'V' + v.id}))}; };
+      render(); }""", big)
+    pg.evaluate("(n) => { window.__copy = (" + COPY + ")(n); }", 6000)
+    # the earlier search and the new one, each on its own copy of the lines: the same entries taken, the same way
+    eq = pg.evaluate("""(old) => { const b = B(), st = curStmt(), acc = CO(b.cid).bankAccounts[0], j = window.__copy;
+      const ent = []; j.vouchers.forEach(v => { const be = v.entries.find(e => e.ledger === 'Made Up Bank'), a = parseFloat(be.amount) || 0, o = v.entries.find(e => e.ledger !== 'Made Up Bank');
+        ent.push({date: tallyToIso(v.date), debit: a < 0 ? -a : 0, credit: a > 0 ? a : 0, party: o.ledger, vt: v.type, vn: v.number, guid: v.guid, inst: String(be.instrument || ''), narr: String(v.narration || '')}); });
+      b.books[acc.id] = {entries: ent, live: true};
+      const keep = b.rows, hist = b.hist, cp = () => keep.map(r => JSON.parse(JSON.stringify(r)));
+      const f = (0, eval)('(' + old + ')'), A = cp(), Bn = cp(); b.hist = null;
+      let t = performance.now(); const nOld = f(acc, A, true), msOld = performance.now() - t;
+      t = performance.now(); const nNew = matchTallyBook(acc, Bn, true), msNew = performance.now() - t; b.hist = hist; delete b.books[acc.id];
+      const k = (l) => JSON.stringify(l.map(r => [r.id, r.state, r.tallyIdx, r.tallyKey, r.tallyHow, r.tallyRef]));
+      return {same: k(A) === k(Bn), n: [nOld, nNew], hows: Bn.filter(r => r.tallyHow).map(r => [r.id, r.tallyHow, r.tallyIdx]), ms: [Math.round(msOld), Math.round(msNew)]}; }""", OLD_MATCH)
+    print("     matched:", eq["hows"])
+    ok(eq["same"] and eq["n"][0] == eq["n"][1] and len(eq["hows"]) >= 7, "the same Tally entries taken as by the earlier search, line for line (%d matched; %d ms then, %d ms now)" % (eq["n"][1], eq["ms"][0], eq["ms"][1]))
+    PAY = "() => crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(window.__sent.map(p => [p.company, p.ledger, p.masters, p.vouchers])))).then(h => [window.__sent.map(p => p.vouchers.length), [...new Uint8Array(h)].map(x => x.toString(16).padStart(2, '0')).join('')])"
+    pg.evaluate(LT)
+    # Post of 300 selected lines (the bar's Post), then Post to Tally of the other 520
+    pg.evaluate("() => { const b = B(); b.rows.slice(0, 300).forEach(r => b.sel.add(r.id)); render(); }"); pg.wait_for_timeout(1500)
+    t0 = pg.evaluate("() => performance.now()")
+    pg.click("#app [data-bank-bulk-post]")
+    pg.wait_for_function("() => window.__sent.length >= 1 && !B().busy && !PostRun.busy()", timeout=120000); pg.wait_for_timeout(2500)
+    lt1 = pg.evaluate(LTS, t0)
+    t0 = pg.evaluate("() => performance.now()")
+    pg.click("#app [data-bank-post]")
+    pg.wait_for_function("() => window.__sent.length >= 2 && !B().busy && !PostRun.busy()", timeout=120000); pg.wait_for_timeout(2500)
+    lt2 = pg.evaluate(LTS, t0)
+    pay = pg.evaluate(PAY)
+    print("     sent:", pay[0], "posting:", pay[1])
+    ok(lt1[1] < 1700, "Post of 300 selected: the longest task %d ms (within 1,700), %d ms in all" % (lt1[1], lt1[0]))
+    ok(lt2[1] < 1700, "Post to Tally of the other Ready lines: the longest task %d ms (within 1,700), %d ms in all" % (lt2[1], lt2[0]))
+    # what was sent: as before (the earlier search's postings, the same made-up books, the same presses)
+    ok(pay == K_SENT, "the same postings sent as before: %r" % (pay,))
+    # Update from Tally: the bank ledger's copy read from FinCom's cloud, every line matched again in its continuation
+    pg.evaluate("() => { window.tallyCall = () => new Promise((res) => setTimeout(() => res(window.__copy), 30)); window.tallyVia = () => 'cloud'; }")
+    t0 = pg.evaluate("() => performance.now()")
+    n = pg.evaluate("() => syncBankBookFromTally(true)")
+    pg.wait_for_timeout(2500)
+    lt = pg.evaluate(LTS, t0)
+    ok(lt[1] < 1700 and n > 0, "the bank ledger's copy read in and the 3,000 lines matched again: the longest task %d ms (within 1,700), %d found in Tally" % (lt[1], n))
+    pg.close()
+# the postings Post sent here before this fix (f9b6324e8, the earlier search): the vouchers in each request, the SHA-256 of them all
+K_SENT = [[292, 520], '5e51b52562a53dac9df6122e80830c6bef889d165a99f7d44fe2ab171ad9ad71']
+
 try:
     with sync_playwright() as p:
         br = p.chromium.launch()
-        for k, f in [("A", part_a), ("B", part_b), ("C", part_c), ("D", part_d), ("E", part_e), ("F", part_f), ("G", part_g), ("H", part_h), ("I", part_i), ("J", part_j)]:
+        for k, f in [("A", part_a), ("B", part_b), ("C", part_c), ("D", part_d), ("E", part_e), ("F", part_f), ("G", part_g), ("H", part_h), ("I", part_i), ("J", part_j), ("K", part_k)]:
             if not ONLY or k in ONLY: f(br)
         br.close()
 finally:

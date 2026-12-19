@@ -4,6 +4,10 @@ Cause: pressPost handed its run over (PostRun.handed) only while the run's first
 cards' wrapper of postBankToTally (src/js/96-bank-card.js) waits first (cardPairHeal), so the real run reached
 PostRun.run a microtask later, saw the press as busy and refused itself. Checked through the real buttons, with that
 wrapper in place: Post of the selected lines sends them, and a second press (Post to Tally) sends the rest.
+Then a posting that stopped answering (a step that never comes back) is let go: after 2 minutes with no progress the
+refusal offers Post anyway, which goes on only when FinCom's cloud has no posting for the client; after 10 minutes the
+press goes on by itself (the same check); a press whose company step never answers ends after a minute, said, nothing
+left busy.
 Made-up lines only. Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bank_press_handover.py"""
 import os, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -44,8 +48,8 @@ with sync_playwright() as p:
     pg.goto("http://localhost:%d/" % PORT)
     pg.evaluate("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })")
     E = pg.evaluate
-    def wait(f):
-        try: pg.wait_for_function(f, timeout=20000)
+    def wait(f, ms=20000):
+        try: pg.wait_for_function(f, timeout=ms)
         except Exception: pass
     E(SETUP)
     pg.wait_for_selector("#app [data-bank-post]", timeout=30000)
@@ -66,6 +70,42 @@ with sync_playwright() as p:
     ok(len(sent) == 2 and sent[1] == ["s1-2", "s1-3", "s1-4", "s1-5"], "a second press sends the other 4 (%s)" % sent[1:])
     ok(all(v == "sent" for v in st.values()), "all 6 lines posted (%s)" % st)
     ok(E("() => !PostRun.busy() && !PostRun.handed && !PostRun.press && PostRun.active === 0"), "nothing left busy or handed over after the presses")
+    # a posting that stopped answering: a run whose step never comes back, no progress for 3 minutes
+    MORE = """(ids) => { const b = B(); ids.forEach((i) => b.rows.push({id: 's1-' + i, fp: 'fp-s1-' + i, date: '2026-08-2' + (i % 10), debit: 2000 + i, credit: 0, narr: 'NEFT PARTY ' + i,
+      dec: {name: 'PARTY ' + i, mode: 'NEFT'}, ledger: 'Sundry Payments', state: 'ready', balOk: true, userSet: true})); render(); }"""
+    STUCK = """(ago) => { PostRun.run({cid: CO().id, b: B(), sid: B().cur, what: 'bank lines'}, (function* (){ yield new Promise(() => {}); })()); PostRun.seen = Date.now() - ago * 60000; window.__toasts = []; }"""
+    CLOUD = """(job) => { window.__api = []; const on0 = TCloud.on; TCloud.on = () => true;
+      Cloud.api = async (path) => { window.__api.push(path); TCloud.on = on0; return job ? [{id: 'j-made-up'}] : []; }; }"""
+    E(MORE, [6, 7]); E(STUCK, 3); pg.wait_for_timeout(300)
+    pg.click("#app [data-bank-post]"); pg.wait_for_timeout(800)
+    t = E("window.__toasts"); anyway = pg.locator("#toast button", has_text="Post anyway")
+    ok(len(E("window.__sent")) == 2 and any("no progress for 3 minutes" in x for x in t) and anyway.count() == 1, "a run with no progress for 3 minutes: the press refused, saying so, with Post anyway (%s)" % t)
+    # Post anyway while FinCom's cloud has a posting for the client: nothing let go
+    E(CLOUD, True); anyway.first.click(); pg.wait_for_timeout(800)
+    ok(E("() => PostRun.busy()") and len(E("window.__sent")) == 2 and any("cloud has a posting going on" in x for x in E("window.__toasts")) and "client_id=eq." in (E("window.__api") or [""])[0],
+       "Post anyway, the cloud has a posting for the client: nothing let go, said (%s)" % E("window.__api"))
+    # none in the cloud: let go, and the press goes on
+    pg.click("#app [data-bank-post]"); pg.wait_for_timeout(500)
+    E(CLOUD, False); pg.locator("#toast button", has_text="Post anyway").first.click()
+    wait("() => window.__sent.length >= 3 && !B().busy && !PostRun.busy()")
+    sent = E("window.__sent")
+    ok(len(sent) == 3 and sent[2] == ["s1-6", "s1-7"], "Post anyway, no posting in the cloud: the stopped one let go, the press posts its 2 lines (%s)" % sent[2:])
+    ok(E("() => !PostRun.busy() && PostRun.active === 0 && !PostRun.press"), "nothing left busy after it")
+    # no progress for 11 minutes: the press goes on by itself, once the cloud has none
+    E(MORE, [8]); E(STUCK, 11); E(CLOUD, False)
+    pg.click("#app [data-bank-post]")
+    wait("() => window.__sent.length >= 4 && !B().busy && !PostRun.busy()")
+    sent = E("window.__sent")
+    ok(len(sent) == 4 and sent[3] == ["s1-8"] and len(E("window.__api")) == 1, "no progress for 11 minutes: the cloud asked, the press posts by itself (%s)" % sent[3:])
+    # a press whose company step never answers: said after a minute, nothing posted, nothing left busy, the next press posts
+    E(MORE, [9]); E("() => { window.__ptl = postToFromLink; window.postToFromLink = () => new Promise(() => {}); window.__toasts = []; }")
+    pg.click("#app [data-bank-post]")
+    wait("() => window.__toasts.some((t) => /could not settle/.test(t))", 75000)
+    ok(any("could not settle the Tally company" in x for x in E("window.__toasts")) and len(E("window.__sent")) == 4 and E("() => !PostRun.busy() && !B().busy"),
+       "the company step not answering: after a minute said, nothing posted, nothing left busy (%s)" % E("window.__toasts")[-1:])
+    E("() => { window.postToFromLink = window.__ptl; }"); pg.click("#app [data-bank-post]")
+    wait("() => window.__sent.length >= 5 && !B().busy && !PostRun.busy()")
+    ok(E("window.__sent")[4:] == [["s1-9"]], "and the next press posts (%s)" % E("window.__sent")[4:])
     br.close()
 if errors: print("  page errors:", errors[:3])
 print("\n%s" % ("ALL OK" if not fails and not errors else "%d FAILED" % (len(fails) + (1 if errors else 0))))

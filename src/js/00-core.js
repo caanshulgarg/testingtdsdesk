@@ -211,21 +211,40 @@ function ruleOn(r, d){
 // (review 3, M3; review 6) one posting at a time in this tab. The refusal names what is posting; one waiting in FinCom's
 // cloud for its company to be opened in Tally says so, with Cancel that posting (the cancel the Post page has) and the
 // new press goes on once it has ended; one the Tally computer took and holds: open the company in Tally there
-const PostRun = {cur: null, active: 0, press: "", handed: false, now: null, pressCo: "", starts: 0,
+const PostRun = {cur: null, active: 0, press: "", handed: false, now: null, pressCo: "", starts: 0, seen: 0, ep: 0,
   busy(){ return this.active > 0 || (!!this.press && !this.handed); },
   // what is posting, in words: "ZZ Traders: bank lines"
   say(){ const n = this.now || {}, co = S.companies && S.companies[n.cid || this.pressCo]; return co ? co.name + (n.what ? ": " + n.what : "") : ""; },
   refuse(again){
     // (a cloud posting waiting for its company to be opened in Tally: said with Cancel that posting, src/js/96-bank-decide.js)
     if (typeof postWaitSay === "function" && postWaitSay(again)) return {busy: true};
-    const w = this.say(); if (typeof toast === "function") toast("A posting is going on" + (w ? " (" + w + ")" : "") + ": wait for it to finish, then press Post again."); return {busy: true};
+    // (19-Dec-2026) one that has shown no progress for 2 minutes offers Post anyway; for 10 minutes, the press goes on by
+    // itself: either only once FinCom's cloud has no posting going on for that client (anyway)
+    const w = this.say(), idle = Date.now() - this.seen, cid = (this.now && this.now.cid) || this.pressCo;
+    if (idle > 600000){ this.anyway(cid, again); return {busy: true}; }
+    if (typeof toast === "function") toast("A posting is going on" + (w ? " (" + w + ")" : "") + ": wait for it to finish, then press Post again." + (idle > 120000 ? " It has shown no progress for " + Math.floor(idle / 60000) + " minutes." : ""),
+      idle > 120000 ? {actions: [{label: "Post anyway", run: () => this.anyway(cid, again)}]} : undefined);
+    return {busy: true};
   },
+  // a posting that stopped answering (a step that never came back) let go, and the refused press goes on: only when FinCom's
+  // cloud has no posting waiting, taken, running or being checked for the client; it cannot be asked: nothing let go
+  async anyway(cid, again){
+    let job = null;
+    try { if (typeof TCloud === "object" && TCloud.on && TCloud.on() && cid) job = ((await Cloud.api("tally_post_jobs?select=id&client_id=eq." + encodeURIComponent(cid) + "&or=(status.in.(waiting,taken,running),checking.is.true)&limit=1")) || [])[0] || null; }
+    catch (e){ toast("FinCom\u2019s cloud could not be asked whether a posting is going on, so nothing was changed. Try again in a minute."); return; }
+    if (job){ toast("FinCom\u2019s cloud has a posting going on for this client: wait for it to finish (the Post page shows it)."); return; }
+    this.release();
+    if (again) again();
+  },
+  // every posting of this tab let go: a run let go never changes the count of a later one (ep)
+  release(){ [this.now && this.now.b, this.now && this.now.sales].forEach(x => { if (x) x.busy = ""; });
+    this.ep++; this.active = 0; this.now = null; this.press = ""; this.pressCo = ""; this.handed = false; this.seen = 0; if (typeof render === "function") render(); },
   // ctx: {cid, b, sales, what}; gen: the run as a generator (yield where it waits)
   run(ctx, gen){
     if (!this.cur && this.busy()){ const again = () => { const c = this.fresh(ctx); return c ? this.run(c, gen) : {moved: true}; }; again.cid = ctx.cid; return Promise.resolve(this.refuse(again)); }
-    this.handed = false; this.active++;
-    const outer = !this.cur; if (outer){ this.now = ctx; this.starts++; }
-    const end = (x) => { if (!--this.active) this.now = null; return x; };
+    this.handed = false; this.active++; this.seen = Date.now();
+    const outer = !this.cur, ep = this.ep; if (outer){ this.now = ctx; this.starts++; }
+    const end = (x) => { if (ep === this.ep && !--this.active) this.now = null; return x; };
     // (review 13, low 6) a run that breaks off is said once, by its outermost run, and leaves no progress words behind
     return this.with(ctx, gen).then(end, (e) => { end(); if (outer && !(e && e.said)){ [ctx.b, ctx.sales].forEach(x => { if (x) x.busy = ""; });
       toast("Posting stopped: " + plainMsg((e && (e.message || e.code)) || String(e || "unknown error")) + ". Press Post again."); try { e.said = true; } catch (z){} render(); } throw e; });
@@ -253,7 +272,7 @@ const PostRun = {cur: null, active: 0, press: "", handed: false, now: null, pres
     return new Promise((done, fail) => {
       const step = (how, v) => {
         const was = this.cur; let r;
-        this.cur = ctx;
+        this.cur = ctx; this.seen = Date.now();
         try { r = gen[how](v); } catch (e){ fail(e); return; } finally { this.cur = was; }
         if (r.done) done(r.value);
         else Promise.resolve(r.value).then(x => step("next", x), e => step("throw", e));

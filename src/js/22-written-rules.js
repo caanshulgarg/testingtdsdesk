@@ -673,6 +673,25 @@ function bankOwnPost(r){
   const b = B(), fp = fpHash(r.fp || r.id), tag = b && b.postedTags ? b.postedTags[fp] : undefined, t = bankBookEntry(r);
   return (tag != null && !/^tally:/.test(String(tag))) || r.tallyHow === "posted by FinCom earlier" || !!(t && String(t.narr || "").toUpperCase().includes("TDSDESK:" + fp.toUpperCase()));
 }
+// matchTallyBook's look-ups over a ledger's entries: by FinCom's tag (every start of the up to 7 characters after each
+// "TDSDESK:" in a narration, as includes() could find a line's tag there; fpHash gives at most 7) and by amount in paise
+// (a line's amount within 0.01: the next buckets too), each list in the entries' order; and each narration as compared
+function matchBookIdx(E, refOf){
+  const tag = new Map(), amt = [new Map(), new Map()], narrU = [], inst = [], narr = [];
+  const put = (m, k, i) => { const l = m.get(k); if (!l) m.set(k, [i]); else if (l[l.length - 1] !== i) l.push(i); };
+  E.forEach((t, i) => {
+    const u = narrU[i] = String(t.narr).toUpperCase();
+    for (let p = u.indexOf("TDSDESK:"); p >= 0; p = u.indexOf("TDSDESK:", p + 1)) for (let n = 1; n <= 7 && p + 8 + n <= u.length; n++) put(tag, u.substr(p + 8, n), i);
+    put(amt[0], Math.round(t.debit * 100), i); put(amt[1], Math.round(t.credit * 100), i);   // (as the test's own t.debit - amt reads them)
+    inst[i] = refOf(t.inst); narr[i] = refOf(t.narr);
+  });
+  // an amount not a number (never within 0.01 of a line's): every entry, as before
+  const all = E.map((t, i) => i);
+  const near = (out, a) => { if (!Number.isFinite(Number(a))) return all; const m = amt[out ? 1 : 0], c = Math.round(a * 100), o = [];
+    for (let k = c - 2; k <= c + 2; k++) (m.get(k) || []).forEach(i => o.push(i));
+    return o.sort((x, y) => x - y); };
+  return {tag, near, narrU, inst, narr};
+}
 // In Tally's bank ledger, a debit is money in and a credit is money out.
 function matchTallyBook(acc, rows, force){
   const b = B();
@@ -701,26 +720,30 @@ function matchTallyBook(acc, rows, force){
     if (t.party && !/as per details|^\(|^opening|^closing/i.test(t.party) && b.hist){ b.hist.rows[r.fp] = histEntry(r, t.party, "tally"); b.histVer++; learnedFromTally = true; }
   };
   const open = () => rows.filter(r => r.state !== "intally" && r.state !== "sent" && !bankAside(r));
+  // (FINCOM-APP-STAGING-M, -G: each line went through every entry of the ledger, upper-casing and stripping each narration
+  // again: 3,000 lines x 6,000 entries was 2.2 s in one task, after the copy's read) the entries looked at by a line are
+  // found by index, in the same order, with the same test: the same entry taken for every line as before
+  const E = book.entries, IX = matchBookIdx(E, refOf);
   // 1. posted by FinCom before (tag in the narration)
   open().forEach(r => {
     const tag = "TDSDESK:" + fpHash(r.fp || r.id).toUpperCase();
-    const i = book.entries.findIndex((t, k) => !used.has(k) && !no(r, t) && String(t.narr).toUpperCase().includes(tag));
-    if (i >= 0) take(r, i, "posted by FinCom earlier");
+    const i = (IX.tag.get(tag.slice(8)) || []).find(k => !used.has(k) && !no(r, E[k]) && IX.narrU[k].includes(tag));
+    if (i !== undefined) take(r, i, "posted by FinCom earlier");
   });
   // 2. same UTR / cheque number and amount, within 45 days
   open().forEach(r => {
     const refs = [r.dec.utr, r.dec.chq, r.ref].map(refOf).filter(x => x.length >= 6);
     if (!refs.length) return;
     const amt = r.debit || r.credit, out = !!r.debit;
-    const i = book.entries.findIndex((t, k) => !used.has(k) && !no(r, t) && Math.abs((out ? t.credit : t.debit) - amt) <= 0.01 && days(t.date, r.date) <= 45 && refs.some(x => refOf(t.inst).includes(x) || x.includes(refOf(t.inst) || "#") || refOf(t.narr).includes(x)));
-    if (i >= 0) take(r, i, "same reference number");
+    const i = IX.near(out, amt).find(k => { const t = E[k]; return !used.has(k) && !no(r, t) && Math.abs((out ? t.credit : t.debit) - amt) <= 0.01 && days(t.date, r.date) <= 45 && refs.some(x => IX.inst[k].includes(x) || x.includes(IX.inst[k] || "#") || IX.narr[k].includes(x)); });
+    if (i !== undefined) take(r, i, "same reference number");
   });
   // 3. same amount on a nearby date (cheques 15 days, others 3)
   open().forEach(r => {
     const amt = r.debit || r.credit, out = !!r.debit;
     const win = r.dec.mode === "CHQ" ? 15 : 3;
     let best = -1, bestGap = 1e9;
-    book.entries.forEach((t, i) => {
+    IX.near(out, amt).forEach(i => { const t = E[i];
       if (used.has(i) || no(r, t)) return;
       if (Math.abs((out ? t.credit : t.debit) - amt) > 0.01) return;
       const gap = days(t.date, r.date);

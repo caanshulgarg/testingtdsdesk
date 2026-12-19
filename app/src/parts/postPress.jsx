@@ -205,17 +205,20 @@ function moved(p) {
 // pressed for (review 8, M6: never on what is open by then), and never in silence
 // file: a press that only makes a Tally file (Create Tally file): nothing goes to Tally, so it is never held by a posting
 // going on and holds nothing itself (as on staging, where it was never locked; review 14, F8 through the real button)
+let presses = 0;
 export async function pressPost(p, again) {
   if (!p || !p.co) return { none: true };
   const key = keyOf(p);
-  if (!p.file && (Ask.busy || (typeof PostRun === "object" && PostRun.busy()))) { if (typeof PostRun === "object") { const again = () => (keyOf(p) === key ? pressPost(p, true) : moved(p)); again.cid = p.co.id; PostRun.refuse(again); } else toast("A posting is going on: wait for it to finish, then press Post again."); return { busy: true }; }
+  // (a press let go by PostRun.release, Post anyway: its Ask.busy no longer counts; PostRun is the one record)
+  if (!p.file && (typeof PostRun === "object" ? PostRun.busy() : Ask.busy)) { if (typeof PostRun === "object") { const again = () => (keyOf(p) === key ? pressPost(p, true) : moved(p)); again.cid = p.co.id; PostRun.refuse(again); } else toast("A posting is going on: wait for it to finish, then press Post again."); return { busy: true }; }
   if (Ask.now && Ask.now.where === p.where && Ask.now.key === key) return { asked: true };   // its question is open
   if (p.count && !p.count()) { if (again) toast("Nothing ready to post now for " + p.co.name + ", so nothing was posted."); return { none: true }; }   // nothing can go
   if (p.file) { if (Ask.now && Ask.now.where === p.where) Ask.now = null; return await steps(p, key, again); }
   Ask.now = null;
-  Ask.busy = key || "press";
-  if (typeof PostRun === "object") { PostRun.press = Ask.busy; PostRun.pressCo = p.co.id; }
-  try { return await steps(p, key, again); } finally { Ask.busy = ""; if (typeof PostRun === "object") { PostRun.press = ""; PostRun.pressCo = ""; PostRun.handed = false; } }
+  const mine = Ask.busy = (key || "press") + "#" + ++presses;
+  if (typeof PostRun === "object") { PostRun.press = mine; PostRun.pressCo = p.co.id; PostRun.seen = Date.now(); }
+  // (a press let go meanwhile, Post anyway, clears nothing of the press that came after it)
+  try { return await steps(p, key, again); } finally { if (Ask.busy === mine) Ask.busy = ""; if (typeof PostRun === "object" && PostRun.press === mine) { PostRun.press = ""; PostRun.pressCo = ""; PostRun.handed = false; } }
 }
 // the run handed over: its own start (PostRun.run) is let through, nothing else. The handover lasts until PostRun.run
 // takes it or the press ends (pressPost's finally), not only while run() runs synchronously: a wrapper that waits first
@@ -226,6 +229,13 @@ function hand(p) {
   PostRun.handed = true;
   return p.run();
 }
+// a step that settles the press (FinCom's cloud read for the company, the ledger) not back in a minute: said, nothing
+// posted, the press ends (never a press left busy, refusing every later one)
+const STEP_MS = 60000;
+function inTime(pr, p, what) {
+  let t; const late = new Promise((res) => { t = setTimeout(() => { if (p.busy) p.busy(""); toast("FinCom could not settle " + what + " in time (FinCom’s cloud did not answer). Nothing was posted: press Post again."); res({ late: true, stopped: true }); }, STEP_MS); });
+  return Promise.race([pr, late]).finally(() => clearTimeout(t));
+}
 // again: a refused press going on after Cancel that posting (pressPost): nothing is said ahead of its run, as on staging
 // (basics-2 fix round 1, M5: the run's own checks, the Post page's Preview or test question, may still ask, so "now
 // posting" would be words ahead of what happens); its run's own progress and result speak, or a step's answer ("posting
@@ -234,14 +244,16 @@ async function steps(p, key, again0) {
   const here = () => keyOf(p) === key;
   const again = () => (here() ? pressPost(p) : moved(p));
   if (p.company) {
-    const r = await companyStep(p.co, p.busy);
+    const r = await inTime(companyStep(p.co, p.busy), p, "the Tally company " + p.co.name + " posts to");
+    if (r.late) return r;
     if (!here()) return moved(p);
     if (r.stopped) { toast("Posting to Tally is stopped for " + p.co.name + ". Allow it on the Tally page to post."); return { stopped: true }; }
     if (r.stop) { toast(r.stop); return { stopped: true }; }
     if (r.ask) return ask(p.where, key, p, r.ask, again);
   }
   if (p.bankSt || (p.acc !== undefined && p.acc !== null)) {
-    const r = await bankLedgerStep(p.co, p.acc, p.stNo, p.bankSt);
+    const r = await inTime(bankLedgerStep(p.co, p.acc, p.stNo, p.bankSt), p, "this bank account’s Tally ledger");
+    if (r.late) return r;
     if (!here()) return moved(p);
     if (r.stop) { toast(r.stop); return { stopped: true }; }
     if (r.ask) return ask(p.where, key, p, r.ask, again);

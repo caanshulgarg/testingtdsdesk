@@ -270,6 +270,8 @@ const Bridge = {
   // rides out a bridge or network that stops answering for a while. An older bridge: the one long request as before.
   // Returns {results: [{id, ok, message, ...}]} for every item sent, whatever happened.
   async post(payload, onProgress, onChecked, opt){
+    // (a posting's progress keeps it from being let go as stopped: PostRun.refuse)
+    if (onProgress){ const f = onProgress; onProgress = function (){ if (typeof PostRun === "object") PostRun.seen = Date.now(); return f.apply(this, arguments); }; }
     // (review 8, L3) called from a posting run's step (PostRun.cur at the call, or opt.inRun: + New's run): the run's
     const inRun = !!(opt && opt.inRun) || (typeof PostRun === "object" && !!PostRun.cur);
     // console phase 1b: a paused firm or a company FinCom switched off posts nothing (src/js/99; the database refuses it too)
