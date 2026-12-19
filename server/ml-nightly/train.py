@@ -6,6 +6,10 @@ For each client: read its labelled bank lines (ml_training_rows; never Suspense,
 that client's lines only, score it on the last 20% by date, and write what it would suggest for the client's open bank lines
 (ml_predictions), how right it was (ml_client_metrics), and what it learnt since the last run (ml_learned). Nothing changes
 in the app's lines. One client failing, running past its time box or losing the connection never stops the others.
+With migration 257, a shared generic model (shared_*): across every firm, the KIND of ledger (a canonical head, by
+ml_client_heads) a narration's generic words point to, kept only where 3+ firms support it (ml_shared_patterns, with no
+firm or client column), and for each client's open bank lines that head mapped back to the client's own ledger
+(ml_shared_predictions, capped at 0.979; the app shows it only where the client's own model shows nothing).
 With migration 256, every other task too (TASKS: purchase and sales ledger, GST rate, TDS section, pay head, Schedule III
 head, 2B match, card ledger), each a small model of its own (TaskModel), trained per client one task after another in the
 same bounded child process, from the client's ml_training_rows and its own Tally history, into their own tables
@@ -40,6 +44,14 @@ CONF = 0.9                 # how sure the >= 98% bucket must be of being >= 98% 
 TARGET = 0.98              # auto-fill only at >= 98% certainty (shadow mode: measured, never done)
 HISTORY = False            # set in main: ml_tally_history_rows (migration 252) is there
 TASKS_ON = False           # set in main: ml_task_history_rows (migration 256) is there
+SHARED_ON = False          # set in main: ml_client_heads (migration 257) is there
+SHARED_FIRMS = 3           # a shared pattern needs this many different firms behind it (k-anonymity by firm, not client)
+SHARED_MIN = 0.6           # and at least this share of its token's lines (smoothed) going to its head, to be suggested
+VTYPES = ("Receipt", "Payment", "Contra")
+# words of a client's own ledger names are dropped before the shared model sees a line, except these (the heads' own words)
+GENERIC = set("electricity electric elec power telephone phone mobile internet broadband fuel petrol diesel software subscription bank charges charge "
+              "commission interest fixed deposit esi esic epf epfo provident fund tds gst cash ledger professional tax salary salaries wages payable "
+              "staff reimbursement rent".split())
 TASKS = ["purchase_ledger", "sales_ledger", "gst_rate", "tds_section", "payroll_head", "schedule3", "gstr2b_match", "card_ledger"]
 # suggestions written only where the labels teach the right thing: gst_rate until its holdout is shown not to leak, schedule3
 # (its labels are a rule on the input itself), payroll_head (the input is the label), tds_section and 2B until people's
@@ -433,6 +445,96 @@ def write(cur, run_id, firm, client, version, m, learned, preds):
                     [(firm, client, ref, l, p, Jsonb(top), version, op, run_id) for ref, l, p, top, op in preds])
 
 
+# ---------- the shared generic model (migration 257): generic words -> canonical head, 3+ firms behind each pattern ----------
+def stoks(narr, drop=frozenset()):
+    """the generic words of a narration: parse's normalised text (numbers, references, handles and boilerplate gone), words
+    of 3+ letters only, minus drop; and each two of them side by side"""
+    w = parse(narr)[1].split()
+    keep = [bool(re.fullmatch(r"[a-z]{3,}", t)) and t not in drop for t in w]
+    return {t for t, k in zip(w, keep) if k} | {a + " " + b for a, b, ka, kb in zip(w, w[1:], keep, keep[1:]) if ka and kb}
+
+
+def words(s):
+    return set(re.findall(r"[a-z]+", str(s or "").lower()))
+
+
+def shared_client(rows, heads):
+    """one client's labelled lines as counts by (token, dir, head or None) and (token, dir, head, vtype). Before counting,
+    client-identifying words go: its own ledger names' (but the heads' generic words), the line's UPI name; numbers,
+    amounts and handles never get this far (stoks). A label with no head counts as None: in the share's denominator, never
+    a pattern."""
+    drop = set().union(*map(words, heads)) - GENERIC if heads else set()
+    c, v = Counter(), Counter()
+    for r in rows:
+        f, h = r[0] or {}, heads.get(r[1])
+        d = f.get("dir") or "in"
+        for t in stoks(f.get("narr"), drop | (words(f.get("name")) - GENERIC)):
+            c[(t, d, h)] += 1
+            if h and f.get("vtype") in VTYPES: v[(t, d, h, f["vtype"])] += 1
+    return c, v
+
+
+def shared_patterns(firms):
+    """{firm: (counts, vtypes)} (each firm's clients summed) -> [(token, dir, head, firms, lines, share, vtype)], only
+    the patterns 3+ firms support. share: lines to the head / (all lines with the token and direction + 1)."""
+    lines, nf, tot, vt = Counter(), Counter(), Counter(), Counter()
+    for c, v in firms.values():
+        for (t, d, h), n in c.items():
+            tot[(t, d)] += n
+            if h: lines[(t, d, h)] += n; nf[(t, d, h)] += 1
+        vt.update(v)
+    out = []
+    for k, n in lines.items():
+        if nf[k] >= SHARED_FIRMS:
+            vn, vtype = max((vt[k + (x,)], x) for x in VTYPES)
+            out.append(k + (nf[k], n, round(n / (tot[k[:2]] + 1), 4), vtype if vn else None))
+    return out
+
+
+def shared_predict(pats, lines, heads, used):
+    """a client's open lines -> [(ref, its own ledger, head, certainty)]: the line's best pattern (largest share), if
+    >= SHARED_MIN, mapped to the client's one ledger of that head (of several, the one it booked most; a tie or none:
+    nothing). Never a second-best head when the best has no ledger here."""
+    by = {}
+    for l, h in heads.items():
+        if h: by.setdefault(h, []).append(l)
+    own = {}
+    for h, ls in by.items():
+        ls = sorted(ls, key=lambda l: -used[l])
+        if len(ls) == 1 or used[ls[0]] > used[ls[1]]: own[h] = ls[0]
+    out = []
+    for ref, f in lines:
+        f = f or {}
+        d = f.get("dir") or "in"
+        best = max((p for t in stoks(f.get("narr")) for p in pats.get((t, d), ())), default=None)
+        if best and best[0] >= SHARED_MIN and best[1] in own:
+            out.append((ref, own[best[1]], best[1], min(best[0], TASK_CAP)))
+    return out
+
+
+def read_heads(cur, firm, client):
+    cur.execute("select ledger, head from ml_client_heads(%s, %s)", (firm, client))
+    return dict(cur.fetchall())
+
+
+def shared_run(cur, run_id, version, firms, kept, dry):
+    """learn the shared patterns, write them (all at once), then each client's suggestions; returns a report row"""
+    pats = shared_patterns(firms)
+    by = {}
+    for t, d, h, nf, n, sh, vt in pats: by.setdefault((t, d), []).append((sh, h))
+    preds = {k: shared_predict(by, lines, heads, used) for k, (heads, used, lines) in kept.items()}
+    if not dry:
+        cur.execute("delete from ml_shared_patterns")
+        cur.executemany("insert into ml_shared_patterns (token, dir, head, firms, lines, share, vtype, model_version) values (%s, %s, %s, %s, %s, %s, %s, %s)",
+                        [p + (version,) for p in pats])
+        for (firm, client), ps in preds.items():
+            cur.execute("delete from ml_shared_predictions where firm_id = %s and client_id = %s", (firm, client))
+            cur.executemany("insert into ml_shared_predictions (firm_id, client_id, item_ref, ledger, head, certainty, model_version, run_id) values (%s, %s, %s, %s, %s, %s, %s, %s)",
+                            [(firm, client, ref, l, h, p, version, run_id) for ref, l, h, p in ps])
+    return {"client": "(shared model)", "task": "shared", "status": "ok", "patterns": len(pats), "heads": len({p[2] for p in pats}),
+            "firms": len(firms), "predictions": sum(map(len, preds.values())), "peak_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024)}
+
+
 # ---------- every other task (migration 256): one small model per task, apart from the bank's ----------
 def tclean(t):
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9@. ]+", " ", re.sub(r"\d{6,}", " ", str(t or "").lower()))).strip()   # long numbers are references
@@ -600,9 +702,11 @@ def main(argv=None):
     ok = failed = tfailed = examples = predictions = tasks_ok = 0
     report = []
     try:
-        global HISTORY, TASKS_ON   # migration 252 not run yet: learn from ml_training_rows alone (256 not run: the bank only)
-        cur.execute("select to_regprocedure('public.ml_tally_history_rows(uuid,text)') is not null, to_regprocedure('public.ml_task_history_rows(uuid,text,text)') is not null")
-        HISTORY, TASKS_ON = cur.fetchone()
+        global HISTORY, TASKS_ON, SHARED_ON   # migration 252 not run yet: learn from ml_training_rows alone (256 not run: the bank only; 257: no shared model)
+        cur.execute("select to_regprocedure('public.ml_tally_history_rows(uuid,text)') is not null, to_regprocedure('public.ml_task_history_rows(uuid,text,text)') is not null,"
+                    " to_regprocedure('public.ml_client_heads(uuid,text)') is not null")
+        HISTORY, TASKS_ON, SHARED_ON = cur.fetchone()
+        sfirms, skept = {}, {}   # the shared model's counts per firm; per client its heads, booked ledgers and open lines
         cur.execute("select firm_id, client_id from ml_training_rows where task = 'bank_ledger' group by 1, 2"
                     + (" union select firm_id, client_id from ml_tally_history_clients()" if HISTORY else "") + " order by 1, 2")
         clients = cur.fetchall()
@@ -620,6 +724,7 @@ def main(argv=None):
             try:
                 signal.alarm(a.client_seconds)
                 prev, used, rows, lines = read_client(cur, firm, client)
+                heads = read_heads(cur, firm, client) if SHARED_ON else None
                 conn.commit()                                   # reads done: no transaction stays open while it trains
                 m, learned, preds = run_child(learn, (prev, rows, lines, version), a.client_mb, a.client_seconds)
                 m.update(used, seconds=round(time.time() - t0, 2))
@@ -628,6 +733,11 @@ def main(argv=None):
                 conn.commit()
                 signal.alarm(0)
                 ok += 1; examples += m["examples"]; predictions += len(preds)
+                if heads is not None:   # the shared model's counts: this firm's, summed over its clients (never kept per client)
+                    c, v = shared_client(rows, heads)
+                    fc = sfirms.setdefault(firm, (Counter(), Counter())); fc[0].update(c); fc[1].update(v)
+                    skept[(firm, client)] = ({l: h for l, h in heads.items() if h}, Counter(r[1] for r in rows if heads.get(r[1])), [(r, f) for r, f in lines])
+                    del c, v
                 log.info("client %s: %s%s, %d examples, top-1 %s, %d suggestions, %d learnt, peak %s MB", client, m["status"], " (%s)" % m["error"] if m.get("error") else "",
                          m["examples"], "%.2f" % m["all_top1"] if m.get("all_top1") is not None else "-", len(preds), len(learned), m.get("peak_mb"))
                 report.append(dict({k: v for k, v in m.items() if k != "model"}, client=client, task="bank_ledger", learned=len(learned)))
@@ -647,6 +757,20 @@ def main(argv=None):
                     except Exception as e2:
                         log.error("client %s: could not record the failure: %s", client, e2)
                         close(conn); conn = connect(dsn, a.dry_run); cur = conn.cursor()
+        if SHARED_ON:   # the shared generic model, from every firm's counts; a failure here stops nothing else
+            try:
+                signal.alarm(a.client_seconds)
+                sr = shared_run(cur, run_id, version, sfirms, skept, a.dry_run)
+                conn.commit(); signal.alarm(0)
+                predictions += sr["predictions"]; report.append(sr)
+                log.info("shared model: %d patterns over %d heads from %d firms, %d suggestions, peak %s MB", sr["patterns"], sr["heads"], sr["firms"], sr["predictions"], sr["peak_mb"])
+            except Exception as e:
+                signal.alarm(0); tfailed += 1
+                err = "%s: %s" % (type(e).__name__, str(e)[:300])
+                log.error("shared model failed: %s", err)
+                report.append({"client": "(shared model)", "task": "shared", "status": "failed", "error": err})
+                close(conn); conn = connect(dsn, a.dry_run); cur = conn.cursor()
+            sfirms = skept = None
         if TASKS_ON:   # every other task, client by client, one task after another (peak memory: one task's child at a time)
             cur.execute("select firm_id, client_id from ml_training_rows where task = any(%s) group by 1, 2 union select firm_id, client_id from ml_tally_history_clients() order by 1, 2", (TASKS,))
             tclients = cur.fetchall(); conn.commit()

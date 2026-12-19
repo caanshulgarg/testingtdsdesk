@@ -510,7 +510,7 @@ function example(b, r, was, event) {
   const x = { eid: eid(), client_id: String(b.cid), task: "bank_ledger", item_ref: String(r.fp || r.id), event, label: label || null, label_key: label && W.ledgerKey ? W.ledgerKey(label) : null,
     suggested: was.userSet ? null : was.ledger || null, suggested_by: was.userSet ? "you" : was.source || "none", suggested_p: null, features: feats(r, label), is_human: true, decided_at: new Date().toISOString() };
   // the model's suggestion shown (or filled in) and taken or changed: "implemented" or "corrected" in the morning report
-  if (was.hint && (event === "confirm" || event === "correct")) Object.assign(x, { suggested: was.hint.ledger, suggested_by: "model", suggested_p: Math.round(was.hint.p * 1e4) / 1e4 });
+  if (was.hint && (event === "confirm" || event === "correct")) Object.assign(x, { suggested: was.hint.ledger, suggested_by: was.hint.shared ? "shared" : "model", suggested_p: Math.round(was.hint.p * 1e4) / 1e4 });
   if (was.ml) x.features.ml = was.ml;
   return x;
 }
