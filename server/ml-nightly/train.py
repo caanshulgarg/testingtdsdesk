@@ -11,18 +11,22 @@ in the app's lines. One client failing, running past its time box or losing the 
   python3 train.py --dry-run     reads only and prints the metrics; writes nothing (also with FINCOM_ML_DRYRUN=1)
 Exit code: 0 when every client ran (or was skipped for too few examples), 1 when any failed, 2 with no database address.
 """
-import argparse, json, logging, math, os, re, signal, sys, time
+import argparse, json, logging, math, multiprocessing, os, re, resource, signal, sys, time
 from collections import Counter
 import numpy as np
 import psycopg
 from psycopg.types.json import Jsonb
 from scipy.sparse import hstack
 from sklearn.feature_extraction import DictVectorizer
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.linear_model import LogisticRegression
+from sklearn.feature_extraction.text import HashingVectorizer, TfidfTransformer
+from sklearn.linear_model import SGDClassifier
 
 log = logging.getLogger("fincom-ml")
 MIN_EXAMPLES = 30          # fewer: the client is skipped (too little to learn from)
+MIN_LEDGER = 3            # a ledger with fewer examples trains as OTHER, which is never suggested
+OTHER = "(other: rare ledgers)"
+BUDGET_MB = 400            # the model's estimated size; above it the features shrink, then the client is skipped
+CLIENT_MB = 1000           # address space a client's child process may add (RLIMIT_AS); the unit's MemoryMax is 1500M
 TARGET = 0.98              # auto-fill only at >= 98% certainty (shadow mode: measured, never done)
 HISTORY = False            # set in main: ml_tally_history_rows (migration 252) is there
 SUSPENSE = re.compile(r"suspense", re.I)   # belt and braces: the view already drops rows flagged is_suspense
@@ -48,22 +52,38 @@ def meta(f):
     return m
 
 
+class TooLarge(Exception):
+    pass
+
+
 class Model:
-    """Char n-gram TF-IDF of the narration + amount bucket, direction and party key, into a logistic regression, blended
-    with the party's own history (a party booked the same way before leans hard to that ledger)."""
+    """Hashed char n-grams (TF-IDF) of the narration + amount bucket, direction and party key, into a linear model (one
+    weight row per ledger, so memory is ledgers x features: estimated before fitting, features shrunk to fit BUDGET_MB),
+    blended with the party's own history (a party booked the same way before leans hard to that ledger)."""
     def fit(self, F, y):
-        self.tf = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), sublinear_tf=True, max_features=50000)
+        n = Counter(y)
+        if sum(1 for l, c in n.items() if c >= MIN_LEDGER) >= 2:   # rare ledgers pool into OTHER, never suggested
+            y = [l if n[l] >= MIN_LEDGER else OTHER for l in y]
         self.dv = DictVectorizer()
-        X = hstack([self.tf.fit_transform([clean(f.get("narr")) for f in F]), self.dv.fit_transform([meta(f) for f in F])]).tocsr()
-        self.lr = LogisticRegression(C=10, max_iter=300).fit(X, y)
+        M = self.dv.fit_transform([meta(f) for f in F])
+        k = len(set(y))
+        for bits in range(18, 11, -1):   # SGD one-vs-rest: coef plus about one working copy, float64
+            if k * ((1 << bits) + M.shape[1]) * 8 * 2 <= BUDGET_MB * 2**20: break
+        else:
+            raise TooLarge("too large tonight (%d ledgers)" % k)
+        self.bits = bits
+        self.hv = HashingVectorizer(analyzer="char_wb", ngram_range=(3, 5), n_features=1 << bits, alternate_sign=False, norm=None)
+        self.tf = TfidfTransformer(sublinear_tf=True)
+        X = hstack([self.tf.fit_transform(self.hv.transform([clean(f.get("narr")) for f in F])), M]).tocsr()
+        self.lr = SGDClassifier(loss="modified_huber", alpha=1e-5, max_iter=30, tol=1e-3, random_state=0).fit(X, y)
         self.classes = list(self.lr.classes_)
         self.hist = {}
         for f, l in zip(F, y):
-            if pkey(f): self.hist.setdefault(pkey(f) + "|" + (f.get("dir") or "in"), Counter())[l] += 1
+            if pkey(f) and l != OTHER: self.hist.setdefault(pkey(f) + "|" + (f.get("dir") or "in"), Counter())[l] += 1
         return self
 
     def proba(self, F):
-        X = hstack([self.tf.transform([clean(f.get("narr")) for f in F]), self.dv.transform([meta(f) for f in F])]).tocsr()
+        X = hstack([self.tf.transform(self.hv.transform([clean(f.get("narr")) for f in F])), self.dv.transform([meta(f) for f in F])]).tocsr()
         P, idx = self.lr.predict_proba(X), {c: i for i, c in enumerate(self.classes)}
         for i, f in enumerate(F):
             h = self.hist.get(pkey(f) + "|" + (f.get("dir") or "in"))
@@ -72,6 +92,9 @@ class Model:
                 for l, c in h.items(): hp[idx[l]] = c / n
                 w = n / (n + 1)
                 P[i] = (1 - w) * P[i] + w * hp
+        if OTHER in idx:   # OTHER is never an answer: its share goes to the real ledgers
+            P[:, idx[OTHER]] = 0
+            s = P.sum(axis=1, keepdims=True); P = np.divide(P, s, out=P, where=s > 0)
         return P
 
 
@@ -145,6 +168,42 @@ def read_client(cur, firm, client):
 
 def learn(prev, rows, lines, version):
     """One client, from what read_client gave: (metrics, learned items, predictions). Touches no database."""
+    try:
+        return _learn(prev, rows, lines, version)
+    except TooLarge as e:
+        return {"examples": len(rows), "status": "skipped", "error": str(e)}, [], []
+
+
+def run_child(fn, args, mb, seconds):
+    """fn(*args) in a forked child limited to mb more MB of address space: a MemoryError, a crash or the OOM killer there
+    fails this client only. Returns fn's result, with the child's peak memory (MB) as result[0]['peak_mb']."""
+    rd, wr = multiprocessing.Pipe(duplex=False)
+    def child():
+        try:
+            try: open("/proc/self/oom_score_adj", "w").write("1000")   # the OOM killer takes this child, never the run
+            except OSError: pass
+            vm = int(next(l for l in open("/proc/self/status") if l.startswith("VmSize")).split()[1]) * 1024
+            resource.setrlimit(resource.RLIMIT_AS, (vm + mb * 2**20, resource.getrlimit(resource.RLIMIT_AS)[1]))
+            r = fn(*args)
+            r[0]["peak_mb"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024)
+            wr.send(("ok", r))
+        except BaseException as e:
+            wr.send(("err", "%s: %s" % (type(e).__name__, str(e)[:300])))
+    p = multiprocessing.get_context("fork").Process(target=child, daemon=True)
+    p.start(); wr.close()
+    try:
+        got = rd.recv() if rd.poll(seconds) else ("err", "TimeBox: ran past its time box")
+    except EOFError:
+        p.join(5)
+        got = ("err", "child died (exit %s%s)" % (p.exitcode, ": killed, out of memory?" if p.exitcode == -signal.SIGKILL else ""))
+    finally:
+        if p.is_alive(): p.kill()
+        p.join(); rd.close()
+    if got[0] != "ok": raise MemoryError(got[1]) if got[1].startswith("MemoryError") else RuntimeError(got[1])
+    return got[1]
+
+
+def _learn(prev, rows, lines, version):
     rows = sorted(rows, key=lambda r: (str((r[0] or {}).get("date") or "")[:10] or r[3].date().isoformat(), r[3]))
     F, y = [r[0] or {} for r in rows], [r[1] for r in rows]
     m = {"examples": len(rows)}
@@ -175,7 +234,7 @@ def learn(prev, rows, lines, version):
     preds = []
     P, cls = mdl.proba([l[1] or {} for l in lines]), np.array(mdl.classes)
     for (ref, _), p in zip(lines, P):
-        o = np.argsort(-p)[:3]
+        o = [j for j in np.argsort(-p) if cls[j] != OTHER][:3]
         preds.append((ref, str(cls[o[0]]), float(p[o[0]]), [{"ledger": str(cls[j]), "p": round(float(p[j]), 4)} for j in o], open_line))
     m.update(predictions=len(preds), model={"version": version, "patterns": pats, "ledgers": len(mdl.classes), "unseen": unseen,
                                             "all_top1": m.get("all_top1"), "open_lines": open_line})
@@ -220,6 +279,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--dry-run", action="store_true", help="read only and print the metrics; write nothing")
     ap.add_argument("--client-seconds", type=int, default=600, help="time box for one client")
+    ap.add_argument("--client-mb", type=int, default=CLIENT_MB, help="memory one client's child process may add (MB)")
     ap.add_argument("--env", default="/etc/fincom-ml/env")
     a = ap.parse_args(argv)
     a.dry_run = a.dry_run or os.environ.get("FINCOM_ML_DRYRUN") == "1"   # install.sh: a dry run inside the real unit's sandbox
@@ -258,15 +318,15 @@ def main(argv=None):
                 signal.alarm(a.client_seconds)
                 prev, used, rows, lines = read_client(cur, firm, client)
                 conn.commit()                                   # reads done: no transaction stays open while it trains
-                m, learned, preds = learn(prev, rows, lines, version)
+                m, learned, preds = run_child(learn, (prev, rows, lines, version), a.client_mb, a.client_seconds)
                 m.update(used, seconds=round(time.time() - t0, 2))
                 if not a.dry_run:
                     write(cur, run_id, firm, client, version, m, learned, preds)
                 conn.commit()
                 signal.alarm(0)
                 ok += 1; examples += m["examples"]; predictions += len(preds)
-                log.info("client %s: %s%s, %d examples, top-1 %s, %d suggestions, %d learnt", client, m["status"], " (%s)" % m["error"] if m.get("error") else "",
-                         m["examples"], "%.2f" % m["all_top1"] if m.get("all_top1") is not None else "-", len(preds), len(learned))
+                log.info("client %s: %s%s, %d examples, top-1 %s, %d suggestions, %d learnt, peak %s MB", client, m["status"], " (%s)" % m["error"] if m.get("error") else "",
+                         m["examples"], "%.2f" % m["all_top1"] if m.get("all_top1") is not None else "-", len(preds), len(learned), m.get("peak_mb"))
                 report.append(dict({k: v for k, v in m.items() if k != "model"}, client=client, learned=len(learned)))
             except Exception as e:   # one client's failure never stops the others
                 signal.alarm(0)

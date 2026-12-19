@@ -240,6 +240,40 @@ print("%%.0f s, %%.0f MB" %% (time.time() - t, resource.getrusage(resource.RUSAG
     ok(mt.get((True, "cA"), {}).get("status") == "ok" and mt.get((True, "cA"), {}).get("examples") == db.one("select count(*) from ml_training_rows where client_id = 'cA'"),
        "   a client with no Tally book learns from ml_training_rows as before")
 
+    # memory: a made-up client of 2,000 ledgers and 20,000 lines trains in a child process held to 600 MB more address
+    # space (or is skipped as too large); a client raising MemoryError fails alone, the run goes on and its row is closed
+    big = subprocess.run([os.environ.get("FINCOM_ML_PY") or sys.executable, "-c", """
+import sys, random, datetime
+sys.path.insert(0, %r); import train
+rnd = random.Random(3); rows = []
+for i in range(20000):
+    q = rnd.randrange(2000)
+    f = {"narr": "NEFT/VENDOR%%d %%s/%%d" %% (q, rnd.choice(["traders", "rent", "gst"]), rnd.randrange(10**9)), "amt": rnd.randrange(100, 10**6), "dir": "out", "key": "upi:v%%d" %% q}
+    rows.append((f, "Ledger %%d" %% q, "confirm", datetime.datetime(2026, 4, 1) + datetime.timedelta(minutes=i), "r%%d" %% i))
+m, l, p = train.run_child(train.learn, (None, rows, [], "v"), 600, 600)
+print(m["status"], m.get("error"), m["peak_mb"], m.get("all_top1"))
+""" % os.path.dirname(JOB)], capture_output=True, text=True, timeout=900)
+    bo = big.stdout.split()
+    ok(big.returncode == 0 and (bo[0] == "ok" or "too large tonight" in big.stdout) and int(bo[-2]) < 600,
+       "2,000 ledgers, 20,000 lines under a 600 MB limit: %s %s" % (big.stdout.strip(), big.stderr[-300:]))
+    seed(examples(FA, "cMem", LA, 40, prefix="mem"))
+    mem = subprocess.run([os.environ.get("FINCOM_ML_PY") or sys.executable, "-c", """
+import sys; sys.path.insert(0, %r); import train
+real = train.learn
+def learn(prev, rows, lines, version):
+    if any(str(r[4]).startswith("mem-") for r in rows): raise MemoryError("demo: out of memory")
+    return real(prev, rows, lines, version)
+train.learn = learn
+sys.exit(train.main([]))
+""" % os.path.dirname(JOB)], capture_output=True, text=True, timeout=900, env=dict(os.environ, FINCOM_ML_DSN="postgresql://ml_worker:demo@127.0.0.1:%d/postgres" % db.port))
+    run6 = db.one("select max(id) from ml_runs")
+    st = {x["client_id"]: x for x in db.rows("select client_id, status, error from ml_client_metrics where run_id = %s" % run6)}
+    ok(st.get("cMem", {}).get("status") == "failed" and "MemoryError" in st["cMem"]["error"] and st.get("cA", {}).get("status") == "ok" and len(st) > 5,
+       "a client raising MemoryError fails alone; the others still run (%s) %s" % ({k: v["status"] for k, v in st.items()}, mem.stderr[-300:]))
+    ok(db.rows("select status, finished_at is not null fin from ml_runs where id = %s" % run6) == [{"status": "partial", "fin": "t"}] and mem.returncode == 1,
+       "   the run's summary row is written: partial, finished")
+    ok("MemoryMax=1500M" in open(os.path.join(ROOT, "server", "ml-nightly", "install.sh")).read(), "the installer caps the service at MemoryMax=1500M")
+
     # install.sh carries train.py unchanged
     b = subprocess.run([sys.executable, os.path.join(ROOT, "server", "ml-nightly", "build_install.py"), "--check"], capture_output=True, text=True)
     ok(b.returncode == 0, "install.sh's embedded train.py equals train.py (%s)" % b.stdout.strip())
