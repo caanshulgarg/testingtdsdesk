@@ -1294,3 +1294,20 @@ closed tab; the night);
 `night_findings.kind` (incl. `setoff_exclude`), `night_entries.source` and `night_entries.state` checks widened by name (only if 206's). No row changed; nothing of 206 or 207 replaced. One transaction, lock_timeout 10 s, safe twice; it stops,
 naming them, on any of its names already used by something else. **Apply:** 1. `sbq.sh server/assistant-night/migration-208-daily-phase2.sql`;
 2. deploy assistant-night again; 3. `sbq.sh server/assistant-night/migration-208-cron.sql`. Tested: `tests/run_migration208.py`.
+
+## 258: an entry that needs review is settled by its FinCom mark, Tally asked once a day at most (not run yet; branch next-post-autoheal, 19-Dec-2026)
+
+**258** (`server/tally-cloud/migration-258-post-autoheal.sql`, md5 in the branch's report; **written, not run yet**). Runs
+after 251 (its guard checks that `tally_post_recheck_step` is 251's text, md5 of prosrc e186dead248edec7962a5c4c74d2ec24,
+as staging runs it on 19-Dec-2026). 257 is next-ml-shared's. One function replaced (251's text, each change marked "258"),
+one added; add-only, one transaction, lock_timeout 10 s, safe twice; service_role only. With FinCom Bridge 2.5.38 (its
+check looks for an entry by its FinCom mark on its date, any financial year):
+- an entry the bridge's look by mark did not find since it needed review is released and sent again once by its posting
+  (the bridge looks once more before it goes), even when Tally's reply said it took part of its batch; found: In Tally;
+- Tally is asked at most once a day for an entry (was: 2, 10, 30 minutes, then hourly), the cloud reads the answers every
+  2 hours; left to a person after 30 days of daily looks, in words (was: a day);
+- `tally_post_recheck_reopen(false)` gives the counts by reason (read only); `tally_post_recheck_reopen(true)`, run once
+  after the bridge is out, opens the rechecks a day's limit left to a person and enrolls the rest.
+**Apply, in this order:** 1. review; 2. release FinCom Bridge 2.5.38 (full release check); 3. `sbq.sh
+server/tally-cloud/migration-258-post-autoheal.sql`; 4. `select tally_post_recheck_reopen(true)` (service role). Tested:
+`tests/run_migration258.py` (RED_WITHOUT_258=1 fails).

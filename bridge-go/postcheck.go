@@ -87,7 +87,7 @@ func checkPostedEntry(c M) M {
 	// what may be asked (tally.go datedRefused, never widened): by number, one day from the starting point's day to
 	// today and within the last 3 days; by Tally's id, one day once a starting point is recorded
 	byNumber := no != "" && voucherByNumberRequest(co, date, vtype, no) != ""
-	if !byNumber && mid == "" {
+	if !byNumber && mid == "" && tag == "" { // 2.5.38: an entry with its FinCom mark is looked for by it (below)
 		return unable("FinCom cannot check this entry by itself (it has no voucher number and Tally gave no voucher id)" + look)
 	}
 	port, name, err := findCompanyNow(co, 0)
@@ -102,7 +102,54 @@ func checkPostedEntry(c M) M {
 	if gerr := guardCompanyGUID(name, g); gerr != nil {
 		return unable("Not looked in: " + gerr.Error())
 	}
+	// 2.5.38 (heal2538.go): what the one-voucher reads cannot settle (no number and no Tally id, no starting point, a date
+	// their rules do not allow, nothing there that day) is settled by its FinCom mark on its date (FinComTag, as built; any
+	// year the company holds): one look a company and date a day for every entry of that date, at most tagLooksPerDay new
+	// looks a company a day. ok false: the look could not settle it (said as before)
+	byTag := func(why string) (M, bool) {
+		if tag == "" {
+			return nil, false
+		}
+		keys, terr, asked, budget := tagLookDay(port, name, date)
+		if asked {
+			rep["asked"] = true
+		}
+		var rd *resentDateErr
+		switch {
+		case budget:
+			return unable("FinCom looks in Tally for entries of " + fmt.Sprint(tagLooksPerDay) + " dates a day at most for " + name + "; this one is looked for tomorrow, by itself"), true
+		case errors.As(terr, &rd):
+			for _, k := range keys {
+				if !k.cancelled && hasTag(k.narration, tag) {
+					return unable(resentRedatedWords(k.date)), true
+				}
+			}
+			return nil, false
+		case terr != nil:
+			return nil, false
+		}
+		for _, k := range keys {
+			if k.cancelled || (k.optional && !entryOptional(x)) || !hasTag(k.narration, tag) {
+				continue // a cancelled entry, or an Optional one for an entry not sent Optional, is not the entry sent
+			}
+			rep["result"], rep["vch"], rep["master"] = "found", k.number, k.masterID
+			rep["words"] = cut(fmt.Sprintf("Found in %s by its FinCom mark: %s %s of %s (Tally id %s)", name, k.vtype, or(k.number, "-"), ddmmyyyy(date), or(k.masterID, "-")), 480)
+			return rep, true
+		}
+		return tagNotSeen(rep, name, date, tag), true
+	}
+	if !byNumber && mid == "" {
+		if r, ok := byTag(""); ok {
+			r["fromDay"] = r["asked"] != true // (answered by the day's look alone: not one of the turn's reads)
+			return r
+		}
+		return unable("FinCom cannot check this entry by itself (it has no voucher number and Tally gave no voucher id)" + look)
+	}
 	if _, ok := startPointOf(name); !ok {
+		if r, ok := byTag(""); ok {
+			r["fromDay"] = r["asked"] != true
+			return r
+		}
 		return unable("FinCom cannot look in " + name + " yet: no starting point is recorded for it on this computer; looked in again by itself")
 	}
 	if byNumber {
@@ -118,6 +165,9 @@ func checkPostedEntry(c M) M {
 		}
 		if why != "" {
 			if mid == "" {
+				if r, ok := byTag(why); ok {
+					return r
+				}
 				return unable(why + look)
 			}
 			byNumber = false // Tally's own id instead (no day bound but the starting point)
@@ -146,6 +196,9 @@ func checkPostedEntry(c M) M {
 	// empty answer is never "not found": notseen (Tally answered for that exact company, no such voucher on that day). The
 	// cloud releases nothing on it; a person looks in Tally and confirms "not there" (the only path to send again)
 	notSeen := func(what string) M {
+		if r, ok := byTag(""); ok {
+			return r
+		}
 		rep["result"] = "notseen"
 		rep["words"] = cut(fmt.Sprintf("Tally has no voucher %s on %s in %s. FinCom cannot see other dates, so a person must confirm: look in Tally (Day Book, or search the narration %s); if it is not there, press 'I looked in Tally: not there – post again' (reason required).", what, ddmmyyyy(date), name, tag), 480)
 		return rep
@@ -197,6 +250,9 @@ func checkPostedEntry(c M) M {
 // review M4: at most this many checks a turn (each may ask Tally for one voucher)
 const checksPerTurn = 5
 
+// 2.5.38: a person typing in Tally (the keeper's gate); a variable for tests
+var checkTypingFn = func() bool { return typingInTally() }
+
 // a posting is going on on this computer (any job's worker running): no check asks Tally meanwhile (postings first)
 func anyJobAlive() bool {
 	jobsMu.Lock()
@@ -214,12 +270,18 @@ func runPostChecks(list []any) bool {
 		if c == nil || seen[fmt.Sprint(c["check"])] {
 			continue
 		}
-		if n >= checksPerTurn || anyJobAlive() {
+		// 2.5.38: none while a person is typing in Tally either (postings first, then the person)
+		if n >= checksPerTurn || anyJobAlive() || checkTypingFn() {
 			break
 		}
-		n++
 		seen[fmt.Sprint(c["check"])] = true
 		rep := checkPostedEntry(c)
+		// 2.5.38: a check answered from the day's FinCom-tag answer (nothing asked of Tally) is not one of the turn's reads
+		if rep["fromDay"] != true {
+			n++
+		}
+		delete(rep, "fromDay")
+		delete(rep, "asked")
 		r := invokeCloud(rep, 30)
 		writeLog(fmt.Sprintf("Not in Tally - post again (entry %s of posting %s): %s: %s; FinCom: %s", str(c["entry"]), str(c["job"]), str(rep["result"]), str(rep["words"]),
 			or(str(obj(r.json)["state"]), or(r.err, fmt.Sprint("HTTP ", r.code)))))

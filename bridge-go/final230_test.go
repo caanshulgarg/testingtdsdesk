@@ -37,7 +37,8 @@ func TestCheckRenumberedNeverNotFound(t *testing.T) {
 	c.mu.Unlock()
 	cloudPostTake()
 	r := lastReport(t, c)
-	if str(r["result"]) != "notseen" || !strings.Contains(str(r["words"]), renumberWords) || !strings.Contains(str(r["words"]), "TDSDesk:k11") || !strings.Contains(str(r["words"]), "I looked in Tally: not there") {
+	// 2.5.38: found by its FinCom mark on its date (heal2538.go), whatever number Tally gave it
+	if str(r["result"]) != "found" || str(r["vch"]) != "B-91" || str(r["master"]) != v.master {
 		t.Fatalf("renumbered, no Tally id: %v", r)
 	}
 	ck := checkFor("42", "job-k11", "k11", zz, x)
@@ -73,7 +74,7 @@ func TestCheckIdKnownAbsentNotFound(t *testing.T) {
 	if r := lastReport(t, c); str(r["result"]) != "notseen" || !strings.Contains(str(r["words"]), "TDSDesk:k12") {
 		t.Fatalf("id known, absent on that day: %v", r)
 	}
-	if f.n(vchByNumberID) != 1 || f.n(vchObjectID) != 1 || f.n("Import") != 0 {
+	if f.n(vchByNumberID) != 1 || f.n(vchObjectID) != 1 || f.n(tagCheckID) != 1 || f.n("Import") != 0 { // 2.5.38: then its FinCom mark
 		t.Fatalf("the requests: %v", f.ids())
 	}
 	checkReadsOnly(t, f)
@@ -103,7 +104,7 @@ func TestCheckNumberKeptProven(t *testing.T) {
 	c.checks = []M{ck2}
 	c.mu.Unlock()
 	cloudPostTake()
-	if r := lastReport(t, c); str(r["result"]) != "notseen" || !strings.Contains(str(r["words"]), renumberWords) {
+	if r := lastReport(t, c); str(r["result"]) != "notseen" || !strings.HasPrefix(str(r["words"]), tagAbsentWords) { // 2.5.38: proven by its FinCom mark
 		t.Fatalf("another number: %v", r)
 	}
 }
@@ -125,8 +126,9 @@ func TestChecksFivePerTurnNotDuringPosting(t *testing.T) {
 	c.mu.Lock()
 	n := len(c.checkReports)
 	c.mu.Unlock()
-	if n != 5 {
-		t.Fatalf("checks answered in one turn: %d (want 5)", n)
+	// 2.5.38: one look by FinCom mark for their date answers all seven (no more of Tally than one request)
+	if n != 7 || f.n(tagCheckID) != 1 {
+		t.Fatalf("checks answered in one turn: %d, FinComTag asked %d times (want 7, 1)", n, f.n(tagCheckID))
 	}
 	jobsMu.Lock()
 	jobsRunning["job-m4-going"] = true

@@ -9,7 +9,7 @@ import { postReason as pr } from "../../../server/_shared/postreasons.js";
 // an entry's reason with what FinCom's copy of the client's Tally masters says (a ledger Tally called missing that the
 // copy has: another copy of the company took the posting). x: a result, a register row or the words; names: the entry's ledgers
 export function entryReason(x, cid, names) {
-  const ctx = {};
+  const ctx = { entry: true };   // (next-post-autoheal) one entry: a batch's words are never pinned on it
   try { if (cid && typeof Ledgers === "object" && Ledgers.list(cid).length) { const have = new Set(Ledgers.list(cid).map((l) => String(l.name).toLowerCase())); ctx.inCopy = (n) => have.has(String(n).toLowerCase()); } } catch (e) { /* no copy: Tally's words */ }
   if (Array.isArray(names) && names.length) ctx.names = names;
   return pr(x, ctx);
