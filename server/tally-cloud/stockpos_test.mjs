@@ -1,5 +1,5 @@
 // node server/tally-cloud/stockpos_test.mjs (no Deno needed): a part of a day's stock positions is taken only whole and
-// within bounds (bridge 2.5.36, migration 251). Made-up items only.
+// within bounds (bridge 2.5.36, migration 254). Made-up items only.
 import assert from "node:assert/strict";
 import { stockPosPart, STOCK_POS_MAX } from "./stockpos.js";
 

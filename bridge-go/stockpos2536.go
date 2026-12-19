@@ -16,7 +16,12 @@
 // company's read stops for the day ("Tally was slow, tried tomorrow"); what was read is not sent (never half a list).
 // Only this Windows user's own Tally (the run's ports); nothing written to Tally; no AI.
 //
-// The rows go to FinCom's cloud ({kind:"stock_positions"}, 2,000 a call: tally_stock_positions, migration 251).
+// The cloud's switch (OFF by default: a new kind of Tally request, not yet
+// timed on real Tally): nothing of it is built or sent unless the last heartbeat answer said stockPos: true for this
+// computer (tally_stock_positions_on, migration 254, set by service_role only). Leave it off until it is timed on ZZ BIG
+// TEST.
+//
+// The rows go to FinCom's cloud ({kind:"stock_positions"}, 2,000 a call: tally_stock_positions, migration 254).
 package main
 
 import (
@@ -24,6 +29,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -36,8 +42,26 @@ const (
 
 var errStockPosRefused = errors.New("FinCom Bridge asks Tally for the stock positions only in its daily read or Update now, as built, under the 2-second stop; nothing was sent to Tally")
 
-// the slice (after, upto] at day d (upto 0: the last, open slice); "" for a day that is not one
+// the cloud's switch: off until a heartbeat answer says stockPos: true (and off again when one does not)
+var stockPosOn atomic.Bool
+
+func stockPosSwitch(on bool) {
+	if stockPosOn.Swap(on) != on {
+		writeLog(fmt.Sprintf("Stock positions: switched %s by FinCom's cloud", map[bool]string{true: "on", false: "off"}[on]))
+	}
+}
+
+// the slice to send: "" while the cloud's switch is off (nothing is built)
 func stockPosRequest(company, d string, after, upto int64) string {
+	if !stockPosOn.Load() {
+		return ""
+	}
+	return stockPosRequestBuilt(company, d, after, upto)
+}
+
+// the slice (after, upto] at day d (upto 0: the last, open slice), as it would be built; "" for a day that is not one
+// (the allow-list's sample and the pinned rebuild)
+func stockPosRequestBuilt(company, d string, after, upto int64) string {
 	f := fyStartOf(d)
 	if !isTallyDate(d) || f == "" || after < 0 || (upto != 0 && upto <= after) {
 		return ""
@@ -51,7 +75,7 @@ func stockPosRebuild(x string) string {
 	if a == "" || a != fyStartOf(z) || lo < 0 {
 		return ""
 	}
-	return stockPosRequest(pinCo(x), z, lo, hi)
+	return stockPosRequestBuilt(pinCo(x), z, lo, hi)
 }
 
 // the gate: exactly the slice being asked now, as built, under the 2 s stop
@@ -61,7 +85,7 @@ var stockPosNow struct {
 }
 
 func stockPosAsking(tc *TC, x string) bool {
-	if tc == nil || tc.limitMs <= 0 || tc.limitMs > 2000 || x != stockPosRebuild(x) {
+	if !stockPosOn.Load() || tc == nil || tc.limitMs <= 0 || tc.limitMs > 2000 || x != stockPosRebuild(x) {
 		return false
 	}
 	stockPosNow.Lock()
@@ -76,7 +100,7 @@ func init() {
 		"at a day D (SVFROMDATE the first day of D's financial year, SVTODATE D, yyyymmdd TYPE=\"Date\"), figures Tally works out, in slices of 500 MasterIDs " +
 		"and one last open slice; at most once a day per company in the daily idle catch-up, and on Update now, only after Tally was left alone a minute, " +
 		"postings first, one in flight, each slice stopped at 2 s (a stop ends that company's read for the day); per item, all godowns together; " +
-		"allowed for 2.5.36 by the owner's decision of 2026-12-19 (read stock positions), NOT yet measured"}
+		"allowed for 2.5.36 by the owner's decision of 2026-12-19 (read stock positions), the owner's words \"Approved, read stock positions too\"; allowed but switched off until timed on ZZ BIG TEST (the cloud's stockPos switch, off by default), NOT yet measured"}
 }
 
 // one item's row: [guid, MasterID, name, unit, quantity, value] (quantity and value as Tally gives them, signs kept)
@@ -131,7 +155,7 @@ func stockPosNote(company, day string, ok bool, n int, why string) {
 var stockPosSend = func(b M) cloudResp { return invokeCloud(b, 30) }
 
 func (k *keepRun) stockPositions(company string, port int, asked bool) {
-	if port <= 0 || (!k.day && !asked) || !readDaysOn() { // a figure at a day: only while reading days is on, as every dated read
+	if !stockPosOn.Load() || port <= 0 || (!k.day && !asked) || !readDaysOn() { // a figure at a day: only while reading days is on, as every dated read
 		return
 	}
 	d := tallyDate(nowFn())

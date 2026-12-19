@@ -1,4 +1,4 @@
-// FinCom Bridge 2.5.36 (migration 251; the owner's decision of 19-Dec-2026: "Approved, read stock positions too"): one
+// FinCom Bridge 2.5.36 (migration 254; the owner's decision of 19-Dec-2026: "Approved, read stock positions too"): one
 // part of a day's stock positions from the bridge ({kind:"stock_positions", company, company_guid, at: yyyymmdd, part,
 // parts, items: [[guid, MasterID, name, unit, quantity, value], ...]}), checked before tally_stock_positions_put keeps it.
 // Pure: index.ts makes the database call. null: not a part FinCom takes.

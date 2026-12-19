@@ -43,6 +43,19 @@ func sp2536Tally(f *standTally, mids []int64, slow time.Duration) {
 	}
 }
 
+// the cloud's switch on for the test (the heartbeat answer says so, and so does this computer now)
+func sp2536On(t *testing.T, c *standCloud) {
+	t.Helper()
+	c.mu.Lock()
+	if c.beatReply == nil {
+		c.beatReply = M{}
+	}
+	c.beatReply["stockPos"] = true
+	c.mu.Unlock()
+	stockPosSwitch(true)
+	t.Cleanup(func() { stockPosOn.Store(false) })
+}
+
 func sp2536Cloud(c *standCloud) *[]M {
 	var got []M
 	c.mu.Lock()
@@ -64,6 +77,8 @@ func sp2536Cloud(c *standCloud) *[]M {
 // the request: as built for the day and slice; the gate passes it only while it is being asked, under the 2 s stop;
 // the one exemption from "no figure Tally works out" is this request as built
 func TestStockPos2536RequestAndGate(t *testing.T) {
+	stockPosOn.Store(true)
+	defer stockPosOn.Store(false)
 	x := stockPosRequest(zz, "20261219", 500, 1000)
 	for _, w := range []string{"<ID>FinComStockPositions</ID>", "<TYPE>StockItem</TYPE>", "<FETCH>GUID, MASTERID, NAME, BASEUNITS, CLOSINGBALANCE, CLOSINGVALUE</FETCH>",
 		`<SVFROMDATE TYPE="Date">20260401</SVFROMDATE><SVTODATE TYPE="Date">20261219</SVTODATE>`, "$MasterID &gt; 500 AND $MasterID &lt;= 1000"} {
@@ -124,7 +139,8 @@ func TestStockPos2536LargeCompanySliced(t *testing.T) {
 	got := sp2536Cloud(c)
 	standBridge(t, f, `,"KeepBudgetSec":600`+c.cfg())
 	liveFrom(today())
-	oldDaysOn() // reading days on (the default on a computer; the stand's settings say ReadDays false)
+	oldDaysOn()
+	sp2536On(t, c) // reading days on (the default on a computer; the stand's settings say ReadDays false)
 	r2519DayRun(t)
 	n := f.n(stockPosID)
 	if n != 13600/stockPosChunk+1+1 { // 28 slices to the bound, and the last open one
@@ -177,7 +193,8 @@ func TestStockPos2536TypingAndStop(t *testing.T) {
 	got := sp2536Cloud(c)
 	standBridge(t, f, `,"KeepBudgetSec":600`+c.cfg())
 	liveFrom(today())
-	oldDaysOn() // reading days on (the default on a computer; the stand's settings say ReadDays false)
+	oldDaysOn()
+	sp2536On(t, c) // reading days on (the default on a computer; the stand's settings say ReadDays false)
 	r2516Person(t, 10)
 	r2519DayRun(t)
 	if f.n(stockPosID) != 0 || stockPosDone(zz, today()) {
@@ -199,5 +216,46 @@ func TestStockPos2536TypingAndStop(t *testing.T) {
 	r2519DayRun(t)
 	if f.n(stockPosID) != 1 || len(*got) != 0 || !stockPosDone(zz, today()) || !logHas("Stock positions of "+zz+": Tally was slow (Tally took longer than 2 s); tried tomorrow, nothing sent") {
 		t.Fatalf("a slice stopped at 2 s: %d asked, %d sent", f.n(stockPosID), len(*got))
+	}
+}
+
+// the cloud's switch off (the default, and whenever a heartbeat answer does not say stockPos: true): no
+// FinComStockPositions request is built or sent, by the daily read, Update now or anyone else
+func TestStockPos2536SwitchOffNothingBuiltOrSent(t *testing.T) {
+	if stockPosOn.Load() {
+		t.Fatal("the switch is on by default")
+	}
+	if stockPosRequest(zz, today(), 0, stockPosChunk) != "" || stockPosRequest(zz, today(), 0, 0) != "" {
+		t.Fatal("a request built with the switch off")
+	}
+	x := stockPosRequestBuilt(zz, today(), 0, stockPosChunk)
+	stockPosNow.Lock()
+	stockPosNow.x = x
+	stockPosNow.Unlock()
+	defer func() { stockPosNow.Lock(); stockPosNow.x = ""; stockPosNow.Unlock() }()
+	if datedRefused(&TC{limitMs: 2000, copier: true}, x) == nil {
+		t.Fatal("the gate let a slice through with the switch off")
+	}
+	f := newStandTally(t)
+	c := newStandCloud(t)
+	f.addLed("Customer A", "Sundry Debtors", "0.00")
+	sp2536Tally(f, sp2536Items(600), 0)
+	got := sp2536Cloud(c)
+	standBridge(t, f, `,"KeepBudgetSec":600`+c.cfg())
+	liveFrom(today())
+	oldDaysOn()
+	r2519DayRun(t)
+	runNow(t, "now")
+	if f.n(stockPosID) != 0 || len(*got) != 0 || stockPosDone(zz, today()) {
+		t.Fatalf("with the switch off: %d asked of Tally, %d sent", f.n(stockPosID), len(*got))
+	}
+	// a heartbeat answer that says stockPos: true switches it on; one that does not, off again
+	stockPosSwitch(truthy(M{"stockPos": true}["stockPos"]))
+	if !stockPosOn.Load() || stockPosRequest(zz, today(), 0, 0) == "" {
+		t.Fatal("the cloud's stockPos: true does not switch it on")
+	}
+	stockPosSwitch(truthy(M{}["stockPos"]))
+	if stockPosOn.Load() {
+		t.Fatal("a heartbeat answer without stockPos leaves it on")
 	}
 }

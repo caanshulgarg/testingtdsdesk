@@ -1,6 +1,6 @@
--- migration-251-stock-positions.sql (19-Dec-2026, branch next-bridge-expalloc, with FinCom Bridge 2.5.36; the owner's
+-- migration-254-stock-positions.sql (19-Dec-2026, branch next-bridge-expalloc, with FinCom Bridge 2.5.36; the owner's
 -- decision of 19-Dec-2026: "Approved, read stock positions too"). Written, NOT run: the owner reads it and runs it.
--- Made-up data only in its test (tests/run_migration251.py, a throwaway PostgreSQL).
+-- Made-up data only in its test (tests/run_migration254.py, a throwaway PostgreSQL).
 --
 -- Why not 134's tally_stock_reads: that table keeps ONE pair of figures per book and period (the Stock-in-Hand group's
 -- opening and closing, on a person's click of "Bring stock from Tally"); it has 0 rows on staging because it is filled only
@@ -8,12 +8,16 @@
 --
 --   tally_stock_positions: per book, day (as_of) and stock item (its GUID; godown '' = all godowns together, as bridge
 --     2.5.36 reads them), the item's MasterID, name, unit, closing quantity and value as Tally gives them, and when read.
+--   tally_stock_positions_on: the switch, one row per computer (tally_devices.id) that may read the stock positions.
+--     No row: off (the default for every computer). service_role only: no one signed in reads or writes it; tally-ingest
+--     answers the computer's heartbeat with stockPos: true only while its row is here. Leave it empty until
+--     FinComStockPositions is timed on ZZ BIG TEST.
 --   tally_stock_positions_put(firm, book, as_of, part, rows): one part of a day's read from the bridge (rows: up to 2,000
 --     [guid, MasterID, name, unit, quantity, value]). Part 0 starts the day's read: that book's rows of that day are
 --     replaced, and its rows more than 31 days older are let go (one month kept). Each row checked; a row that is not one
 --     is skipped and counted.
 --
--- New table and one new function; nothing else changed. One transaction, lock_timeout 10 s; safe to run twice. Grants
+-- Two new tables and one new function; nothing else changed. One transaction, lock_timeout 10 s; safe to run twice. Grants
 -- explicit: service_role (tally-ingest) reads and writes the table and runs the function; authenticated reads its own
 -- firm's rows only (row security, my_firm()); anon nothing. Deploy: this file, then tally-ingest (it answers "not set up
 -- yet" until this has run), then bridge 2.5.36.
@@ -43,6 +47,15 @@ end $$;
 revoke all on public.tally_stock_positions from public, anon, authenticated;
 grant select on public.tally_stock_positions to authenticated;
 grant select, insert, update, delete on public.tally_stock_positions to service_role;
+
+create table if not exists public.tally_stock_positions_on (
+  device_id uuid primary key references public.tally_devices(id) on delete cascade,
+  on_at     timestamptz not null default now(),
+  why       text not null default ''
+);
+alter table public.tally_stock_positions_on enable row level security;
+revoke all on public.tally_stock_positions_on from public, anon, authenticated;
+grant select, insert, delete on public.tally_stock_positions_on to service_role;
 
 create or replace function public.tally_stock_positions_put(p_firm uuid, p_book uuid, p_as_of date, p_part integer, p_rows jsonb)
 returns jsonb language plpgsql security definer set search_path = public, pg_temp as $function$

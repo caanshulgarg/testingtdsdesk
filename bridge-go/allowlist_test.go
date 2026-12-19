@@ -30,6 +30,9 @@ func driveEveryRequest(t *testing.T) *standTally {
 	liveFrom(td)
 	// 2.5.19: the requests held behind the names to confirm are driven as they will go once confirmed
 	r2519Confirm(t, "Confirmed2519VchTypeGst", "Confirmed2519GstRegs", "Confirmed2519LedgerLists", "Confirmed2519GroupClosing")
+	// 2.5.36: the stock positions, driven as they will go once FinCom's cloud switches them on (off by default)
+	stockPosOn.Store(true)
+	t.Cleanup(func() { stockPosOn.Store(false) })
 	must := func(what string, err error) {
 		t.Helper()
 		if err != nil {

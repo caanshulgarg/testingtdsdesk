@@ -42,12 +42,16 @@ When: at most once a day per company in the daily idle catch-up (after the compa
 on Update now; only once Tally was left alone a minute, never while a posting goes or someone types in Tally, one
 request in flight, each slice stopped at 2 s. A slice stopped at 2 s (or Tally's window held 2 s) ends that company's
 read for the day with nothing sent. The rows go to FinCom's cloud in parts of 2,000 ({kind:"stock_positions"}),
-kept in tally_stock_positions (migration 251, NOT run).
+kept in tally_stock_positions (migration 254, NOT run).
 
 Why not tally_stock_reads (migration 134): it keeps one pair of figures per book and period (the Stock-in-Hand group,
 on a person's click of "Bring stock from Tally"); it has no rows on staging because nobody has clicked it.
 
-NOT yet measured on real Tally: its row says so until it is timed on ZZ BIG TEST (the test sheet, item 3).
+Switched OFF by default: allowed but switched off until timed on ZZ BIG TEST. Nothing of it is built or sent unless the
+heartbeat answer says stockPos: true for this computer, which tally-ingest says only while that computer has a row in
+tally_stock_positions_on (migration 254; service_role only; empty for every computer). The expense allocation lines (part
+1) are not behind it. NOT yet measured on real Tally: its row says so until it is timed on ZZ BIG TEST (the test sheet,
+item 3).
 
 ## Rules kept
 
@@ -56,11 +60,11 @@ Tally; nothing written to Tally and no tally.ini written; No AI. No Windows buil
 
 ## Server
 
-tally-ingest: the new kind stock_positions (stockpos.js; index.ts), after migration 251. parse.js unchanged. Deploy:
-migration 251, then tally-ingest, then the bridge.
+tally-ingest: the new kind stock_positions (stockpos.js; index.ts), after migration 254. parse.js unchanged. Deploy:
+migration 254, then tally-ingest, then the bridge.
 
 ## Tests
 
 expalloc2536_test.go, stockpos2536_test.go, tests/run_parse_expalloc.mjs, server/tally-cloud/stockpos_test.mjs,
-tests/run_migration251.py; the earlier versions' tests read 2.5.35's table and entry request (expalloc2536_test.go
+tests/run_migration254.py; the earlier versions' tests read 2.5.35's table and entry request (expalloc2536_test.go
 allowListRows2535, voucherObject2535).
