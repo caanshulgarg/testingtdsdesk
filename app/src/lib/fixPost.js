@@ -73,7 +73,7 @@ export function tallySteps(group, chosen) {
   const k = group && group.kind, name = group && group.name;
   if (k === "ledger") return chosen && fold(chosen) !== fold(name)
     ? EXC_PATH + ", open each entry, change ledger “" + name + "” to “" + chosen + "” and accept it. Then press I've done it — check Tally."
-    : "In Tally create ledger “" + name + "” (or press Create here: it goes into Tally with the next posting). Creating the ledger in Tally lets Tally book its waiting entries itself; then press I've done it — check Tally. (" + EXC_PATH + " shows them.)";
+    : "In Tally create ledger “" + name + "” (or press Create here: it goes into Tally with the next posting). Creating the ledger in Tally lets Tally book its waiting entries itself (" + EXC_PATH + " shows any still waiting); then press I've done it — check Tally.";
   if (k === "bridge") return EXC_PATH + ", type a voucher number in each entry and accept it; or delete them there and press Check Tally, then Post now (FinCom Bridge 2.5.34 or later numbers them).";
   return "";
 }
