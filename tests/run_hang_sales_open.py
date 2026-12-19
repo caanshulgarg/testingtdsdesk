@@ -88,11 +88,11 @@ try:
         pg.click('#side button:has-text("Sales")')
         pg.wait_for_function("() => SL() && !SL().loading && SL().list.length > 0", timeout=60000); pg.wait_for_timeout(3000)
         lt = pg.evaluate("window.__lt.slice()"); now = pg.evaluate(WHERE)
-        # long lists are drawn as they are scrolled to (241f16c8e, ListTable GROW): the first 300 rows, and one row standing
-        # for the rest (data-lt-grow: how many); together they are every invoice to review
+        # long lists are drawn as they are scrolled to (241f16c8e, ListTable GROW): the first 100 rows (ListTable FIRST, since
+        # 8603644f9), and one row standing for the rest (data-lt-grow: how many); together they are every invoice to review
         rows = pg.locator("#app table.bk-table tbody tr:not([data-lt-grow])").count()
         rest = int(pg.evaluate("(document.querySelector('#app table.bk-table tbody tr[data-lt-grow]') || {dataset: {}}).dataset.ltGrow || 0"))
-        ok(now["open"] == "company/sales" and now["n"] == SALES + 2 and rows >= min(300, SALES // 2) and rows + rest >= SALES // 2,
+        ok(now["open"] == "company/sales" and now["n"] == SALES + 2 and rows >= min(100, SALES // 2) and rows + rest >= SALES // 2,
            "1. Sales opened from the sidebar: %d invoices, %d rows drawn and %d to come as it is scrolled, under To review" % (now["n"], rows, rest))
         ok(max([d for (_, d) in lt] or [0]) <= OPEN_MS, "   every task within %d ms while it opened: %s" % (OPEN_MS, [d for (_, d) in lt][:8]))
         # 2. the sidebar's client card on Sales opens the switcher; its own task
