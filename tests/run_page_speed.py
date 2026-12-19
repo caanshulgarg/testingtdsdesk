@@ -236,21 +236,21 @@ def part_f(br):
     pg.goto("about:blank"); pg.goto(URL + "#/today"); pg.evaluate(READY); pg.wait_for_timeout(800)
     pg.evaluate("(cid) => openCompany(cid).then(() => goClient('bank'))", cid); pg.wait_for_function("(cid) => S.bank && S.bank.cid === cid && !S.bank.loading", arg=cid, timeout=60000); pg.wait_for_timeout(1000)
     pg.evaluate("() => { S.txnQ = ''; goClient('txn'); txnTabGo('bank'); }"); pg.wait_for_selector("#app table[data-list='txn-bank']", timeout=60000); pg.wait_for_timeout(1500)
-    ok(pg.evaluate(TROWS) == 300, "1,200 lines: 300 drawn on the page (%d)" % pg.evaluate(TROWS))
+    ok(pg.evaluate(TROWS) == FIRST, "1,200 lines: %d drawn on the page (%d)" % (FIRST, pg.evaluate(TROWS)))
     n = pg.evaluate("() => { window.dispatchEvent(new Event('beforeprint')); return document.querySelectorAll('#app table[data-list=\\'txn-bank\\'] tbody tr:not([data-lt-grow])').length; }")
     ok(n == 1200, "printed with the browser's Print (beforeprint): all 1,200 rows drawn (%d)" % n)
     pg.evaluate("() => window.dispatchEvent(new Event('afterprint'))"); pg.wait_for_timeout(500)
-    ok(pg.evaluate(TROWS) == 300, "after the print: 300 again (%d)" % pg.evaluate(TROWS))
+    ok(pg.evaluate(TROWS) == FIRST, "after the print: %d again (%d)" % (FIRST, pg.evaluate(TROWS)))
     pg.emulate_media(media="print"); pg.wait_for_timeout(300)
     n = pg.evaluate(TROWS)
     pg.emulate_media(media="screen"); pg.wait_for_timeout(300)
-    ok(n == 1200 and pg.evaluate(TROWS) == 300, "a browser that only turns the print media on: all 1,200 drawn, then 300 (%d, %d)" % (n, pg.evaluate(TROWS)))
+    ok(n == 1200 and pg.evaluate(TROWS) == FIRST, "a browser that only turns the print media on: all 1,200 drawn, then %d (%d, %d)" % (FIRST, n, pg.evaluate(TROWS)))
     h = pg.evaluate("""() => { const t = document.querySelector('#app table[data-list=\\'txn-bank\\']'); t.parentElement.id = 'psPrintWrap'; let got = '';
       const pv = window.printView; window.printView = (title, html) => { got = html; }; try { printTable('psPrintWrap', 'Made up'); } finally { window.printView = pv; }
       return (got.match(/<tr[ >]/g) || []).length; }""")
     ok(h >= 1201, "printTable of the box around it: every row in what is printed (%d rows)" % h)
     pg.wait_for_timeout(500)
-    ok(pg.evaluate(TROWS) == 300, "and the page draws 300 again after it (%d)" % pg.evaluate(TROWS))
+    ok(pg.evaluate(TROWS) == FIRST, "and the page draws %d again after it (%d)" % (FIRST, pg.evaluate(TROWS)))
     # far down the list, one line taken out: the rows drawn stay
     for _ in range(30):
         if pg.evaluate(TROWS) >= 600: break

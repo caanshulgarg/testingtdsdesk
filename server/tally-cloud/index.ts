@@ -251,6 +251,7 @@
 //                                                       answers {done, next} until next is null
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { parseDay, amt, cleanName, d8, dropBankDetails } from "./parse.js";
+import { booksItems, parts } from "./postbooks.js";     // migration 251
 import { packMonth, monthEnd } from "./monthpack.js";
 // 28-Oct-2026 (the owner: "anyone can upload XML or JSON"): a Day Book exported from TallyPrime as JSON, each object read as
 // the XML element Tally writes for it (the one rule, shared with the app: server/_shared/tallyjson.js)
@@ -1522,20 +1523,22 @@ async function handoverBook(firm: string, company: string): Promise<string | nul
   return data && data.book_id ? String(data.book_id) : "";
 }
 // (item 2) the book's own proof (bookProof): its most recent vouchers FinCom posted (a FinCom mark and a GUID), and the
-// last FinCom voucher the read saw deleted; read the same way by posts_take and handover_take
+// last FinCom voucher the read saw deleted; read the same way by posts_take and handover_take. Migration 251: only rows
+// Tally's read wrote (an accepted entry FinCom put into its books, source 'fincom', proves nothing of Tally's copy); the
+// same in handoverRecord and handoverCloud
 async function handoverBookProof(firm: string, company: string) {
   const book = await handoverBook(firm, company);
   if (!book) return { dates: [], present: [], absent: [] };
-  const lv = await db.from("tally_vouchers").select("fincom_id, guid, day, narration, cancelled, optional, deleted_at, alter_id").eq("book_id", book).not("fincom_id", "is", null).is("deleted_at", null)
+  const lv = await db.from("tally_vouchers").select("fincom_id, guid, day, narration, cancelled, optional, deleted_at, alter_id").eq("book_id", book).not("fincom_id", "is", null).is("deleted_at", null).neq("source", "fincom")
     .order("alter_id", { ascending: false }).limit(40);
-  const dl = await db.from("tally_vouchers").select("fincom_id, guid, day, narration, deleted_at").eq("book_id", book).not("fincom_id", "is", null).not("deleted_at", "is", null)
+  const dl = await db.from("tally_vouchers").select("fincom_id, guid, day, narration, deleted_at").eq("book_id", book).not("fincom_id", "is", null).not("deleted_at", "is", null).neq("source", "fincom")
     .order("deleted_at", { ascending: false }).limit(5);
   if (lv.error) return { dates: [], present: [], absent: [] };
   // (a deleted FinCom voucher posted again since: live under the same FinCom id: never "absent")
   const dels = dl.error ? [] : (dl.data || []) as any[];
   let liveAgain: any[] = [];
   if (dels.length) {
-    const r = await db.from("tally_vouchers").select("fincom_id").eq("book_id", book).in("fincom_id", dels.map((d) => d.fincom_id)).is("deleted_at", null);
+    const r = await db.from("tally_vouchers").select("fincom_id").eq("book_id", book).in("fincom_id", dels.map((d) => d.fincom_id)).is("deleted_at", null).neq("source", "fincom");
     if (r.error) return bookProof(lv.data || [], []);
     liveAgain = r.data || [];
   }
@@ -1628,7 +1631,7 @@ async function handoverRecord(firm: string, j: any) {
   const { data: tc } = await db.from("tally_companies").select("book_id").eq("firm_id", firm).eq("company", j.company).maybeSingle();
   const fids = [...new Set(ids.map((i: any) => String(i.fincom_id || "")).filter(Boolean))];
   if (tc && tc.book_id) for (let i = 0; i < fids.length; i += 200) {
-    const r = await pageAll((a: number, b: number) => db.from("tally_vouchers").select("fincom_id, guid, deleted_at").eq("book_id", tc.book_id).in("fincom_id", fids.slice(i, i + 200)).order("guid").range(a, b), 20000);
+    const r = await pageAll((a: number, b: number) => db.from("tally_vouchers").select("fincom_id, guid, deleted_at").eq("book_id", tc.book_id).in("fincom_id", fids.slice(i, i + 200)).neq("source", "fincom").order("guid").range(a, b), 20000);
     if (r.error) { if (!missingRel(r.error)) return null; break; }
     if (r.cut) return null;
     book.push(...r.rows);
@@ -1660,7 +1663,7 @@ async function handoverCloud(firm: string, j: any, full: any, rec: any): Promise
     const guids = [...new Set(hit.map((l) => String(l.guid || "")).filter(Boolean))];
     const live = new Set<string>();
     for (let i = 0; i < guids.length; i += 200) {
-      const vs = await pageAll((a: number, b: number) => db.from("tally_vouchers").select("guid, deleted_at").eq("book_id", tc.book_id).in("guid", guids.slice(i, i + 200)).order("guid").range(a, b), 20000);
+      const vs = await pageAll((a: number, b: number) => db.from("tally_vouchers").select("guid, deleted_at").eq("book_id", tc.book_id).in("guid", guids.slice(i, i + 200)).neq("source", "fincom").order("guid").range(a, b), 20000);
       if (vs.error || vs.cut) return { ...out, unchecked: true };
       for (const v of vs.rows) if (v && !v.deleted_at) live.add(String(v.guid));
     }
@@ -2332,18 +2335,19 @@ async function stampShadowAcceptances(firm: string, body: any) {
   const rs = (Array.isArray(body.results) ? body.results : []).slice(0, POST_MAX).filter((r: any) => r && typeof r === "object" && s(r.id, 200)).map((r: any) => ({
     id: s(r.id, 200), ok: !!r.ok, accepted: !!r.accepted, held: !!r.held, alreadySent: !!r.alreadySent, refused: !!r.refused, postOnly: !!r.postOnly, needsReview: !!r.needsReview,
     created: Math.max(0, Math.floor(Number(r.created) || 0)), altered: Math.max(0, Math.floor(Number(r.altered) || 0)), lastVchId: s(r.lastVchId, 30), vchId: s(r.vchId, 30),
-    vchNumber: s(r.vchNumber, 60), masterId: s(r.masterId, 30), guid: s(r.guid, 100), message: s(r.message, 1000), reason: s(r.reason, 500), batchN: Math.max(0, Math.min(500, Math.floor(Number(r.batchN) || 0))) }));
+    vchNumber: s(r.vchNumber, 60), masterId: s(r.masterId, 30), guid: s(r.guid, 100), wrongCompany: s(r.wrongCompany, 200), message: s(r.message, 1000), reason: s(r.reason, 500), batchN: Math.max(0, Math.min(500, Math.floor(Number(r.batchN) || 0))) }));
   const acc = rs.filter(postAcceptedRes);
   if (!acc.length) return;
   const { data: fj } = await db.from("tally_post_jobs").select("firm_id").eq("id", id).maybeSingle();
   if (!fj || fj.firm_id !== firm) return;
   // migration 199: in one call; before it, one by one as before
-  try { if (await stampMany(id, acc.map((r: any) => ({ id: postFid(r.id), vch: postVchOf(r) })))) return; }
+  try { if (await stampMany(id, acc.map((r: any) => ({ id: postFid(r.id), vch: postVchOf(r) })))) return await postToBooks(firm, id, acc.map((r: any) => r.id), acc); }
   catch (e) { fail("tally_post_id_accept", e, "posts_update"); console.error("tally_post_id_accept_many (shadow)", (e as Error).message); return; }
   for (const r of acc) {
     const { error } = await db.rpc("tally_post_id_accept", { p_job: id, p_id: postFid(r.id), p_vch: postVchOf(r) });
     if (error && !/tally_post_id_accept|schema cache|does not exist/i.test(error.message)) { fail("tally_post_id_accept", error, "posts_update"); console.error("tally_post_id_accept (shadow)", error.message); }
   }
+  await postToBooks(firm, id, acc.map((r: any) => r.id), acc);     // migration 251
 }
 // go-bridge: a call from FinCom Bridge 2.0.0 in test mode ("shadow"). It runs beside bridge 1.15.0 with the same computer
 // key to be compared with it, so nothing it sends may change what 1.15.0 keeps:
@@ -4632,6 +4636,58 @@ async function retryHeldShort(firm: string, job: string) {
     }
   } catch (e) { console.log("tally-ingest posts_update: held short lines", job, (e as Error).message); }
 }
+// Migration 251 (the owner's decision of 19-Dec-2026): an entry Tally accepted goes into FinCom's books at once, not when
+// its day is read back. Only the entries THIS report newly accepted (fids, never one Tally created in another company);
+// those FinCom's books hold already (a live row of the FinCom id, or Tally's own row) are skipped before anything is read.
+// Each is read from its POSTED XML (tally_post_xml_for: the live, accepted posting of each FinCom id) with parse.js as a
+// Day Book is read (withIds: Tally's GUID when the reply gave one, else fincom:<id>; its voucher number from the reply when
+// the XML has none) and written by tally_post_books_put, one call per 200 entries of the book (one lock, each day's totals
+// rebuilt once), which checks the acceptance, a complete read of the day since, the month lock and a filed GST month
+// again. An entry that fails is reported and the others go on. Never fails the update; a cloud without 251: skipped
+async function postToBooks(firm: string, job: string, fids: string[], results: any[]) {
+  const want = [...new Set(fids.map((f) => postFid(f)).filter(Boolean))].sort();
+  if (!want.length) return;
+  try {
+    const { data: j, error: je } = await db.from("tally_post_jobs").select("company").eq("id", job).eq("firm_id", firm).maybeSingle();
+    if (je || !j) return;
+    const book = await handoverBook(firm, String(j.company || ""));
+    if (!book) return;
+    // the posted XML of each, 1000 ids a call (tally_post_xml_for's limit)
+    const posts: any[] = [];
+    for (let i = 0; i < want.length; i += 1000) {
+      const { data, error } = await db.rpc("tally_post_xml_for", { p_firm: firm, p_book: book, p_fids: want.slice(i, i + 1000) });
+      if (error) { if (missingFn(String(error.message || ""))) return; fail("post_books", error); continue; }     // the next part goes on
+      for (const p of (((data as any)?.posts || []) as any[])) if (p && typeof p.xml === "string" && p.xml.length <= MAX_RECORDER_XML && (p.fincomId || p.fid)) posts.push(p);
+    }
+    // the ones the books hold already: skipped (every page read, in order)
+    const held = new Set<string>();
+    const ids = [...new Set(posts.map((p) => String(p.fincomId || p.fid)))].sort();
+    for (let i = 0; i < ids.length; i += 200) {
+      const r = await pageAll((a: number, b: number) => db.from("tally_vouchers").select("fincom_id, source, deleted_at").eq("book_id", book).in("fincom_id", ids.slice(i, i + 200)).order("guid").range(a, b), 20000);
+      if (r.error || r.cut) { if (r.error && !missingRel(r.error)) fail("post_books", r.error); continue; }     // not read: the put checks again
+      for (const v of r.rows) if (v && v.fincom_id && (v.source !== "fincom" || !v.deleted_at)) held.add(String(v.fincom_id));
+    }
+    // postbooks.js: the rules (wrongCompany never, held skipped, the reply's GUID and number), each read as a Day Book is
+    const items = booksItems(posts, results, held, (xml: string, guid: string) => {
+      const r = parseDay(withIds(xml, guid, 0));
+      const v = r.vouchers.find((x: any) => x?.guid === guid);
+      if (!v || !isDay(v.date)) return null;
+      return { voucher: { ...dayVouchers({ vouchers: [v] })[0], day: iso(v.date) }, lines: dayLines(r).filter((x: any) => Array.isArray(x) && x[0] === guid) };
+    });
+    let wrote = 0;
+    for (const part of parts(items, 200)) {
+      const { data: put, error: pe } = await db.rpc("tally_post_books_put", { p_firm: firm, p_book: book, p_items: part });
+      if (pe) {
+        if (missingFn(String(pe.message || ""))) return;
+        fail("post_books", pe); console.log("tally-ingest posts_update: into the books", job, String(pe.message || "").slice(0, 200));
+        continue;     // the next part goes on
+      }
+      wrote += Number((put as any)?.written) || 0;
+      for (const x of (((put as any)?.results || []) as any[])) if (x && x.error) { fail("post_books", String(x.error)); console.log("tally-ingest posts_update: into the books", job, x.fid, String(x.error).slice(0, 200)); }
+    }
+    if (wrote) { gstWant(book); console.log("tally-ingest posts_update: " + wrote + " accepted entries into the books", book, job); }
+  } catch (e) { fail("post_books", e); console.log("tally-ingest posts_update: into the books", job, (e as Error).message); }
+}
 // the bridge's starting point (the owner's change of 04-Oct: reading is prospective): kept once per book and company GUID
 async function startPoint(dev: any, firm: string, book: string, body: any) {
   // altOf: 0 or less is unknown, never a starting point (review M2); 10^15 or more is past Tally's range (review L9)
@@ -6310,11 +6366,11 @@ Deno.serve(sentry.wrap(async (req) => {
         const periodStopped = !!beat.paused || !!beat.readStopped || !!(info as any).readStop;
         // review 245 R15 (L5): at most one list of days every 5 s a computer (an empty list while stopped is never held)
         // next-fast-entries (periodpace.js): a bridge whose beat says its fast read is on (FastEntries) is handed up to 30 days
-        // by day too; every other bridge as before (3 by day, 30 at night). next-speed (the speed plan, #1): by day a bridge whose
-        // Tally has been left alone a minute or more (lightIdle quiet) is handed more only when its beat says it takes a wide
-        // list by day (periodpace.js wideByDay: today only FastEntries; a default bridge reads at most 3 by day, so more
-        // would be stamped handed out and never read)
-        const pace = periodPace(periodNight, b, quiet.quietMs);
+        // by day too; every other bridge as before (3 by day, 30 at night). next-auto-read (periodpace.js catchUp): by day a
+        // bridge whose Tally has been left alone a minute or more (lightIdle quiet) with no posting waiting is handed 30 and
+        // the answer says periodNight while it lists days (a default bridge reads a wide list only then); the database's
+        // pace stays the hours' (p_night)
+        const pace = periodPace(periodNight, b, quiet.quietMs, posts > 0);     // next-auto-read: idle by day, no posting: the night's size
         const periodDays = !periodFetch ? [] : periodStopped || await periodGate(dev.id) ? await periodDaysFor(firm, bRead, periodStopped, pace.max, pace.night, fastOn(b), { dev, bridge: me.id, shared: gate.shared }, quiet.idle) : null;
         await ledgerProgressFromBeat(firm, dev, b);
         // bridge 2.5.1: FinCom's first day of each open company's book (the period of the ledger requests; booksFromFor)
@@ -6334,7 +6390,7 @@ Deno.serve(sentry.wrap(async (req) => {
           auto.full.splice(0, auto.full.length, ...keepFull);
         }
         if (auto.full.length) { const at = new Date().toISOString(); for (const c of auto.full) ledgers[c] = at; console.log("tally-ingest beat: the full ledger list asked", dev.id, JSON.stringify(auto.full)); }
-        return reply(200, { ok: true, updateNow: updateNowSaid, posts: posts || 0, wake, opened, ledgers, ...(Object.keys(stock).length ? { stock } : {}), activityAt, settings, trialTools, ...(recorderSource ? { recorderSource } : {}), ...(Object.keys(recorder).length ? { recorder } : {}), ...(heldLines ? { heldLines } : {}), ...(refetchAll ? { refetch: refetchAll } : {}), ...(ledgersWanted ? { ledgersWanted } : {}), ...(periodDays ? { periodDays } : {}), ...(booksFrom ? { booksFrom } : {}), periodFetch, periodNight, ...(co ? { notMain: true, changesOnly: true, error: CHANGES_ONLY } : may ? {} : { notMain: true }), ...ctl.out });
+        return reply(200, { ok: true, updateNow: updateNowSaid, posts: posts || 0, wake, opened, ledgers, ...(Object.keys(stock).length ? { stock } : {}), activityAt, settings, trialTools, ...(recorderSource ? { recorderSource } : {}), ...(Object.keys(recorder).length ? { recorder } : {}), ...(heldLines ? { heldLines } : {}), ...(refetchAll ? { refetch: refetchAll } : {}), ...(ledgersWanted ? { ledgersWanted } : {}), ...(periodDays ? { periodDays } : {}), ...(booksFrom ? { booksFrom } : {}), periodFetch, periodNight: periodNight || (pace.catchUp && !!periodDays?.length), ...(co ? { notMain: true, changesOnly: true, error: CHANGES_ONLY } : may ? {} : { notMain: true }), ...ctl.out });
       }
       case "make_main": return await makeMain(dev, bridgeOf(dev, body, false).id);
       case "posts_take": {
@@ -7074,6 +7130,8 @@ Deno.serve(sentry.wrap(async (req) => {
         if (body.window !== undefined && body.window !== null) await postWindow(firm, dev, id, body.window);
         // migration 45 (the review's M6): short lines held before this acceptance reached the cloud are applied now
         if (accepted.size) await retryHeldShort(firm, id);
+        // migration 251: the entries Tally accepted go into FinCom's books now, not when the day is read back
+        if (toStamp.length) await postToBooks(firm, id, toStamp, results as any[]);
         // migration 37 (item 7): an entry refused or not found in Tally releases its id (tally_post_id_release: job, id,
         // why), per entry, so Post again is offered for it alone. On the states after the guard above: never an unknown
         // entry, never one Tally accepted. Before migration 37 the function is missing: skipped

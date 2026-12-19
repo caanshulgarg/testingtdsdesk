@@ -16,19 +16,21 @@ export function fastOn(beat) {
   return !!(f && typeof f === "object" && f.on === true);
 }
 
-// next-speed (the speed plan, #1): Tally left alone this long (the beat's typing gate quiet, lightIdle in index.ts) counts
-// as the night's pace by day, but only for a bridge that takes a wide list by day (wideByDay): a bridge reads at most 3 by
-// day unless the answer says night or its FastEntries is on (bridge-go/daypull.go applyPeriodDays), so a wider list would
-// leave days stamped handed out (tally_period_next_paced, the claims) and never read. Today only FastEntries says so; a
-// bridge that reads a wide list by day when Tally is quiet would say so in its beat (a proposal for the bridge)
+// next-speed (the speed plan, #1): Tally left alone this long (the beat's typing gate quiet, lightIdle in index.ts). A bridge
+// reads at most 3 by day unless the answer says night or its FastEntries is on (bridge-go/daypull.go applyPeriodDays), so
+// a wide list by day goes only with periodNight in the answer (index.ts, catchUp below)
 export const QUIET_WIDE_MS = 60000;
-export function wideByDay(beat) { return fastOn(beat); }
 
-// {max, night}: the days an answer, and the pace said to the database. quietMs: how long Tally has been left alone (a
-// number; anything else, as from an older beat, is not quiet)
-export function periodPace(night, beat, quietMs) {
+// {max, night, catchUp}: the days an answer, and the pace said to the database. quietMs: how long Tally has been left alone (a
+// number; anything else, as from an older beat, is not quiet). next-auto-read (the owner, 19-Dec-2026: "I want 100%
+// reading"): by day, Tally left alone a minute and no posting waiting for the computer (posting), the answer takes the
+// night's size and says catchUp: the beat answer then says periodNight while it lists days, so today's bridge reads them
+// at its night pace (its own rules before every request unchanged: 2 s stop, one in flight, postings first, the typing
+// gate). The next beat that sees typing or a posting goes back to 3 days by day. The database's pace stays the hours'
+export function periodPace(night, beat, quietMs, posting = false) {
   const n = night === true, quiet = typeof quietMs === "number" && quietMs >= QUIET_WIDE_MS;
-  return { max: n || fastOn(beat) || (quiet && wideByDay(beat)) ? WIDE_MAX : DAY_MAX, night: n };
+  const catchUp = !n && quiet && posting !== true;
+  return { max: n || fastOn(beat) || catchUp ? WIDE_MAX : DAY_MAX, night: n, catchUp };
 }
 
 // the bridge's speed per company from its beat, only while its fast read is on (review of 0de692f49, 1 and 7):

@@ -182,7 +182,7 @@ Object.assign(PostOwner, {
       if (h) return {found: {number: "", date: h.date, type: h.type}};
     }
     if (typeof TCloud === "object" && TCloud.on() && TCloud.has(co.id)){
-      const bk = TCloud.book(co.id), g = bk && t.guid && await q("FinCom’s cloud copy of Tally", () => TallyProof.live("tally_vouchers?select=guid,cancelled&book_id=eq." + encodeURIComponent(bk.book) + "&guid=in.(" + encodeURIComponent('"' + String(t.guid).replace(/"/g, "") + '"') + ")"));
+      const bk = TCloud.book(co.id), g = bk && t.guid && await q("FinCom’s cloud copy of Tally", () => TallyProof.live("tally_vouchers?select=guid,cancelled&book_id=eq." + encodeURIComponent(bk.book) + "&source=neq.fincom" + "&guid=in.(" + encodeURIComponent('"' + String(t.guid).replace(/"/g, "") + '"') + ")"));
       if (g && g.some(x => !x.cancelled)) return {found: {number: e.tallyVchNo, date: t.vchDate}};
       const j = await q("the Tally computer’s read", () => CloudTally.call(co, PostCheck.vouchersUrl(co, tn, e))), f = j && hit(j.vouchers);
       if (f) return {found: f};

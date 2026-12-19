@@ -10,7 +10,7 @@ Checks:
      last_seen written as before);
   4. the older entries' pace (#1, review B1): never more days handed out (stamped in tally_period_next_paced) than the
      bridge reads of the list (bridge-go/daypull.go: 3 by day, 30 at night or with FastEntries): a default bridge with
-     Tally left alone still 3 by day; FastEntries 30; at night 30 as before.
+     Tally left alone 30 by day with periodNight said (next-auto-read), typing 3; FastEntries 30; at night 30 as before.
 Needs Deno (DENO). Made-up computer and books only. SPEED_INGEST_JSON=file writes the timings."""
 import os, sys, json, time, hashlib, subprocess, threading, urllib.request, urllib.error, shutil, datetime
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
@@ -126,9 +126,11 @@ try:
         ok(not a or a.get("p_max") <= accepts(b, r), "4. %s: no day stamped handed out that the bridge will not read (asked %s, it reads %s)" % (tag, a.get("p_max"), accepts(b, r)))
         ok(len(days) <= accepts(b, r), "4. %s: the list fits what the bridge reads (%d of %d)" % (tag, len(days), accepts(b, r)))
         return a
-    a = handed("a default bridge, Tally left alone 5 minutes", beat(key_sec=300), 3)
+    # next-auto-read (19-Dec-2026): Tally left alone a minute or more by day, no posting: 30, the answer saying periodNight
+    # while it lists days (so the bridge reads them); the database's pace still "day"
+    a = handed("a default bridge, Tally left alone 5 minutes", beat(key_sec=300), 30)
     ok(a.get("p_night") is False, "4. said 'day'")
-    handed("a default bridge, left alone a minute", beat(key_sec=60), 3)
+    handed("a default bridge, left alone a minute", beat(key_sec=60), 30)
     handed("a key 20 s ago", beat(key_sec=20), 3)
     handed("a beat that says nothing of its typing gate", plain, 3)
     handed("Tally busy", beat(key_sec=300, tallyState="busy"), 3)
