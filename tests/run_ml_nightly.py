@@ -3,7 +3,8 @@ PostgreSQL (pg_stand; nothing of a real database is touched). 246 and 249 twice 
 (its grants are the real ones). A dry run writes nothing; a run writes ml_runs and one metrics row per client; client B's
 ledgers never appear in client A's suggestions; Suspense is never suggested; open bank lines (records bank_rows) are scored;
 a second run writes what was learnt (new and corrected patterns) and where last night's suggestions were used; one client
-failing does not stop the other; firm members read only their own firm's rows; install.sh carries train.py unchanged.
+failing does not stop the other; firm members read only their own firm's rows; install.sh carries train.py unchanged;
+on realistic made-up data (ml_realistic.py) top-1 holds and the >= 98% bucket is >= 98% right; morning-report.sql reads.
 The job runs with FINCOM_ML_PY (default: this python), which needs numpy, scikit-learn and psycopg 3. Made-up data only."""
 import sys, os, json, random, subprocess
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -171,6 +172,38 @@ print("%%.0f s, %%.0f MB" %% (time.time() - t, resource.getrusage(resource.RUSAG
     secs, mb = (float(x.split()[0]) for x in unit.stdout.split(",")) if unit.returncode == 0 else (0, 0)
     ok(unit.returncode == 0 and secs < 300 and mb < 1500, "coverage ties never split; 6,000 lines and 40 ledgers train in %.0f s, %.0f MB (under the unit's 1500 MB) %s" % (secs, mb, unit.stderr[-300:]))
 
+    pc = subprocess.run([os.environ.get("FINCOM_ML_PY") or sys.executable, "-W", "ignore", "-c", """
+import sys, numpy as np; sys.path.insert(0, JOBDIR); import train
+assert train.parse("UPI/412345678901/RAMESH KUMAR/ramesh.k@okaxis/HDFC Bank") == ("upi", "# ramesh kumar hdfc bank", "ramesh kumar", "ramesh.k@okaxis")
+assert train.parse("NEFT-HDFC0001234-ABC TRADERS PVT LTD-INV 2231-N123456789")[:3] == ("neft", "# abc traders pvt ltd inv #", "abc traders")
+assert train.parse("CHQ PAID-MICR CTS-MUMBAI-UNITED PACKAGING")[2] == "united packaging" and train.parse("BY CLG 663080 SBI")[2] == ""
+assert train.parse("ACH D- TP ACH TATA POWER-123456789")[:3] == ("ach", "d tata power #", "tata power")
+assert train.parse("RENT FOR NOV RAMESH")[1] == train.parse("RENT FOR DEC RAMESH")[1] == "rent # ramesh"
+Z = np.zeros((200, 24)); Z[:, 4], Z[:, 5], Z[:, 7] = 1, 1, np.log1p(5)          # a party booked 5 times to its top ledger, 200 right
+c = train.Calibrator(Z, np.ones(200, bool)); assert (c.predict(Z) >= .98).all()
+Z[:, 5] = .5; assert (c.predict(Z) < .98).all()                                 # booked two ways: never 98%
+assert (train.Calibrator(Z[:60], np.ones(60, bool)).predict(Z[:60]) < .98).all() # 60 right in a row is too few for 98%
+train.BUDGET_MB = 0
+m = train.learn(None, [({"narr": "X%d" % (i % 3), "amt": 1, "dir": "out", "date": "2026-01-%02d" % (1 + i % 28)}, "L%d" % (i % 3), "confirm", None, i) for i in range(40)], [], "v")[0]
+assert m["status"] == "skipped" and "too large" in m["error"], m
+""".replace("JOBDIR", repr(os.path.dirname(JOB)))], capture_output=True, text=True, timeout=300)
+    ok(pc.returncode == 0, "narration parsing (UPI, NEFT, cheque, ACH, months), the calibrator's gate (a two-way payee or 60 lines never reach 98%%), too large is skipped %s" % pc.stderr[-400:])
+
+    # accuracy and calibration on realistic made-up data (tests/ml_realistic.py: Indian narrations, repeated and new payees,
+    # two-ledger payees, nameless cheque deposits, 1% booked wrong): top-1 on the last 20% by date, and the >= 98% bucket
+    # (calibrated on earlier lines only) really >= 98% right, for every client
+    acc = subprocess.run([os.environ.get("FINCOM_ML_PY") or sys.executable, "-W", "ignore", "-c", """
+import sys, json; sys.path.insert(0, %r); sys.path.insert(0, %r); import train, ml_realistic as R
+print(json.dumps({k: (lambda m: [m["holdout"], m["all_top1"], m["all_top3"], m["at98"]["coverage"], m["at98"]["accuracy"]])(R.measure(train, v)) for k, v in R.clients().items()}))
+""" % (os.path.dirname(JOB), HERE)], capture_output=True, text=True, timeout=900)
+    res = json.loads(acc.stdout) if acc.returncode == 0 else {}
+    H = sum(v[0] for v in res.values()) or 1
+    t1, n98 = sum(v[0] * v[1] for v in res.values()) / H, sum(v[0] * v[3] for v in res.values())
+    a98 = sum(v[0] * v[3] * (v[4] or 0) for v in res.values()) / (n98 or 1)
+    ok(len(res) == 6 and t1 >= 0.82 and n98 / H >= 0.5 and a98 >= 0.98 and all(v[4] is None or v[4] >= 0.98 for v in res.values()),
+       "realistic data, 6 clients: top-1 %.1f%%, %.1f%% of lines at >= 98%% and %.1f%% right there; every client's >= 98%% bucket >= 98%% right (%s) %s"
+       % (t1 * 100, n98 / H * 100, a98 * 100, {k.split()[0]: ["%.3f" % x if isinstance(x, float) else x for x in v] for k, v in res.items()}, acc.stderr[-300:]))
+
     # migration 252: each client's own past Tally bank entries as examples (made-up books; firm B's book holds the same client id)
     db.sql("""drop trigger fail_b on ml_predictions;
       alter table tally_vouchers add column if not exists deleted_at timestamptz, add column if not exists origin text, add column if not exists source text, add column if not exists fincom_id text;
@@ -239,6 +272,11 @@ print("%%.0f s, %%.0f MB" %% (time.time() - t, resource.getrusage(resource.RUSAG
        "   its suggestions (shadow mode, top 3 included) never hold firm B's, a Suspense, a gone or a never-contra ledger")
     ok(mt.get((True, "cA"), {}).get("status") == "ok" and mt.get((True, "cA"), {}).get("examples") == db.one("select count(*) from ml_training_rows where client_id = 'cA'"),
        "   a client with no Tally book learns from ml_training_rows as before")
+    at = json.loads(db.one("select model->'at98' from ml_client_metrics where run_id = %s and client_id = 'cA'" % run5) or "null") or {}
+    ok(set(at) >= {"n", "coverage", "accuracy", "calibrated"} and at["calibrated"], "ml_client_metrics.model holds at98: the last 20%%'s coverage and accuracy at a calibrated 98%% (%s)" % at)
+    mr = db.rows("set role ml_worker;\n" + open(os.path.join(ROOT, "server", "ml-nightly", "morning-report.sql")).read())
+    ok(len(mr) == len(mt) and {"top1_pct", "at98_coverage_pct", "at98_accuracy_pct", "open_at98", "why_not_auto"} <= set(mr[0]) and not any("NEFT" in json.dumps(x) or "UPI/" in json.dumps(x) for x in mr),
+       "morning-report.sql (read-only, as ml_worker): a row per client of the last run, with why not auto-filled, and no narration (%s)" % (mr[:1],))
 
     # memory: a made-up client of 2,000 ledgers and 20,000 lines trains in a child process held to 600 MB more address
     # space (or is skipped as too large); a client raising MemoryError fails alone, the run goes on and its row is closed
