@@ -102,7 +102,7 @@ func TestR2531QuickPassReadsChangedAndRecentDays(t *testing.T) {
 	}
 	for _, id := range f.ids()[i0:] {
 		switch id {
-		case "Day Book", "TDSDeskKeepList", "FinComCompany", "TDSDeskCompanies", "TDSDeskCompanyInfo", ledListID, grpListID, natListID,
+		case "Day Book", "TDSDeskKeepList", "FinComCompany", "TDSDeskCompanies", "TDSDeskCompanyInfo", ledListID, grpListID, natListID, ledIdsID, // 2.5.37: the count
 			vchTypesID, costCentresID, costCatsID, billOpenID, gstRegsID, cnReportID:
 		default:
 			t.Errorf("a pressed Update now sent %q", id)

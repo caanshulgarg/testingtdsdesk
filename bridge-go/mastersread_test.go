@@ -121,7 +121,7 @@ func TestMastersReadNoMastersSaysEnd(t *testing.T) {
 	f.mu.Lock()
 	f.grp = [][2]string{}
 	f.mu.Unlock()
-	if err := newRun("now", "r1").step(zz, f.port, ""); !errors.Is(err, errNoMasters) {
+	if err := newRun("now", "r1").step(zz, f.port, ""); err != nil || obj(keepStateOf(zz)["mastersFail"]) == nil { // 2.5.37: kept, the entries read all the same
 		t.Fatal(err)
 	}
 	ps := mrProgs(c, prog)

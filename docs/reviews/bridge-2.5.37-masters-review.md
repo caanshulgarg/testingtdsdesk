@@ -37,10 +37,10 @@ Bridge (Go, `bridge-go/`; most of it in the new `masters2537.go` so it merges cl
    company's trouble), e.g. `Tally gave no ledgers for ZZ CO on computer <this computer> (groups came, ledgers empty). Open the
    company in Tally and press Update from Tally; FinCom tries again by itself tomorrow.` It tries again the next day.
    The old in-memory limits (`MastersRetryMax`, `MastersRetryDayMax`, `MastersRetryMin`) are replaced by these.
-   Within one run, a masters read that came back empty is not asked again (one go): the run reads the company's
-   entries all the same and ends with the masters error (the keep loop says it once, keeps it as the company's trouble,
-   and does not leave Tally alone for it, since Tally answered); Tally's own error to the masters ends the company for
-   that run. Before, such a run asked again every minute until the run's end.
+   Within one run, a masters read that came back empty is not asked again (one go): it is kept on the company
+   (`mastersFail`, its reason sent with the round's end) and the run reads the company's entries all the same; Tally's
+   own error to the masters is said once and ends the company for that run (Tally is not left alone for it: it
+   answered). Before, such a run asked again every minute until the run's end.
 3. **C.** The company check notes whether Tally's answer named the company (`noteCoListed`, one deferred line in
    `companyCheckAllRead`). The keep step reads masters (and anything else of the company) only when it did. Otherwise
    the company's trouble says "not open in this Tally: ..." and the step ends; this is not a masters failure, nothing is
@@ -101,7 +101,10 @@ only the missing MasterIDs, at most 10 requests, nothing past the run's budget, 
 `tests/run_migration251.py` (throwaway PostgreSQL); `tests/run_masters_why_ingest.py` (tally-ingest under Deno against
 `fake_supabase.py`; also that the beat asks no whole-list re-read).
 Existing tests changed because their rule changed: `mastersread_test.go` (retries 30 minutes apart; the old
-in-memory day-limit test removed), `r245_test.go` (Update now counts too).
+in-memory day-limit test removed; an empty answer is kept on the company, the step goes on); `r245_test.go`,
+`r2514_test.go`, `r2531press_test.go`, `rebuilt_test.go` (Update now counts too; the reason names the list);
+`events_test.go` (its stand-in Tally now names the company in the company check, as a real one does: C reads nothing of
+a company the check does not find).
 
 Run: see the commit message for the exact runs and results. The new Go tests were written before the bridge code (not run red on the base); the
 cloud code came before its two Python tests (not run red against the old cloud), and `run_migration251.py` fails as

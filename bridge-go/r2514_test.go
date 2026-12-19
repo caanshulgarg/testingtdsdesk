@@ -244,9 +244,9 @@ func TestR2514EmptyMastersAnswerIsNotARead(t *testing.T) {
 	f.mu.Lock()
 	f.grp = [][2]string{} // an envelope with no group
 	f.mu.Unlock()
-	err := newRun("now", "r1").step(zz, f.port, "")
-	if err == nil || err.Error() != "Tally gave no masters for this company" {
-		t.Fatalf("no group: %v", err)
+	// 2.5.37: the failure kept (mastersFail, its why naming the list), the entries read all the same
+	if err := newRun("now", "r1").step(zz, f.port, ""); err != nil || !strings.HasPrefix(str(obj(keepStateOf(zz)["mastersFail"])["why"]), "Tally gave no masters for this company: the group list came back empty") {
+		t.Fatalf("no group: %v %v", err, keepStateOf(zz)["mastersFail"])
 	}
 	if f.n(ledListID) != 0 || exists(ledOutFile(dir)) {
 		t.Fatalf("the ledgers were read, or something waits to be sent, after an answer without groups: %v", f.ids())
@@ -266,9 +266,8 @@ func TestR2514EmptyMastersAnswerIsNotARead(t *testing.T) {
 	led := f.led
 	f.led = nil
 	f.mu.Unlock()
-	err = newRun("now", "r3").step(zz, f.port, "")
-	if err == nil || err.Error() != "Tally gave no masters for this company" {
-		t.Fatalf("no ledger: %v", err)
+	if err := newRun("now", "r3").step(zz, f.port, ""); err != nil || !strings.HasPrefix(str(obj(keepStateOf(zz)["mastersFail"])["why"]), "Tally gave no masters for this company: the ledger list came back empty") {
+		t.Fatalf("no ledger: %v %v", err, keepStateOf(zz)["mastersFail"])
 	}
 	if len(loadLedList(dir)) != 30 || readText(ledOutFile(dir)) != out {
 		t.Fatal("an empty round replaced the list held, or queued its ledgers as gone")
@@ -357,8 +356,8 @@ func TestR2514ProgressForEveryRead(t *testing.T) {
 	c.mu.Lock()
 	ps := append([]M{}, prog...)
 	c.mu.Unlock()
-	if f.n(ledIdsID) != 0 {
-		t.Fatalf("Update now asked Tally for the count: %v", f.ids())
+	if f.n(ledIdsID) != 1 { // 2.5.37: the count on every full read (masters2537.go)
+		t.Fatalf("Update now did not ask Tally for the count once: %v", f.ids())
 	}
 	if len(ps) < 2 {
 		t.Fatalf("Update now's progress: %v", ps)

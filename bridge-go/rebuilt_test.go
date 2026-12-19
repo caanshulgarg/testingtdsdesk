@@ -1056,7 +1056,7 @@ func TestUpdateNowReadsMonthSlicesOnly(t *testing.T) {
 				t.Errorf("a slice crosses a month: %s-%s", a, z)
 			}
 			slices = append(slices, a+"-"+z)
-		case "FinComCompany", "TDSDeskCompanies", "TDSDeskCompanyInfo", ledListID, grpListID, natListID: // 2.1.4: the plain ledger and group lists too; 2.4.3: the natures
+		case "FinComCompany", "TDSDeskCompanies", "TDSDeskCompanyInfo", ledListID, grpListID, natListID, ledIdsID: // 2.1.4: the plain ledger and group lists too; 2.4.3: the natures; 2.5.37: the count
 		case vchTypesID, costCentresID, costCatsID, billOpenID, gstRegsID: // 2.5.19 (C1 to C4, C6): the books' masters, read with the ledger list
 		default:
 			t.Errorf("Update now sent %q", id)

@@ -11,7 +11,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -25,9 +24,13 @@ func TestM2537ZeroLedgersIsFailure(t *testing.T) {
 	prog := mrProg(c)
 	f := ledgerTally(t, 0, c.cfg())
 	noteCompanyGUID(zz, f.guid)
-	err := newRun("now", "r1").step(zz, f.port, "")
-	if !errors.Is(err, errNoMasters) || !strings.Contains(err.Error(), "ledger list") || !strings.Contains(err.Error(), "<ENVELOPE>") {
-		t.Fatalf("0 ledgers: %v", err)
+	// the step goes on to the entries (one go): the failure is kept on the company, its why naming the list
+	if err := newRun("now", "r1").step(zz, f.port, ""); err != nil {
+		t.Fatal(err)
+	}
+	why := str(obj(keepStateOf(zz)["mastersFail"])["why"])
+	if !strings.HasPrefix(why, errNoMasters.Error()) || !strings.Contains(why, "ledger list") || !strings.Contains(why, "<ENVELOPE>") {
+		t.Fatalf("0 ledgers: %q", why)
 	}
 	st := keepStateOf(zz)
 	if str(st["ledAt"]) != "" || obj(st["mastersFail"]) == nil {
@@ -57,9 +60,10 @@ func TestM2537NoGroupsReason(t *testing.T) {
 	f.mu.Lock()
 	f.grp = [][2]string{}
 	f.mu.Unlock()
-	err := newRun("now", "r1").step(zz, f.port, "")
-	if !errors.Is(err, errNoMasters) || !strings.Contains(err.Error(), "group list") || !strings.Contains(err.Error(), "<ENVELOPE>") {
-		t.Fatalf("no groups: %v", err)
+	_ = newRun("now", "r1").step(zz, f.port, "")
+	why := str(obj(keepStateOf(zz)["mastersFail"])["why"])
+	if !strings.HasPrefix(why, errNoMasters.Error()) || !strings.Contains(why, "group list") || !strings.Contains(why, "<ENVELOPE>") {
+		t.Fatalf("no groups: %q", why)
 	}
 	if f.n(ledListID) != 0 {
 		t.Fatal("ledgers read after no group")
@@ -85,8 +89,8 @@ func TestM2537RetryBoundedAndKeptOnDisk(t *testing.T) {
 	day := time.Date(2026, 12, 21, 9, 0, 0, 0, time.Local)
 	nowFn = func() time.Time { return day }
 	// the failed read (its time on the real clock, before day)
-	if err := newRun("now", "r0").step(zz, f.port, ""); !errors.Is(err, errNoMasters) {
-		t.Fatal(err)
+	if _ = newRun("now", "r0").step(zz, f.port, ""); obj(keepStateOf(zz)["mastersFail"]) == nil {
+		t.Fatal("the failed read not kept")
 	}
 	keepReleaseLeases()
 	at := day
