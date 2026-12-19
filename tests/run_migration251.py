@@ -42,6 +42,7 @@ ok(not re.search(r"\b(drop\s+table|drop\s+function|truncate|alter\s+table|create
 ok(re.findall(r"drop trigger if exists (\w+)", code) == ["tally_vouchers_post_books", "tally_lines_post_books", "tally_period_days_books_done", "tally_check_days_books_done", "tally_post_ids_books_out"], "only its own five triggers made again")
 ok(not re.search(r"supabase\.co|\.supabase\.|qbocskaiewaxqcvaunzc|https?://|project[_ ]ref", low), "names no real database")
 ok(all(re.search(r"create or replace function public\.%s\([^$]*security definer set search_path = public, pg_temp as \$function\$" % f, low) for f in ("tally_post_books_acc", "tally_post_books_read_after", "tally_post_books_retire", "tally_post_books_put", "tally_vouchers_post_books", "tally_lines_post_books", "tally_post_books_read_done", "tally_post_ids_books_out")), "its eight functions: security definer, search_path public, pg_temp")
+ok("create or replace function public.tally_post_books_cap() returns jsonb\nlanguage plpgsql security definer set search_path = public, pg_temp set lock_timeout = '5s' as $function$" in low, "the cap: security definer, search_path, its own lock_timeout")
 SPEC = {"tally_unread_status": 250, "tally_period_next_paced": 250, "tally_recorder_gap_check": 182, "tally_post_copy_resend": 247, "tally_post_copy_resend_many": 247, "tally_post_person_resend": 247,
         "tally_post_parked_resend": 237, "tally_post_register_dup_verdicts": 247, "tally_post_register_settle_book": 111, "tally_post_recheck_step": 202}
 def block(t, name):
@@ -143,11 +144,14 @@ try:
       alter table tally_post_ids add column if not exists withdrawn_at timestamptz, add column if not exists withdrawn_by uuid, add column if not exists withdrawn_why text,
         add column if not exists undone_at timestamptz, add column if not exists undone_by uuid, add column if not exists undone_why text;
       create table if not exists gst_returns (firm_id uuid, gstin text, form text, period text, status text, data jsonb);""")
+    db.sql("create or replace function cron.unschedule(job_name text) returns boolean language sql as $$ delete from cron.job where jobname = job_name returning true $$")     # pg_cron's, made plain
     have = {x["proname"] for x in db.rows("select proname from pg_proc where pronamespace = 'public'::regnamespace and proname in (%s)" % ",".join(q(k) for k in SPEC))}
     r = st.psql_text(text); ok(r.returncode == 0, "runs on the stand" + ("" if not r.returncode else ": " + r.stderr[-600:]))
     skipped = sorted(set(re.findall(r"migration 251: (\w+) is not here: skipped", r.stderr)))
     ok(skipped == sorted(set(SPEC) - have), "a function this cloud lacks is skipped, the rest written (skipped: %s)" % skipped)
     r = st.psql_text(text); ok(r.returncode == 0, "runs twice" + ("" if not r.returncode else ": " + r.stderr[-300:]))
+    jobs = db.rows("select jobname, schedule, command from cron.job where jobname = 'tally-post-books-cap'")
+    ok(len(jobs) == 1 and jobs[0]["schedule"] == "13,43 * * * *" and jobs[0]["command"] == "select public.tally_post_books_cap()", "pg_cron: one job every 30 minutes, the same after a second run (%s)" % jobs)
     for fn in sorted(have):
         md = db.one("select coalesce(obj_description(p.oid, 'pg_proc'), '') from pg_proc p where proname = %s" % q(fn))
         ok(md.endswith("(migration 251)"), "%s: replaced (its comment: %s)" % (fn, md))
@@ -347,6 +351,23 @@ try:
     lv = int(db.one("select count(*) from tally_vouchers where book_id = %s and day = %s and deleted_at is null" % (q(BK), q(D9.isoformat()))))
     ok(live("pbk-040") == [] and lv == 1 and day_tot(D9, "Rent") == -12000.0, "the fetch done on a list taken after the acceptance: FinCom's row retired, Tally's entry counted once (%s live, Rent %s; %s)" % (lv, day_tot(D9, "Rent"), str(r)[:80]))
     ok(j("select tally_unread_status(%s::uuid)::text" % q(BK)).get("n") == u0, "and the status line no longer counts it")
+
+    print("== 10. the hard cap: 24 hours after the acceptance, by the scheduled job")
+    D10 = Dk(19)
+    x50 = post(50, "pbk-050", D10); put("pbk-050", x50); x51 = post(51, "pbk-051", D10); put("pbk-051", x51)
+    lm2 = FY + datetime.timedelta(days=130)
+    x52 = post(52, "pbk-052", lm2); put("pbk-052", x52)
+    db.sql("insert into tally_month_locks (firm_id, client_id, book_id, month) values (%s, 'c1', %s, %s)" % (q(F), q(BK), q(lm2.replace(day=1).isoformat())))
+    db.sql("update tally_post_ids set accepted_at = now() - interval '25 hours' where job_id in (%s, %s); update tally_post_ids set accepted_at = now() - interval '23 hours' where job_id = %s"
+           % (q(JOB(50)), q(JOB(52)), q(JOB(51))))
+    ok(day_tot(D10, "Rent") == -20000.0, "before: both on the day's totals")
+    cap = j(db.one("select command from cron.job where jobname = 'tally-post-books-cap'") + "::text")
+    ok(live("pbk-050") == [] and len(live("pbk-051")) == 1 and len(live("pbk-052")) == 1 and cap.get("retired") == 1,
+       "the job: 25 hours on retired, 23 hours kept, a locked month untouched (%s)" % cap)
+    ok(day_tot(D10, "Rent") == -10000.0, "the day's totals rebuilt (%s)" % day_tot(D10, "Rent"))
+    ok(db.one("select (released_at is null and withdrawn_at is null and undone_at is null)::text from tally_post_ids where job_id = %s" % q(JOB(50))) == "true",
+       "its post id untouched: nothing released or marked")
+    cap = j("select tally_post_books_cap()::text"); ok(cap.get("retired") == 0, "again: nothing more (%s)" % cap)
 finally:
     st.stop()
 
@@ -371,6 +392,7 @@ try:
     pdb.sql("alter table tally_vouchers add column if not exists source text not null default 'tally'")
     # this chain's gap check is an older one (staging runs 182's, checked on the first stand): taken off here, 251 skips it
     pdb.sql("drop function if exists public.tally_recorder_gap_check(uuid, uuid, bigint, timestamp with time zone)")
+    pdb.sql("do $c$ begin if to_regclass('cron.job') is not null then create or replace function cron.unschedule(job_name text) returns boolean language sql as $f$ delete from cron.job where jobname = job_name returning true $f$; end if; end $c$")
     ok(not bad, "the chain applies (%s)" % bad)
     REG = ["tally_post_copy_resend", "tally_post_copy_resend_many", "tally_post_person_resend", "tally_post_parked_resend", "tally_post_register_dup_verdicts", "tally_post_register_settle_book", "tally_post_recheck_step"]
     md0 = {x["proname"]: x["m"] for x in pdb.rows("select proname, md5(prosrc) m from pg_proc where proname in (%s)" % ",".join(q(k) for k in REG))}
@@ -400,6 +422,20 @@ try:
     x = P.rpc(PS.OWNER, "select tally_post_copy_resend_many(%s::uuid, array['pbk-102'])::text" % q(J2))
     st2 = pdb.one("select status from tally_post_jobs where id = %s" % q(J2))
     ok("deleted" not in json.dumps(x) and st2 == "done", "copy_resend_many: FinCom's row taken out is no proof of a delete: nothing sent, the posting as it was (%s; %s)" % (str(x)[:220], st2))
+    # the hard cap's retire, then both Post again paths: never "deleted in Tally", nothing sent
+    J3 = "00000103-0000-4000-8000-000000000251"
+    pdb.sql("insert into tally_post_jobs (id, firm_id, client_id, company, payload, n, status) values (%s, %s, 'c1', %s, %s::jsonb, 1, 'done')"
+            % (q(J3), q(PS.F), q(PS.CO), q(json.dumps({"vouchers": [{"id": "pbk-103", "xml": "<VOUCHER><NARRATION>TDSDesk:pbk-103</NARRATION></VOUCHER>"}]}))))
+    pdb.sql("update tally_post_ids set accepted_at = now() - interval '25 hours' where job_id = %s" % q(J3))
+    pdb.sql("insert into tally_vouchers (book_id, firm_id, guid, day, alter_id, vtype, vno, party, narration, cancelled, optional, fincom_id, source, origin) values "
+            "(%s, %s, 'fincom:pbk-103', current_date - 1, 0, 'Journal', '', 'Made Up Estates', 'TDSDesk:pbk-103', false, false, 'pbk-103', 'fincom', 'fincom')" % (q(PS.BK), q(PS.F)))
+    pdb.sql("insert into tally_days (book_id, firm_id, day, n, at) values (%s, %s, current_date - 1, 0, now()) on conflict (book_id, day) do update set at = now()" % (q(PS.BK), q(PS.F)))
+    cap = json.loads(pdb.one("select tally_post_books_cap()::text"))
+    ok(cap.get("retired") == 1 and pdb.one("select (deleted_at is not null)::text from tally_vouchers where guid = 'fincom:pbk-103'") == "true", "the cap retires it (%s)" % cap)
+    x = P.rpc(PS.OWNER, "select tally_post_copy_resend_many(%s::uuid, array['pbk-103'])::text" % q(J3))
+    y = P.rpc(PS.OWNER, "select tally_post_copy_resend(%s::uuid, 'pbk-103')::text" % q(J3))
+    ok("deleted" not in json.dumps(x) and y.get("state") == "none" and pdb.one("select status from tally_post_jobs where id = %s" % q(J3)) == "done",
+       "after the cap: copy_resend_many and copy_resend never say deleted in Tally, nothing sent (%s; %s)" % (str(x)[:150], str(y)[:150]))
     x = P.rpc(PS.OWNER, "select tally_post_person_resend(%s::uuid, 'pbk-101', false)::text" % q(J))
     ok(x.get("copy") in (None, "none") and x.get("state") != "deleted", "person_resend: the copy says none (%s)" % str(x)[:200])
 finally:

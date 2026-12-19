@@ -35,6 +35,8 @@
 --                                    fetch reads it again (with 238's back-off, never in a locked month) and 250's status
 --                                    counts it unread, so even an edited Tally row the exact match cannot pair is settled
 --        tally_post_ids_books_out    an id released, withdrawn or undone (unless another live acceptance of it keeps it)
+--        tally_post_books_cap        the hard cap: 24 hours after the acceptance, whatever else happened (pg_cron, every 30
+--                                    minutes, the job 'tally-post-books-cap'); never in a locked month
 --   3. The checks that ask "what has Tally's read told us" (in the database, tally-ingest and the browser) leave the
 --      'fincom' rows out, so each answers exactly as before 251 (each the staging text, every changed line marked "251"):
 --        tally_unread_status, tally_period_next_paced (238's count)   a day holding only FinCom's row is still unread
@@ -45,7 +47,7 @@
 --        tally_post_recheck_step (202)            never matched against it
 --      The rest include it as an entry of the books: the voucher-number reservations (245), the day cache and every
 --      report, GST and TDS reader, the self-check's totals. A function this cloud does not have is skipped.
--- Add-only: seven functions and five triggers added; ten functions replaced (same signatures, same grants); no column, no
+-- Add-only: eight functions, five triggers and one pg_cron job added; ten functions replaced (same signatures, same grants); no column, no
 -- row of the file's own; no new Tally request, no bridge change. One transaction, lock_timeout 10 s; safe to run twice.
 -- SECURITY DEFINER with search_path public, pg_temp; grants explicit.
 begin;
@@ -354,6 +356,45 @@ comment on function public.tally_post_ids_books_out() is 'a released, withdrawn 
 revoke all on function public.tally_post_ids_books_out() from public, anon, authenticated, service_role;
 drop trigger if exists tally_post_ids_books_out on public.tally_post_ids;
 create trigger tally_post_ids_books_out after update of released_at, withdrawn_at, undone_at on public.tally_post_ids for each row execute function public.tally_post_ids_books_out();
+
+-- ---------------------------------------------------------------- 2. retired: the hard cap, 24 hours after the acceptance
+-- Whatever else happened (a book whose pull is not going, a day outside its part), a FinCom row never lives more than 24
+-- hours past its acceptance: retired as a read takes an entry out, book by book under the book's lock (one book's error
+-- never stops the run), never in a locked month. From then on Tally's read alone is the truth for that entry, exactly as
+-- before 251; the checks of Tally's read (3) never take the retired row for a delete in Tally. pg_cron, every 30 minutes
+create or replace function public.tally_post_books_cap() returns jsonb
+language plpgsql security definer set search_path = public, pg_temp set lock_timeout = '5s' as $function$
+declare b record; n int := 0; k int := 0; errs jsonb := '[]'::jsonb;
+begin
+  if coalesce(auth.role(), 'service_role') <> 'service_role' then raise exception 'service role only' using errcode = '42501'; end if;
+  for b in select f.book_id, array_agg(f.guid) as gs from tally_vouchers f
+            where f.source = 'fincom' and f.deleted_at is null
+              and coalesce((select max(i.accepted_at) from tally_post_ids i where i.firm_id = f.firm_id and i.fincom_id = f.fincom_id and i.accepted_at is not null),
+                           (select min(w.seen_at) from tally_voucher_versions w where w.book_id = f.book_id and w.tally_guid = f.guid), now()) < now() - interval '24 hours'
+            group by f.book_id order by f.book_id loop
+    begin
+      perform pg_advisory_xact_lock(hashtext(b.book_id::text));
+      n := n + tally_post_books_retire(b.book_id, b.gs); k := k + 1;
+    exception when others then
+      raise warning 'tally_post_books_cap: book %: % (%)', b.book_id, sqlerrm, sqlstate;
+      errs := errs || jsonb_build_array(jsonb_build_object('book', b.book_id, 'error', left(sqlerrm, 300), 'code', sqlstate));
+    end;
+  end loop;
+  return jsonb_build_object('ok', true, 'books', k, 'retired', n, 'errors', errs);
+end $function$;
+comment on function public.tally_post_books_cap() is 'accepted entries retired 24 hours on (migration 251)';
+revoke all on function public.tally_post_books_cap() from public, anon, authenticated;
+grant execute on function public.tally_post_books_cap() to service_role;
+do $cron$
+begin
+  if to_regprocedure('cron.schedule(text,text,text)') is null or to_regclass('cron.job') is null then
+    raise notice 'migration 251: pg_cron is not here: tally_post_books_cap is not scheduled';
+  else
+    -- by its name: taken off, then scheduled again (safe to run twice)
+    if exists (select 1 from cron.job c where c.jobname = 'tally-post-books-cap') then perform cron.unschedule('tally-post-books-cap'); end if;
+    perform cron.schedule('tally-post-books-cap', '13,43 * * * *', 'select public.tally_post_books_cap()');
+  end if;
+end $cron$;
 
 -- ---------------------------------------------------------------- 3. the checks of Tally's read leave FinCom's rows out
 -- tally_unread_status (staging's text, from migration 250; every changed line marked 251)
