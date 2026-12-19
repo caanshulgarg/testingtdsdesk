@@ -889,36 +889,40 @@ function freeParse(text, cid, fileName, opts){
     legibilityNote: noNumber ? "The bill has no bill number: a reference from its date is used." : "",
     salesOf
   };
-  // what this client's own approved bills of the supplier taught (party.mem: src/js/01 billMemLearn), the supplier known by
-  // its GSTIN, or by its name on the bill's top lines: it fills only what the free reading did not find, and checks the rest;
-  // a printed value that differs from it is kept as printed and marked amber. Another client's memory is never looked at
-  const memNm = (x) => normName(x.name).length >= 4 && lines.slice(0, 15).some(l => normName(l).includes(normName(x.name)));
-  const mp = cid && S.data[cid] ? Object.values(S.data[cid].parties || {}).find(x => x.mem && ((supplier && x.gstin === supplier.gstin) || (!(supplier && x.gstin) && memNm(x)))) : null;
+  // what this client's own approved bills of the supplier taught (party.mem: src/js/01 billMemLearn). The supplier is known
+  // only by a GSTIN read on this bill: the same GSTIN, or a whole top line that is exactly its saved name (then a different
+  // GSTIN is amber). No GSTIN read: no memory (never a GSTIN or a name put in from it, never a Claude call saved by it).
+  // It fills only a bill number or date the free reading did not find, always amber (j.mem.why says why; the bill is
+  // never "all checks passed" on it), and checks the rest: a printed value that differs is kept as printed, amber.
+  // Another client's memory is never looked at
+  const memNm = (x) => normName(x.name) && lines.slice(0, 15).some(l => normName(l) === normName(x.name));
+  const mp = supplier && cid && S.data[cid] ? Object.values(S.data[cid].parties || {}).find(x => x.mem && (x.mem.bills || []).length && (x.gstin === supplier.gstin || memNm(x))) : null;
   if (!opts.ocr) j.pdfHint = j.hint;   // a text PDF's own words: where its number and date sit is learned from them (billMemLearn)
+  const memWhy = [];
   if (mp){
-    const m = mp.mem, at = m.at || {}, all = lines.join(" "), low = all.toLowerCase(), amber = [], was = known;
-    let fill = 0;
-    // the text right after where the value sat on its earlier bills ("doc ref", "dated :")
-    const after = (lab) => { const i = lab ? low.indexOf(lab) : -1; return i < 0 ? "" : all.slice(i + lab.length, i + lab.length + 40); };
-    const no = ((after(at.no).match(/^[\s:#.\-]*([A-Z0-9][A-Z0-9\/\-.]*)/i) || [])[1] || "").replace(/[.\-]+$/, ""), dt = datesIn(after(at.date).slice(0, 30))[0] || "";
+    const m = mp.mem, bs = m.bills, all = lines.join(" "), low = all.toLowerCase(), amber = [], was = known;
+    const last = (f) => (bs.slice().reverse().find(b => b[f]) || {})[f] || "", rates = bs.map(b => b.r).filter(Boolean), hsn = [].concat(...bs.map(b => b.h || []));
+    // the text right after where the value sat on its earlier bills ("doc ref :", "dated :"), at a word's start
+    const after = (lab, kd) => { if (!memLabOk(lab, kd)) return ""; const x = low.match(new RegExp("(^|[^a-z0-9])" + lab.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&")));
+      return x ? all.slice(x.index + x[0].length, x.index + x[0].length + 40) : ""; };
+    const no = ((after(last("no"), "no").match(/^[\s:#.\-]*([A-Z0-9][A-Z0-9\/\-.]*)/i) || [])[1] || "").replace(/[.\-]+$/, ""), dt = datesIn(after(last("date"), "date").slice(0, 30))[0] || "";
     if (/\d/.test(no)){
-      if (!invoiceNo || noNumber){ j.invoiceNo = no; fill++; j.uncertainFields = j.uncertainFields.filter(k => k !== "invoiceNo"); j.legibilityNote = ""; const w = why.indexOf("bill number not found"); if (w >= 0) why.splice(w, 1); }
+      if (!invoiceNo || noNumber){ j.invoiceNo = no; amber.push("invoiceNo"); j.legibilityNote = ""; const w = why.indexOf("bill number not found"); if (w >= 0) why.splice(w, 1); memWhy.push("bill number not found by the free reading: taken from where it sat on earlier bills"); }
       else if (normInv(j.invoiceNo) !== normInv(no)) amber.push("invoiceNo");
     }
     if (dt){
-      if (!j.invoiceDate){ j.invoiceDate = dt; fill++; const w = why.indexOf("date not found"); if (w >= 0) why.splice(w, 1); }
+      if (!j.invoiceDate){ j.invoiceDate = dt; amber.push("invoiceDate"); const w = why.indexOf("date not found"); if (w >= 0) why.splice(w, 1); memWhy.push("date not found by the free reading: taken from where it sat on earlier bills"); }
       else if (j.invoiceDate !== dt) amber.push("invoiceDate");
     }
-    if (!supplier && !supplierPan && m.gstin){ j.vendorGstin = m.gstin; fill++; const w = why.indexOf("supplier GSTIN not found"); if (w >= 0) why.splice(w, 1); }
-    else if (supplier && m.gstin && supplier.gstin !== m.gstin) amber.push("vendorGstin");
-    if (gst > 0 && taxable && (m.rates || []).length && !(rec && rec.mixed) && !m.rates.some(r => Math.abs(gst / taxable * 100 - r) <= 0.15)) ["cgst", "sgst", "igst"].forEach(k => { if (j[k]) amber.push(k); });
-    if ((m.hsn || []).length && j.items.some(i => i.hsn && m.hsn.indexOf(i.hsn) < 0)) amber.push("description");
+    if (m.gstin && supplier.gstin !== m.gstin) amber.push("vendorGstin");
+    if (gst > 0 && taxable && rates.length && !(rec && rec.mixed) && !rates.some(r => Math.abs(gst / taxable * 100 - r) <= 0.15)) ["cgst", "sgst", "igst"].forEach(k => { if (j[k]) amber.push(k); });
+    if (hsn.length && j.items.some(i => i.hsn && hsn.indexOf(i.hsn) < 0)) amber.push("description");
     j.vendorName = mp.name || j.vendorName; known = true;
     if (mp.natureDefault){ j.natureId = mp.natureDefault; j.natureReason = "Saved payment type for this deductee"; j.confidence = 0.95; }
     j.uncertainFields = Array.from(new Set(j.uncertainFields.filter(k => k !== "vendorName" && k !== "vendorPan").concat(amber)));
-    j.mem = {n: m.n || 0, saved: fill > 0 || !was};
+    j.mem = {n: bs.length, saved: memWhy.length > 0 || !was, why: memWhy};
   }
-  const checks = why.length ? [] : [supplierPan ? "supplier PAN (no GSTIN, no GST)" : "supplier GSTIN check digit", "bill number", "date", "taxable value + GST = total"].concat(gst > 0 ? ["GST at " + Math.round(gst / taxable * 1000) / 10 + "%"] : [], extraChecks);
+  const checks = why.length || memWhy.length ? [] : [supplierPan ? "supplier PAN (no GSTIN, no GST)" : "supplier GSTIN check digit", "bill number", "date", "taxable value + GST = total"].concat(gst > 0 ? ["GST at " + Math.round(gst / taxable * 1000) / 10 + "%"] : [], extraChecks);
   // which fields are missing or doubtful, for a partly read draft
   const missing = [];
   if (!j.vendorGstin && !supplierPan) missing.push("vendorGstin");

@@ -97,29 +97,36 @@ with sync_playwright() as p:
        "no image and nothing of the bill but the field, the two values, the supplier and the reading")
     ok(len(ml) == 2, "only the two fields a person touched (%d)" % len(ml))
     mem = pg.evaluate("(cid) => { const p = Object.values(S.data[cid].parties).find(x => x.gstin === '%s'); return p && p.mem; }" % SUP, A)
-    ok(mem and mem["n"] == 1 and mem["at"].get("no") == "doc ref" and mem.get("rates") == [18] and mem.get("hsn") == ["4802"], "the supplier is remembered for this client: where the number sits, its rate and HSN (%s)" % mem)
+    b1 = mem and mem["bills"] and mem["bills"][0]
+    ok(b1 and len(mem["bills"]) == 1 and b1["id"] == r1["id"] and b1["no"] == "doc ref" and b1["date"] == "invoice no : dated :" and b1["r"] == 18 and b1["h"] == ["4802"] and mem["gstin"] == SUP,
+       "the supplier is remembered for this client, under the bill's id: where the number and date sit, its rate and HSN (%s)" % mem)
 
     print("2. its second bill: filled from the memory, no Claude call")
     r2 = up(A, "fern-b.pdf", bill("FT-7790", "12-11-2026", "ZZ Learn Client Co", CLA), CLAUDE)
     ok(r2["calls"] == 0 and r2["method"] == "free-text", "no Claude call (%s, %d calls)" % (r2["method"], r2["calls"]))
     ok(r2["x"]["no"] == "FT-7790" and r2["x"]["date"] == "2026-11-12" and r2["x"]["gstin"] == SUP and r2["x"]["name"] == "ZZ Fern Traders Private Limited" and r2["x"]["igst"] == 180,
        "the right fields: FT-7790, 12-Nov-2026, the supplier's GSTIN and name (%s)" % r2["x"])
-    ok(r2["unsure"] == [] and r2["mem"] and r2["mem"]["n"] == 1, "nothing amber; the bill says it was filled from 1 earlier bill (%s %s)" % (r2["unsure"], r2["mem"]))
+    ok(r2["unsure"] == ["invoiceNo"] and r2["mem"] and r2["mem"]["n"] == 1 and r2["mem"]["why"], "the filled bill number is amber, with why; filled from 1 earlier bill (%s %s)" % (r2["unsure"], r2["mem"]))
+    ok(not pg.evaluate("(id) => (D('%s').entries[id].checks || []).length" % A, r2["id"]), "never 'all checks passed' on a filled number")
     st = pg.evaluate("[S.readStats.memSaved || 0, (CO('%s').readCounts || {}).mem || 0]" % A)
     ok(st == [1, 1], "counted in the reading stats: one bill a remembered supplier saved from a Claude call (%s)" % st)
     pg.evaluate(OPEN, [A, r2["id"]])
     line = pg.locator("#app [data-known-supplier]")
-    ok(line.count() == 1 and line.inner_text().strip() == "Known supplier: filled from 1 earlier bill", "the bill's one line: %r" % (line.inner_text() if line.count() else None))
+    ok(line.count() == 1 and line.inner_text().strip().startswith("Known supplier: filled from 1 earlier bill. Bill number not found by the free reading") and pg.locator('#app label.unsure:has-text("Invoice no.")').count() == 1 and pg.locator("#app .read-ok").count() == 0,
+       "the bill's one line, the reason; the number box amber, no green: %r" % (line.inner_text() if line.count() else None))
     if SHOTS: pg.locator("#app [data-bill-head]").screenshot(path=os.path.join(SHOTS, "known-supplier.png"))
     pg.evaluate("(id) => approve(D().entries[id])", r2["id"]); pg.wait_for_timeout(300)
-    ok(pg.evaluate("(cid) => Object.values(S.data[cid].parties).find(x => x.gstin === '%s').mem.n" % SUP, A) == 2, "approved with nothing to check: remembered from 2 bills")
+    NB = "(cid) => Object.values(S.data[cid].parties).find(x => x.gstin === '%s').mem.bills.length" % SUP
+    ok(pg.evaluate(NB, A) == 1, "approved with the filled number still amber: not remembered")
+    pg.evaluate("(id) => undoApproval(D().entries[id])", r2["id"]); pg.evaluate("doAct('fieldsOk')"); pg.evaluate("(id) => approve(D().entries[id])", r2["id"]); pg.wait_for_timeout(300)
+    ok(pg.evaluate(NB, A) == 2, "confirmed, then approved: remembered from 2 bills")
 
     print("3. a printed value that conflicts with the memory: kept as printed, amber")
     r3 = up(A, "fern-c.pdf", bill("FT-7801", "20-11-2026", "ZZ Learn Client Co", CLA, rate=12), CLAUDE)
     ok(r3["calls"] == 0 and r3["x"]["igst"] == 120 and r3["x"]["total"] == 1120 and r3["x"]["no"] == "FT-7801", "IGST at 12%% (usually 18%%) stays as printed: 120 of 1,120 (%s)" % r3["x"])
-    ok("igst" in r3["unsure"], "and is marked amber (%s)" % r3["unsure"])
+    ok("igst" in r3["unsure"] and "invoiceNo" in r3["unsure"], "and is marked amber, as is the filled number (%s)" % r3["unsure"])
     pg.evaluate(OPEN, [A, r3["id"]])
-    ok(pg.locator('#app label.unsure:has-text("IGST")').count() == 1 and pg.locator("#app [data-known-supplier]").inner_text().strip() == "Known supplier: filled from 2 earlier bills",
+    ok(pg.locator('#app label.unsure:has-text("IGST")').count() == 1 and pg.locator("#app [data-known-supplier]").inner_text().strip().startswith("Known supplier: filled from 2 earlier bills."),
        "the IGST box is amber on the bill, beside the known-supplier line")
     if SHOTS:
         pg.locator("#app [data-bill-head]").screenshot(path=os.path.join(SHOTS, "known-supplier-conflict-line.png"))
@@ -134,6 +141,40 @@ with sync_playwright() as p:
     ok(pg.locator("#app [data-known-supplier]").count() == 0, "and its bill has no known-supplier line")
     ok(pg.evaluate("window.__out.filter(u => !/^https:\\/\\/stub\\.supabase\\.co\\//.test(u))") == [], "nothing sent anywhere but the stubbed reading service and FinCom's own cloud (%s)" % pg.evaluate("window.__out"))
     ok(pg.evaluate("window.__ml.length") == n0, "no example without a person's change")
+
+    print("5. the reviewer's cases: a value printed twice, a decoy, no GSTIN read, an approval undone or rejected")
+    FP = "([t, cid]) => { const r = freeParse(t, cid, 'zz.pdf'); return {ok: r.ok, why: r.why, no: r.j.invoiceNo, gstin: r.j.vendorGstin, name: r.j.vendorName, unsure: r.j.uncertainFields, mem: r.j.mem || null}; }"
+    S2 = gstin("07AAZFZ5555R1Z")
+    T = lambda ref, extra=[]: "\n".join(["ZZ Shop Supplies", "GSTIN: " + S2, "Shop No. 12, Made Up Market"] + extra + ["Doc Ref : " + ref, "Dated 05-11-2026", "Taxable Value 1,000.00", "IGST @ 18% 180.00", "Grand Total 1,180.00"])
+    LEARN = """([cid, no, t, g]) => { const p = {id: 'p-zz-' + no, name: 'ZZ Shop Supplies', gstin: g, natureDefault: 'none', ytd: {}}; S.data[cid].parties[p.id] = p;
+      const e = newEntry('zz.pdf'); Object.assign(e.x, {vendorName: 'ZZ Shop Supplies', vendorGstin: g, invoiceNo: no, invoiceDate: '2026-11-05', taxable: 1000, igst: 180, total: 1180});
+      e.uncertain = []; e.read = {x: {}, u: [], led: '', t: hintOf(t), sent: 1}; billMemLearn(e, p, cid); const m = p.mem; delete S.data[cid].parties[p.id]; return m; }"""
+    m47 = pg.evaluate(LEARN, [B, "47", T("47"), S2])
+    ok(m47["bills"][0]["no"].endswith("doc ref :"), "bill 47 beside 'Shop No. 12': learned at 'doc ref :' (%s)" % m47["bills"][0])
+    m12 = pg.evaluate(LEARN, [B, "12", T("12"), S2])
+    ok(m12["bills"][0]["no"] == "", "bill 12 printed twice (also 'Shop No. 12'): nowhere learned (%s)" % m12["bills"][0])
+    put = "([cid, m, g]) => { S.data[cid].parties['p-zz'] = {id: 'p-zz', name: 'ZZ Shop Supplies', gstin: g, natureDefault: 'none', ytd: {}, mem: m}; }"
+    pg.evaluate(put, [B, m47, S2]); f = pg.evaluate(FP, [T("52"), B])
+    ok(f["no"] in ("52", None) and f["no"] != "12", "the next bill: 52 filled, never 12 (%s)" % f)
+    ok(f["no"] != "52" or "invoiceNo" in f["unsure"], "   and the filled number is amber (%s)" % f["unsure"])
+    pg.evaluate(put, [B, m12, S2]); f = pg.evaluate(FP, [T("52"), B])
+    ok(f["no"] != "12", "learned nowhere: nothing filled from it, never 12 (%s)" % f["no"])
+    ok(pg.evaluate("[memLabOk('phone no :', 'no'), memLabOk('no :', 'no'), memLabOk('due date :', 'date'), memLabOk('doc ref :', 'no'), memLabOk('dated :', 'date')]") == [False, False, False, True, True],
+       "a label that is short or names a phone, a shop or a due date is never used")
+    pg.evaluate(put, [B, dict(m47, bills=[dict(m47["bills"][0], no="phone no :")]), S2]); f = pg.evaluate(FP, [T("52", ["Phone no : 98100 12345"]), B])
+    ok(f["no"] != "98100", "a 'Phone no :' label stored before is ignored: its number never filled (%s)" % f["no"])
+    G3 = gstin("07AAZFZ7777S1Z")
+    pg.evaluate("([cid, g, m]) => { S.data[cid].parties['p-zz'] = {id: 'p-zz', name: 'Sharma Traders', gstin: g, natureDefault: 'none', ytd: {}, mem: m}; }", [B, G3, {"gstin": G3, "bills": [{"id": "x", "r": 18, "h": [], "no": "doc ref :", "date": ""}]}])
+    f = pg.evaluate(FP, ["\n".join(["Sharma Traders & Sons", "Doc Ref : 77", "Dated 05-11-2026", "Taxable Value 1,000.00", "IGST @ 18% 180.00", "Grand Total 1,180.00"]), B])
+    ok(not f["gstin"] and "supplier GSTIN not found" in f["why"] and not f["mem"] and not f["ok"], "'Sharma Traders & Sons', no GSTIN: not taken for 'Sharma Traders', no GSTIN put in, read on (%s)" % f)
+    f = pg.evaluate(FP, ["\n".join(["ZZ Fern Traders Private Limited", "Invoice No : Dated : 01-12-2026", "Doc Ref FT-7900", "Taxable Value 1,000.00", "IGST @ 18% 180.00", "Grand Total 1,180.00"]), A])
+    # (its PAN may still come from the saved deductee of that name, as before this branch: src/js/01-reading-bills.js p0)
+    ok(not f["gstin"] and not f["mem"] and not f["ok"] and f["no"] is None, "the known supplier's bill with no GSTIN printed: no GSTIN or number filled, Claude not skipped (%s)" % f)
+    pg.evaluate("(cid) => { delete S.data[cid].parties['p-zz']; }", B)
+    pg.evaluate(OPEN, [A, r2["id"]]); pg.evaluate("(id) => undoApproval(D().entries[id])", r2["id"])
+    ok(pg.evaluate(NB, A) == 1 and not pg.evaluate("(cid) => Object.values(S.data[cid].parties).find(x => x.gstin === '%s').mem.bills.some(b => b.id === '%s')" % (SUP, r2["id"]), A), "an approval undone: what that bill taught is taken back")
+    pg.evaluate("(id) => approve(D().entries[id])", r2["id"]); pg.evaluate(OPEN, [A, r2["id"]]); pg.evaluate("doAct('reject')"); pg.wait_for_timeout(200)
+    ok(pg.evaluate(NB, A) == 1 and pg.evaluate("(id) => { const e = D().entries[id]; return e.status === 'rejected' && !('t' in (e.read || {})); }", r2["id"]), "rejected: taken back, and its text not kept")
     br.close()
 srv.shutdown()
 ok(not errors, "no page errors (%s)" % errors[:3])

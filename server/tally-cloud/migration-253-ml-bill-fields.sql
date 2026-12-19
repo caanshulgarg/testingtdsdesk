@@ -36,8 +36,10 @@ begin
     execute format('alter table public.ml_examples drop constraint %I', c.conname);
   end loop;
 end $chk$;
+-- (NOT VALID, then VALIDATE: the brief lock only to add it; the rows are checked under a lighter one)
 alter table public.ml_examples add constraint ml_examples_task_check
-  check (task in ('bank_ledger','card_ledger','gstr2b_match','tds_section','gst_rate','payroll_head','sales_ledger','purchase_ledger','anomaly','bill_field'));
+  check (task in ('bank_ledger','card_ledger','gstr2b_match','tds_section','gst_rate','payroll_head','sales_ledger','purchase_ledger','anomaly','bill_field')) not valid;
+alter table public.ml_examples validate constraint ml_examples_task_check;
 
 -- 2. the one way in, with 'bill_field' among its tasks (otherwise 246's text)
 create or replace function public.ml_examples_add(p_rows jsonb)
