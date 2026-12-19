@@ -107,6 +107,8 @@ export async function approveEntry(e) {
     const bill = (D(cid).entries || {})[e.work_ref];
     if (!bill) { toast("That bill is no longer in FinCom."); return false; }
     if (!sameBill(e, bill)) { toast(CHANGED); return false; }
+    // a field in amber waits for a person to look (approve's own rule for many at once): said by the caller
+    if (bill.status !== "approved" && (bill.uncertain || []).length) return "look";
     if (bill.status !== "approved") approve(bill, { bulk: true });
     if (bill.status !== "approved") return false;               // approve() said why (a toast)
   } else if (e.source === "bank_self_answer") {
