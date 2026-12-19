@@ -8,8 +8,11 @@ package main
 //     the posting run that hit it, once, never on a timer: after the part's read back has pinned the exception on the one
 //     entry that names the ledger (2.5.32's parkMissing), that ledger is read again from Tally by its MasterID (one
 //     FinComLedgers chunk (m-1, m], under the 2 s stop, in the posting's own turn), so its name is kept exactly as Tally
-//     holds it (2.5.27's exact names: a hidden line break, tab or double space), and the entry is sent again rewritten
-//     with Tally's exact name, at most healTries sends in all. Tally gives no ledger of that MasterID (deleted there since
+//     holds it (2.5.27's exact names: a hidden line break, tab or double space). The review (B2): only an entry Tally
+//     REJECTED ("errors": nothing of it kept) is sent again, rewritten with Tally's exact name, at most healTries sends
+//     in all. An entry Tally KEPT in its Import Exceptions ("exceptions") is never sent again: its words tell a person to
+//     accept it there; the exact name is kept for later postings. One read of a ledger a posting run (healReadOnce). The
+//     read is under the 2 s stop (ledgerTC), its wait 1 s past it, as every ledger chunk. Tally gives no ledger of that MasterID (deleted there since
 //     the last read): the entry says so in plain words; FinCom's existing create-ledger path makes it (never this bridge).
 //     Tally's name the very one sent: not sent again (nothing would change), said in plain words.
 //  2. The cloud's daily recheck of an entry that needs review (postcheck.go checkPostedEntry): the entry is looked for by
@@ -86,14 +89,24 @@ func healMissingLedgers(port int, company, job, guid string, r importReq, res []
 		return res
 	}
 	for i, b := range res {
-		if b["ok"] == true || b["parked"] != true || b["readBackNotFound"] != true {
-			continue // only an entry the read back pinned the exception on (2.5.32), never a batch-mate
+		if b["ok"] == true {
+			continue
 		}
-		names := healLedgerNames(b)
-		if len(names) == 0 {
+		// next-post-autoheal review B2: Tally's own reply tells the two apart. "exceptions": Tally KEPT the voucher in its
+		// Import Exceptions (parked, 2.5.32) - never sent again (accepting the kept copy there would book it twice); the
+		// ledger's exact name is still read and kept for later postings, and the entry says what a person does. "errors":
+		// Tally REJECTED it (refusedByTally: made nothing of it, or the read back proved it was not made) - sent again with
+		// Tally's exact name. Anything else (a batch-mate, nothing pinned): untouched
+		kept := b["parked"] == true && b["readBackNotFound"] == true
+		rejected := b["refusedByTally"] == true && b["accepted"] != true && b["parked"] != true
+		if !kept && !rejected {
 			continue
 		}
 		it := r.items[i]
+		names := healNamedBy(healLedgerNames(b), str(it["xml"]))
+		if len(names) == 0 {
+			continue
+		}
 		var gone []string
 		read := true
 		for _, n := range names {
@@ -102,7 +115,7 @@ func healMissingLedgers(port int, company, job, guid string, r importReq, res []
 				read = false // FinCom's own list does not have it (or has two): FinCom's create-ledger path, as before
 				break
 			}
-			rows, err := healReadFn(company, port, h.mid)
+			rows, err := healReadOnce(job, company, port, h.mid)
 			if err != nil {
 				writeLog(fmt.Sprintf("Posting job %s: ledger '%s' (Tally id %d) could not be read again (%s); entry %s stays as Tally said", job, n, h.mid, tallyTrouble(err.Error()), str(it["id"])))
 				read = false
@@ -112,19 +125,76 @@ func healMissingLedgers(port int, company, job, guid string, r importReq, res []
 				gone = append(gone, fmt.Sprintf(healGoneWords, n, h.mid))
 			}
 		}
-		if !read {
-			continue
-		}
-		if len(gone) > 0 {
+		switch {
+		case kept:
+			w := healKeptWords
+			if len(gone) > 0 {
+				w = strings.Join(gone, " ") + " " + w
+				b["ledgerGone"] = names
+			}
+			b["message"] = w
+			if b["reason"] != nil {
+				b["reason"] = w
+			}
+		case !read:
+		case len(gone) > 0:
 			b["message"], b["ledgerGone"] = strings.Join(gone, " "), names
 			if b["reason"] != nil {
 				b["reason"] = b["message"]
 			}
-			continue
+		default:
+			res[i] = healSend(port, company, job, guid, it, b, names)
 		}
-		res[i] = healSend(port, company, job, guid, it, b, names)
 	}
 	return res
+}
+
+// the words of an entry Tally kept in its Import Exceptions (the owner's review B2): never sent again by FinCom
+const healKeptWords = "Tally kept this entry in Import Exceptions: open Import Exceptions in Tally, check the ledger, then accept it there. FinCom will not send it again."
+
+// the names of ns that the entry's own XML names (folded as 2.5.32's missingMasters): a rejected batch's line errors
+// name every entry's missing ledgers, only this entry's own count
+func healNamedBy(ns []string, x string) []string {
+	has := map[string]bool{}
+	for _, m := range reTagText.FindAllStringSubmatch(x, -1) {
+		has[nameFold(html.UnescapeString(m[1]))] = true
+	}
+	var out []string
+	for _, n := range ns {
+		if has[nameFold(n)] {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// one read of a ledger by its MasterID a posting run (job): the batch's entries naming it share it
+var healReads = struct {
+	sync.Mutex
+	by map[string]healRead
+}{by: map[string]healRead{}}
+
+type healRead struct {
+	rows []ledRow
+	err  error
+}
+
+func healReadOnce(job, company string, port int, mid int64) ([]ledRow, error) {
+	k := fmt.Sprintf("%s|%d|%s|%d", job, port, strings.ToLower(company), mid)
+	healReads.Lock()
+	if r, ok := healReads.by[k]; ok {
+		healReads.Unlock()
+		return r.rows, r.err
+	}
+	healReads.Unlock()
+	rows, err := healReadFn(company, port, mid)
+	healReads.Lock()
+	if len(healReads.by) > 500 {
+		healReads.by = map[string]healRead{} // shortcut: a small memory, cleared when full; a run never holds 500 ledgers' reads
+	}
+	healReads.by[k] = healRead{rows, err}
+	healReads.Unlock()
+	return rows, err
 }
 
 // the entry sent again with Tally's exact names (read just now), at most healTries times; the last result
@@ -153,9 +223,8 @@ func healSend(port int, company, job, guid string, it, b M, names []string) M {
 		o := healSendFn(port, company, job, importReq{kind: "voucher", report: "Vouchers", bank: isBankItem(it), items: []M{n}})
 		if o.err != nil || len(o.results) != 1 {
 			if o.err != nil && !tallyNoAnswer(o.err) {
-				// nothing reached Tally: the first send's record back (it may be held in Tally's Import Exceptions)
-				_ = noteSentMany([]string{acceptedKey(str(it["id"]), x)}, company, job, "", 1, "", "")
-				b["message"] = str(b["message"]) + " Sent again with Tally's exact name: Tally did not answer (" + tallyTrouble(o.err.Error()) + "); FinCom's daily look settles it."
+				// nothing reached Tally (Tally rejected the first send too: nothing of it is kept there); may go again
+				b["message"] = str(b["message"]) + " Not sent again with Tally's exact name: Tally could not be reached (" + tallyTrouble(o.err.Error()) + "); Send again posts it."
 				return b
 			}
 			if o.err != nil {
@@ -166,20 +235,15 @@ func healSend(port int, company, job, guid string, it, b M, names []string) M {
 		nb := o.results[0]
 		nb["healed"] = try
 		if nb["ok"] == true {
-			nb["message"] = "Sent again with Tally's exact ledger name ('" + strings.Join(names, "', '") + "' carries a character Tally keeps hidden): in Tally. Tally may still list the first send in its Import Exceptions: delete it there, never accept it (that would book it twice)."
+			nb["message"] = "Sent again with Tally's exact ledger name ('" + strings.Join(names, "', '") + "' carries a character Tally keeps hidden): in Tally. (Tally had rejected the first send: nothing of it was kept.)"
 			writeLog(fmt.Sprintf("Posting job %s: entry %s sent again with Tally's exact ledger name (try %d): in Tally", job, str(it["id"]), try))
 			return nb
 		}
 		b, x = nb, y
-		if len(healLedgerNames(nb)) == 0 {
-			return nb // another reason now: Tally's own words for it
-		}
-		for _, n := range names {
-			if h, ok := healHeld(company, n); ok {
-				if _, err := healReadFn(company, port, h.mid); err != nil {
-					return nb
-				}
-			}
+		// another reason now (Tally's own words for it), or Tally kept it this time: never sent again by this rule; the same
+		// ledger rejected again: the next try (the run's one read of it, never read again)
+		if len(healLedgerNames(nb)) == 0 || nb["refusedByTally"] != true || nb["accepted"] == true || nb["parked"] == true {
+			return nb
 		}
 	}
 	return b

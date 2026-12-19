@@ -123,21 +123,52 @@ try:
     a = answer(1, xa[0], "found", "R-9", "45570", "Found in %s by its FinCom mark: Receipt R-9 of 08-Feb-2026 (Tally id 45570)" % CO)
     ok((a or {}).get("state") == "found" and reg(xa[0]) == "in_tally" and holders(xa[0]) == [J(1)], "found by its mark: In Tally, never sent again (%s, %s)" % (a, reg(xa[0])))
 
-    print("== B. not found by its FinCom mark: released and sent again once, by its posting")
+    print("== B. not found by its FinCom mark, Tally kept it in Import Exceptions (its reply: exceptions 1): never sent, a person accepts it there")
     a = answer(1, xa[1], "notseen", words=TAGW % (CO, xa[1]))
     o = recheck(1); r = row(1)
-    ok(not RED and o.get("released") == 1 and r["status"] == "waiting" and r["resend_only"] == [xa[1]] and rc(1, xa[1]).get("state") == "resent" and "FinCom mark" in (rc(1, xa[1]).get("words") or ""),
-       "proven not in Tally by its mark: released, handed back alone (%s; %s %s; %s)" % (o, r["status"], r["resend_only"], rc(1, xa[1]).get("words")))
-    rel = db.one("select released_why from tally_post_ids where fincom_id = %s" % q(xa[1])) or ""
-    ok("FinCom mark" in rel, "the release says why: %s" % rel[:120])
-    xb = posting(2, [vx("pb-1", "201.00"), vx("pb-2", "202.00")])
-    recheck(2); answer(2, xb[0], "notseen")   # a plain "not seen" (one-day read by number or id): no proof
+    ok(not RED and o.get("released", 0) == 0 and r["status"] == "done" and not (r["resend_only"] or []) and holders(xa[1]) == [J(1)] and rc(1, xa[1]).get("state") == "person"
+       and "Tally kept this entry in Import Exceptions: open Import Exceptions in Tally, check the ledger, then accept it there. FinCom will not send it again" in (rc(1, xa[1]).get("words") or ""),
+       "the 10-Posterity-lines case: nothing sent; plain words (%s; %s)" % (o, rc(1, xa[1]).get("words")))
+    n0 = asked(1); recheck(1); recheck(1)
+    ok(asked(1) == n0, "a row left to a person asks the bridge nothing more (%d -> %d)" % (n0, asked(1)))
+
+    print("== B2. Tally said it made it (no exception), the mark not found: never sent; a person once FinCom's read of the date is complete")
+    def made_result(x):   # Tally's reply: created, with its voucher id: the bridge could not confirm it
+        return {"id": x, "kind": "voucher", "ok": False, "state": "unknown", "accepted": True, "needsReview": True, "outcomeUnknown": True, "created": 9, "batchN": 10, "errors": 1, "batchEnd": "777", "lastVchId": "777",
+                "message": "Tally's reply: created 9 of 10, errors 1. Tally set aside one entry sent together with this one and did not say which. (made-up)"}
+    xm = posting(2, [vx("pm-1", "201.00")], results=[made_result("pm-1")])[0]
+    recheck(2); answer(2, xm, "notseen", words=TAGW % (CO, xm))
     o = recheck(2)
-    ok(o.get("released", 0) == 0 and row(2)["status"] == "done" and holders(xb[0]) == [J(2)] and rc(2, xb[0]).get("state") == "open", "a plain 'not seen' on a batch Tally made part of: never sent (%s)" % rc(2, xb[0]).get("words"))
+    ok(not RED and o.get("released", 0) == 0 and row(2)["status"] == "done" and holders(xm) == [J(2)] and rc(2, xm).get("state") == "open", "FinCom's read not complete: looked for again, never sent (%s)" % rc(2, xm).get("words"))
+    db.sql("insert into tally_sync_cursor (book_id, firm_id, start_at, match_start, match_alter, match_at) values (%s, %s, '2026-01-01', '2026-01-01', 125, now()) on conflict (book_id) do update set start_at = '2026-01-01', match_start = '2026-01-01', match_alter = 125, match_at = now()" % (q(PS.BK), q(F)))
+    db.sql("update tally_post_checks set state = 'given_up', given_up_at = now() - interval '24 hours', asked_at = now() - interval '24 hours' where job_id = %s" % q(J(2)))
+    recheck(2); answer(2, xm, "notseen", words=TAGW % (CO, xm)); o = recheck(2)
+    ok(o.get("released", 0) == 0 and holders(xm) == [J(2)] and rc(2, xm).get("state") == "person" and "a person looks in Tally" in (rc(2, xm).get("words") or ""), "complete, no voucher like it: a person, never sent (%s)" % rc(2, xm).get("words"))
+
+    print("== B3. nothing of Tally's says it made it (the reply was lost), not found by its mark: sent again once by its posting")
+    def lost_result(x): return {"id": x, "kind": "voucher", "ok": False, "state": "sent", "outcomeUnknown": True, "message": "made-up: the reply was lost"}
+    xl = posting(6, [vx("pl-1", "601.00")], results=[lost_result("pl-1")])[0]
+    db.sql("delete from tally_sync_cursor where book_id = %s" % q(PS.BK))   # FinCom's copy of that date not complete (an earlier year)
+    recheck(6); answer(6, xl, "notseen", words=TAGW % (CO, xl))
+    o = recheck(6); r = row(6)
+    ok(not RED and o.get("released") == 1 and r["status"] == "waiting" and r["resend_only"] == [xl] and rc(6, xl).get("state") == "resent" and "FinCom mark" in (rc(6, xl).get("words") or ""),
+       "proven not in Tally by its mark, nothing says Tally took it: handed back alone (%s; %s %s)" % (o, r["status"], r["resend_only"]))
+    rel = db.one("select released_why from tally_post_ids where fincom_id = %s" % q(xl)) or ""
+    ok("FinCom mark" in rel, "the release says why: %s" % rel[:120])
+    xp = posting(7, [vx("pp-1", "701.00")], results=[lost_result("pp-1")])[0]
+    recheck(7); answer(7, xp, "notseen")   # a plain "not seen" (one-day read by number or id): no proof
+    o = recheck(7)
+    ok(o.get("released", 0) == 0 and row(7)["status"] == "done" and holders(xp) == [J(7)], "a plain 'not seen' with FinCom's read not complete: never sent (%s)" % rc(7, xp).get("words"))
+
+    print("== B4. an entry FinCom's read saw in Tally and saw deleted since: a person, never sent")
+    xg = posting(8, [vx("pg-1", "801.00")], results=[lost_result("pg-1")])[0]
+    db.sql("insert into tally_vouchers (book_id, firm_id, guid, day, vtype, vno, party, narration, fincom_id, deleted_at) values (%s, %s, 'g-pg-1', '2026-02-08', 'Receipt', '', 'Made-up Payer', 'TDSDesk:pg-1', 'pg-1', now())" % (q(PS.BK), q(F)))
+    recheck(8); answer(8, xg, "notseen", words=TAGW % (CO, xg)); o = recheck(8)
+    ok(not RED and o.get("released", 0) == 0 and holders(xg) == [J(8)] and rc(8, xg).get("state") == "person" and "deleted there now" in (rc(8, xg).get("words") or ""), "deleted in Tally by a person: a person decides (%s)" % rc(8, xg).get("words"))
 
     print("== C. never twice")
-    o = recheck(1)
-    ok(o.get("released", 0) == 0 and holders(xa[1]) == [J(1)] and row(1)["resend_only"] == [xa[1]], "the recheck run again: nothing more released or sent (%s)" % o)
+    o = recheck(6)
+    ok(o.get("released", 0) == 0 and holders(xl) == [J(6)] and row(6)["resend_only"] == [xl], "the recheck run again: nothing more released or sent (%s)" % o)
 
     print("== D. Tally asked once a day at most: 50 entries, the recheck every 2 hours over a day")
     ids = posting(3, [vx("pd-%02d" % i, "3%02d.00" % i) for i in range(50)])
@@ -180,7 +211,7 @@ try:
     db.sql("update tally_post_register set changed_at = now() - interval '14 days' where fincom_id = 'pf-1'")
     db.sql("delete from tally_post_rechecks where job_id = %s" % q(J(5)))
     ap = svc("tally_post_recheck_reopen(true)")
-    ok(ap.get("reopened", 0) >= 1 and rc(4, xe).get("state") == "open" and (reg("pf-1") != "needs_review" or rc(5, "pf-1").get("state") == "open"), "applied: left to a person opened again, an old one enrolled (%s)" % ap)
+    ok(ap.get("reopened", 0) >= 1 and rc(4, xe).get("state") == "open" and db.one("select (since > now() - interval '1 minute')::text from tally_post_rechecks where job_id = %s and fincom_id = %s" % (q(J(4)), q(xe))) == "true" and (reg("pf-1") != "needs_review" or rc(5, "pf-1").get("state") == "open"), "applied: left to a person opened again, an old one enrolled (%s)" % ap)
     try:
         db.one("set role authenticated; select tally_post_recheck_reopen(false)::text"); ok(False, "a member may not call it")
     except RuntimeError: ok(True, "service role only")

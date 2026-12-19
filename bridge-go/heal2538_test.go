@@ -18,12 +18,18 @@ import (
 
 const healGhost = "Made Up Hidden Ledger"
 
-func healStand(t *testing.T) *standTally {
+// how this stand-in Tally treats a voucher naming the ledger by its cleaned name: "kept" (EXCEPTIONS: held in its Import
+// Exceptions) or "rejected" (ERRORS: nothing made); the exact name (with its hidden line break) is made
+func healStand(t *testing.T, how string) *standTally {
 	t.Helper()
 	f := newStandTally(t)
-	// Tally holds the ledger as "Made Up Hidden Ledger\r\n": the cleaned name is excepted, the exact one is made
-	f.importExcept = func(x string) bool { return strings.Contains(x, healGhost) && !strings.Contains(x, healGhost+"&#13;&#10;") }
-	f.exceptSays = func(x string) string { return "Ledger &apos;" + healGhost + "&apos; does not exist!" }
+	bad := func(x string) bool { return strings.Contains(x, healGhost) && !strings.Contains(x, healGhost+"&#13;&#10;") }
+	says := func(x string) string { return "Ledger &apos;" + healGhost + "&apos; does not exist!" }
+	if how == "kept" {
+		f.importExcept, f.exceptSays = bad, says
+	} else {
+		f.importSkip, f.skipSays = bad, says
+	}
 	standBridge(t, f, `,"PostPaceOff":true`)
 	dir, err := companyDir(zz)
 	if err != nil {
@@ -33,12 +39,19 @@ func healStand(t *testing.T) *standTally {
 	return f
 }
 
-func healBatch(prefix string) []any {
+func healBatch(prefix string, ghosts ...int) []any {
+	if len(ghosts) == 0 {
+		ghosts = []int{2}
+	}
+	g := map[int]bool{}
+	for _, i := range ghosts {
+		g[i] = true
+	}
 	var o []any
 	for i := 1; i <= 3; i++ {
 		id := prefix + string(rune('0'+i))
 		party := fgParty
-		if i == 2 {
+		if g[i] {
 			party = healGhost
 		}
 		o = append(o, M{"id": id, "xml": finVoucher(id, party, strings.ToUpper(prefix)+"-"+string(rune('0'+i)), today(), "1.00")})
@@ -46,13 +59,12 @@ func healBatch(prefix string) []any {
 	return o
 }
 
-func TestR2538HiddenLedgerReadAgainAndSent(t *testing.T) {
-	f := healStand(t)
-	reads := 0
+// Tally's ledger as its export writes it, read by MasterID 2288; reads counted
+func healReads2288(t *testing.T, reads *int) {
 	old := healReadFn
 	t.Cleanup(func() { healReadFn = old })
 	healReadFn = func(company string, port int, mid int64) ([]ledRow, error) {
-		reads++
+		*reads++
 		if mid != 2288 {
 			t.Errorf("read by MasterID %d, want 2288", mid)
 		}
@@ -61,26 +73,29 @@ func TestR2538HiddenLedgerReadAgainAndSent(t *testing.T) {
 		exactNoteLedgers(company, ans, rows)
 		return rows, nil
 	}
-	p := r15Job(t, "job-r2538-a", healBatch("ha"))
-	rs := r15Results(p)
+}
+
+// Tally REJECTED it (errors): read again once, sent again with Tally's exact name, made; never twice
+func TestR2538RejectedHiddenLedgerSentAgain(t *testing.T) {
+	f := healStand(t, "rejected")
+	reads := 0
+	healReads2288(t, &reads)
+	rs := r15Results(r15Job(t, "job-r2538-a", healBatch("ha")))
 	for _, id := range []string{"ha1", "ha3"} {
-		if r := rs[id]; r["ok"] != true || str(r["masterId"]) == "" || itemState(r, false) != "in_tally" {
-			t.Fatalf("%s, made: In Tally with Tally's id: %v", id, r)
+		if r := rs[id]; r["ok"] != true || itemState(r, false) != "in_tally" {
+			t.Fatalf("%s, made: In Tally: %v", id, r)
 		}
 	}
-	r := rs["ha2"]
-	if r["ok"] != true || toInt(r["healed"]) != 1 || !strings.Contains(str(r["message"]), "exact ledger name") {
-		t.Fatalf("ha2: read again and sent with Tally's exact name, made: %v", r)
+	if r := rs["ha2"]; r["ok"] != true || toInt(r["healed"]) != 1 || !strings.Contains(str(r["message"]), "exact ledger name") {
+		t.Fatalf("ha2: rejected, read again and sent with Tally's exact name, made: %v", r)
 	}
 	if reads != 1 || f.n("Import") != 2 {
-		t.Fatalf("one read of the ledger, two imports (the batch, the one entry again): %d reads, %d imports", reads, f.n("Import"))
+		t.Fatalf("one read, two imports: %d reads, %d imports", reads, f.n("Import"))
 	}
 	if b := f.bodiesOf("Import"); !strings.Contains(b[1], healGhost+"&#13;&#10;") || strings.Count(b[1], "<VOUCHER ") != 1 {
 		t.Fatalf("the second import: the one entry, with Tally's exact name: %s", cut(b[1], 300))
 	}
-	// never twice: a later posting of the same three sends nothing
-	p = r15Job(t, "job-r2538-a2", healBatch("ha"))
-	for id, r := range r15Results(p) {
+	for id, r := range r15Results(r15Job(t, "job-r2538-a2", healBatch("ha"))) {
 		if r["ok"] == true && r["alreadySent"] != true {
 			t.Fatalf("%s sent again by a later posting: %v", id, r)
 		}
@@ -90,34 +105,57 @@ func TestR2538HiddenLedgerReadAgainAndSent(t *testing.T) {
 	}
 }
 
-func TestR2538LedgerGoneNotSent(t *testing.T) {
-	f := healStand(t)
-	old := healReadFn
-	t.Cleanup(func() { healReadFn = old })
-	healReadFn = func(string, int, int64) ([]ledRow, error) { return nil, nil } // Tally has no ledger of that id now
-	r := r15Results(r15Job(t, "job-r2538-b", healBatch("hb")))["hb2"]
-	if r["ok"] == true || !strings.Contains(str(r["message"]), "does not have ledger '"+healGhost+"' any more") || f.n("Import") != 1 {
-		t.Fatalf("a ledger gone from Tally: said, not sent again: %v (%d imports)", r, f.n("Import"))
+// Tally KEPT it in its Import Exceptions (exceptions): never sent again; the words tell a person; the exact name kept,
+// so a later, new entry naming the ledger goes with Tally's name
+func TestR2538KeptNeverSentAgain(t *testing.T) {
+	f := healStand(t, "kept")
+	reads := 0
+	healReads2288(t, &reads)
+	r := r15Results(r15Job(t, "job-r2538-k", healBatch("hk")))["hk2"]
+	if r["ok"] == true || f.n("Import") != 1 || str(r["message"]) != healKeptWords || acceptedInfo("hk2") == nil {
+		t.Fatalf("kept in Import Exceptions: not sent again, said, on the record: %v (%d imports)", r, f.n("Import"))
 	}
-	if acceptedInfo("hb2") == nil {
-		t.Fatal("an entry Tally holds in its Import Exceptions left this computer's record")
+	if reads != 1 {
+		t.Fatalf("its ledger read once: %d", reads)
+	}
+	p := r15Results(r15Job(t, "job-r2538-k2", []any{M{"id": "hk9", "xml": finVoucher("hk9", healGhost, "HK-9", today(), "1.00")}}))["hk9"]
+	if p["ok"] != true || !strings.Contains(f.bodiesOf("Import")[1], healGhost+"&#13;&#10;") {
+		t.Fatalf("a new entry naming the ledger: Tally's exact name: %v", p)
+	}
+}
+
+// two entries of one run naming the same ledger: one read of it
+func TestR2538OneReadPerLedgerARun(t *testing.T) {
+	_ = healStand(t, "rejected")
+	reads := 0
+	healReads2288(t, &reads)
+	rs := r15Results(r15Job(t, "job-r2538-o", healBatch("ho", 1, 3)))
+	if reads != 1 || rs["ho1"]["ok"] != true || rs["ho3"]["ok"] != true {
+		t.Fatalf("one read for the run: %d reads; %v %v", reads, rs["ho1"], rs["ho3"])
+	}
+}
+
+func TestR2538LedgerGoneNotSent(t *testing.T) {
+	for _, how := range []string{"kept", "rejected"} {
+		f := healStand(t, how)
+		old := healReadFn
+		healReadFn = func(string, int, int64) ([]ledRow, error) { return nil, nil } // Tally has no ledger of that id now
+		r := r15Results(r15Job(t, "job-r2538-b-"+how, healBatch("hb")))["hb2"]
+		healReadFn = old
+		if r["ok"] == true || !strings.Contains(str(r["message"]), "does not have ledger '"+healGhost+"' any more") || f.n("Import") != 1 {
+			t.Fatalf("%s, a ledger gone from Tally: said, not sent again: %v (%d imports)", how, r, f.n("Import"))
+		}
 	}
 }
 
 func TestR2538AtMostTwoSends(t *testing.T) {
-	f := healStand(t)
-	f.importExcept = func(x string) bool { return strings.Contains(x, healGhost) } // Tally excepts it whatever the name
-	old := healReadFn
-	t.Cleanup(func() { healReadFn = old })
-	healReadFn = func(company string, port int, mid int64) ([]ledRow, error) {
-		ans := strings.Replace(exLedAnswer([][3]string{{"g-hidden", healGhost + "&#13;&#10;", ""}}), "<MASTERID>5</MASTERID>", "<MASTERID>2288</MASTERID>", 1)
-		rows, _ := ledRowsOf(ans)
-		exactNoteLedgers(company, ans, rows)
-		return rows, nil
-	}
+	f := healStand(t, "rejected")
+	f.importSkip = func(x string) bool { return strings.Contains(x, healGhost) } // Tally rejects it whatever the name
+	reads := 0
+	healReads2288(t, &reads)
 	r := r15Results(r15Job(t, "job-r2538-c", healBatch("hc")))["hc2"]
-	if n := f.n("Import"); n > 1+healTries || r["ok"] == true {
-		t.Fatalf("at most %d sends again: %d imports; %v", healTries, n-1, r)
+	if n := f.n("Import"); n > 1+healTries || r["ok"] == true || reads != 1 {
+		t.Fatalf("at most %d sends again, one read: %d imports, %d reads; %v", healTries, n, reads, r)
 	}
 }
 

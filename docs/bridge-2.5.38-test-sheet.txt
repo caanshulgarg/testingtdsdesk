@@ -1,0 +1,18 @@
+FinCom Bridge 2.5.38 - test sheet (next-post-autoheal). Not released: the full release check comes first, and the owner's
+decision on the check's day list (FinComTag) is pending. Made-up companies and entries only (ZZ TEST).
+
+Fingerprint: (filled in when the setup is built)
+
+1. A ledger whose name in Tally ends with a hidden line break (paste "Made Up Hidden Ledger" + Enter from a sheet into
+   the ledger's name in ZZ TEST). Post 3 bank lines, the second naming it, with a Tally that REJECTS it (errors): the two
+   are In Tally with Tally's ids; the second is sent again once with Tally's exact name and is In Tally. Bridge log: one
+   FinComLedgers chunk for that MasterID.
+2. The same with a Tally that KEEPS it in Import Exceptions (exceptions): the two In Tally; the second is NOT sent again;
+   its row reads "Tally kept this entry in Import Exceptions: open Import Exceptions in Tally, check the ledger, then
+   accept it there. FinCom will not send it again." Accept it in Tally: the next daily look marks it In Tally.
+3. On real TallyPrime (3.0 to 7.1): does FinComTag, as built, list a voucher Tally keeps in its Import Exceptions?
+   Record the answer here. FinCom does not depend on it: an entry Tally kept is never sent again either way.
+4. Check of an entry that needs review dated in an earlier financial year (08-Feb of last year): found by its FinCom mark.
+5. 50 entries needing review over a day, 3 dates: the bridge log shows one FinComTag a company and date that day, none
+   while typing in Tally, none while a posting runs.
+6. A bridge restart in the day: at most one more FinComTag for a date that day (the memory resets; said in the notes).

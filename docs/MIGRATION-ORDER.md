@@ -1302,12 +1302,14 @@ after 251 (its guard checks that `tally_post_recheck_step` is 251's text, md5 of
 as staging runs it on 19-Dec-2026). 257 is next-ml-shared's. One function replaced (251's text, each change marked "258"),
 one added; add-only, one transaction, lock_timeout 10 s, safe twice; service_role only. With FinCom Bridge 2.5.38 (its
 check looks for an entry by its FinCom mark on its date, any financial year):
-- an entry the bridge's look by mark did not find since it needed review is released and sent again once by its posting
-  (the bridge looks once more before it goes), even when Tally's reply said it took part of its batch; found: In Tally;
+- found by its mark: In Tally. Not found since it needed review: released and sent again once by its posting (the bridge
+  looks once more before it goes) ONLY when nothing of Tally's says it made or kept the entry; Tally kept it in Import
+  Exceptions: a person accepts it there (plain words), never sent; Tally said it made it: never sent, a person once
+  FinCom's read of that date is complete with no voucher like it; seen in Tally once and deleted since: a person;
 - Tally is asked at most once a day for an entry (was: 2, 10, 30 minutes, then hourly), the cloud reads the answers every
   2 hours; left to a person after 30 days of daily looks, in words (was: a day);
 - `tally_post_recheck_reopen(false)` gives the counts by reason (read only); `tally_post_recheck_reopen(true)`, run once
-  after the bridge is out, opens the rechecks a day's limit left to a person and enrolls the rest.
+  after the bridge is out, opens the rechecks a day's limit left to a person and enrolls the rest, each with 30 days from now.
 **Apply, in this order:** 1. review; 2. release FinCom Bridge 2.5.38 (full release check); 3. `sbq.sh
 server/tally-cloud/migration-258-post-autoheal.sql`; 4. `select tally_post_recheck_reopen(true)` (service role). Tested:
 `tests/run_migration258.py` (RED_WITHOUT_258=1 fails).
