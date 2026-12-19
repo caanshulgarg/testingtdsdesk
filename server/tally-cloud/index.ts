@@ -6297,11 +6297,11 @@ Deno.serve(sentry.wrap(async (req) => {
         const periodStopped = !!beat.paused || !!beat.readStopped || !!(info as any).readStop;
         // review 245 R15 (L5): at most one list of days every 5 s a computer (an empty list while stopped is never held)
         // next-fast-entries (periodpace.js): a bridge whose beat says its fast read is on (FastEntries) is handed up to 30 days
-        // by day too; every other bridge as before (3 by day, 30 at night). next-speed (the speed plan, #1): by day a bridge whose
-        // Tally has been left alone a minute or more (lightIdle quiet) is handed more only when its beat says it takes a wide
-        // list by day (periodpace.js wideByDay: today only FastEntries; a default bridge reads at most 3 by day, so more
-        // would be stamped handed out and never read)
-        const pace = periodPace(periodNight, b, quiet.quietMs);
+        // by day too; every other bridge as before (3 by day, 30 at night). next-auto-read (periodpace.js catchUp): by day a
+        // bridge whose Tally has been left alone a minute or more (lightIdle quiet) with no posting waiting is handed 30 and
+        // the answer says periodNight while it lists days (a default bridge reads a wide list only then); the database's
+        // pace stays the hours' (p_night)
+        const pace = periodPace(periodNight, b, quiet.quietMs, posts > 0);     // next-auto-read: idle by day, no posting: the night's size
         const periodDays = !periodFetch ? [] : periodStopped || await periodGate(dev.id) ? await periodDaysFor(firm, bRead, periodStopped, pace.max, pace.night, fastOn(b), { dev, bridge: me.id, shared: gate.shared }, quiet.idle) : null;
         await ledgerProgressFromBeat(firm, dev, b);
         // bridge 2.5.1: FinCom's first day of each open company's book (the period of the ledger requests; booksFromFor)
@@ -6321,7 +6321,7 @@ Deno.serve(sentry.wrap(async (req) => {
           auto.full.splice(0, auto.full.length, ...keepFull);
         }
         if (auto.full.length) { const at = new Date().toISOString(); for (const c of auto.full) ledgers[c] = at; console.log("tally-ingest beat: the full ledger list asked", dev.id, JSON.stringify(auto.full)); }
-        return reply(200, { ok: true, updateNow: updateNowSaid, posts: posts || 0, wake, opened, ledgers, ...(Object.keys(stock).length ? { stock } : {}), activityAt, settings, trialTools, ...(recorderSource ? { recorderSource } : {}), ...(Object.keys(recorder).length ? { recorder } : {}), ...(heldLines ? { heldLines } : {}), ...(refetchAll ? { refetch: refetchAll } : {}), ...(ledgersWanted ? { ledgersWanted } : {}), ...(periodDays ? { periodDays } : {}), ...(booksFrom ? { booksFrom } : {}), periodFetch, periodNight, ...(co ? { notMain: true, changesOnly: true, error: CHANGES_ONLY } : may ? {} : { notMain: true }), ...ctl.out });
+        return reply(200, { ok: true, updateNow: updateNowSaid, posts: posts || 0, wake, opened, ledgers, ...(Object.keys(stock).length ? { stock } : {}), activityAt, settings, trialTools, ...(recorderSource ? { recorderSource } : {}), ...(Object.keys(recorder).length ? { recorder } : {}), ...(heldLines ? { heldLines } : {}), ...(refetchAll ? { refetch: refetchAll } : {}), ...(ledgersWanted ? { ledgersWanted } : {}), ...(periodDays ? { periodDays } : {}), ...(booksFrom ? { booksFrom } : {}), periodFetch, periodNight: periodNight || (pace.catchUp && !!periodDays?.length), ...(co ? { notMain: true, changesOnly: true, error: CHANGES_ONLY } : may ? {} : { notMain: true }), ...ctl.out });
       }
       case "make_main": return await makeMain(dev, bridgeOf(dev, body, false).id);
       case "posts_take": {

@@ -13,7 +13,8 @@
 // far. Nothing new is asked of Tally.
 import { useEffect, useRef, useState } from "react";
 import { LED_N, ledBook, ledgersOf, ledgersHeld, cloudLedgerCount, groupCount, GRP, runPress, runWords, runBusy, keepWaitOf, cloudBook, d8Of, daybookHeld, readOf, EMPTY_WORDS, lpEmpty } from "./TallyCompanies.jsx";
-import { tallyDevs, openOn, pcLive, coKey } from "../lib/tallyState.js";
+import { tallyDevs, openOn, pcLive, coKey, coRows } from "../lib/tallyState.js";
+import { pcSay } from "../lib/pcLabels.js";   // next-auto-read: the computer by its label, never its name
 import { soonDraw } from "../lib/soonDraw.js";
 import { bookSum, pctOf, partWords, etaWords, nf, rpc, summary, fyNow, whyWords, pullWatch, missing } from "./TallyFetch.jsx";
 import { noAnswer } from "../lib/readFollow.js";   // next-link-follow: a result line when no Tally can answer
@@ -101,7 +102,9 @@ function rowBeat() {
   if (!seen()) return;
   ROWS.forEach((w) => {
     try {
-      const r = w.row(), m = mastersOf(r.cid, r.company);
+      const r = w.row();
+      if (w.sigOf) { const s = w.sigOf(r); if (s !== w.sig) { w.sig = s; w.tick(); } return; }     // next-auto-read: a row's own words
+      const m = mastersOf(r.cid, r.company);
       if ((m.st === "reading" || (m.st === "waiting" && !m.idle)) && rowN % 5 === 0) cloudAsk("led:" + r.cid, () => cloudLedgerCount(r.cid, false, 9000));
       const sig = JSON.stringify([m.st, m.read, m.of, m.n, m.g, m.words, m.sub, m.readLine]);
       if (sig !== w.sig) { w.sig = sig; w.tick(); }
@@ -321,9 +324,33 @@ export function catchupOf(cid, company) {
   }
   return catchupWords(k.v);
 }
+// next-auto-read (the owner, 19-Dec-2026: "I want 100% reading"; migration 250): while the company is not open in Tally and
+// FinCom lacks entries Tally counts, one plain line says what to open and where; it clears once they are read. From the
+// cloud each 5 minutes (tally_unread_status); "" when none, or the cloud has no 250
+const UR = {};
+export const unreadWords = (v, company, pc) => {
+  const n = Number(v && v.n) || 0; if (n <= 0) return "";
+  const a = day8w(String((v && v.from) || "")), b = day8w(String((v && v.to) || ""));
+  return nf(n) + (n === 1 ? " entry" : " entries") + (a ? " from " + (a === b ? a : a + "–" + b) : "") + " " + (n === 1 ? "is" : "are") + " not read yet. Open " + company + " in Tally" + (pc ? " on " + pc : "") + " and leave it open; FinCom reads them by itself.";
+};
+export function unreadOf(cid, company) {
+  const bk = ledBook(cid); if (!bk || !bk.book || !company || typeof TCloud !== "object" || !TCloud.rpc || openNow(company)) return "";
+  const k = UR[cid] && UR[cid].book === bk.book ? UR[cid] : (UR[cid] = { book: bk.book, at: 0, v: null, busy: false, off: false });
+  if (!k.busy && !k.off && seen() && Date.now() - k.at > 300000) {
+    const was = JSON.stringify(k.v);
+    k.busy = cloudAsk("ur:" + bk.book, () => TCloud.rpc("tally_unread_status", { p_book: bk.book }).then((v) => { k.v = v || null; }, (e) => { if (missing(e)) k.off = true; })
+      .finally(() => { k.at = Date.now(); k.busy = false; if (JSON.stringify(k.v) !== was) soonDraw(); }));
+  }
+  // the computer that last had the company (its label: "Computer K7R", "this computer")
+  const dev = coRows(company).filter((r) => r && r.device_id).sort((x, y) => String(y.last_seen || "").localeCompare(String(x.last_seen || "")))[0];
+  return unreadWords(k.v, company, dev ? pcSay(dev.device_id) : "");
+}
 export function EntriesCell({ row }) {
   // (next-tally-progress-always: with FinCom's cloud's one progress, its bar says the days; the old line is not said too)
-  const ms = mastersOf(row.cid, row.company), e = entriesOf(row.cid, ms, row.last), p = e.p, cu = nowOn() || e.run ? "" : catchupOf(row.cid, row.company);
+  const ms = mastersOf(row.cid, row.company), e = entriesOf(row.cid, ms, row.last), p = e.p, cu = nowOn() || e.run ? "" : catchupOf(row.cid, row.company); const ur = unreadOf(row.cid, row.company);
+  // next-auto-read: while the line shows, the table's one timer looks again (asked each 5 minutes), so it clears by itself
+  const ref = useRef(row), [, tick] = useState(0); ref.current = row;
+  useEffect(() => (ur ? rowWatch({ row: () => ref.current, sigOf: (r) => unreadOf(r.cid, r.company), tick: () => tick((k) => k + 1) }) : undefined), [!!ur, row.cid]);
   const xy = p && Number(p.y) ? nf(Math.min(Number(p.x || 0), Number(p.y))) + " of " + nf(p.y) : p && p.counting ? "counting the year in Tally" : "";
   let head, sub = "", cls = "";
   // (with 224, the owner's plain words: "Updated up to <date>", when FinCom last brought a day under it; no warning colour)
@@ -338,6 +365,7 @@ export function EntriesCell({ row }) {
   else { head = "Not brought yet"; cls = " muted"; sub = ms.st !== "done" ? "Comes after masters" : ""; }
   // (Bring books asked, not moving: why, in the words of Books › From Tally: the computer, reading of older entries off,
   // Tally busy, stopped. Not while it waits for the masters, which the head says)
+  if (ur && (e.st === "uptodate" || e.st === "done")) { head = "Not all read"; cls = " warn"; }     // next-auto-read: never "Up to date" above the line
   const wait = p && !p.done && e.st !== "after" ? whyWords(p, e.b) : "";
   let as; [head, cls, as] = known(head, cls, ["light", "sum"]); if (as) sub = [sub, as].filter(Boolean).join(" · ");
   return <div className="tpg-cell" data-tpg-entries={e.st} data-tpg-stale={as ? "" : undefined}>
@@ -347,6 +375,7 @@ export function EntriesCell({ row }) {
     {p && !p.done && (e.st === "going" || (e.st === "after" && !e.mastersFirst) || e.st === "paused") && <Bar pct={e.pct} kind={e.st === "going" ? "read" : "wait"} label={"Entries of " + row.client} />}
     {sub && <span className="tpg-sub" data-tpg-es="">{sub}</span>}
     {cu && <span className="tpg-sub" data-tpg-catchup="" role="status">{cu}</span>}
+    {ur && <span className="tpg-sub2 warn" data-tpg-unread="" role="status">{ur}</span>}
     {wait && <span className="tpg-sub2 warn" data-tpg-ewait="" role="status">{wait}</span>}
   </div>;
 }
