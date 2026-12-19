@@ -29,6 +29,7 @@ MIN_LEDGER = 3            # a ledger with fewer examples trains as OTHER, which 
 OTHER = "(other: rare ledgers)"
 BUDGET_MB = 400            # the model's estimated size; above it the features shrink, then the client is skipped
 CLIENT_MB = 1000           # address space a client's child process may add (RLIMIT_AS); the unit's MemoryMax is 1500M
+MAX_LINES = 40000          # a client trains on its most recent lines only (100k lines took 690 s against the 600 s box)
 CHUNK = 1000               # lines scored at a time (each holds lines x ledgers floats)
 CONF = 0.9                 # how sure the >= 98% bucket must be of being >= 98% right (see Calibrator)
 TARGET = 0.98              # auto-fill only at >= 98% certainty (shadow mode: measured, never done)
@@ -235,12 +236,12 @@ class Calibrator:
 
 def cover98(p, ok):
     """The lowest certainty t at which every line with certainty >= t (ties included) was >= 98% right, at least 20 of them,
-    and their share. Measured on the holdout it was chosen on, so optimistic; used_autofill_right is the next night's check."""
+    and their share; never a t below TARGET. Measured on the holdout it was chosen on, so optimistic; used_autofill_right is the next night's check."""
     o = np.argsort(-p)
     ps, k = p[o], np.arange(1, len(p) + 1)
     prec = np.cumsum(ok[o]) / k
     ends = np.r_[ps[1:] != ps[:-1], True]           # only the last line of a run of equal certainties is a valid cut
-    good = np.where(ends & (prec >= TARGET) & (k >= 20))[0]
+    good = np.where(ends & (prec >= TARGET) & (k >= 20) & (ps >= TARGET))[0]   # never below the 98% rule: else none (null)
     if not len(good): return None, 0.0
     return float(ps[good[-1]]), (good[-1] + 1) / len(p)
 
@@ -292,7 +293,7 @@ def evaluate(F, y, cut):
     if sum(map(len, oks)) >= 20: cal = Calibrator(np.vstack(Zs), np.concatenate(oks))
     mdl, p, Z, ok1, ok3 = scored(F, y, 0, cut, len(F))
     del mdl
-    pc = cal.predict(Z) if cal is not None else p
+    pc = cal.predict(Z) if cal is not None else np.minimum(p, TARGET - 0.001)   # as Model.proba: never 98% uncalibrated
     seen = {pkey(f) for f in F[:cut] if pkey(f)}
     rep = np.array([bool(pkey(f)) and pkey(f) in seen for f in F[cut:]])
     t, cov = cover98(pc, ok1)
@@ -311,10 +312,10 @@ def read_client(cur, firm, client):
     prev, thr = (r[0], r[1]) if r else (None, None)
     # where last run's suggestions were used: decided by a person since (shadow mode: never auto-filled)
     cur.execute("""select count(*), count(*) filter (where t.label = p.ledger), count(*) filter (where t.label <> p.ledger),
-                          count(*) filter (where p.certainty >= coalesce(%s, 2)), count(*) filter (where p.certainty >= coalesce(%s, 2) and t.label = p.ledger)
+                          count(*) filter (where p.certainty >= greatest(coalesce(%s, 2), %s)), count(*) filter (where p.certainty >= greatest(coalesce(%s, 2), %s) and t.label = p.ledger)
                      from ml_predictions p join ml_training_rows t on t.firm_id = p.firm_id and t.client_id = p.client_id
                       and t.task = 'bank_ledger' and t.item_ref = p.item_ref and t.decided_at > p.created_at
-                    where p.firm_id = %s and p.client_id = %s""", (thr, thr, firm, client))
+                    where p.firm_id = %s and p.client_id = %s""", (thr, TARGET, thr, TARGET, firm, client))
     used = dict(zip(["used_lines", "used_accepted", "used_changed", "used_autofill", "used_autofill_right"], cur.fetchone()))
     cur.execute("select features, label, event, decided_at, item_ref from ml_training_rows where firm_id = %s and client_id = %s and task = 'bank_ledger'", (firm, client))
     rows = cur.fetchall()
@@ -365,8 +366,9 @@ def run_child(fn, args, mb, seconds):
 
 def _learn(prev, rows, lines, version):
     rows = sorted(rows, key=lambda r: (str((r[0] or {}).get("date") or "")[:10] or r[3].date().isoformat(), r[3]))
-    F, y = [r[0] or {} for r in rows], [r[1] for r in rows]
     m = {"examples": len(rows)}
+    rows = rows[-MAX_LINES:]   # the most recent, in date order: keeps a very large client inside its time box
+    F, y = [r[0] or {} for r in rows], [r[1] for r in rows]
     if len(rows) < MIN_EXAMPLES or len(set(y)) < 2:
         return dict(m, status="skipped", error="too few examples (%d)" % len(rows) if len(rows) < MIN_EXAMPLES else "one ledger only"), [], []
     cut = int(len(rows) * 0.8)

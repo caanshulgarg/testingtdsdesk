@@ -183,11 +183,17 @@ Z = np.zeros((200, 24)); Z[:, 4], Z[:, 5], Z[:, 7] = 1, 1, np.log1p(5)          
 c = train.Calibrator(Z, np.ones(200, bool)); assert (c.predict(Z) >= .98).all()
 Z[:, 5] = .5; assert (c.predict(Z) < .98).all()                                 # booked two ways: never 98%
 assert (train.Calibrator(Z[:60], np.ones(60, bool)).predict(Z[:60]) < .98).all() # 60 right in a row is too few for 98%
-train.BUDGET_MB = 0
+assert train.cover98(np.array([0.979] * 50), np.ones(50, bool)) == (None, 0.0)   # never a threshold below 98%: none
+rr = [({"narr": "UPI/P%d/%d" % (i % 4, i), "amt": 100, "dir": "out", "key": "upi:p%d" % (i % 4), "date": "2026-01-%02d" % (1 + i % 28)}, "L%d" % (i % 4), "confirm", None, i) for i in range(45)]
+m = train.learn(None, sorted(rr, key=lambda r: r[0]["date"]), [], "v")[0]   # too few lines to calibrate: never 98%
+assert m["at98"]["calibrated"] is False and m["at98"]["coverage"] == 0 and m["threshold98"] is None and m["coverage98"] == 0, m
+train.MAX_LINES = 50                                                            # the time box: the most recent lines only
+m = train.learn(None, rr + rr[:40], [], "v")[0]; assert m["examples"] == 85 and m["holdout"] == 10, m
+train.MAX_LINES, train.BUDGET_MB = 40000, 0
 m = train.learn(None, [({"narr": "X%d" % (i % 3), "amt": 1, "dir": "out", "date": "2026-01-%02d" % (1 + i % 28)}, "L%d" % (i % 3), "confirm", None, i) for i in range(40)], [], "v")[0]
 assert m["status"] == "skipped" and "too large" in m["error"], m
 """.replace("JOBDIR", repr(os.path.dirname(JOB)))], capture_output=True, text=True, timeout=300)
-    ok(pc.returncode == 0, "narration parsing (UPI, NEFT, cheque, ACH, months), the calibrator's gate (a two-way payee or 60 lines never reach 98%%), too large is skipped %s" % pc.stderr[-400:])
+    ok(pc.returncode == 0, "narration parsing (UPI, NEFT, cheque, ACH, months), the calibrator's gate (a two-way payee or 60 lines never reach 98%%), too large is skipped; uncalibrated or below 98%%: no 98%% bucket, no threshold98; only the most recent MAX_LINES train %s" % pc.stderr[-400:])
 
     # accuracy and calibration on realistic made-up data (tests/ml_realistic.py: Indian narrations, repeated and new payees,
     # two-ledger payees, nameless cheque deposits, 1% booked wrong): top-1 on the last 20% by date, and the >= 98% bucket
@@ -311,6 +317,17 @@ sys.exit(train.main([]))
     ok(db.rows("select status, finished_at is not null fin from ml_runs where id = %s" % run6) == [{"status": "partial", "fin": "t"}] and mem.returncode == 1,
        "   the run's summary row is written: partial, finished")
     ok("MemoryMax=1500M" in open(os.path.join(ROOT, "server", "ml-nightly", "install.sh")).read(), "the installer caps the service at MemoryMax=1500M")
+
+    # used_autofill counts only suggestions at >= 98%, whatever threshold98 a run stored (an old run's could be lower)
+    db.sql("update ml_client_metrics set threshold98 = 0.5 where client_id = 'cA'; update ml_predictions set certainty = 0.9 where client_id = 'cA'")
+    seed([(FA, "cA", x, "confirm", "Office Rent", False, {"narr": "x", "dir": "out"}, "2027-01-01") for x in db.rows("select item_ref from ml_predictions where client_id = 'cA' limit 3")[0].values()])
+    db.sql("update ml_examples set decided_at = now() + interval '1 hour' where decided_at::date = '2027-01-01'")
+    ua = subprocess.run([os.environ.get("FINCOM_ML_PY") or sys.executable, "-c", """
+import sys; sys.path.insert(0, %r); import train
+c = train.connect(%r, True); print(train.read_client(c.cursor(), %r, "cA")[1])
+""" % (os.path.dirname(JOB), "postgresql://ml_worker:demo@127.0.0.1:%d/postgres" % db.port, FA)], capture_output=True, text=True, timeout=120)
+    uv = eval(ua.stdout.strip() or "{}")
+    ok(uv.get("used_lines", 0) >= 1 and uv.get("used_autofill") == 0, "used_autofill counts only suggestions at >= 98%%, not at a stored threshold98 of 0.5 (%s) %s" % (uv, ua.stderr[-300:]))
 
     # install.sh carries train.py unchanged
     b = subprocess.run([sys.executable, os.path.join(ROOT, "server", "ml-nightly", "build_install.py"), "--check"], capture_output=True, text=True)
