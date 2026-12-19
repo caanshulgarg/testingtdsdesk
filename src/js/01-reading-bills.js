@@ -857,6 +857,8 @@ function freeParse(text, cid, fileName, opts){
     const p0 = nm0 && Object.values(S.data[cid].parties || {}).find(x => x.pan && normName(x.name) === nm0);
     if (p0){ supplierPan = p0.pan; const k = why.indexOf("supplier GSTIN not found"); if (k >= 0) why.splice(k, 1); }
   }
+  // a PAN never stands in for a GSTIN on a bill that charges GST (its input credit needs the GSTIN): read on, amber
+  if (!supplier && gst > 0 && !why.some(w => /GSTIN/.test(w))) why.push("GST is charged but the supplier's GSTIN was not found");
 
   // supplier name and payment type: from this client's saved deductee, if known
   let vendorName = "", natureId = "", natureReason = "", known = false;
@@ -925,7 +927,7 @@ function freeParse(text, cid, fileName, opts){
   const checks = why.length || memWhy.length ? [] : [supplierPan ? "supplier PAN (no GSTIN, no GST)" : "supplier GSTIN check digit", "bill number", "date", "taxable value + GST = total"].concat(gst > 0 ? ["GST at " + Math.round(gst / taxable * 1000) / 10 + "%"] : [], extraChecks);
   // which fields are missing or doubtful, for a partly read draft
   const missing = [];
-  if (!j.vendorGstin && !supplierPan) missing.push("vendorGstin");
+  if (!j.vendorGstin && (!supplierPan || gst > 0)) missing.push("vendorGstin");
   if (!j.invoiceNo) missing.push("invoiceNo");
   if (!j.invoiceDate) missing.push("invoiceDate");
   if (total === null || why.some(w => /total/.test(w))) missing.push("total");

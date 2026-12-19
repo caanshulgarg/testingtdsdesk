@@ -1431,7 +1431,7 @@ function revPick(id, on){ S.revSel = S.revSel || new Set(); if (on) S.revSel.add
 function revPickAll(on){ const sh = typeof listShownSet === "function" ? listShownSet("rev") : null; S.revSel = new Set(on ? revFiltered().filter(r => !sh || sh.has(r.e.id)).map(r => r.e.id) : []); render(); }
 function revOpen(id){ S.selected = id; S.drawerOpen = true; render(); }
 // one row of the review table: the table stays (smart moves 5: with Undo)
-function revApproveOne(id){ const e = D().entries[id]; if (e){ approve(e, {bulk: true}); refreshStats(S.coId); if (e.status === "approved") toast("Approved.", {actions: [{label: "Undo", run: () => { if (e.status === "approved" && !e.exportedAt){ undoApproval(e); S.reviewTable = true; S.selected = null; render(); } }}]}); render(); } }
+function revApproveOne(id){ const e = D().entries[id]; if (e){ approve(e, {bulk: true}); refreshStats(S.coId); if (e.status !== "approved" && (e.uncertain || []).length) toast("This bill needs a look first: open it and check the fields in amber."); else if (e.status === "approved") toast("Approved.", {actions: [{label: "Undo", run: () => { if (e.status === "approved" && !e.exportedAt){ undoApproval(e); S.reviewTable = true; S.selected = null; render(); } }}]}); render(); } }
 function revNature(id, v){ const e = D().entries[id]; if (e){ e.natureId = v; e.confirmType = false; Store.saveEntry(S.coId, e); render(); } }
 function revTds(id, on){
   const e = D().entries[id]; if (!e) return;
@@ -1506,13 +1506,14 @@ function doAct(act, t){
     }
     case "revApprove": case "revApproveAll": {
       const rows = draftRows().filter(r => act === "revApprove" ? S.revSel.has(r.e.id) : (!(r.c.missing || []).length && !r.c.flags.some(f => f.lvl === "hi") && !r.e.confirmType));
-      let ok = 0, held = 0;
+      let ok = 0, held = 0, look = 0;
       const heldIds = [];
-      statsHeld(() => rows.forEach(r => { const c = compute(r.e); if ((c.missing || []).length || notReadYet(r.e)){ held++; heldIds.push(r.e.id); return; } approve(r.e, {bulk: true}); ok++; }));
+      // a bill with a field in amber waits for a person (approve's own bulk rule): said, with the rest held
+      statsHeld(() => rows.forEach(r => { const c = compute(r.e), amber = (r.e.uncertain || []).length > 0; if (amber || (c.missing || []).length || notReadYet(r.e)){ held++; if (amber) look++; heldIds.push(r.e.id); return; } approve(r.e, {bulk: true}); ok++; }));
       S.revSel = new Set();
       // smart moves round 1 (8): "5 approved · Post 5 to Tally → · Show the 2 that need details" (buttons; nothing is posted by itself)
       const waiting = Object.values(D().entries).filter(x => x.status === "approved" && !x.exportedAt).length;
-      toast(ok + " approved" + (held ? ", " + held + " still need details" : "") + ".", {actions: [
+      toast(ok + " approved" + (held - look ? ", " + (held - look) + " still need details" : "") + (look ? ", " + look + (look === 1 ? " bill needs" : " bills need") + " a look first" : "") + ".", {actions: [
         ok && waiting ? {label: "Post " + waiting + " to Tally →", run: () => goStep("post", "bills")} : null,
         held ? {label: "Show the " + held + (held === 1 ? " that needs" : " that need") + " details", run: () => { S.reviewTable = true; S.revSel = new Set(heldIds); render();
           setTimeout(() => { const el = document.querySelector('#app input[type="checkbox"]:checked:not([aria-label="Select all shown"])'); if (el && el.scrollIntoView) el.scrollIntoView({block: "center", behavior: Smart.reduced() ? "auto" : "smooth"}); }, 60); }} : null]});

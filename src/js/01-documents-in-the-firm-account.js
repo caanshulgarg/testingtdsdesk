@@ -3081,6 +3081,9 @@ function approve(e, o){
   const cid = S.coId;
   // (a draft approved while the drafts are still being matched a part a task, billAutoAllSoon: matched now, as before)
   try { billAutoLedgers(e, cid); } catch (x){}
+  // many at once (the review table, the daily check, Post automatically): never a bill with a field in amber, until a person
+  // has looked (Fields look right, or the field typed)
+  if (o && o.bulk && (e.uncertain || []).length) return;
   const c = compute(e, cid);
   if (c.missing.length){ toast("Fill in " + c.missing.join(", ") + " before approving."); return; }
   const parties = D(cid).parties;

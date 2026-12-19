@@ -175,6 +175,36 @@ with sync_playwright() as p:
     ok(pg.evaluate(NB, A) == 1 and not pg.evaluate("(cid) => Object.values(S.data[cid].parties).find(x => x.gstin === '%s').mem.bills.some(b => b.id === '%s')" % (SUP, r2["id"]), A), "an approval undone: what that bill taught is taken back")
     pg.evaluate("(id) => approve(D().entries[id])", r2["id"]); pg.evaluate(OPEN, [A, r2["id"]]); pg.evaluate("doAct('reject')"); pg.wait_for_timeout(200)
     ok(pg.evaluate(NB, A) == 1 and pg.evaluate("(id) => { const e = D().entries[id]; return e.status === 'rejected' && !('t' in (e.read || {})); }", r2["id"]), "rejected: taken back, and its text not kept")
+
+    print("6. a GST bill with no GSTIN read; bulk approve and a bill in amber")
+    pg.evaluate("(cid) => { S.data[cid].parties['p-pan'] = {id: 'p-pan', name: 'ZZ Ramesh Contractors', pan: 'AAZPZ4321K', gstin: '', natureDefault: 'contract', ytd: {}}; }", B)
+    TP = "\n".join(["ZZ Ramesh Contractors", "Invoice No: PW-11", "Dated 05-11-2026", "Taxable Value 1,000.00", "CGST @ 9% 90.00", "SGST @ 9% 90.00", "Grand Total 1,180.00"])
+    f = pg.evaluate("([t, cid]) => { const r = freeParse(t, cid, 'zz.pdf'); return {ok: r.ok, why: r.why, pan: r.j.vendorPan, gstin: r.j.vendorGstin, checks: r.checks, missing: r.missing}; }", [TP, B])
+    ok(f["pan"] == "AAZPZ4321K" and not f["gstin"] and not f["ok"] and "GST is charged but the supplier's GSTIN was not found" in f["why"] and f["checks"] == [] and "vendorGstin" in f["missing"],
+       "GST charged, no GSTIN, a saved supplier with a PAN: the PAN does not stand in, the GSTIN reason kept, read on, never green (%s)" % f)
+    b = io.BytesIO(); c = canvas.Canvas(b, pagesize=(595, 842)); y = 800
+    for line in TP.split("\n"): c.drawString(40, y, line); y -= 22
+    c.showPage(); c.save()
+    pg.evaluate("() => { S.engine = null; }")
+    rp = up(B, "panonly.pdf", list(b.getvalue()), CLAUDE)
+    pg.evaluate("() => { S.engine = 'api'; }")
+    chk = pg.evaluate("([cid, id]) => (S.data[cid].entries[id].checks || []).length", [B, rp["id"]]) if rp["id"] else -1
+    ok(rp["calls"] == 0 and rp["id"] and "vendorGstin" in rp["unsure"] and not rp["x"]["gstin"] and chk == 0, "   uploaded with no reading service: a partly read draft, the GSTIN amber, no green (%s, checks %s)" % (rp, chk))
+    said = []
+    pg.expose_function("__said", lambda m: said.append(m))
+    pg.evaluate("() => { const t = window.toast; window.toast = function (m) { window.__said(String(m)); return t.apply(this, arguments); }; }")
+    pg.evaluate("(cid) => openCompany(cid)", A); pg.wait_for_timeout(300)
+    E3 = "(id) => D().entries[id].status"
+    ok(pg.evaluate("(id) => (D().entries[id].uncertain || []).length", r3["id"]) > 0, "the memory-filled bill still has fields in amber")
+    pg.evaluate("(id) => approve(D().entries[id], {bulk: true})", r3["id"]); ok(pg.evaluate(E3, r3["id"]) == "draft", "approve as one of many (bulk): not approved")
+    pg.evaluate("(id) => { S.revSel = new Set([id]); doAct('revApprove'); }", r3["id"]); pg.wait_for_timeout(300)
+    ok(pg.evaluate(E3, r3["id"]) == "draft" and any("1 bill needs a look first" in m for m in said), "the review table's Approve selected: held, '1 bill needs a look first' (%s)" % said[-1:])
+    pg.evaluate("doAct('revApproveAll')"); pg.wait_for_timeout(300)
+    ok(pg.evaluate(E3, r3["id"]) == "draft", "Approve all: held too")
+    pg.evaluate("(id) => revApproveOne(id)", r3["id"]); pg.wait_for_timeout(200)
+    ok(pg.evaluate(E3, r3["id"]) == "draft" and "needs a look first" in said[-1], "the table's one-bill Approve: held, and says so (%s)" % said[-1:])
+    pg.evaluate("(id) => { S.selected = id; doAct('fieldsOk'); S.revSel = new Set([id]); doAct('revApprove'); }", r3["id"]); pg.wait_for_timeout(300)
+    ok(pg.evaluate(E3, r3["id"]) == "approved", "once a person confirmed the fields: approved in bulk")
     br.close()
 srv.shutdown()
 ok(not errors, "no page errors (%s)" % errors[:3])
