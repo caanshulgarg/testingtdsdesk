@@ -388,6 +388,8 @@ export default function BillDetail({ id }) {
           {(e.auto || e.autoHold) && <div className="dhead-line" data-bill-auto=""><AutoChip x={e} />{(e.auto || e.autoHold).prec && (e.auto || e.autoHold).prec.id && D().entries[(e.auto || e.autoHold).prec.id] && <>{" "}
             <button className="linkbtn" onClick={() => { S.filter = "approved"; S.selected = (e.auto || e.autoHold).prec.id; render(); }}>Open the bill it copied</button></>} · <AutoUndo x={e} /></div>}
           <AutoWhy x={e} />
+          {/* a supplier this client's approved bills taught FinCom (party.mem): its bill filled from them, no Claude call */}
+          {e.supMem && e.supMem.n > 0 && <div className="dhead-line note" data-known-supplier="">Known supplier: filled from {e.supMem.n} earlier bill{e.supMem.n === 1 ? "" : "s"}{(e.supMem.why || []).map((w) => ". " + w[0].toUpperCase() + w.slice(1) + "; check it (amber)").join("")}</div>}
           <div className="dhead-line">
             {e.readMode && <span className={"readby " + (isFree(e.readMode) ? "isfree" : /Claude/.test(e.readMode) ? "isclaude" : "")} data-read-line="">{readWords(e.readMode)}
               {e.checks && e.checks.length > 0 && e.status === "draft" ? <span className="read-ok"> · all checks passed ✓</span> : null}</span>}

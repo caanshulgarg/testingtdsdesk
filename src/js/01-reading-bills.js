@@ -857,6 +857,8 @@ function freeParse(text, cid, fileName, opts){
     const p0 = nm0 && Object.values(S.data[cid].parties || {}).find(x => x.pan && normName(x.name) === nm0);
     if (p0){ supplierPan = p0.pan; const k = why.indexOf("supplier GSTIN not found"); if (k >= 0) why.splice(k, 1); }
   }
+  // a PAN never stands in for a GSTIN on a bill that charges GST (its input credit needs the GSTIN): read on, amber
+  if (!supplier && gst > 0 && !why.some(w => /GSTIN/.test(w))) why.push("GST is charged but the supplier's GSTIN was not found");
 
   // supplier name and payment type: from this client's saved deductee, if known
   let vendorName = "", natureId = "", natureReason = "", known = false;
@@ -889,16 +891,49 @@ function freeParse(text, cid, fileName, opts){
     legibilityNote: noNumber ? "The bill has no bill number: a reference from its date is used." : "",
     salesOf
   };
-  const checks = why.length ? [] : [supplierPan ? "supplier PAN (no GSTIN, no GST)" : "supplier GSTIN check digit", "bill number", "date", "taxable value + GST = total"].concat(gst > 0 ? ["GST at " + Math.round(gst / taxable * 1000) / 10 + "%"] : [], extraChecks);
+  // what this client's own approved bills of the supplier taught (party.mem: src/js/01 billMemLearn). The supplier is known
+  // only by a GSTIN read on this bill: the same GSTIN, or a whole top line that is exactly its saved name (then a different
+  // GSTIN is amber). No GSTIN read: no memory (never a GSTIN or a name put in from it, never a Claude call saved by it).
+  // It fills only a bill number or date the free reading did not find, always amber (j.mem.why says why; the bill is
+  // never "all checks passed" on it), and checks the rest: a printed value that differs is kept as printed, amber.
+  // Another client's memory is never looked at
+  const memNm = (x) => normName(x.name) && lines.slice(0, 15).some(l => normName(l) === normName(x.name));
+  const mp = supplier && cid && S.data[cid] ? Object.values(S.data[cid].parties || {}).find(x => x.mem && (x.mem.bills || []).length && (x.gstin === supplier.gstin || memNm(x))) : null;
+  if (!opts.ocr) j.pdfHint = j.hint;   // a text PDF's own words: where its number and date sit is learned from them (billMemLearn)
+  const memWhy = [];
+  if (mp){
+    const m = mp.mem, bs = m.bills, all = lines.join(" "), low = all.toLowerCase(), amber = [], was = known;
+    const last = (f) => (bs.slice().reverse().find(b => b[f]) || {})[f] || "", rates = bs.map(b => b.r).filter(Boolean), hsn = [].concat(...bs.map(b => b.h || []));
+    // the text right after where the value sat on its earlier bills ("doc ref :", "dated :"), at a word's start
+    const after = (lab, kd) => { if (!memLabOk(lab, kd)) return ""; const x = low.match(new RegExp("(^|[^a-z0-9])" + lab.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&")));
+      return x ? all.slice(x.index + x[0].length, x.index + x[0].length + 40) : ""; };
+    const no = ((after(last("no"), "no").match(/^[\s:#.\-]*([A-Z0-9][A-Z0-9\/\-.]*)/i) || [])[1] || "").replace(/[.\-]+$/, ""), dt = datesIn(after(last("date"), "date").slice(0, 30))[0] || "";
+    if (/\d/.test(no)){
+      if (!invoiceNo || noNumber){ j.invoiceNo = no; amber.push("invoiceNo"); j.legibilityNote = ""; const w = why.indexOf("bill number not found"); if (w >= 0) why.splice(w, 1); memWhy.push("bill number not found by the free reading: taken from where it sat on earlier bills"); }
+      else if (normInv(j.invoiceNo) !== normInv(no)) amber.push("invoiceNo");
+    }
+    if (dt){
+      if (!j.invoiceDate){ j.invoiceDate = dt; amber.push("invoiceDate"); const w = why.indexOf("date not found"); if (w >= 0) why.splice(w, 1); memWhy.push("date not found by the free reading: taken from where it sat on earlier bills"); }
+      else if (j.invoiceDate !== dt) amber.push("invoiceDate");
+    }
+    if (m.gstin && supplier.gstin !== m.gstin) amber.push("vendorGstin");
+    if (gst > 0 && taxable && rates.length && !(rec && rec.mixed) && !rates.some(r => Math.abs(gst / taxable * 100 - r) <= 0.15)) ["cgst", "sgst", "igst"].forEach(k => { if (j[k]) amber.push(k); });
+    if (hsn.length && j.items.some(i => i.hsn && hsn.indexOf(i.hsn) < 0)) amber.push("description");
+    j.vendorName = mp.name || j.vendorName; known = true;
+    if (mp.natureDefault){ j.natureId = mp.natureDefault; j.natureReason = "Saved payment type for this deductee"; j.confidence = 0.95; }
+    j.uncertainFields = Array.from(new Set(j.uncertainFields.filter(k => k !== "vendorName" && k !== "vendorPan").concat(amber)));
+    j.mem = {n: bs.length, saved: memWhy.length > 0 || !was, why: memWhy};
+  }
+  const checks = why.length || memWhy.length ? [] : [supplierPan ? "supplier PAN (no GSTIN, no GST)" : "supplier GSTIN check digit", "bill number", "date", "taxable value + GST = total"].concat(gst > 0 ? ["GST at " + Math.round(gst / taxable * 1000) / 10 + "%"] : [], extraChecks);
   // which fields are missing or doubtful, for a partly read draft
   const missing = [];
-  if (!supplier && !supplierPan) missing.push("vendorGstin");
-  if (!invoiceNo) missing.push("invoiceNo");
-  if (!invoiceDate) missing.push("invoiceDate");
+  if (!j.vendorGstin && (!supplierPan || gst > 0)) missing.push("vendorGstin");
+  if (!j.invoiceNo) missing.push("invoiceNo");
+  if (!j.invoiceDate) missing.push("invoiceDate");
   if (total === null || why.some(w => /total/.test(w))) missing.push("total");
   if (taxable === null || why.some(w => /taxable|GST is/.test(w))) missing.push("taxable");
   if (why.some(w => /CGST|IGST|GST is/.test(w))) missing.push("cgst", "sgst", "igst");
-  const found = [supplier || supplierPan || null, invoiceNo, invoiceDate, total, taxable].filter(v => v !== null && v !== undefined && v !== "").length;
+  const found = [j.vendorGstin || supplierPan || null, j.invoiceNo, j.invoiceDate, total, taxable].filter(v => v !== null && v !== undefined && v !== "").length;
   return {ok: why.length === 0, known, j, cid, why, checks, missing, found};
 }
 async function freeReadOnly(file){
@@ -943,6 +978,8 @@ function crossCheckOcr(j, texts){
   }
   return unsure;
 }
+// a text PDF's first lines as one line, as freeParse keeps them (hint)
+const hintOf = (t) => String(t || "").split(/\n/).map(l => l.replace(/[|]/g, " ").replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 80).join(" ").slice(0, 1500);
 async function extract(file, careful, page, cidHint, force){
   if (!S.engine && !S.freeFirst) throw {code: S.sampleReady ? "no_engine" : "not_ready"};
   let text = "", canvases = [], kind;
@@ -1077,6 +1114,7 @@ async function extract(file, careful, page, cidHint, force){
   // 2. text PDFs: Claude with the text only
   if (kind === "pdf_text" && !careful){
     const j = checkAiDate(await claudeRead(buildPrompt(text, file.name, 0, "pdf_text"), [], false, file.name), [text]);
+    j.pdfHint = hintOf(text);
     const ok = checksPass(j);
     step("Claude (text only)", ok || !S.imgMax, ok ? "read the whole bill from the PDF's text" : "its figures did not add up; trying the page image");
     if (ok || !S.imgMax) return {j, kind, preview, method:"claude-text", freeWhy, trace};
@@ -1093,6 +1131,7 @@ async function extract(file, careful, page, cidHint, force){
     if (!images.length) throw {code:"unreadable", trace};
   }
   const j = checkAiDate(await claudeRead(buildPrompt(text, file.name, images.length, kind), images, careful, file.name), [text].concat(ocrTexts));
+  if (kind === "pdf_text") j.pdfHint = hintOf(text);
   step(careful ? "Claude (careful re-read)" : "Claude (images)", true, "read from " + images.length + " image" + (images.length === 1 ? "" : "s"));
   return {j, kind, preview, method: careful ? "claude-careful" : "claude-images", freeWhy, trace};
 }
@@ -1188,6 +1227,7 @@ if (typeof freeParse !== "undefined") globalThis.freeParse = freeParse;
 if (typeof freeReadOnly !== "undefined") globalThis.freeReadOnly = freeReadOnly;
 if (typeof checksPass !== "undefined") globalThis.checksPass = checksPass;
 if (typeof crossCheckOcr !== "undefined") globalThis.crossCheckOcr = crossCheckOcr;
+if (typeof hintOf !== "undefined") globalThis.hintOf = hintOf;
 if (typeof extract !== "undefined") globalThis.extract = extract;
 if (typeof needsCarefulRead !== "undefined") globalThis.needsCarefulRead = needsCarefulRead;
 if (typeof extractBest !== "undefined") globalThis.extractBest = extractBest;

@@ -123,6 +123,17 @@ with sync_playwright() as p:
             c = rpcs(pg, "entry_decide"); b = [x for x in calls(pg) if x[0] == "bankSetLedger"]
             ok(len(c) == 2 and c[1][2]["p_decision"] == "approved" and b[-1][2] == "GST Cash Ledger", "5. Approve: bankSetLedger with the entry's ledger first, then the decision recorded")
             ok(pg.evaluate("() => S.homeTab") == "daily", "5. back on Daily Check after approving")
+            # a bill with a field in amber (bill learning: never approved many-at-once without a person): not approved, said
+            e0 = ROWS["night_entries"][0]; v0 = e0["voucher"]
+            pg.evaluate("""([cid, id, v]) => { const b = newEntry('zz-amber.pdf'); b.id = id; Object.assign(b.x, {vendorName: v.party, invoiceNo: v.no || '', invoiceDate: v.date.slice(0, 4) + '-' + v.date.slice(4, 6) + '-' + v.date.slice(6, 8),
+              total: v.lines.reduce((s, l) => s + (l.dr || 0), 0)}); b.uncertain = ['invoiceNo']; S.data[cid].entries[id] = b;
+              window.__said = []; const t = window.toast; window.toast = function (m) { window.__said.push(String(m)); return t.apply(this, arguments); }; navHome('daily'); }""", [e0["client_id"], e0["work_ref"], v0])
+            settle(pg, 400); pg.click("[data-tab=entries]"); settle(pg, 200)
+            n0 = len(rpcs(pg, "entry_decide"))
+            pg.click("[data-row='%s'] .dc-icon.ok" % e0["id"]); settle(pg, 600)
+            said = pg.evaluate("window.__said")
+            ok(pg.evaluate("([cid, id]) => S.data[cid].entries[id].status", [e0["client_id"], e0["work_ref"]]) == "draft" and len(rpcs(pg, "entry_decide")) == n0
+               and "1 bill needs a look first: open each and check the fields in amber." in said, "5. Approve on a bill with a field in amber: not approved, nothing recorded, and said (%s)" % said)
         pg.click("[data-tab=done]"); settle(pg, 250); shot(pg, "6-done-by-fincom-" + dev)
         pg.click("[data-row='%s'] .dc-open" % ROWS["night_findings"][3]["id"]); settle(pg, 200); shot(pg, "7-done-open-" + dev)
         if dev == "desktop":
