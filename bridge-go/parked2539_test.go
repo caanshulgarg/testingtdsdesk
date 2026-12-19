@@ -51,13 +51,15 @@ func TestParked2539RequestWellFormedAndGate(t *testing.T) {
 			t.Fatalf("form %d is not on the allow-list as built: %v", f, checkAllowed(x))
 		}
 	}
-	for f, w := range []string{"<TYPE>ErrorVouchers</TYPE><CHILDOF>Import</CHILDOF><FETCH>", "<TYPE>ErrorVouchers : Import</TYPE><FETCH>", "<TYPE>ErrorVouchers</TYPE><FETCH>"} {
+	for f, w := range []string{"<TYPE>ErrorVouchers</TYPE><CHILDOF>Import</CHILDOF><FETCH>", "<TYPE>ErrorVouchers : Import</TYPE><FETCH>"} {
 		if !strings.Contains(parkedRequest(zz, f), w) {
 			t.Errorf("form %d: not %q", f, w)
 		}
 	}
-	if parkedRequest("", 0) != "" || parkedRequest(zz, 3) != "" {
-		t.Fatal("built with no company, or a fourth form")
+	// the independent review: plain TYPE ErrorVouchers (every voucher error of every activity) is neither built nor allowed
+	plain := strings.Replace(parkedRequest(zz, 0), "<CHILDOF>Import</CHILDOF>", "", 1)
+	if parkedRequest("", 0) != "" || parkedRequest(zz, 2) != "" || parkedForms != 2 || checkAllowed(plain) == nil {
+		t.Fatal("built with no company, or a third form (plain ErrorVouchers)")
 	}
 	// a changed request (another field, a delete) is not one the bridge builds
 	x := parkedRequest(zz, 0)
@@ -90,27 +92,28 @@ func TestParked2539RequestWellFormedAndGate(t *testing.T) {
 }
 
 func TestParked2539Rows(t *testing.T) {
-	rows, ok := parkedRowsOf(parkedSample)
-	want := `[["bk7Ab12","Voucher No. is missing","20261205","Receipt","","g-1"],["pay-99.x","Referenced master is missing","20261206","Payment","17","g-2"],["","Referenced master is missing","20261207","Journal","3","g-3"]]`
-	if got := jsonText(rows); !ok || got != want {
-		t.Fatalf("rows %s\nwant %s", got, want)
+	rows, un, ok := parkedRowsOf(parkedSample)
+	want := `[["bk7Ab12","Voucher No. is missing","20261205","Receipt","","g-1"],["pay-99.x","Referenced master is missing","20261206","Payment","17","g-2"]]`
+	if got := jsonText(rows); !ok || got != want || un != 1 {
+		t.Fatalf("rows %s (%d without a mark)\nwant %s", got, un, want)
 	}
-	if strings.Contains(jsonText(rows), "Customer") || strings.Contains(jsonText(rows), "Rent") || strings.Contains(jsonText(rows), "typed by hand") {
-		t.Fatal("narration text other than the mark kept")
+	// a person's own entry (no FinCom mark): a count only, nothing of it kept
+	if j := jsonText(rows); strings.Contains(j, "Customer") || strings.Contains(j, "Rent") || strings.Contains(j, "typed by hand") || strings.Contains(j, "g-3") || strings.Contains(j, "Journal") || strings.Contains(j, "20261207") {
+		t.Fatal("narration text other than the mark, or anything of an unmarked entry, kept")
 	}
 	for _, raw := range []string{parkedNoSuch, `<RESPONSE>Unknown Request, cannot be processed</RESPONSE>`, `<ENVELOPE><BODY><DATA><COLLECTION><VOUCHER>`} {
-		if r, ok := parkedRowsOf(raw); ok || len(r) != 0 {
+		if r, _, ok := parkedRowsOf(raw); ok || len(r) != 0 {
 			t.Fatalf("not a list, taken as one: %s", raw)
 		}
 	}
 	// Tally's own words in an entry ("Could not find ...") are an entry's, not a refusal
-	if r, ok := parkedRowsOf(strings.Replace(parkedSample, "Referenced master is missing", "Could not find Ledger ZZ Rent", 1)); !ok || len(r) != 3 {
+	if r, _, ok := parkedRowsOf(strings.Replace(parkedSample, "Referenced master is missing", "Could not find Ledger ZZ Rent", 1)); !ok || len(r) != 2 {
 		t.Fatal("an error type that says could not find taken as a refusal")
 	}
-	if r, ok := parkedRowsOf(`<ENVELOPE><BODY><DATA>Could not find Collection</DATA></BODY></ENVELOPE>`); ok || len(r) != 0 {
+	if r, _, ok := parkedRowsOf(`<ENVELOPE><BODY><DATA>Could not find Collection</DATA></BODY></ENVELOPE>`); ok || len(r) != 0 {
 		t.Fatal("no rows and Tally's could not find: a list")
 	}
-	if r, ok := parkedRowsOf(`<ENVELOPE><BODY><DATA><COLLECTION></COLLECTION></DATA></BODY></ENVELOPE>`); !ok || len(r) != 0 {
+	if r, _, ok := parkedRowsOf(`<ENVELOPE><BODY><DATA><COLLECTION></COLLECTION></DATA></BODY></ENVELOPE>`); !ok || len(r) != 0 {
 		t.Fatal("an empty list")
 	}
 }
@@ -179,13 +182,17 @@ func TestParked2539FormsOnceADay(t *testing.T) {
 		t.Fatalf("asked %d: %v", len(b), b)
 	}
 	s := got()
-	if len(s) != 1 || str(s[0]["kind"]) != "parked_list" || s[0]["ok"] != true || toInt(s[0]["form"]) != 1 || len(arr(s[0]["rows"])) != 3 || str(s[0]["company"]) != zz || str(s[0]["at"]) != today() {
+	if len(s) != 1 || str(s[0]["kind"]) != "parked_list" || s[0]["ok"] != true || toInt(s[0]["form"]) != 1 || len(arr(s[0]["rows"])) != 2 || toInt(s[0]["unmarked"]) != 1 || str(s[0]["company"]) != zz || str(s[0]["at"]) != today() {
 		t.Fatalf("sent %v", s)
 	}
 	for k := range s[0] {
-		if !hasStr([]string{"kind", "company", "company_guid", "at", "ok", "form", "rows", "more"}, k) {
+		if !hasStr([]string{"kind", "company", "company_guid", "at", "read_at", "ok", "form", "rows", "more", "unmarked"}, k) {
 			t.Errorf("a field of its own the list should not carry: %s", k)
 		}
+	}
+	// when Tally was read (the app says nothing of an entry that changed after it)
+	if ra, err := time.Parse(time.RFC3339, str(s[0]["read_at"])); err != nil || time.Since(ra) > time.Minute || time.Since(ra) < -time.Minute {
+		t.Fatalf("read_at %v", s[0]["read_at"])
 	}
 	if st := parkedState(zz); toInt(st["form"]) != 1 || str(st["day"]) != today() {
 		t.Fatalf("kept %v", st)
@@ -222,7 +229,7 @@ func TestParked2539FormsOnceADay(t *testing.T) {
 func TestParked2539CantListSevenDays(t *testing.T) {
 	f, got := parkedSetup(t, nil, 0)
 	r2519DayRun(t)
-	if f.n(parkedID) != 3 {
+	if f.n(parkedID) != 2 {
 		t.Fatalf("%d forms tried", f.n(parkedID))
 	}
 	s := got()
@@ -235,7 +242,7 @@ func TestParked2539CantListSevenDays(t *testing.T) {
 		_ = saveFile(dayCheckFile(), "{}")
 		r2519DayRun(t)
 	}
-	if f.n(parkedID) != 3 || len(got()) != 1 {
+	if f.n(parkedID) != 2 || len(got()) != 1 {
 		t.Fatalf("asked again within 7 days: %d", f.n(parkedID))
 	}
 	// after 7 days: asked again (every form: none was kept); every form empty this time is "can't list" too
@@ -243,11 +250,11 @@ func TestParked2539CantListSevenDays(t *testing.T) {
 	parkedClock = func() time.Time { return time.Now().Add(parkedRest + time.Hour) }
 	defer func() { parkedClock = old }()
 	empty := `<ENVELOPE><BODY><DATA><COLLECTION></COLLECTION></DATA></BODY></ENVELOPE>`
-	parkedTally(f, map[int]string{0: empty, 1: empty, 2: empty}, 0)
+	parkedTally(f, map[int]string{0: empty, 1: empty}, 0)
 	parkedNewDay(zz)
 	_ = saveFile(dayCheckFile(), "{}")
 	r2519DayRun(t)
-	if f.n(parkedID) != 6 {
+	if f.n(parkedID) != 4 {
 		t.Fatalf("after 7 days: %d asked", f.n(parkedID))
 	}
 	if s := got(); len(s) != 2 || s[1]["ok"] != false || !strings.Contains(str(s[1]["why"]), "every form answered with an empty list") {
@@ -266,8 +273,48 @@ func TestParked2539TwoSecondStop(t *testing.T) {
 	if time.Since(t0) > 20*time.Second {
 		t.Fatal("the run waited for Tally")
 	}
-	if st := parkedState(zz); str(st["day"]) != today() || str(st["restUntil"]) != "" || st["form"] != nil {
+	if st := parkedState(zz); str(st["day"]) != today() || str(st["restUntil"]) != "" || st["form"] != nil || toInt(st["stops"]) != 1 {
 		t.Fatalf("kept %v", st)
+	}
+	// the independent review: the stop ends the bridge's wait, not Tally's work. A second stop in a row (the next day):
+	// 7 days' rest, nothing sent
+	parkedNewDay(zz)
+	_ = saveFile(dayCheckFile(), "{}")
+	r2519DayRun(t)
+	if f.n(parkedID) != 2 || len(got()) != 0 || !logHas("Parked entries of "+zz+": Tally was slow twice in a row (Tally took longer than 2 s); not asked again until") {
+		t.Fatalf("a second stop: %d asked, %d sent", f.n(parkedID), len(got()))
+	}
+	st := parkedState(zz)
+	if ru, err := time.Parse(time.RFC3339, str(st["restUntil"])); err != nil || time.Until(ru) < parkedRest-time.Hour {
+		t.Fatalf("no 7 days' rest: %v", st)
+	}
+	for i := 0; i < 3; i++ {
+		parkedNewDay(zz)
+		_ = saveFile(dayCheckFile(), "{}")
+		r2519DayRun(t)
+	}
+	if f.n(parkedID) != 2 {
+		t.Fatalf("asked within the 7 days: %d", f.n(parkedID))
+	}
+}
+
+// a stop, then an answer, then a stop: not in a row, no rest
+func TestParked2539StopsNotInARow(t *testing.T) {
+	f, got := parkedSetup(t, map[int]string{0: parkedSample}, 2500*time.Millisecond)
+	r2519DayRun(t)
+	parkedTally(f, map[int]string{0: parkedSample}, 0)
+	parkedNewDay(zz)
+	_ = saveFile(dayCheckFile(), "{}")
+	r2519DayRun(t)
+	if len(got()) != 1 || toInt(parkedState(zz)["stops"]) != 0 {
+		t.Fatalf("an answer after a stop: %d sent, %v", len(got()), parkedState(zz))
+	}
+	parkedTally(f, map[int]string{0: parkedSample}, 2500*time.Millisecond)
+	parkedNewDay(zz)
+	_ = saveFile(dayCheckFile(), "{}")
+	r2519DayRun(t)
+	if st := parkedState(zz); toInt(st["stops"]) != 1 || str(st["restUntil"]) != "" || f.n(parkedID) != 3 {
+		t.Fatalf("a stop after an answer rests the company: %v (%d asked)", st, f.n(parkedID))
 	}
 }
 

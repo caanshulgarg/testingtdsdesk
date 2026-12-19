@@ -16,17 +16,31 @@ const day8 = (v) => {
   return t.getUTCFullYear() === +x.slice(0, 4) && t.getUTCMonth() === +x.slice(4, 6) - 1 && t.getUTCDate() === +x.slice(6, 8) ? x.slice(0, 4) + "-" + x.slice(4, 6) + "-" + x.slice(6, 8) : "";
 };
 
-// the bridge's call checked: {day, ok, why, form, rows, more} or null (not one FinCom takes). rows: [[mark, error type,
-// date, voucher type, number, guid]] trimmed; a list that cannot be read carries no rows
-export function parkedPart(body) {
+// when the bridge read Tally (its read_at, RFC 3339): null when absent, unreadable, ahead of now by more than 5 minutes or
+// older than 3 days (the database then keeps the time it was received)
+function readAtOf(v, now) {
+  const t = Date.parse(String(v ?? ""));
+  return Number.isFinite(t) && t <= now + 300000 && t >= now - 3 * 864e5 ? new Date(t).toISOString() : null;
+}
+// the bridge's call checked: {day, readAt, ok, why, form, rows, unmarked, more} or null (not one FinCom takes). rows:
+// [[mark, error type, date, voucher type, number, guid]] of entries carrying a FinCom mark only, trimmed; an entry without
+// one (a person's own, in Tally) is a count only (unmarked): nothing else of it is taken. Forms 0 and 1 only (bridge
+// 2.5.39 after the independent review). A list that cannot be read carries no rows
+export function parkedPart(body, now = Date.now()) {
   const day = day8(body?.at);
   if (!day || typeof body?.ok !== "boolean") return null;
   const s = (v, n) => (typeof v === "string" || typeof v === "number" ? String(v).trim().slice(0, n) : "");
-  if (!body.ok) return { day, ok: false, why: s(body.why, 200) || "Tally can't list parked entries here", form: null, rows: [], more: false };
-  const form = body.form, rows = body.rows;
-  if (!Number.isInteger(form) || form < 0 || form > 2 || !Array.isArray(rows) || rows.length > PARKED_MAX) return null;
-  return { day, ok: true, why: "", form, more: body.more === true,
-    rows: rows.filter((r) => Array.isArray(r)).map((r) => [markKey(r[0]).slice(0, 80), s(r[1], 120), s(r[2], 8), s(r[3], 60), s(r[4], 60), s(r[5], 100)]) };
+  const readAt = readAtOf(body.read_at, now);
+  if (!body.ok) return { day, readAt, ok: false, why: s(body.why, 200) || "Tally can't list parked entries here", form: null, rows: [], unmarked: 0, more: false };
+  const form = body.form, rows = body.rows, un = body.unmarked ?? 0;
+  if (!Number.isInteger(form) || form < 0 || form > 1 || !Array.isArray(rows) || rows.length > PARKED_MAX || !Number.isInteger(un) || un < 0 || un > 1e6) return null;
+  return { day, readAt, ok: true, why: "", form, more: body.more === true, unmarked: un,
+    rows: rows.filter((r) => Array.isArray(r) && markKey(r[0])).map((r) => [markKey(r[0]).slice(0, 80), s(r[1], 120), s(r[2], 8), s(r[3], 60), s(r[4], 60), s(r[5], 100)]) };
+}
+
+// when a register record last moved: the latest of its sent_at, queued_at and changed_at (ms; 0: none known)
+export function entryMovedAt(g) {
+  return Math.max(0, ...[g?.sent_at, g?.queued_at, g?.changed_at].map((x) => Date.parse(String(x ?? ""))).filter(Number.isFinite));
 }
 
 // a timestamp's day in India time, as 19-Dec-2026
@@ -37,12 +51,13 @@ export function istDay(t) {
   return String(d.getUTCDate()).padStart(2, "0") + "-" + MON[d.getUTCMonth()] + "-" + d.getUTCFullYear();
 }
 
-// the line beside one held entry (its FinCom id), from its book's latest list ({read_at, ok, items}); "" when there is
-// nothing to say: no list, or a list read before the entry was sent (sentAt), which cannot speak for it
-export function parkedLine(fincomId, list, sentAt) {
+// the line beside one held entry (its FinCom id), from its book's latest list ({read_at: when the bridge read Tally, ok,
+// items}); moved: when the entry's record last moved (entryMovedAt). "" when there is nothing to say: no list, or a list
+// read before the entry was sent, queued or changed again, which cannot speak for it
+export function parkedLine(fincomId, list, moved) {
   if (!list || !list.read_at) return "";
-  const at = Date.parse(String(list.read_at)), sent = sentAt ? Date.parse(String(sentAt)) : NaN;
-  if (Number.isFinite(sent) && Number.isFinite(at) && at < sent) return "";
+  const at = Date.parse(String(list.read_at)), m = typeof moved === "number" ? moved : Date.parse(String(moved ?? ""));
+  if (!Number.isFinite(at) || (Number.isFinite(m) && m > at)) return "";
   if (list.ok === false) return PARKED_CANT;
   const k = markKey(fincomId), on = istDay(list.read_at);
   if (!k || !on) return "";

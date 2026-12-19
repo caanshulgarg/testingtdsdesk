@@ -11,7 +11,7 @@
 // its Post to Tally), Payroll. Kept out of the app's first file and of legacy.js (their size budgets).
 import "../../../src/js/98-post-register.js";
 import { problem, isGone, waitLine, waitingOn, sendNow, ACT_WORDS, installHolds, postRowsAll, billGone, postKind, bridgeOf, verLess, heldEta } from "../lib/notThrough.js";
-import { parkedLine, parkedSummary } from "../../../server/_shared/parkedlist.js";   // 2.5.39: Tally's parked entries (migration 259)
+import { parkedLine, parkedSummary, entryMovedAt } from "../../../server/_shared/parkedlist.js";   // 2.5.39: Tally's parked entries (migration 259)
 import { PostDup, regTwins, shortFix, subWords } from "../lib/problemTable.js";
 import { ProblemTable } from "./ProblemTable.jsx";
 import { goTallyPage } from "./HomeLink.jsx";
@@ -242,7 +242,8 @@ function parkedOf(g) {
   }
   return c.row;
 }
-const parkedOfReg = (g) => (g && g.state === "needs_review" ? parkedLine(g.fincom_id, parkedOf(g), g.sent_at) : "");
+// (the independent review) nothing said of an entry sent, queued or changed after the bridge read Tally
+const parkedOfReg = (g) => (g && g.state === "needs_review" ? parkedLine(g.fincom_id, parkedOf(g), entryMovedAt(g)) : "");
 const checkOf = (it) => { const g = it.p.reg; return typeof PostChecks === "object" && g.job_id ? PostChecks.of(S.coId, g.job_id, String(g.entry_id || g.fincom_id)) : null; };
 export function delKind(it) {
   if (!closable(it)) return "";

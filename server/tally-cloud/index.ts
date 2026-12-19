@@ -7346,14 +7346,14 @@ Deno.serve(sentry.wrap(async (req) => {
         if (recorded && sent.toLowerCase() !== recorded.toLowerCase()) return reply(409, { ok: false, otherGuid: true, error: "This Tally company's GUID is not the one FinCom keeps for this client's books." });
         const pk = parkedPart(body);
         if (!pk) return reply(400, { ok: false, error: "Not a list of Tally's parked entries FinCom takes." });
-        const { data, error } = await db.rpc("tally_parked_put", { p_firm: firm, p_book: book, p_day: pk.day, p_ok: pk.ok, p_why: pk.why, p_form: pk.form, p_items: pk.rows, p_more: pk.more });
+        const { data, error } = await db.rpc("tally_parked_put", { p_firm: firm, p_book: book, p_day: pk.day, p_ok: pk.ok, p_why: pk.why, p_form: pk.form, p_items: pk.rows, p_more: pk.more, p_read_at: pk.readAt, p_unmarked: pk.unmarked });
         if (error) {
           if (missingFn(String(error.message || ""))) return reply(409, { ok: false, notSetUp: true, error: "Keeping Tally's parked entries is not set up in FinCom's cloud yet." });
           throw new Error(error.message);
         }
         if (!data || data.ok !== true) return reply(409, { ok: false, error: String(data?.error || "not taken") });
-        parkedMemo.clear();   // asked of the database again at the next beat
-        console.log("tally-ingest parked_list:", JSON.stringify({ book, ok: pk.ok, kept: data.kept, held: data.held, seen: data.seen }));
+        parkedMemo.delete(firm + "|" + String(dev.id));   // (the independent review) this computer's ask only, worked out again at its next beat
+        console.log("tally-ingest parked_list:", JSON.stringify({ book, ok: pk.ok, kept: data.kept, unmarked: pk.unmarked, held: data.held, seen: data.seen }));
         return reply(200, { ok: true, kept: data.kept, held: data.held, seen: data.seen });
       }
       case "stock_positions": {

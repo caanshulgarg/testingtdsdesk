@@ -1319,7 +1319,8 @@ server/tally-cloud/migration-258-post-autoheal.sql`; 4. `select tally_post_reche
 
 **259** (`server/tally-cloud/migration-259-parked-list.sql`, md5 in the branch's report; **written, not run yet**). Needs
 nothing of 258 (runs after it by number). One new table `tally_parked_lists` (a book and day: Tally's parked entries as
-FinCom Bridge 2.5.39 read them, FinCom marks and Tally's error types only, or "can't list here"; held_n / seen_n log the
+FinCom Bridge 2.5.39 read them, entries with a FinCom mark only (others a count, `unmarked`), Tally's error types, the
+bridge's own `read_at` (and `received_at`), or "can't list here"; held_n / seen_n log the
 match by FinCom mark; 90 days kept a book), two new functions: `tally_parked_put` (tally-ingest's kind parked_list) and
 `tally_parked_wanted` (the books whose held entries carry Tally's exception words and have no list today nor a "can't
 list" within 7 days: the heartbeat's parkedAsk). Add-only, one transaction, lock_timeout 10 s, safe twice, SECURITY

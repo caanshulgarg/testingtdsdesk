@@ -37,9 +37,9 @@ ok(not re.search(r"update\s+public\.tally_post_register|insert\s+into\s+public\.
 db = pg_stand.start(int(os.environ.get("PG259_PORT") or 31259))
 def psql_text(sql):
     return subprocess.run(["runuser", "-u", "postgres", "--", pg_stand.BIN + "/psql", "-h", "127.0.0.1", "-p", str(db.port), "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-q", "-f", "-"], input=sql, capture_output=True, text=True)
-def put(book, day, ok_, why, form, items, more=False, firm=F, role=None):
+def put(book, day, ok_, why, form, items, more=False, firm=F, role=None, read_at=None, unmarked=0):
     pre = ("set fincom.role = %s;\n" % q(role)) if role else ""
-    try: return json.loads(db.one(pre + "select tally_parked_put(%s, %s, %s, %s, %s, %s, %s::jsonb, %s)::text" % (q(firm), q(book), q(day), "true" if ok_ else "false", q(why), "null" if form is None else form, q(json.dumps(items)), "true" if more else "false")))
+    try: return json.loads(db.one(pre + "select tally_parked_put(%s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s)::text" % (q(firm), q(book), q(day), "true" if ok_ else "false", q(why), "null" if form is None else form, q(json.dumps(items)), "true" if more else "false", "null" if read_at is None else q(read_at) + "::timestamptz", unmarked)))
     except RuntimeError as e: return {"_error": str(e)[-300:]}
 def wanted(books, firm=F):
     return sorted(x for x in (db.one("select array_to_string(tally_parked_wanted(%s, array[%s]::uuid[]), ',')" % (q(firm), ",".join(q(b) for b in books))) or "").split(",") if x)
@@ -67,7 +67,7 @@ try:
     ok(not any(priv("anon", p) for p in ("select", "insert", "update", "delete")), "0. anon: nothing")
     ok(priv("authenticated", "select") and not any(priv("authenticated", p) for p in ("insert", "update", "delete")), "0. authenticated: select only")
     ok(all(priv("service_role", p) for p in ("select", "insert", "update", "delete")), "0. service_role: reads and writes")
-    for sig in ("tally_parked_put(uuid,uuid,date,boolean,text,integer,jsonb,boolean)", "tally_parked_wanted(uuid,uuid[])"):
+    for sig in ("tally_parked_put(uuid,uuid,date,boolean,text,integer,jsonb,boolean,timestamptz,integer)", "tally_parked_wanted(uuid,uuid[])"):
         ex = lambda rl: db.one("select has_function_privilege(%s, %s, 'execute')" % (q(rl), q(sig))) in ("t", "true")
         ok(ex("service_role") and not ex("authenticated") and not ex("anon"), "0. %s: service_role only" % sig.split("(")[0])
 
@@ -76,15 +76,24 @@ try:
     ok(wanted([B2]) == [] and wanted([B], firm=F2) == [], "2. another firm's book: never")
 
     print("== 1. a list kept")
-    a = put(B, today, True, "", 1, [["TDSDesk:bk7Ab12", "Voucher No. is missing", "20261205", "Receipt", "", "g-1"], ["pay-99.x", "Referenced master is missing", "20261206", "Payment", "17", "g-2"], ["", "Referenced master is missing", "20261207", "Journal", "3", "g-3"], "not a row"])
+    ra = db.one("select to_char((now() - interval '10 minutes') at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')")
+    a = put(B, today, True, "", 1, [["TDSDesk:bk7Ab12", "Voucher No. is missing", "20261205", "Receipt", "", "g-1"], ["pay-99.x", "Referenced master is missing", "20261206", "Payment", "17", "g-2"], ["", "Referenced master is missing", "20261207", "Journal", "3", "g-3"], "not a row"], read_at=ra, unmarked=4)
+    L = db.rows("select ok, form::text, items::text, held_n::text, seen_n::text, more, unmarked::text, (abs(extract(epoch from read_at - %s::timestamptz)) < 1)::text ra, (received_at > read_at + interval '9 minutes')::text rc from tally_parked_lists where book_id = %s" % (q(ra), q(B)))
+    ok(a.get("ok") is True and a.get("kept") == 2 and a.get("held") == 3 and a.get("seen") == 2, "1. kept (a row without a mark never kept), the log: 3 held, 2 seen by FinCom mark (%s)" % a)
+    ok(L[0]["unmarked"] == "4" and "g-3" not in L[0]["items"] and "Journal" not in L[0]["items"], "1. entries without a FinCom mark: a count only (%s)" % L[0]["unmarked"])
+    ok(L[0]["ra"] == "true" and L[0]["rc"] == "true", "1. read_at is when the bridge read Tally; received_at when it came (%s)" % L[0])
+    db.sql("delete from tally_parked_lists where book_id = %s" % q(B))
+    put(B, today, True, "", 1, [], read_at="2099-01-01T00:00:00Z")
+    ok(db.one("select (abs(extract(epoch from read_at - now())) < 60)::text from tally_parked_lists where book_id = %s" % q(B)) == "true", "1. a read_at in the future: the time received kept")
+    db.sql("delete from tally_parked_lists where book_id = %s" % q(B))
+    a = put(B, today, True, "", 1, [["TDSDesk:bk7Ab12", "Voucher No. is missing", "20261205", "Receipt", "", "g-1"], ["pay-99.x", "Referenced master is missing", "20261206", "Payment", "17", "g-2"]], read_at=ra, unmarked=1)
     L = db.rows("select ok, form::text, items::text, held_n::text, seen_n::text, more from tally_parked_lists where book_id = %s" % q(B))
-    ok(a.get("ok") is True and a.get("kept") == 3 and a.get("held") == 3 and a.get("seen") == 2, "1. kept, the log: 3 held, 2 seen by FinCom mark (%s)" % a)
     ok(len(L) == 1 and json.loads(L[0]["items"])[0][0] == "bk7Ab12" and json.loads(L[0]["items"])[1][0] == "pay99x", "1. marks folded to letters and digits (%s)" % L)
     ok(wanted([B]) == [], "2. a list today: not asked again today")
     b = put(B, today, True, "", 1, [["bk7Ab12", "Voucher No. is missing", "20261205", "Receipt", "", "g-1"]])
     L = db.rows("select items::text, seen_n::text from tally_parked_lists where book_id = %s" % q(B))
     ok(len(L) == 1 and len(json.loads(L[0]["items"])) == 1 and L[0]["seen_n"] == "1", "1. the same day again replaces it (%s)" % L)
-    ok("not a list" in str(put(B, today, True, "", 1, [["m", "", "", "", "", ""]] * 2001).get("error")) and "not a list" in str(put(B, today, True, "", 5, []).get("error")), "1. over 2,000 rows, or no such form: refused")
+    ok("not a list" in str(put(B, today, True, "", 1, [["m", "", "", "", "", ""]] * 2001).get("error")) and "not a list" in str(put(B, today, True, "", 2, []).get("error")) and "not a list" in str(put(B, today, True, "", 0, [], unmarked=-1).get("error")), "1. over 2,000 rows, form 2 (plain ErrorVouchers, dropped), a negative count: refused")
     ok("not a day" in str(put(B, "2099-01-01", True, "", 0, []).get("error")), "1. a day out of range: refused")
     ok(put(B2, today, True, "", 0, []).get("error") == "no such book in this firm", "1. another firm's book: refused")
     ok("not allowed" in str(put(B, today, True, "", 0, [], role="authenticated")), "1. a signed-in person cannot call it")
@@ -102,7 +111,7 @@ try:
     ok(db.rows("select fincom_id, state, coalesce(tally_words, '') w from tally_post_register order by id") == reg0, "2. no register row changed")
 
     print("== 3. row security")
-    db.sql("reset role; select tally_parked_put(%s, %s, %s, true, '', 0, '[]'::jsonb, false);" % (q(F2), q(B2), q(today)))
+    db.sql("reset role; select tally_parked_put(%s, %s, %s, true, '', 0, '[]'::jsonb, false, null, 0);" % (q(F2), q(B2), q(today)))
     sel = lambda uid: db.rows("set role authenticated; set fincom.uid = %s; select distinct book_id::text b from public.tally_parked_lists;" % q(uid))
     ok([x["b"] for x in sel(U)] == [B] and [x["b"] for x in sel(U2)] == [B2], "3. a member reads the firm's rows only")
     try: db.rows("reset role; set role anon; select * from public.tally_parked_lists;"); ok(False, "3. anon reads nothing")
