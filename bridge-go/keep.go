@@ -976,17 +976,40 @@ func (k *keepRun) step(company string, port int, booksFrom string) error {
 			k.caughtUp = true
 			return nil
 		}
+		if !coCheckListed(company) {
+			// 2.5.37 (C): Tally answered without this company: nothing of it is read (its masters would come back
+			// empty), and it is not a failed masters read; the check goes again at the next turn
+			st["trouble"] = M{"at": nowS(), "why": notOpenHereWords}
+			save()
+			if !k.told["notopen:"+company] {
+				k.told["notopen:"+company] = true
+				writeLog("Keeping " + company + ": " + notOpenHereWords)
+			}
+			k.caughtUp = true
+			return nil
+		}
 		k.told[ck], k.told["guid:"+company] = true, true
 		st["guid"] = g
 		k.alter[company] = companyAlter(company)
 	}
 	// 2.1.4 (02-Oct-2026): the plain ledger and group lists (ledgers.go), in chunks, before the day book
-	done, err := k.ledgerList(company, port, dir, st, inBudget, save)
+	done, err := true, error(nil)
+	k.mastersAutoGate(company) // 2.5.37 (review C): the day's budget of automatic masters reads (masters2537.go)
+	if !k.told["mfail:"+company] {
+		done, err = k.ledgerList(company, port, dir, st, inBudget, save)
+	}
+	if errors.Is(err, errNoMasters) {
+		// 2.5.37: Tally answered without masters (kept as mastersFail, its why sent with the round's end; the bounded
+		// retry asks again, mastersretry.go): not asked again in this run (one go), and the entries are read all the same
+		k.told["mfail:"+company] = true
+		writeLog("Keeping " + company + ": " + err.Error() + "; not asked again in this run, the entries are read all the same")
+		err = nil
+	}
 	if err != nil {
 		k.ledStopNote(company, st, err)
 		return err
 	}
-	if done {
+	if done && !k.told["mfail:"+company] {
 		if k.full == nil {
 			k.full = map[string]bool{}
 		}
@@ -1580,6 +1603,20 @@ func keepWorker(r runReq) {
 					writeLog("Keeping " + o.name + ": paused for FinCom's request (a posting goes first); it resumes from where it was")
 				}
 			case errors.Is(err, errBackoff):
+			case errors.Is(err, errTallySaid):
+				// 2.5.37 (the owner: "precise .. in one go", never hanging): Tally answered its masters with an error: one
+				// try a run, said (Tally is not left alone: it answered); the company done for this run, except the
+				// nightly run, which goes on to its entries (review); the bounded automatic retry (mastersretry.go) or
+				// Update from Tally asks again
+				k.told["mfail:"+o.name] = true
+				writeLog("Keeping " + o.name + ": " + err.Error() + "; not asked again in this run")
+				setKeepTrouble(o.name, err.Error())
+				if r.kind == "now" || r.kind == "nightly" {
+					dayCheckNote(o.name, false, err.Error())
+				}
+				if r.kind != "nightly" {
+					upToDate[o.name] = true
+				}
 			default:
 				until := setBgBackoff(o.port)
 				// one line; nothing is sent to Tally until then

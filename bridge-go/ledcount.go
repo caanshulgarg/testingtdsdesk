@@ -66,6 +66,7 @@ func ledCountFor(company string, port int, ls M, save func(), inBudget func() bo
 		switch {
 		case err == nil && strings.Contains(raw, "<ENVELOPE"):
 			n, _ := ledIdsCount(raw)
+			ledIdsNote(company, str(ls["round"]), raw) // 2.5.37 (D): Tally's MasterIDs, for the round's end
 			ls["of"] = n
 			save()
 			writeLog(fmt.Sprintf("Keeping %s: Tally lists %d ledger(s) (FinComLedgerIds, one request)", company, n))
@@ -108,6 +109,7 @@ func ledCountFor(company string, port int, ls M, save func(), inBudget func() bo
 			return
 		}
 		n, _ := ledIdsCount(raw)
+		ledIdsNote(company, str(ls["round"]), raw) // 2.5.37 (D)
 		ls["cN"] = toInt(ls["cN"]) + n
 		if tail {
 			ls["of"] = toInt(ls["cN"])
@@ -137,21 +139,23 @@ var ledProg = struct {
 // after a chunk (done: the round's end, read the final count): kept for the beat and sent to FinCom (at most every 2 s,
 // the round's end always)
 func ledProgressNote(company, round string, read, of int, done bool) {
-	ledProgressSay(company, round, read, of, done, "")
+	ledProgressSay(company, round, read, of, done, "", 0)
 }
 
 // next-fix-mastersread: a read that brought no masters (errNoMasters, Tally's own error) ends its round at 0 of 0, with
 // the reason in why (FinCom's cloud keeps no why today: the masters line takes the reason from the company's trouble,
 // tally_books.state.trouble.why, which the bridge sends with the copy's state)
 func ledProgressFailed(company, round, why string) {
-	ledProgressSay(company, round, 0, 0, true, cutRunes(why, 300))
+	ledProgressSay(company, round, 0, 0, true, cutRunes(why, 300), 0)
 }
 
-func ledProgressSay(company, round string, read, of int, done bool, why string) {
+// 2.5.37: tallyOf, Tally's own count of the round (FinComLedgerIds; 0: not counted), is kept as the end's of and said as
+// tallyOf, which FinCom compares with its live ledgers (masters2537.go)
+func ledProgressSay(company, round string, read, of int, done bool, why string, tallyOf int) {
 	if of > 0 && of < read {
 		of = read // a ledger created during the read: never shown "of" below "read"
 	}
-	if done {
+	if done && tallyOf <= 0 {
 		of = read
 	}
 	guid := heldGUID(company)
@@ -159,6 +163,9 @@ func ledProgressSay(company, round string, read, of int, done bool, why string) 
 	e := M{"company": company, "company_guid": guid, "round": round, "read": read, "of": of, "at": nowFn().Format(time.RFC3339), "done": done}
 	if why != "" {
 		e["why"] = why
+	}
+	if done && tallyOf > 0 {
+		e["tallyOf"] = of
 	}
 	ledProg.mu.Lock()
 	if p := ledProg.last[k]; p != nil && str(p["round"]) == round && toInt(p["read"]) > read && !done {

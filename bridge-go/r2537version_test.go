@@ -1,0 +1,14 @@
+package main
+
+// bridge 2.5.37 (next-bridge-masters): the version. Masters read automatically, bounded and precise (masters2537.go);
+// no request added or changed (2.5.36's table), by the owner's standing approval of 16-Dec-2026. Made-up names only.
+import "testing"
+
+func TestR2537Version(t *testing.T) {
+	if BridgeVersion != "2.5.37" || !newerVersion("2.5.37", "2.5.36") || newerVersion("2.5.36", "2.5.37") {
+		t.Fatalf("version %s", BridgeVersion)
+	}
+	if requestsBefore2536() != r2521Requests+1 || len(tallyAllowList) != r2521Requests+1+len(added2536) {
+		t.Errorf("a request added or removed after 2.5.36: %d on the allow-list", len(tallyAllowList))
+	}
+}

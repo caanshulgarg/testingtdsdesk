@@ -193,6 +193,9 @@ func readLedgerChunkSlot(tc *TC, company, bf string, port int, after, upto int64
 		return nil, 0, err
 	}
 	out, top := ledRowsOf(raw)
+	if len(out) == 0 {
+		ledEmptyNote(company, raw) // 2.5.37 (E): the head of an answer with no ledger, for the reason if the round ends empty
+	}
 	exactNoteLedgers(company, raw, out) // 2.5.27: each ledger's name exactly as Tally holds it (exactnames2527.go)
 	return out, top, nil
 }
@@ -276,6 +279,9 @@ func readGroupList(tc *TC, company string, port int) ([][2]string, error) {
 		if n := strings.TrimSpace(nameOf(g)); n != "" {
 			out = append(out, [2]string{n, re(`^\W*Primary$`).ReplaceAllString(nt(g, "PARENT"), "")})
 		}
+	}
+	if len(out) == 0 {
+		return nil, noMastersIn("the group list", raw) // 2.5.37 (E): which list, and the head of Tally's answer
 	}
 	return out, nil
 }
@@ -563,14 +569,13 @@ func (k *keepRun) ledgerList(company string, port int, dir string, st M, inBudge
 			writeLog("Keeping " + company + ": Tally took longer than 2 s for the group list; the bridge stopped waiting and reads the ledgers anyway (FinCom keeps the groups it has; they are asked again at the next full read)")
 			ls["groups"], ls["groupsStopped"], ls["reqs"] = true, true, toInt(ls["reqs"])+1
 			save()
-		} else if errors.Is(err, errTallySaid) {
-			return false, k.mastersFailed(company, dir, st, ls, err, save) // next-fix-mastersread: Tally's own words
+		} else if errors.Is(err, errTallySaid) || errors.Is(err, errNoMasters) {
+			// next-fix-mastersread: Tally's own words. 2.5.14: an answer with no group at all is not a list
+			// (errNoMasters, 2.5.37: with the list and the answer's head): the list held is kept, the round does not go
+			// on, and it is asked again at the next try
+			return false, k.mastersFailed(company, dir, st, ls, err, save)
 		} else if err != nil {
 			return false, err
-		} else if len(g) == 0 {
-			// 2.5.14: an answer with no group at all is not a list (errNoMasters): the list held is kept, the round
-			// does not go on, and it is asked again at the next try
-			return false, k.mastersFailed(company, dir, st, ls, errNoMasters, save)
 		} else {
 			gl := []any{}
 			for _, x := range g {
@@ -595,8 +600,10 @@ func (k *keepRun) ledgerList(company string, port int, dir string, st M, inBudge
 	// the nightly run read the list as before
 	// 2.5.14: the progress itself (ledger_progress to FinCom, never to Tally) is said for every read; only the count, a
 	// request to Tally, stays the ledgers-only read's (Update now and the nightly run: "read" without "of N")
+	// 2.5.37 (D): the count on every full read (Tally's count kept as the round's of, compared by FinCom with its live
+	// ledgers); the ledgers-only read says its start once the count has given its "of N"
+	ledCountFor(company, port, ls, save, func() bool { return inBudget() && k.holdNow() == "" }, nextPoison(st, 0) > 0)
 	if bar {
-		ledCountFor(company, port, ls, save, func() bool { return inBudget() && k.holdNow() == "" }, nextPoison(st, 0) > 0)
 		ledProgressNote(company, str(ls["round"]), toInt(ls["n"]), toInt(ls["of"]), false) // next-fix-mastersread: the start, with its "of N"
 	}
 	for !truthy(ls["done"]) {
@@ -806,6 +813,7 @@ func (k *keepRun) ledgerList(company string, port int, dir string, st M, inBudge
 	}
 	round := str(ls["round"])
 	held := loadLedList(dir)
+	fromTally := len(read) // 2.5.37 (review B2): what Tally gave, before the held ledgers that hang Tally are added
 	// a ledger skipped because it hangs Tally is not gone: it stays as held, and its GUID counts as seen
 	for _, p := range poisonMids(st) {
 		for g, h := range held {
@@ -816,15 +824,20 @@ func (k *keepRun) ledgerList(company string, port int, dir string, st M, inBudge
 			}
 		}
 	}
-	if len(read) == 0 && (len(held) > 0 || truthy(ls["groupsStopped"])) {
-		// 2.5.14: every chunk answered and none named a ledger, though ledgers are held from an earlier read (or this
-		// round's groups were not read either): not a list (errNoMasters). The list held and FinCom's are left as they
-		// are (no ledger is said gone), and the round starts again at the next try
+	if fromTally > 0 {
+		k.ledFollowUp(company, bf, port, dir, st, ls, read, inBudget) // 2.5.37 (D): only the ledgers Tally lists that the read missed
+	}
+	if fromTally == 0 {
+		// 2.5.14: every chunk answered and none named a ledger: not a list (errNoMasters). The list held and FinCom's
+		// are left as they are (no ledger is said gone), and the round starts again at the next try. 2.5.37 (A): with
+		// nothing held too (a real company always has ledgers): never a complete round of 0, ledAt not set, so the
+		// retry goes on. Review B2: judged on what Tally gave, so a held ledger that hangs Tally never makes an empty
+		// answer a round (every other ledger would be said gone)
 		round := str(ls["round"])
 		delete(st, "led")
 		_ = os.Remove(ledReadFile(dir))
 		save()
-		return false, k.mastersFailed(company, dir, st, M{"round": round}, errNoMasters, save)
+		return false, k.mastersFailed(company, dir, st, M{"round": round}, ledEmptyErr(company), save)
 	}
 	// seen: every distinct GUID of the round (the skipped ledgers' among them); rowsRead is their count
 	seen := make([]string, 0, len(read))
@@ -900,7 +913,7 @@ func (k *keepRun) ledgerList(company string, port int, dir string, st M, inBudge
 	if truthy(ls["natDone"]) && !truthy(ls["natSkip"]) {
 		delete(st, "natStops") // read this round: the count starts again
 	}
-	ledProgressNote(company, round, len(read), len(read), true) // 2.4.5: the round's end, the final count (2.5.14: every read)
+	ledProgressEnd(company, round, len(read), toInt(ls["of"])) // 2.4.5: the round's end (2.5.14: every read; 2.5.37: with Tally's count)
 	delete(st, "led")
 	delete(st, "mastersFail") // next-fix-mastersread: read in full; the retry after a failed read has nothing to do
 	st["ledRun"], st["ledAt"] = k.id, nowS()
@@ -935,9 +948,13 @@ func (k *keepRun) mastersFailed(company, dir string, st, ls M, err error, save f
 	return err
 }
 
-// the company's masters are held: read in full here before (and so sent to FinCom's cloud), or a list held here
+// the company's masters are held: read in full here before (and so sent to FinCom's cloud), or a list held here.
+// 2.5.37 (A): an empty list held (a round of 0 ledgers a bridge before 2.5.37 took as read) is not
 func mastersHeld(dir string, st M) bool {
-	return str(st["ledAt"]) != "" || len(loadLedList(dir)) > 0
+	if !exists(ledListFile(dir)) {
+		return str(st["ledAt"]) != ""
+	}
+	return len(loadLedList(dir)) > 0
 }
 
 // review N1: a failure's reason as compared from one read to the next: the list it was (groups or ledgers) and quoted

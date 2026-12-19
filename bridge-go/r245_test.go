@@ -641,12 +641,12 @@ func TestR245LedgerCountAndProgress(t *testing.T) {
 	}
 	f := ledgerTally(t, 5000, c.cfg())
 	noteCompanyGUID(zz, f.guid)
-	// Update now reads the list as before: no count
+	// Update now counts too (2.5.37: every full read, masters2537.go)
 	if err := newRun("now", "r0").step(zz, f.port, ""); err != nil {
 		t.Fatal(err)
 	}
-	if f.n(ledIdsID) != 0 {
-		t.Fatalf("Update now asked the count: %v", f.ids())
+	if f.n(ledIdsID) != 1 {
+		t.Fatalf("Update now did not ask the count: %v", f.ids())
 	}
 	f.mu.Lock()
 	f.reqs = nil

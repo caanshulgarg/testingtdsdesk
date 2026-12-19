@@ -200,8 +200,10 @@
 //                                                       Stock-in-Hand group's opening and closing, a positive stock), or why not
 //                                                       (slow: "Tally took too long; type the stock or try again later", busy,
 //                                                       notopen, none, failed); kept per book and period (tally_stock_reads)
-//   {kind:"ledger_progress", company, company_guid, round, read, of, done, at} -> {ok}: Connect Tally's step 5, "312 of
-//                                                       1,240 ledgers" (tally_ledger_progress_save; the beat's ledgerProgress too)
+//   {kind:"ledger_progress", company, company_guid, round, read, of, done, at, why?, tallyOf?} -> {ok}: Connect Tally's step 5, "312 of
+//                                                       1,240 ledgers" (tally_ledger_progress_save; the beat's ledgerProgress too).
+//                                                       Bridge 2.5.37 (migration 255): a round's end keeps why and Tally's own count
+//                                                       (tally_ledger_progress_note)
 //   {kind:"make_main", bridge}                        -> this bridge (FinCom Bridge 2.x, its menu) is the main one: only it posts
 //   every call of FinCom Bridge 2.x carries bridge:{id, computer, user, mode, runMode, version} (bridgeOf); the beat's
 //   answer says makeMain (made the main one on FinCom's Tally page) or notMain (another bridge posts on this computer)
@@ -3626,8 +3628,19 @@ async function ledgerProgress(book: string, dev: any, body: any) {
   const n = (v: unknown) => Math.max(0, Math.min(10000000, Math.floor(Number(v) || 0)));
   const { error } = await db.rpc("tally_ledger_progress_save", { p_book: book, p_round: typeof body?.round === "string" ? body.round.slice(0, 64) : "", p_read: n(body?.read), p_of: n(body?.of), p_done: body?.done === true, p_device: dev.id });
   if (error) return periodError(error);
+  // bridge 2.5.37 (migration 255): a round's end keeps why it failed (which list came back empty, the head of Tally's
+  // answer) and Tally's own ledger count (tallyOf; the bridge itself re-reads by MasterID the ledgers its read missed).
+  // Without 251 (said once, asked again 10 minutes later) or on any error: the progress as before
+  if (body?.done === true && Date.now() - progressNoteMissing > 600000) {
+    const why = typeof body?.why === "string" ? body.why.trim().slice(0, 300) : "";
+    const tallyOf = Number.isFinite(Number(body?.tallyOf)) && Number(body.tallyOf) > 0 ? n(body.tallyOf) : null;
+    const { error: e2 } = await db.rpc("tally_ledger_progress_note", { p_book: book, p_round: typeof body?.round === "string" ? body.round.slice(0, 64) : "", p_why: why || null, p_tally_of: tallyOf });
+    if (e2 && missingFn(String(e2.message || ""))) { if (!progressNoteMissing) console.log("tally-ingest ledger_progress: why and Tally's count not kept: migration 255 is not applied"); progressNoteMissing = Date.now(); }
+    else if (e2) fail("ledger_progress_note", e2);
+  }
   return reply(200, { ok: true });
 }
+let progressNoteMissing = 0;
 async function ledgerProgressFromBeat(firm: string, dev: any, body: any) {
   if (Date.now() - periodMissing < 600000) return;
   for (const p of (Array.isArray(body?.ledgerProgress) ? body.ledgerProgress : []).slice(0, 5) as any[]) {

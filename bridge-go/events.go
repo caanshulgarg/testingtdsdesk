@@ -227,6 +227,10 @@ func wakeLedgers(company, source string, afterPost bool) M {
 		out["why"] = "this company is not kept in step on this computer"
 	case !anyBackoff().IsZero():
 		out["why"] = "Tally is left alone for now after it did not answer"
+	case mastersAutoSpent(company):
+		// 2.5.37 (review C): after a failed masters read, the day's automatic reads used up: no wake starts another
+		// (a person's Update from Tally still does)
+		out["why"] = mastersStopWords(company, str(obj(keepStateOf(company)["mastersFail"])["why"]))
 	case !afterPost && !last.IsZero() && nowFn().Sub(last) < ledDebounce():
 		out["why"], out["debounced"] = "the ledger list was read or asked for a moment ago", true
 	case tallyOpenNow() == 0:

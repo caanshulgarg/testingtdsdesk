@@ -519,6 +519,11 @@ function salesInTally(v){ return !!v && (v.status === "posted" || v.status === "
 function salesUndo(){
   const s = SL(), u = s.undo; if (!u) return;
   let kept = 0;
+  // a sales ledger a person picked (one labelled example, src/js/26-sales-invoice.js salesLearnLedger) and now undone: an
+  // undo naming that example, so the nightly job forgets it
+  try { const back = u.before.map(old => { const c = s.list.find(v => v.id === old.id), m = c && c.mlSales; return m && (!old.mlSales || old.mlSales.eid !== m.eid) && !salesInTally(c) ? {id: c.id, m} : null; }).filter(Boolean);
+    if (back.length && s.cid && typeof window.mlRecord === "function") window.mlRecord(back.map(b => ({eid: "su" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), client_id: String(s.cid),
+      task: "sales_ledger", item_ref: "sales:" + b.id, event: "undo", undoes: b.m.eid, label: b.m.l, is_human: true, decided_at: new Date().toISOString(), features: {}}))); } catch (e){ /* never in the way */ }
   u.before.forEach(old => { const i = s.list.findIndex(v => v.id === old.id); if (i >= 0 && salesInTally(s.list[i]) && s.list[i].status !== old.status){ kept++; return; } if (i >= 0) s.list[i] = old; else s.list.push(old); });
   // (an invoice put back is no longer removed here: its removal is taken off the list waiting to be sent, so it is sent
   // again as an invoice and a colleague's later removal of it is taken in: the review of 8fc130d15, N1)

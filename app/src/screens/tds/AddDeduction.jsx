@@ -71,6 +71,10 @@ export default function AddDeduction({ form, fy, q }) {
   const chs = TDS.challans().filter((c) => TDSReg.balance(c).tax > 0.005 || c.id === v.challan);
   const plist = parties(), slist = sections(form, fy);
   const rateChanged = exp && exp.rate != null && v.rate !== "" && Math.abs(num(v.rate) - exp.rate) >= 0.0001;
+  // the section a person gave a deduction: one example (task tds_section, migration 256), through lib/learnLoop.js
+  const learnSec = (ref, was) => { try { if (typeof window.mlRecord === "function" && S.books && S.books.cid && v.section) window.mlRecord([{ eid: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+    client_id: String(S.books.cid), task: "tds_section", item_ref: ref, event: was && was !== v.section ? "correct" : "confirm", label: String(v.section).toUpperCase(), suggested: was || null,
+    suggested_by: was ? "fincom" : "none", is_human: true, decided_at: new Date().toISOString(), features: { party: v.party || "", narr: "", amt: num(v.paid) || 0, vtype: "TDS " + form, date: iso(v.date) } }]); } catch (e) { /* never in the way */ } };
   const save = (anyway) => {
     if (rateChanged && !String(v.rateWhy || "").trim()) { const m = "Say why the rate differs from " + exp.rate + "% (" + exp.why + ")."; toast(m); setErr(m); return; }
     if (correct) {
@@ -78,6 +82,7 @@ export default function AddDeduction({ form, fy, q }) {
       if (!ch.length) { done(); return; }
       if (TDSReg.locked(row.fy, row.q, form)) { toast(TDSReg.lockWords(row.fy, row.q, form)); setErr(TDSReg.lockWords(row.fy, row.q, form)); return; }
       ch.forEach(([k, val]) => TDSEdit.set(row, k, val));
+      if (ch.some(([k]) => k === "section")) learnSec("tds:" + row.id, row.section || "");
       TDSReg.log({ act: "correct deduction", form, fy: row.fy, q: row.q, note: row.party + ": " + ch.map(([k]) => TDSEdit.WORDS[k] || k).join(", ") + (v.rateWhy ? " (" + v.rateWhy + ")" : "") });
       TDSReg.forget(); TDSReg.done(); saveBooks(); toast("Corrected in FinCom: " + ch.map(([k]) => (TDSEdit.WORDS[k] || k).toLowerCase()).join(", ") + ". Tally is not changed."); done(); return;
     }
@@ -87,6 +92,7 @@ export default function AddDeduction({ form, fy, q }) {
     if (form === "27Q" && v.party && v.basis) tdsNrSet(v.party, "dtaa", v.basis === "DTAA");
     const r = TDSAdd.save({ party: v.party, section: v.section, credit: v.credit, date: v.date || v.credit, paid: v.paid, rate: rate == null ? "" : rate, tds, cert: v.cert, basis: v.basis, challan: v.challan, rateWhy: v.rateWhy, fromVoucher: v.fromVoucher || (rec && rec.fromVoucher) || "" }, key || undefined);
     if (!r.ok) { toast(r.why); setErr(r.why); return; }
+    if (!rec || rec.section !== v.section) learnSec("tdsadd:" + r.key, rec ? rec.section : "");
     toast((key ? "Changed: " : "Added in FinCom: ") + v.party + " · " + money(tds) + ". Tally is not changed."); done();
   };
   const title = correct ? "Correct the deduction" : key ? "Edit the deduction added in FinCom" : "Add a deduction";

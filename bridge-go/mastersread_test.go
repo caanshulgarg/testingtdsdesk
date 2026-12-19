@@ -121,7 +121,7 @@ func TestMastersReadNoMastersSaysEnd(t *testing.T) {
 	f.mu.Lock()
 	f.grp = [][2]string{}
 	f.mu.Unlock()
-	if err := newRun("now", "r1").step(zz, f.port, ""); !errors.Is(err, errNoMasters) {
+	if err := newRun("now", "r1").step(zz, f.port, ""); err != nil || obj(keepStateOf(zz)["mastersFail"]) == nil { // 2.5.37: kept, the entries read all the same
 		t.Fatal(err)
 	}
 	ps := mrProgs(c, prog)
@@ -132,7 +132,7 @@ func TestMastersReadNoMastersSaysEnd(t *testing.T) {
 	if p := ps[0]; p["done"] == true || toInt(p["read"]) != 0 || str(p["company"]) != zz || str(p["round"]) == "" {
 		t.Fatalf("the read's start: %v", p)
 	}
-	if p := ps[len(ps)-1]; p["done"] != true || toInt(p["read"]) != 0 || str(p["why"]) != errNoMasters.Error() || str(p["round"]) != str(ps[0]["round"]) {
+	if p := ps[len(ps)-1]; p["done"] != true || toInt(p["read"]) != 0 || !strings.HasPrefix(str(p["why"]), errNoMasters.Error()+": the group list came back empty") || str(p["round"]) != str(ps[0]["round"]) {
 		t.Fatalf("the read's end: %v", ps)
 	}
 }
@@ -144,7 +144,7 @@ func mrSetup(t *testing.T) (*standCloud, *standTally) {
 	holdLinks(map[string]bool{zz: true})
 	t.Cleanup(func() { holdLinks(map[string]bool{}) })
 	mrMu.Lock()
-	mrAt, mrTold = map[string]time.Time{}, map[string]string{}
+	mrTold, mrAt = map[string]string{}, map[string]time.Time{}
 	mrMu.Unlock()
 	own, start := mrOwnTally, mrStart
 	mrOwnTally = func(string, int) string { return "" }
@@ -152,7 +152,7 @@ func mrSetup(t *testing.T) (*standCloud, *standTally) {
 	return c, f
 }
 
-// 6: one more read on the light check; at most once in 10 minutes; not while typing; not after 3 failures in a row
+// 6: one more read on the light check; at most once in 30 minutes; not while typing
 func TestMastersRetryOnLightCheck(t *testing.T) {
 	_, f := mrSetup(t)
 	var asked []runReq
@@ -166,6 +166,13 @@ func TestMastersRetryOnLightCheck(t *testing.T) {
 	f.mu.Unlock()
 	_ = newRun("now", "r1").step(zz, f.port, "")
 	keepReleaseLeases() // (as the run's end does)
+	// 2.5.37: the first retry 30 minutes after the failure
+	if mastersRetryAfterLightCheck(zz, f.port) {
+		t.Fatal("asked at once after the failure")
+	}
+	nowWas, t0 := nowFn, time.Now()
+	t.Cleanup(func() { nowFn = nowWas })
+	nowFn = func() time.Time { return t0.Add(31 * time.Minute) }
 	// typing in Tally: not now
 	typing := keepTypingFn
 	keepTypingFn = func() bool { return true }
@@ -185,17 +192,17 @@ func TestMastersRetryOnLightCheck(t *testing.T) {
 	if r := asked[0]; r.kind != "now" || !r.short || r.day || len(r.only) != 1 || r.only[0] != zz {
 		t.Fatalf("the run: %+v", r)
 	}
-	// 10 minutes
+	// 30 minutes
 	if mastersRetryAfterLightCheck(zz, f.port) || len(asked) != 1 {
-		t.Fatal("asked again within 10 minutes")
+		t.Fatal("asked again within 30 minutes")
 	}
-	mrMu.Lock()
-	mrAt[companyKey(zz)] = time.Now().Add(-11 * time.Minute)
-	mrMu.Unlock()
+	nowFn = func() time.Time { return t0.Add(62 * time.Minute) } // 2.5.37: the second 30 minutes after the first
 	if !mastersRetryAfterLightCheck(zz, f.port) || len(asked) != 2 {
-		t.Fatal("not asked 11 minutes on")
+		t.Fatal("not asked 30 minutes on")
 	}
-	// review N1: two more failures with the same reason, one naming another list and company (3 in a row): no more
+	nowFn = nowWas
+	// review N1: two more failures with the same reason, one naming another list and company: counted as the same
+	// (2.5.37: the day's limit and the line for staff: masters2537_test.go)
 	_ = newRun("now", "r2").step(zz, f.port, "")
 	f.mu.Lock()
 	f.behave = func(w http.ResponseWriter, r *http.Request, id, body string) bool {
@@ -211,12 +218,6 @@ func TestMastersRetryOnLightCheck(t *testing.T) {
 	if n := toInt(obj(keepStateOf(zz)["mastersFail"])["n"]); n != 3 {
 		t.Fatalf("the same reason, another company's name in it: n=%d", n)
 	}
-	mrMu.Lock()
-	mrAt[companyKey(zz)] = time.Now().Add(-11 * time.Minute)
-	mrMu.Unlock()
-	if why := mastersRetryWhyNot(zz, f.port); !strings.Contains(why, "3 reads in a row") {
-		t.Fatalf("why not: %q", why)
-	}
 	// masters held (read in full): nothing
 	f.mu.Lock()
 	f.behave = nil
@@ -224,7 +225,7 @@ func TestMastersRetryOnLightCheck(t *testing.T) {
 	if err := newRun("now", "r9").step(zz, f.port, ""); err != nil {
 		t.Fatal(err)
 	}
-	if why := mastersRetryWhyNot(zz, f.port); why != "no failed masters read" {
+	if why := mastersRetryWhyNot(zz, f.port); why != mastersFreshWords {
 		t.Fatalf("why not, read in full: %q", why)
 	}
 }
@@ -538,39 +539,5 @@ func TestMastersStopNoteEndsReading(t *testing.T) {
 	ps := mrProgs(c, prog)
 	if len(ps) != 1 || ps[0]["done"] != true || toInt(ps[0]["read"]) != 40 || toInt(ps[0]["of"]) != 40 || str(ps[0]["round"]) != "rr" {
 		t.Fatalf("the stop note: %v", ps)
-	}
-}
-
-// the final review (nit d): the retries' day is the daily catch-up's clock (dcToday, nowFn), never the wall clock
-func TestMastersRetryDayClock(t *testing.T) {
-	_, f := mrSetup(t)
-	mrStart = func(r runReq) bool { return true }
-	mrOwnTally = func(string, int) string { return "" }
-	f.mu.Lock()
-	f.behave = mrLineError(grpListID)
-	f.mu.Unlock()
-	_ = newRun("now", "rd").step(zz, f.port, "")
-	keepReleaseLeases()
-	nowWas := nowFn
-	day := time.Now().AddDate(0, 0, 40)
-	nowFn = func() time.Time { return day }
-	t.Cleanup(func() { nowFn = nowWas })
-	mrMu.Lock()
-	mrTries[companyKey(zz)+"|"+tallyDate(day)] = mastersRetryDayMax()
-	mrMu.Unlock()
-	if why := mastersRetryWhyNot(zz, f.port); !strings.Contains(why, "times today") {
-		t.Fatalf("the day's retries not counted by the day clock: %q", why)
-	}
-	mrMu.Lock()
-	mrTries = map[string]int{}
-	mrMu.Unlock()
-	if !mastersRetryAfterLightCheck(zz, f.port) {
-		t.Fatal("not asked")
-	}
-	mrMu.Lock()
-	n := mrTries[companyKey(zz)+"|"+tallyDate(day)]
-	mrMu.Unlock()
-	if n != 1 {
-		t.Fatalf("the retry not counted on the day clock's day: %v", mrTries)
 	}
 }

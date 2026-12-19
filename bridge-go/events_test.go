@@ -99,7 +99,7 @@ func newStandIn(t *testing.T, ledgers int) *standIn {
 			out = `<ENVELOPE><GROUP NAME="Capital Account"><PARENT></PARENT></GROUP></ENVELOPE>`
 		case "TDSDeskCompanies":
 			out = `<ENVELOPE><COLLECTION><COMPANY NAME="` + zz + `"><NAME>` + zz + `</NAME><STARTINGFROM>20260401</STARTINGFROM><ENDINGAT>20270331</ENDINGAT><BOOKSFROM>20260401</BOOKSFROM><GUID>g-1</GUID></COMPANY></COLLECTION></ENVELOPE>`
-		case "TDSDeskKeepCo":
+		case "TDSDeskKeepCo", "FinComCompany": // 2.5.37: the company check names the company (else nothing of it is read)
 			out = `<ENVELOPE><COMPANY><NAME>` + zz + `</NAME><ALTVCHID>5</ALTVCHID><ALTMSTID>3</ALTMSTID></COMPANY></ENVELOPE>`
 		case "TDSDeskNames":
 			var l strings.Builder

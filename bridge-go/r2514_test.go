@@ -29,7 +29,7 @@ const (
 )
 
 func TestR2514Version(t *testing.T) {
-	if BridgeVersion != "2.5.36" /* 2.5.36 (r2536version_test.go); 2.5.35 (r2535version_test.go); 2.5.34 (r2534version_test.go); 2.5.33 (r2533version_test.go); 2.5.32 (r2532version_test.go); 2.5.31 (r2531version_test.go); 2.5.30 (r2530version_test.go); 2.5.29 (r2529version_test.go); 2.5.28 (r2528version_test.go); 2.5.27 (r2527version_test.go); 2.5.26 (r2526version_test.go); 2.5.25 (r2525version_test.go) */ || !newerVersion("2.5.14", "2.5.13") || newerVersion("2.5.13", "2.5.14") { // 2.5.15 (r2515_test.go); 2.5.16 (r2516_test.go); 2.5.17 (r2517_test.go); 2.5.18 (r2518_test.go)
+	if BridgeVersion != "2.5.37" /* 2.5.37 (r2537version_test.go); 2.5.36 (r2536version_test.go); 2.5.35 (r2535version_test.go); 2.5.34 (r2534version_test.go); 2.5.33 (r2533version_test.go); 2.5.32 (r2532version_test.go); 2.5.31 (r2531version_test.go); 2.5.30 (r2530version_test.go); 2.5.29 (r2529version_test.go); 2.5.28 (r2528version_test.go); 2.5.27 (r2527version_test.go); 2.5.26 (r2526version_test.go); 2.5.25 (r2525version_test.go) */ || !newerVersion("2.5.14", "2.5.13") || newerVersion("2.5.13", "2.5.14") { // 2.5.15 (r2515_test.go); 2.5.16 (r2516_test.go); 2.5.17 (r2517_test.go); 2.5.18 (r2518_test.go)
 		t.Fatalf("version %s", BridgeVersion)
 	}
 	if _, err := os.Stat("../docs/bridge-2.5.14-test-sheet.txt"); err != nil {
@@ -244,9 +244,9 @@ func TestR2514EmptyMastersAnswerIsNotARead(t *testing.T) {
 	f.mu.Lock()
 	f.grp = [][2]string{} // an envelope with no group
 	f.mu.Unlock()
-	err := newRun("now", "r1").step(zz, f.port, "")
-	if err == nil || err.Error() != "Tally gave no masters for this company" {
-		t.Fatalf("no group: %v", err)
+	// 2.5.37: the failure kept (mastersFail, its why naming the list), the entries read all the same
+	if err := newRun("now", "r1").step(zz, f.port, ""); err != nil || !strings.HasPrefix(str(obj(keepStateOf(zz)["mastersFail"])["why"]), "Tally gave no masters for this company: the group list came back empty") {
+		t.Fatalf("no group: %v %v", err, keepStateOf(zz)["mastersFail"])
 	}
 	if f.n(ledListID) != 0 || exists(ledOutFile(dir)) {
 		t.Fatalf("the ledgers were read, or something waits to be sent, after an answer without groups: %v", f.ids())
@@ -266,9 +266,8 @@ func TestR2514EmptyMastersAnswerIsNotARead(t *testing.T) {
 	led := f.led
 	f.led = nil
 	f.mu.Unlock()
-	err = newRun("now", "r3").step(zz, f.port, "")
-	if err == nil || err.Error() != "Tally gave no masters for this company" {
-		t.Fatalf("no ledger: %v", err)
+	if err := newRun("now", "r3").step(zz, f.port, ""); err != nil || !strings.HasPrefix(str(obj(keepStateOf(zz)["mastersFail"])["why"]), "Tally gave no masters for this company: the ledger list came back empty") {
+		t.Fatalf("no ledger: %v %v", err, keepStateOf(zz)["mastersFail"])
 	}
 	if len(loadLedList(dir)) != 30 || readText(ledOutFile(dir)) != out {
 		t.Fatal("an empty round replaced the list held, or queued its ledgers as gone")
@@ -357,8 +356,8 @@ func TestR2514ProgressForEveryRead(t *testing.T) {
 	c.mu.Lock()
 	ps := append([]M{}, prog...)
 	c.mu.Unlock()
-	if f.n(ledIdsID) != 0 {
-		t.Fatalf("Update now asked Tally for the count: %v", f.ids())
+	if f.n(ledIdsID) != 1 { // 2.5.37: the count on every full read (masters2537.go)
+		t.Fatalf("Update now did not ask Tally for the count once: %v", f.ids())
 	}
 	if len(ps) < 2 {
 		t.Fatalf("Update now's progress: %v", ps)

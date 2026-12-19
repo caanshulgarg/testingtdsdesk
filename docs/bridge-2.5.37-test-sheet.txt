@@ -1,0 +1,21 @@
+FinCom Bridge 2.5.37 - test sheet (made-up data only; for ZZ TEST only)
+
+File: FinComBridge-Setup-2.5.37.exe
+      The paper: docs/bridge-2.5.37-notes.md. Branch next-bridge-masters.
+
+One test computer with FinComBridge-Setup-2.5.37.exe installed over 2.5.36, with ZZ TEST open. Do not type in Tally
+while a step runs. Each request stays under 2 s.
+
+ 1. Masters read in one go.
+    Check: press Update from Tally. You should see in the bridge's log "Tally lists N ledger(s) (FinComLedgerIds ...)"
+    and "the ledger list read (N ledgers ...)" with the same N. FinCom's masters line should show "N of N".
+ 2. A company not open.
+    Check: close ZZ TEST in Tally (Tally stays open) and press Update from Tally. You should see "not open in this
+    Tally" for it. No group or ledger request should be sent for it.
+ 3. The daily limit.
+    Check: the bridge's sync folder has masters-auto.json. After 3 automatic reads of a company in a day, no 4th is
+    made by itself; a press of Update from Tally still reads.
+ 4. Privacy.
+    Check: no line on FinCom's Tally page names this computer.
+
+Nothing else changes: tally.ini is only read, and no Tally setting is changed.
