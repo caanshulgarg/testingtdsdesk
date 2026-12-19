@@ -976,6 +976,18 @@ func (k *keepRun) step(company string, port int, booksFrom string) error {
 			k.caughtUp = true
 			return nil
 		}
+		if !coCheckListed(company) {
+			// 2.5.37 (C): Tally answered without this company: nothing of it is read (its masters would come back
+			// empty), and it is not a failed masters read; the check goes again at the next turn
+			st["trouble"] = M{"at": nowS(), "why": notOpenHereWords}
+			save()
+			if !k.told["notopen:"+company] {
+				k.told["notopen:"+company] = true
+				writeLog("Keeping " + company + ": " + notOpenHereWords)
+			}
+			k.caughtUp = true
+			return nil
+		}
 		k.told[ck], k.told["guid:"+company] = true, true
 		st["guid"] = g
 		k.alter[company] = companyAlter(company)

@@ -207,6 +207,7 @@ func companyCheckAllRead(tc *TC, company string, port int) (string, bool, string
 	}
 	guid, heads, said := "", []string{}, ""
 	listed := false
+	defer func() { noteCoListed(company, listed) }() // 2.5.37 (C): masters are read only of a company Tally lists (masters2537.go)
 	for _, form := range forms {
 		x := companyCheckRequest(company)
 		if form == "b" {

@@ -4,23 +4,25 @@
 // read (mastersFail, ledgers.go), the light check (every 10 minutes per open company, startpoint.go) asks for one more
 // read of it: an Update from Tally of that company alone, as a run nobody pressed (runReq.short: each request under the
 // 2 s stop, the company list and check too; not while someone works in Tally, giving up after 2 minutes held; not while
-// reading is paused). Only the requests every read makes (no new request to Tally). At most once in 10 minutes per
-// company, never while another read or a posting goes (a posting goes first), and no more once MastersRetryMax (3)
-// reads in a row failed with the same reason (its list and quoted values left out), nor after MastersRetryDayMax (6)
-// retries in a day (said once in the log; the reason stays on FinCom's masters line)
+// reading is paused). Only the requests every read makes (no new request to Tally). Never while another read or a
+// posting goes (a posting goes first).
+// 2.5.37 (next-bridge-masters; the owner, 19-Dec-2026: "retries ... should not result in hanging the system .. it should
+// be precise .. done in one go"): these automatic reads (the retry after a failed read, and by day the full read of a
+// company whose last one is over 24 h old) are at most MastersAutoDayMax (3) a company a day, at least MastersAutoMin
+// (30) minutes apart and after the last failure, only while Tally is idle (nobody typing, no posting or read going, Tally
+// not backed off, not busy with a person's request, within the background's share of Tally's time). The count is kept in
+// masters-auto.json, so a restart does not start it again. The day's last retry failed: one plain line for staff on
+// FinCom's masters line (the company's trouble) says why and what to do; tried again the next day (masters2537.go)
 package main
 
 import (
 	"fmt"
 	"sync"
-	"time"
 )
 
 var (
 	mrMu    sync.Mutex
-	mrAt    = map[string]time.Time{} // company key -> when its last retry was started
-	mrTold  = map[string]string{}    // company key -> the last reason a retry was not asked (said once)
-	mrTries = map[string]int{}       // review N2: company key + "|" + the day -> retries started that day
+	mrTold  = map[string]string{} // company key -> the last reason a retry was not asked (said once)
 	mrStart = func(r runReq) bool { return startKeepRun(r) }
 	// the port of this bridge's own Tally with the company open ("" : yes; else why not; tests replace it)
 	mrOwnTally = func(company string, port int) string {
@@ -28,12 +30,6 @@ var (
 		return why
 	}
 )
-
-func mastersRetryMax() int    { return keepNum("MastersRetryMax", 3) }
-func mastersRetryDayMax() int { return keepNum("MastersRetryDayMax", 6) }
-func mastersRetryEvery() time.Duration {
-	return time.Duration(keepNum("MastersRetryMin", 10)) * time.Minute
-}
 
 // the cloud's links as last answered (cloudLinksHeld), readable without cloudMu
 func linkedHeld(company string) bool {
@@ -44,7 +40,6 @@ func linkedHeld(company string) bool {
 
 // "" when one more read of the company's masters is due now; else why not
 func mastersRetryWhyNot(company string, port int) string {
-	key := companyKey(company)
 	st := keepStateOf(company)
 	switch {
 	case !keepOn():
@@ -57,24 +52,27 @@ func mastersRetryWhyNot(company string, port int) string {
 		return "FinCom's cloud is not set"
 	case !linkedHeld(company):
 		return "not linked in FinCom"
-	case st == nil || obj(st["mastersFail"]) == nil:
-		return "no failed masters read"
-	}
-	// (review N7: the read time first; the list file only when no full read is known)
-	if dir, err := companyDir(company); err == nil && mastersHeld(dir, st) {
-		return "its masters are held"
 	}
 	f := obj(st["mastersFail"])
-	if n := toInt(f["n"]); n >= mastersRetryMax() {
-		return fmt.Sprintf("%d reads in a row failed with the same reason (%s); asked again only by Update from Tally or Bring masters", n, str(f["why"]))
+	if f == nil {
+		if why := mastersRefreshWhyNot(st); why != "" {
+			return why
+		}
+	} else if dir, err := companyDir(company); err == nil && mastersHeld(dir, st) {
+		return "its masters are held"
 	}
-	mrMu.Lock()
-	last, tries := mrAt[key], mrTries[key+"|"+dcToday()]
-	mrMu.Unlock()
+	n, last := mastersAutoToday(company)
+	if f != nil {
+		if t, ok := parseTime(str(f["at"])); ok && t.After(last) {
+			last = t
+		}
+	}
 	switch {
-	case tries >= mastersRetryDayMax():
-		return fmt.Sprintf("asked again %d times today; asked again only by Update from Tally or Bring masters", tries)
-	case !last.IsZero() && nowFn().Sub(last) < mastersRetryEvery():
+	case n >= mastersAutoDayMax() && f != nil:
+		return mastersStopWords(company, str(f["why"]))
+	case n >= mastersAutoDayMax():
+		return fmt.Sprintf("read %d times by itself today", n)
+	case !last.IsZero() && nowFn().Sub(last) < mastersAutoEvery() && !last.After(nowFn()):
 		return "asked again " + last.Format("15:04")
 	case keepRunning():
 		return "a read is going"
@@ -86,6 +84,8 @@ func mastersRetryWhyNot(company string, port int) string {
 		return "this bridge holds the company for a posting"
 	case !anyBackoff().IsZero():
 		return "Tally is left alone for now after it did not answer"
+	case userWaiting(port) || !keepRoom(port):
+		return "Tally is busy"
 	}
 	return mrOwnTally(company, port)
 }
@@ -95,19 +95,26 @@ func mastersRetryAfterLightCheck(company string, port int) bool {
 	key := companyKey(company)
 	if why := mastersRetryWhyNot(company, port); why != "" {
 		mrMu.Lock()
-		say := mrTold[key] != why && why != "no failed masters read" && why != "its masters are held" && why != "not linked in FinCom"
+		say := mrTold[key] != why && why != "no failed masters read" && why != mastersFreshWords && why != "its masters are held" && why != "not linked in FinCom"
 		mrTold[key] = why
 		mrMu.Unlock()
 		if say {
 			writeLog("Masters of " + company + ": not read again now (" + why + ")")
+			if isMastersStop(why) {
+				setKeepTrouble(company, why) // the plain line on FinCom's masters line, until the next day's try
+			}
 		}
 		return false
 	}
 	f := obj(keepStateOf(company)["mastersFail"])
 	mrMu.Lock()
-	mrAt[key], mrTold[key] = nowFn(), ""
-	mrTries[key+"|"+dcToday()]++ // review N2: every retry started counts, whatever came of it (held, left alone, failed)
+	mrTold[key] = ""
 	mrMu.Unlock()
+	mastersAutoTried(company) // every read started counts, whatever came of it (held, left alone, failed)
+	if f == nil {
+		writeLog("Masters of " + company + ": the last full read is over 24 h old; the company is open in this user's own Tally and Tally is idle, so they are read in full once more")
+		return mrStart(runReq{kind: "now", only: []string{company}, why: "masters' last full read over 24 h old", short: true})
+	}
 	writeLog(fmt.Sprintf("Masters of %s: FinCom holds none and the last read failed (%s); the company is open in this user's own Tally, so they are read once more", company, str(f["why"])))
 	return mrStart(runReq{kind: "now", only: []string{company}, why: "masters not in FinCom after a failed read", short: true})
 }
