@@ -10,12 +10,14 @@
 --      model's small summary (its party patterns; never the raw lines).
 --   3. ml_learned: per run and client, what changed since the last run: a new, corrected or forgotten pattern, its source.
 --   4. ml_predictions: per client and line (item_ref, the line's fp): the ledger the model would suggest, its certainty.
---   5. ml_open_bank_lines(): the open bank lines of a client (records bank_rows in attention / suggested / ready), as
---      the same features the page sends with an example; for the worker only.
+--   5. ml_open_bank_lines(): the open bank lines of a client (records bank_rows in attention / suggested, or ready
+--      that FinCom set, never one the person already set), once per line, as the features the page sends with an
+--      example; for the worker only.
 --   6. Role ml_worker (NOLOGIN; the owner gives it a password from the dashboard): reads ml_training_rows (an RLS
 --      policy shows it only rows a trainer may learn from: never Suspense, undo, ignore, reject or FinCom's own posts),
 --      ml_predictions, and the open lines through 5; writes the four tables. Nothing else.
--- RLS: a firm's members read their own firm's rows; ml_runs shows only its time and status. Nobody but ml_worker writes.
+-- RLS: a firm's members read their own firm's rows; ml_runs shows only its time and status. Only ml_worker writes, and
+-- service_role (Supabase's admin role, which bypasses RLS and gets table rights by default).
 -- Add-only and idempotent. One transaction, lock_timeout 5 s. SECURITY DEFINER with search_path public, pg_temp.
 begin;
 set local lock_timeout = '5s';
@@ -66,20 +68,23 @@ create table if not exists public.ml_client_metrics (
   repeat_top1   real,
   all_top1      real,
   all_top3      real,
-  coverage98    real,                          -- share of holdout lines at or above threshold98
-  threshold98   real,                          -- the certainty above which the holdout was >= 98% right (null: none)
+  coverage98    real,                          -- share of holdout lines at or above threshold98 (measured on the holdout it was chosen on)
+  threshold98   real,                          -- the lowest certainty at which the holdout lines at or above it (ties included) were >= 98% right
   drift         boolean not null default false,
   drift_why     text,
   used_lines    integer not null default 0,   -- last run's suggestions decided since by a person
   used_accepted integer not null default 0,
   used_changed  integer not null default 0,
-  used_autofill integer not null default 0,   -- would have been auto-filled (>= threshold98); shadow mode: none was
+  used_autofill integer not null default 0,   -- would have been auto-filled (>= last run's threshold98); shadow mode: none was
+  used_autofill_right integer not null default 0, -- of those, the person chose the same ledger (the out-of-sample check)
   predictions   integer not null default 0,
   seconds       real,
   model         jsonb not null default '{}',  -- the model's summary: party patterns, ledgers, version (never raw lines)
   created_at    timestamptz not null default now(),
   primary key (run_id, firm_id, client_id)
 );
+alter table public.ml_client_metrics add column if not exists used_autofill_right integer not null default 0;
+comment on column public.ml_client_metrics.coverage98 is 'share of holdout lines at or above threshold98, measured on the holdout it was chosen on (used_autofill_right is the next night''s out-of-sample check)';
 create index if not exists ml_client_metrics_client on public.ml_client_metrics (firm_id, client_id, run_id desc);
 
 -- 3. what was learnt, per run and client
@@ -144,16 +149,19 @@ end $pol$;
 -- 5. a client's open bank lines, as the features the page sends with an example (learnLoop.js feats)
 create or replace function public.ml_open_bank_lines(p_firm uuid, p_client text)
 returns table (item_ref text, features jsonb) language sql stable security definer set search_path = public, pg_temp as $function$
-  select coalesce(nullif(e->>'fp', ''), e->>'id'),
-         jsonb_build_object('narr', left(coalesce(e->>'narr', ''), 160),
-           'amt', (case when (e->>'debit') ~ '^-?\d+(\.\d+)?$' then (e->>'debit')::numeric else 0 end) + (case when (e->>'credit') ~ '^-?\d+(\.\d+)?$' then (e->>'credit')::numeric else 0 end),
-           'dir', case when (case when (e->>'debit') ~ '^-?\d+(\.\d+)?$' then (e->>'debit')::numeric else 0 end) <> 0 then 'out' else 'in' end,
-           'date', coalesce(e->>'date', ''), 'mode', coalesce(e->'dec'->>'mode', ''), 'key', coalesce(e->'dec'->>'key', ''),
-           'upi', coalesce(e->'dec'->>'upi', ''), 'name', coalesce(e->'dec'->>'name', ''))
-    from records x, jsonb_array_elements(case when jsonb_typeof(x.data->'rows') = 'array' then x.data->'rows' else '[]'::jsonb end) e
-   where x.firm_id = p_firm and x.client_id = p_client and x.kind = 'bank_rows' and not coalesce(x.deleted, false)
-     and e->>'state' in ('attention','suggested','ready') and coalesce(e->>'fp', e->>'id', '') <> ''
-   limit 20000
+  -- once per line (a line repeated across parts is scored once); no cap, so no line is dropped silently
+  select distinct on (l.ref) l.ref,
+         jsonb_build_object('narr', left(coalesce(l.e->>'narr', ''), 160), 'amt', l.dr + l.cr, 'dir', case when l.dr <> 0 then 'out' else 'in' end,
+           'date', coalesce(l.e->>'date', ''), 'mode', coalesce(l.e->'dec'->>'mode', ''), 'key', coalesce(l.e->'dec'->>'key', ''),
+           'upi', coalesce(l.e->'dec'->>'upi', ''), 'name', coalesce(l.e->'dec'->>'name', ''))
+    from (select x.id, e, coalesce(nullif(e->>'fp', ''), e->>'id') as ref,
+                 case when (e->>'debit') ~ '^-?\d+(\.\d+)?$' then (e->>'debit')::numeric else 0 end as dr,
+                 case when (e->>'credit') ~ '^-?\d+(\.\d+)?$' then (e->>'credit')::numeric else 0 end as cr
+            from records x, jsonb_array_elements(case when jsonb_typeof(x.data->'rows') = 'array' then x.data->'rows' else '[]'::jsonb end) e
+           where x.firm_id = p_firm and x.client_id = p_client and x.kind = 'bank_rows' and not coalesce(x.deleted, false)
+             and (e->>'state' in ('attention','suggested') or (e->>'state' = 'ready' and coalesce(e->>'userSet', 'false') <> 'true'))) l
+   where coalesce(l.ref, '') <> ''
+   order by l.ref, l.id
 $function$;
 revoke all on function public.ml_open_bank_lines(uuid, text) from public, anon, authenticated;
 

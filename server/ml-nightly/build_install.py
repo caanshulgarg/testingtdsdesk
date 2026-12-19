@@ -1,6 +1,8 @@
-"""python3 build_install.py [--check] - writes install.sh from install.sh.in with train.py embedded (one paste installs
+"""python3 build_install.py --write | --check - --write: writes install.sh from install.sh.in with train.py embedded (one paste installs
 the job), so the two cannot drift. --check: install.sh's embedded train.py equals train.py and install.sh is up to date."""
 import os, sys
+if sys.argv[1:] not in (["--write"], ["--check"]):
+    sys.exit("usage: python3 build_install.py --write | --check")
 H = os.path.dirname(os.path.abspath(__file__))
 read = lambda n: open(os.path.join(H, n)).read()
 py, tpl = read("train.py"), read("install.sh.in")
@@ -11,7 +13,7 @@ if "--check" in sys.argv:
     a = have.index("<<'FINCOM_TRAIN_PY'\n") + len("<<'FINCOM_TRAIN_PY'\n")
     embedded = have[a:have.index("\nFINCOM_TRAIN_PY\n", a) + 1]
     same = embedded == py and have == out
-    print("install.sh matches train.py" if same else "install.sh is stale: run python3 server/ml-nightly/build_install.py")
+    print("install.sh matches train.py" if same else "install.sh is stale: run python3 server/ml-nightly/build_install.py --write")
     sys.exit(0 if same else 1)
 open(os.path.join(H, "install.sh"), "w").write(out)
 os.chmod(os.path.join(H, "install.sh"), 0o755)

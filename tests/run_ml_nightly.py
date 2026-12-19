@@ -44,9 +44,17 @@ try:
     db.sql("""insert into firms values ('%s', 'Demo A'), ('%s', 'Demo B');
       insert into members values ('%s', '%s', 'Staff A', 'staff', true), ('%s', '%s', 'Staff B', 'staff', true);
       create table clients (id text, firm_id uuid, data jsonb, deleted boolean default false);
-      create table records (firm_id uuid, kind text, id text, client_id text, data jsonb, deleted boolean default false);""" % (FA, FB, UA, FA, UB, FB))
+      create table records (firm_id uuid, kind text, id text, client_id text, data jsonb, deleted boolean default false);
+      create role service_role bypassrls;   -- Supabase's default privileges: every new table and function open to these roles
+      alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+      alter default privileges in schema public grant all on functions to anon, authenticated, service_role;""" % (FA, FB, UA, FA, UB, FB))
     for m in (M246, M246, M249, M249): db.sql(open(M246 if m == M246 else M249).read())
     ok(True, "246 and 249 twice (idempotent)")
+    pv = db.rows("""select r, has_function_privilege(r, 'public.ml_open_bank_lines(uuid,text)', 'execute') fn, has_table_privilege(r, 'public.ml_predictions', 'insert') ins,
+                    has_table_privilege(r, 'public.ml_examples', 'select') ex from unnest(array['anon', 'authenticated', 'ml_worker']) r""")
+    ok(pv == [{"r": "anon", "fn": "f", "ins": "f", "ex": "f"}, {"r": "authenticated", "fn": "f", "ins": "f", "ex": "t"}, {"r": "ml_worker", "fn": "t", "ins": "t", "ex": "t"}],
+       "under Supabase's default privileges: only ml_worker runs ml_open_bank_lines and writes (%s)" % pv)
+    ok(db.rows("select rolsuper, rolcreaterole, rolcreatedb, rolbypassrls from pg_roles where rolname = 'ml_worker'") == [{"rolsuper": "f", "rolcreaterole": "f", "rolcreatedb": "f", "rolbypassrls": "f"}], "ml_worker has no admin rights")
     ok(db.one("select rolcanlogin from pg_roles where rolname = 'ml_worker'") == "f", "ml_worker is made NOLOGIN (the owner gives it a password)")
     db.sql("alter role ml_worker login password 'demo'")   # what the owner does in the dashboard
     seed(examples(FA, "cA", LA, 160) + examples(FB, "cB", LB, 120))
@@ -98,8 +106,8 @@ try:
     r = job()
     run3 = db.one("select max(id) from ml_runs")
     st = {x["client_id"]: x["status"] for x in db.rows("select client_id, status from ml_client_metrics where run_id = %s" % run3)}
-    ok(st == {"cA": "ok", "cB": "failed"} and db.one("select status from ml_runs where id = %s" % run3) == "partial" and r.returncode == 0,
-       "one client failing: the other still runs, the run is 'partial' (%s)" % st)
+    ok(st == {"cA": "ok", "cB": "failed"} and db.one("select status from ml_runs where id = %s" % run3) == "partial" and r.returncode == 1,
+       "one client failing: the other still runs, the run is 'partial', the exit code 1 (%s)" % st)
     ok(db.one("select count(*) from ml_predictions where client_id = 'cB'") != "0", "   the failed client keeps last night's suggestions (nothing half written)")
 
     # RLS: a firm's member reads only their own firm's rows; nobody but ml_worker writes
@@ -111,6 +119,54 @@ try:
     try: db.sql("set role ml_worker; select count(*) from records"); ok(False, "worker reads no records")
     except Exception as e: ok("permission denied" in str(e), "ml_worker cannot read records directly (only open lines, through ml_open_bank_lines)")
     ok(db.one("set role ml_worker; select count(*) from ml_examples where is_suspense") == "0", "ml_worker never sees a Suspense example")
+
+    # the reviewer's cases on real-shaped data (robust.py, mem.py)
+    seed(examples(FA, "cDup", LA, 60, prefix="d") + examples(FA, "cTiny", LA, 10, prefix="t")
+         + [(FA, "cOne", "one-%d" % i, "confirm", "Office Rent" if i < 51 else "Staff Salary", False, {"narr": "UPI/DEMOPARTY%d/%d" % (i % 6, i), "amt": 1200, "dir": "out", "date": "2026-%02d-%02d" % (4 + i // 10, 1 + i % 28), "key": "upi:demoparty%d" % (i % 6)}, "2026-%02d-%02d" % (4 + i // 10, 1 + i % 28)) for i in range(60)]
+         + examples(FA, "cSlow", LA, 40, prefix="s") + examples(FA, "cKill", LA, 40, prefix="k"))
+    line = lambda fp, i, st="attention", **k: dict({"id": str(i), "fp": fp, "state": st, "narr": "UPI/DEMOPARTY1/1", "debit": 100, "credit": 0, "date": "2026-12-01", "dec": {"key": "upi:demoparty1"}}, **k)
+    db.sql("insert into records values ('%s', 'bank_rows', 'cDup:st1:0', 'cDup', %s::jsonb, false), ('%s', 'bank_rows', 'cDup:st1:1', 'cDup', %s::jsonb, false)" % (
+        FA, q(json.dumps({"rows": [line("dupfp", 0), line("dupfp", 1), line("", 2), line("mine", 3, "ready", userSet=True), line("auto", 4, "ready")]})), FA, q(json.dumps({"rows": [line("dupfp", 0)]}))))
+    # a client whose read hangs past its time box, and one whose connection is dropped mid-run
+    db.sql("""alter function ml_open_bank_lines(uuid, text) rename to ml_open_bank_lines_real;
+      create function ml_open_bank_lines(p_firm uuid, p_client text) returns table (item_ref text, features jsonb) language plpgsql security definer set search_path = public, pg_temp as $f$
+      begin if p_client = 'cSlow' then perform pg_sleep(20); end if; if p_client = 'cKill' then perform pg_terminate_backend(pg_backend_pid()); end if;
+      return query select * from ml_open_bank_lines_real(p_firm, p_client); end $f$;
+      grant execute on function ml_open_bank_lines(uuid, text) to ml_worker;
+      insert into ml_runs (status) values ('running');""")
+    stale = db.one("select max(id) from ml_runs")
+    r = job("--client-seconds", "4")
+    run4 = db.one("select max(id) from ml_runs")
+    st = {x["client_id"]: x for x in db.rows("select client_id, status, error, holdout, used_lines, all_top1 from ml_client_metrics where run_id = %s" % run4)}
+    ok(db.rows("select status, error from ml_runs where id = %s" % stale) == [{"status": "failed", "error": "stopped without finishing"}], "a run row left 'running' by a killed run is closed as failed at the next start")
+    ok(st["cSlow"]["status"] == "failed" and "TimeBox" in st["cSlow"]["error"], "a client past its time box (in a database call) fails alone (%s)" % st["cSlow"]["error"])
+    ok(st["cKill"]["status"] == "failed", "a client whose connection is dropped fails alone (%s)" % st["cKill"]["error"])
+    ok(st["cA"]["status"] == "ok" and st["cDup"]["status"] == "ok" and st["cOne"]["status"] == "ok", "   the clients after them still run, on a fresh connection")
+    ok(db.rows("select status, finished_at is not null fin, left(error, 18) error from ml_runs where id = %s" % run4) == [{"status": "partial", "fin": "t", "error": "3 client(s) failed"}] and r.returncode == 1,
+       "   the run row is closed, partial, with the reason; exit code 1 for systemd")
+    ok(sorted(x["item_ref"] for x in db.rows("select item_ref from ml_predictions where client_id = 'cDup'")) == ["2", "auto", "dupfp"],
+       "open lines: a repeated fp is scored once, a ready line the person set is left out, an empty fp falls back to the line id")
+    ok(st["cTiny"]["status"] == "skipped" and st["cTiny"]["error"] == "too few examples (10)" and st["cTiny"]["holdout"] == "0" and st["cTiny"]["used_lines"] == "0",
+       "fewer than 30 examples: 'skipped', too few examples (10), defaults written")
+    ok(st["cOne"]["all_top1"] == "" and st["cOne"]["error"].startswith("not evaluated") and db.one("select count(*) from ml_predictions where client_id = 'cOne'") != "0",
+       "one ledger only in the first 80%: not evaluated, still trained on all and scored")
+    r = subprocess.run([os.environ.get("FINCOM_ML_PY") or sys.executable, JOB, "--env", "/nonexistent"], capture_output=True, text=True, env={k: v for k, v in os.environ.items() if k != "FINCOM_ML_DSN"})
+    ok(r.returncode == 2 and "no database address" in r.stdout, "no database address: a plain error, exit code 2")
+    unit = subprocess.run([os.environ.get("FINCOM_ML_PY") or sys.executable, "-c", """
+import sys, time, resource, random, numpy as np
+sys.path.insert(0, %r); import train
+p = np.array([0.99] * 20 + [0.9] * 30); good = np.array([True] * 20 + [False, False] + [True] * 28)
+assert train.cover98(p, good) == (0.99, 0.4), train.cover98(p, good)     # 48/50 at 0.9 is 96%%: the tie group is never split
+assert train.cover98(p[::-1].copy(), good[::-1].copy()) == (0.99, 0.4)
+rnd = random.Random(1); n, k = 6000, 40; F, y = [], []
+for i in range(n):
+    q = rnd.randrange(k * 4)
+    F.append({"narr": "NEFT/PARTY%%d %%s/%%d" %% (q, rnd.choice(["traders", "gst", "rent", "upi"]), rnd.randrange(10**9)), "amt": rnd.randrange(100, 10**6), "dir": rnd.choice(["in", "out"]), "key": "upi:party%%d" %% q}); y.append("Ledger %%d" %% (q %% k))
+t = time.time(); m = train.evaluate(F, y, int(n * .8)); train.Model().fit(F, y).proba(F[:2000])
+print("%%.0f s, %%.0f MB" %% (time.time() - t, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024))
+""" % os.path.dirname(JOB)], capture_output=True, text=True, timeout=600)
+    secs, mb = (float(x.split()[0]) for x in unit.stdout.split(",")) if unit.returncode == 0 else (0, 0)
+    ok(unit.returncode == 0 and secs < 300 and mb < 1500, "coverage ties never split; 6,000 lines and 40 ledgers train in %.0f s, %.0f MB (under the unit's 1500 MB) %s" % (secs, mb, unit.stderr[-300:]))
 
     # install.sh carries train.py unchanged
     b = subprocess.run([sys.executable, os.path.join(ROOT, "server", "ml-nightly", "build_install.py"), "--check"], capture_output=True, text=True)
