@@ -6,18 +6,22 @@ import { periodPace, fastOn, speedOf, speedBooks, olderNextMax, DAY_MAX, WIDE_MA
 const fast = (speed) => ({ periodPull: { fast: { on: true, ...(speed ? { speed } : {}) }, companies: {} } });
 const slow = { periodPull: { companies: {} } };
 // without FastEntries: 3 by day, 30 at night (as before)
-assert.deepEqual(periodPace(false, slow), { max: DAY_MAX, night: false });
-assert.deepEqual(periodPace(true, slow), { max: WIDE_MAX, night: true });
-assert.deepEqual(periodPace(false, {}), { max: 3, night: false });          // an older bridge: no periodPull.fast
-assert.deepEqual(periodPace(false, null), { max: 3, night: false });
+assert.deepEqual(periodPace(false, slow), { max: DAY_MAX, night: false, catchUp: false });
+assert.deepEqual(periodPace(true, slow), { max: WIDE_MAX, night: true, catchUp: false });
+assert.deepEqual(periodPace(false, {}), { max: 3, night: false, catchUp: false });          // an older bridge: no periodPull.fast
+assert.deepEqual(periodPace(false, null), { max: 3, night: false, catchUp: false });
 // with FastEntries: 30 by day too; the pace said to the database stays "day"
-assert.deepEqual(periodPace(false, fast()), { max: 30, night: false });
-assert.deepEqual(periodPace(true, fast()), { max: 30, night: true });
-// next-speed (the speed plan, #1, review B1): a default bridge reads at most 3 by day (bridge-go/daypull.go), so Tally left
-// alone does not widen its list by day; with FastEntries (it takes a wide list by day) 30 as before; at night 30
-for (const q of [60000, 3600000, Infinity, 59999, 0, undefined, null, NaN, -1, "120000"]) assert.deepEqual(periodPace(false, slow, q), { max: DAY_MAX, night: false }, String(q));
-assert.deepEqual(periodPace(false, fast(), 3600000), { max: WIDE_MAX, night: false });
-assert.deepEqual(periodPace(true, slow, 0), { max: 30, night: true });
+assert.deepEqual(periodPace(false, fast()), { max: 30, night: false, catchUp: false });
+assert.deepEqual(periodPace(true, fast()), { max: 30, night: true, catchUp: false });
+// next-auto-read (the owner, 19-Dec-2026): by day, Tally left alone a minute and no posting waiting: the night's size and
+// catchUp (index.ts then says periodNight while days are listed, so today's bridge reads them); typing, a posting, an
+// older beat (no quiet number): 3 as before; at night: night, never catchUp
+for (const q of [60000, 3600000, Infinity]) assert.deepEqual(periodPace(false, slow, q), { max: WIDE_MAX, night: false, catchUp: true }, String(q));
+for (const q of [59999, 0, undefined, null, NaN, -1, "120000"]) assert.deepEqual(periodPace(false, slow, q), { max: DAY_MAX, night: false, catchUp: false }, String(q));
+assert.deepEqual(periodPace(false, slow, 3600000, true), { max: DAY_MAX, night: false, catchUp: false });     // a posting waits
+assert.deepEqual(periodPace(false, fast(), 3600000, true), { max: WIDE_MAX, night: false, catchUp: false });   // FastEntries as before
+assert.deepEqual(periodPace(true, slow, 3600000), { max: 30, night: true, catchUp: false });
+assert.deepEqual(periodPace(true, slow, 0), { max: 30, night: true, catchUp: false });
 for (const on of ["true", 1, "yes", {}, null]) assert.equal(fastOn({ periodPull: { fast: { on } } }), false, String(on));
 assert.equal(fastOn({ periodPull: { fast: true } }), false);
 
