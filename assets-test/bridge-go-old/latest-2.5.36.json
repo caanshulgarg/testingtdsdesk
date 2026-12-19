@@ -1,0 +1,5 @@
+{
+ "at": "2026-12-19T07:09:20Z",
+ "bridge": {"version": "2.5.36", "url": "https://staging.fincom.live/review/assets/bridge-go/FinComBridge-2.5.36.exe", "sha256": "138759c58b75fd69192c14ae28e885c1e4e72c19ddad3b8ba57b7f71e9677f9e", "requireSignature": false},
+ "setup": {"version": "2.5.36", "url": "https://staging.fincom.live/review/assets/bridge-go/FinComBridge-Setup-2.5.36.exe", "sha256": "cabad5187279082d933db707dd3032bb198a648bbe5cc96afead65b9e825827f"}
+}
