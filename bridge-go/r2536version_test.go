@@ -31,10 +31,10 @@ func TestR2536Version(t *testing.T) {
 	}
 	al := readText("../docs/tally-allowlist.md")
 	line := group(`(?m)^(First table: .*)$`, al, 1)
-	words := []string{"allowed for 2.5.36 by the owner's decision of 2026-12-19 (read EXPENSEALLOCATIONS lines)", `"Approved, read expense allocation lines too"`,
+	words := []string{"as for 2.5.36 by the owner's decision of 2026-12-19 (read EXPENSEALLOCATIONS lines)", `"Approved, read expense allocation lines too"`,
 		"as for 2.5.35 by the owner's standing decision of 2026-10-06"}
 	if len(added2536) > 0 {
-		words = append(words, "allowed for 2.5.36 by the owner's decision of 2026-12-19 (read stock positions)", `"Approved, read stock positions too"`)
+		words = append(words, "as for 2.5.36 by the owner's decision of 2026-12-19 (read stock positions)", `"Approved, read stock positions too"`)
 	}
 	for _, w := range words {
 		if !strings.Contains(line, w) {
