@@ -33,6 +33,11 @@ func driveEveryRequest(t *testing.T) *standTally {
 	// 2.5.36: the stock positions, driven as they will go once FinCom's cloud switches them on (off by default)
 	stockPosOn.Store(true)
 	t.Cleanup(func() { stockPosOn.Store(false) })
+	// 2.5.39: Tally's parked entries, driven as they go for a company FinCom's cloud names (the cloud's call stubbed)
+	parkedAskFromBeat([]string{zz})
+	ps := parkedSend
+	parkedSend = func(M) cloudResp { return cloudResp{code: 200, json: M{"ok": true}} }
+	t.Cleanup(func() { parkedAskFromBeat(nil); parkedSend = ps })
 	must := func(what string, err error) {
 		t.Helper()
 		if err != nil {
@@ -319,6 +324,11 @@ var reDollar = regexp.MustCompile(`\$\$(\w+)`)
 var reBalField = regexp.MustCompile(`(?i)(closing|opening)\s*balance`)
 
 func computedFigure(x string) string {
+	// 2.5.39 (the owner's words of 19-Dec-2026, read Tally's parked entries): FinComParked as built, form 0's CHILDOF Import
+	// names the import activity of Tally's ErrorVouchers, not a ledger, and its FETCH holds no figure (parked2539.go)
+	if parkedRead(x) {
+		return ""
+	}
 	for _, r := range reComputed {
 		if m := r.FindString(x); m != "" {
 			return m
@@ -365,6 +375,10 @@ func computedFigure(x string) string {
 func stockClickRead(x string) bool {
 	return tallyRequestID(x) == stockID && stockExact(x) && strings.Count(x, "SVFROMDATE") == 2 && strings.Count(x, "SVTODATE") == 2 &&
 		strings.Count(x, "<COLLECTION ") == 1 && strings.Count(x, "<SYSTEM ") == 1
+}
+
+func parkedRead(x string) bool {
+	return tallyRequestID(x) == parkedID && hasStr(parkedRebuild(x), x) && strings.Count(x, "<COLLECTION ") == 1 && !strings.Contains(x, "<SYSTEM ")
 }
 
 func stockPosRead(x string) bool {

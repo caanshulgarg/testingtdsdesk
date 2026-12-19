@@ -79,6 +79,11 @@ func TestParked2539RequestWellFormedAndGate(t *testing.T) {
 	if datedRefused(&TC{limitMs: 5000, copier: true}, x) == nil || datedRefused(&TC{copier: true}, x) == nil || datedRefused(tc, parkedRequest(zz, 1)) == nil {
 		t.Fatal("over the 2 s stop, no stop, or another form went")
 	}
+	// no figure Tally works out: the CHILDOF exemption is exactly this request as built
+	if computedFigure(x) != "" || computedFigure(strings.Replace(x, "<CHILDOF>Import</CHILDOF>", "<CHILDOF>ZZ Ledger</CHILDOF>", 1)) == "" ||
+		computedFigure(strings.Replace(x, "ERRORTYPE", "ERRORTYPE, CLOSINGBALANCE", 1)) == "" {
+		t.Fatal("the computed-figure exemption is not exactly this request")
+	}
 	if requestClass[parkedID] != "exception" {
 		t.Fatal("class")
 	}
