@@ -13,6 +13,12 @@ in the branch's report). Each part below is one slowdown found there, held to it
      its place in the React app): the same invoices found and chosen for every line (held here to the earlier search, kept
      in this test word for word), the page opened quickly.
 
+  J. Bank, another client opened from the side list (FINCOM-APP-STAGING-M: 4.6 s in the cloud read's continuation): a
+     ledger list that came in for the client on screen while another was being opened (S.coId the new one, the Bank page
+     still the first's) was matched again, and each of its ledgers' group chain looked its ledger up by going through the
+     whole list (Ledgers.chain for a client not Ledgers.cid(): 20,000 x 20,000). Now by name, kept per list: the same
+     bank ledgers found, in one short task.
+
 Made-up books only (seeded here; no client's name or figure). Run on the React build: app/dist-test, or TDSDESK_SITE."""
 import os, sys, json, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -396,10 +402,36 @@ def part_i(br):
     ok(r["ms"] * 3 <= r["msWas"] and r["ms"] < 2000, "suggesting the 500 receipts: %d ms, at least 3 times quicker than the earlier search's %d ms (and within 2,000)" % (r["ms"], r["msWas"]))
     pg.close()
 
+def part_j(br):
+    print("J. Bank: a ledger list read in while another client is opened from the side list")
+    pg = br.new_page(viewport={"width": 1440, "height": 900}); pg.on("pageerror", lambda e: errors.append(str(e)[:300]))
+    pg.goto(URL); pg.evaluate(READY)
+    small = pg.evaluate(BANK, [300, 60]); big = pg.evaluate(BANK, [20000, 3000])
+    pg.goto("about:blank"); pg.goto(URL + "#/today"); pg.evaluate(READY); pg.evaluate(LT); pg.wait_for_timeout(1000)
+    pg.evaluate("(cid) => { openCompany(cid).then(() => goClient('bank')); }", big)
+    pg.wait_for_selector(SEL, timeout=120000)
+    pg.wait_for_function("() => typeof bankLedsOf === 'function' && S.bank && !S.bank.sugRun", timeout=120000); pg.wait_for_timeout(1500)
+    # the bank ledgers of the first client, as found while it is the one on screen
+    want = pg.evaluate("(cid) => { bankLedsK = null; return bankLedsOf(cid).map((l) => l.name); }", big)
+    # the other client opened (its first, synchronous part: S.coId), then the first client's list from the cloud read
+    # comes in, as Ledgers.load takes it (take, ledgersChanged, a drawing) in the same task
+    t0 = pg.evaluate("() => performance.now()")
+    r = pg.evaluate("""([big, small]) => { openCompany(small);
+      const l = Ledgers.list(big).slice(); l.push({name: 'Made Up Ledger New', group: 'Sundry Creditors'}); const now = new Date().toISOString();
+      const t = performance.now(); bankLedsK = null;
+      Ledgers.take(big, {list: l, src: 'cloud', at: now, srcAt: now}); ledgersChanged(big); render();
+      bankLedsK = null; const got = bankLedsOf(big).map((x) => x.name);
+      return {ms: Math.round(performance.now() - t), other: Ledgers.cid() !== big, got}; }""", [big, small])
+    pg.wait_for_timeout(2500)
+    lt = pg.evaluate(LTS, t0)
+    ok(r["other"] and r["ms"] < 1700 and lt[1] < 1700, "the first client's 20,003 ledgers matched again while another opens: %d ms, the longest task %d ms (within 1,700)" % (r["ms"], lt[1]))
+    ok(r["got"] == want and "Made Up Bank" in want, "the same bank ledgers found as on its own page (%r)" % want[:3])
+    pg.close()
+
 try:
     with sync_playwright() as p:
         br = p.chromium.launch()
-        for k, f in [("A", part_a), ("B", part_b), ("C", part_c), ("D", part_d), ("E", part_e), ("F", part_f), ("G", part_g), ("H", part_h), ("I", part_i)]:
+        for k, f in [("A", part_a), ("B", part_b), ("C", part_c), ("D", part_d), ("E", part_e), ("F", part_f), ("G", part_g), ("H", part_h), ("I", part_i), ("J", part_j)]:
             if not ONLY or k in ONLY: f(br)
         br.close()
 finally:
