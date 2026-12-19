@@ -66,8 +66,8 @@ Bridge (Go, `bridge-go/`; most of it in the new `masters2537.go` so it merges cl
 Cloud (`server/tally-cloud/`):
 
 7. `index.ts` `ledgerProgress`: on a round's end, `tally_ledger_progress_note(book, round, why, tally_of)` keeps the
-   reason and Tally's count (migration 251). Without 251: said once, the progress as before.
-8. `migration-251-ledger-progress-why.sql` (written, **not applied**): adds `why` and `tally_of` to
+   reason and Tally's count (migration 255). Without 255: said once, the progress as before.
+8. `migration-255-ledger-progress-why.sql` (written, **not applied**): adds `why` and `tally_of` to
    `tally_ledger_progress`; one function, SECURITY DEFINER with `search_path = public, pg_temp`, service_role only.
    Add-only, idempotent, one transaction with `lock_timeout 10s`, a guard that stops on a database without 98.
    md5 `9f60716052fd6e3f7b659aab3f85683b`.
@@ -98,7 +98,7 @@ empty" while groups were given, the from-date is the first suspect and needs the
 For A to F: `bridge-go/masters2537_test.go` (among them `TestM2537RetryBoundedAndKeptOnDisk`: 3 a day, 30 minutes
 apart, the count surviving a restart, the line for staff, the next day's try; `TestM2537FollowUpPreciseAndBounded`:
 only the missing MasterIDs, at most 10 requests, nothing past the run's budget, no mass re-read);
-`tests/run_migration251.py` (throwaway PostgreSQL); `tests/run_masters_why_ingest.py` (tally-ingest under Deno against
+`tests/run_migration255.py` (throwaway PostgreSQL); `tests/run_masters_why_ingest.py` (tally-ingest under Deno against
 `fake_supabase.py`; also that the beat asks no whole-list re-read).
 Existing tests changed because their rule changed: `mastersread_test.go` (retries 30 minutes apart; the old
 in-memory day-limit test removed; an empty answer is kept on the company, the step goes on); `r245_test.go`,
@@ -107,8 +107,8 @@ in-memory day-limit test removed; an empty answer is kept on the company, the st
 a company the check does not find).
 
 Run: see the commit message for the exact runs and results. The new Go tests were written before the bridge code (not run red on the base); the
-cloud code came before its two Python tests (not run red against the old cloud), and `run_migration251.py` fails as
-expected without the file (`RED_WITHOUT_251=1`).
+cloud code came before its two Python tests (not run red against the old cloud), and `run_migration255.py` fails as
+expected without the file (`RED_WITHOUT_255=1`).
 
 ## For the release
 
@@ -116,5 +116,5 @@ expected without the file (`RED_WITHOUT_251=1`).
   after 2.5.36; bump to 2.5.37 when 2.5.36 is in.
 - `release-check.sh` was not run: it needs the version bump, the code and security reviews and the test sheet for
   2.5.37, and runs the whole suite.
-- Deploy order: migration 251, then tally-ingest; then the bridge.
+- Deploy order: migration 255, then tally-ingest; then the bridge.
 - An independent review is still needed.

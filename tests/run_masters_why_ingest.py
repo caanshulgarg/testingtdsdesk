@@ -1,4 +1,4 @@
-"""python3 run_masters_why_ingest.py - FinCom Bridge 2.5.37 (next-bridge-masters, migration 251): tally-ingest
+"""python3 run_masters_why_ingest.py - FinCom Bridge 2.5.37 (next-bridge-masters, migration 255): tally-ingest
 (server/tally-cloud/index.ts under Deno, against the stand-in for Supabase, fake_supabase.py; never a real database) keeps
 why a masters read failed and Tally's own ledger count.
 Checks:
@@ -6,7 +6,7 @@ Checks:
      tally_ledger_progress_note (p_why, p_tally_of); a progress not done does not; no tallyOf: p_tally_of null;
   D. a beat never asks a whole-list re-read from Tally's count (the owner: precise, in one go; the bridge re-reads only the
      missing ledgers itself): the beat's ledgers stay empty;
-  F. a cloud without migration 251: ledger_progress and the beat as before (200, nothing asked again).
+  F. a cloud without migration 255: ledger_progress and the beat as before (200, nothing asked again).
 Needs Deno (DENO, default: the deno on the PATH or /opt/deno/deno)."""
 import os, sys, json, time, hashlib, subprocess, urllib.request, urllib.error, shutil, threading
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
@@ -104,7 +104,7 @@ try:
     print("== D. no whole-list re-read from the count")
     c, r = beat()
     ok(c == 200 and not (r.get("ledgers") or {}), "D. the beat's ledgers empty (%s)" % r.get("ledgers"))
-    print("== F. a cloud without migration 251")
+    print("== F. a cloud without migration 255")
     FS.NO_FN.add("tally_ledger_progress_note")
     c, r = prog("STEADY CO", "r-c", 4, 4, True, tallyOf=4)
     ok(c == 200 and notes(BC) == [], "F. ledger_progress as before (%s %s)" % (c, r))

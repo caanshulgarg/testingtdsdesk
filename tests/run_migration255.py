@@ -1,4 +1,4 @@
-"""python3 run_migration251.py - migration 251 (next-bridge-masters, FinCom Bridge 2.5.37): a ledger round's end keeps why it
+"""python3 run_migration255.py - migration 255 (next-bridge-masters, FinCom Bridge 2.5.37): a ledger round's end keeps why it
 failed and Tally's own count. On a throwaway PostgreSQL (pg_stand: nothing of a real database is touched) with
 tally_ledger_progress made as migration 98 makes it. Made-up firm and books only. Checks:
   0. the file: one transaction, lock_timeout 10 s, add-only (no drop, delete from or truncate; two columns added),
@@ -6,24 +6,24 @@ tally_ledger_progress made as migration 98 makes it. Made-up firm and books only
      stops on a database without tally_ledger_progress.
   1. tally_ledger_progress_note keeps why and tally_of on the round's row; another round's row is left alone; a later
      end with no why clears it.
-RED_WITHOUT_251=1: the same checks without the file (they fail)."""
+RED_WITHOUT_255=1: the same checks without the file (they fail)."""
 import os, re, sys, hashlib
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import pg_stand
 SQLDIR = os.path.join(HERE, "..", "server", "tally-cloud")
-M251 = os.path.join(SQLDIR, "migration-251-ledger-progress-why.sql")
+M255 = os.path.join(SQLDIR, "migration-255-ledger-progress-why.sql")
 fails = []
 def ok(c, w):
     print(("  ok   " if c else "  FAIL ") + w, flush=True)
     if not c: fails.append(w)
 def q(s): return "'" + str(s).replace("'", "''") + "'"
-F, B, B2 = "99999999-9999-9999-9999-999999999251", "11111111-1111-1111-1111-111111111251", "22222222-2222-2222-2222-222222222251"
+F, B, B2 = "99999999-9999-9999-9999-999999999255", "11111111-1111-1111-1111-111111111255", "22222222-2222-2222-2222-222222222255"
 
-text = "" if os.environ.get("RED_WITHOUT_251") == "1" or not os.path.exists(M251) else open(M251).read()
+text = "" if os.environ.get("RED_WITHOUT_255") == "1" or not os.path.exists(M255) else open(M255).read()
 ok(bool(text), "the migration file is there")
 if not text:
     print("\nFAILED: %d" % len(fails)); raise SystemExit(1)
-print("  md5 of %s: %s (%d bytes)" % (os.path.basename(M251), hashlib.md5(text.encode()).hexdigest(), len(text.encode())))
+print("  md5 of %s: %s (%d bytes)" % (os.path.basename(M255), hashlib.md5(text.encode()).hexdigest(), len(text.encode())))
 low = text.lower(); code = "\n".join(l.split("--")[0] for l in low.splitlines())
 ok(re.search(r"^begin;\s*\nset local lock_timeout = '10s';", text, re.M) is not None and text.rstrip().endswith("commit;") and code.count("\nbegin;") == 1 and code.count("commit;") == 1, "0. one transaction, lock_timeout 10 s")
 alters = re.findall(r"\balter\s+table\b[^;]*;", code)
@@ -32,7 +32,7 @@ fns = re.findall(r"create or replace function public\.(\w+)\s*\(", text)
 ok(fns == ["tally_ledger_progress_note"] and code.count("security definer set search_path = public, pg_temp") == 1, "0. one function, SECURITY DEFINER with search_path public, pg_temp")
 ok(not re.search(r"supabase\.co|\.supabase\.|https?://", low), "0. names no real database")
 
-db = pg_stand.start(int(os.environ.get("PG251_PORT") or 30251))
+db = pg_stand.start(int(os.environ.get("PG255_PORT") or 30255))
 def run(sql):
     try: db.sql(sql); return ""
     except RuntimeError as e: return str(e)
