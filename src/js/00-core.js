@@ -221,7 +221,8 @@ const PostRun = {cur: null, active: 0, press: "", handed: false, now: null, pres
     // (19-Dec-2026) one that has shown no progress for 2 minutes offers Post anyway; for 10 minutes, the press goes on by
     // itself: either only once FinCom's cloud has no posting going on for that client (anyway)
     const w = this.say(), idle = Date.now() - this.seen, cid = (this.now && this.now.cid) || this.pressCo;
-    if (idle > 600000){ this.anyway(cid, again); return {busy: true}; }
+    // (review) never by itself while the bridge on this computer is still being handed entries: a person may still choose Post anyway
+    if (idle > 600000 && !(typeof Bridge === "object" && Bridge.posting)){ this.anyway(cid, again); return {busy: true}; }
     if (typeof toast === "function") toast("A posting is going on" + (w ? " (" + w + ")" : "") + ": wait for it to finish, then press Post again." + (idle > 120000 ? " It has shown no progress for " + Math.floor(idle / 60000) + " minutes." : ""),
       idle > 120000 ? {actions: [{label: "Post anyway", run: () => this.anyway(cid, again)}]} : undefined);
     return {busy: true};
