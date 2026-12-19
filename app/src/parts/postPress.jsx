@@ -217,11 +217,14 @@ export async function pressPost(p, again) {
   if (typeof PostRun === "object") { PostRun.press = Ask.busy; PostRun.pressCo = p.co.id; }
   try { return await steps(p, key, again); } finally { Ask.busy = ""; if (typeof PostRun === "object") { PostRun.press = ""; PostRun.pressCo = ""; PostRun.handed = false; } }
 }
-// the run handed over: its own start (PostRun.run, reached before it first waits) is let through, nothing else
+// the run handed over: its own start (PostRun.run) is let through, nothing else. The handover lasts until PostRun.run
+// takes it or the press ends (pressPost's finally), not only while run() runs synchronously: a wrapper that waits first
+// (the credit cards' cardPairHeal, src/js/96-bank-card.js) reached PostRun.run a microtask later and was refused as
+// "a posting is going on" at every press, nothing sent (19-Dec-2026; tests/run_bank_press_handover.py)
 function hand(p) {
   if (typeof PostRun !== "object" || p.file) return p.run();
   PostRun.handed = true;
-  try { return p.run(); } finally { PostRun.handed = false; }
+  return p.run();
 }
 // again: a refused press going on after Cancel that posting (pressPost): nothing is said ahead of its run, as on staging
 // (basics-2 fix round 1, M5: the run's own checks, the Post page's Preview or test question, may still ask, so "now
