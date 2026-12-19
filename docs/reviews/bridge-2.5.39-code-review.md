@@ -1,33 +1,38 @@
 # Code review: FinCom Bridge 2.5.39 (FinCom sees Tally's parked entries)
 
-Range: 13c9b8a5a..ed30e70d3
+Range: 13c9b8a5a..81aee07d9
 
-**Self-review by the building session, NOT an independent review.** An independent review of this range is still to
-be done before the build (docs/RELEASE-CHECKLIST.md); this note lets release-check.sh run and says what was looked at.
+## Independent review (of 13c9b8a5a..9bff1eda0)
 
-## What was checked
+One independent review of 13c9b8a5a..9bff1eda0, reported to the coordinating session on 19-Dec-2026. Verdict: **no
+blockers**. Four items to fix before release (the owner's top worry is FinCom slowing Tally), all fixed in 81aee07d9:
 
-- **One request added, FinComParked** (bridge-go/parked2539.go): built by fcCollection (company escaped), three fixed
-  forms only; checkAllowed pins it to parkedRebuild; tally.go's gate lets it go only while that exact form is being asked
-  and only under the 2 s stop (parkedAsking). Tests: the XML of each form parses and names SVCURRENTCOMPANY; a changed
-  request (another field) is refused; over 2 s, no stop, or another form: refused.
-- **When**: only for a company named in the last heartbeat (parkedAsk), once a company a day (parked.json day), never
-  while a posting goes or someone types (k.holdNow, re-checked before each form), Tally idle a minute first (pullQuietSec),
-  one in flight (invokeTally), 2 s stop (ledgerTC); a stop or a held window: tried tomorrow, nothing sent. Tests:
-  TestParked2539FormsOnceADay, TwoSecondStop, NotWhileTypingOrPosting.
-- **Can't list**: an error (LINEERROR / ERRORMSG), an answer that is not a whole envelope, no rows with Tally's
-  could-not-find words, or every form empty on a first look: "Tally can't list parked entries here", 7 days' rest
-  (parkedClock). An entry's own words never make a list a refusal (review commit 876363173). Test: CantListSevenDays.
-- **Data kept**: only the FinCom mark of the narration; error type, date, type, number, GUID. The cloud body carries no
-  field of its own naming the computer (invokeCloud's standard bridge identity, on every call, is unchanged).
-- **Cloud**: tally-ingest parked_list checks the device named the company in its heartbeat and the company GUID, as
-  stock_positions does; parkedPart validates; migration 259's functions are service_role only; parkedAsk is memoised
-  30 minutes a computer and never fails the beat. deno check: the same 25 errors as before the change, none in new code.
-- **App**: the line is read per book (tally_parked_lists, the firm's rows by row security), at most every 5 minutes a
-  book, last 9 days; nothing is sent, settled or closed by it (run_fix_post_ui.py checks no such call follows).
-- **Allow-list tests**: FinComParked is driven with every request (TestEveryRequestOnList) and its CHILDOF Import is
-  exempt from the computed-figure check only exactly as built (TestNoComputedFigure; commit ed30e70d3).
-- **Not changed**: migration 258's resend rules; no delete, alter or resend of a parked entry.
+1. **Tally's work was not bounded**: the 2 s stop only ends the bridge's wait. Fixed: two stops in a row (any form,
+   any days) rest the company 7 days (parked.json stops/restUntil); plain TYPE ErrorVouchers (form 2, every voucher
+   error of every activity) dropped: forms 0 (CHILDOF Import) and 1 ("ErrorVouchers : Import") only. Tests:
+   TestParked2539TwoSecondStop (second stop: 7 days' rest, nothing asked within them), TestParked2539StopsNotInARow,
+   TestParked2539RequestWellFormedAndGate (plain ErrorVouchers neither built nor allowed).
+2. **Wording for entries sent after the read**: the bridge now sends read_at (when it read Tally); migration 259 keeps
+   it as read_at (clamped: none, 5 minutes ahead or 3 days old: the time received) and received_at beside it (the file
+   edited in place: not applied yet; add-only, idempotent; md5 346319e4138e159961fe4c6f1bdfa76d). The app
+   (parkedLine with entryMovedAt) says nothing when the latest of sent_at, queued_at and changed_at is after read_at.
+   Tests: tests/parked_list_test.mjs, tests/run_migration259.py, tests/run_fix_post_ui.py ("changed after the read").
+3. **Cache**: tally-ingest clears only the delivering computer's parkedAsk entry (firm|device), not the whole map.
+4. **Entries without a FinCom mark**: sent as a count only (unmarked), no GUID, number, date or type; the cloud keeps a
+   row only with a mark. Tests: TestParked2539Rows, TestParked2539FormsOnceADay, run_migration259.py.
+
+The fixes after 9bff1eda0 (that is, 81aee07d9) were checked by the coordinating session's build session, not by the
+independent reviewer.
+
+## What the review covered (13c9b8a5a..9bff1eda0)
+
+- One request added, FinComParked: built by fcCollection (company escaped), fixed forms only; checkAllowed pins it;
+  tally.go lets it go only while that exact form is being asked, under the 2 s stop.
+- When: a company named in the last heartbeat (parkedAsk), once a day, never while posting or typing, Tally idle a
+  minute, one in flight; can't list: 7 days' rest.
+- Cloud ingest: device-named and company-GUID checks as stock_positions; migration 259 functions service_role only.
+- App: the line read per book, at most every 5 minutes, last 9 days; nothing sent, settled or closed by it.
+- Migration 258's resend rules unchanged; no delete, alter or resend.
 
 ## Open
 
