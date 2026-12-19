@@ -16,7 +16,7 @@
 /* global S, TCloud, PostPayloads */
 // Pure apart from the globals it reads when they are there (PcName, CloudJobs, TLight); tests: tests/not_through_test.mjs.
 import { entryReason } from "./postReasons.js";
-import { stuckOf, waitingSince } from "./postStuck.js";
+import { stuckOf, waitingSince, bridgeBeat } from "./postStuck.js";
 import { tallyDevs } from "./tallyState.js";
 import { moduleOf } from "./problemTable.js";
 
@@ -87,6 +87,42 @@ export function waitLine(g, cid, co, now = Date.now(), jobs, devs) {
   // refused or in review for a reason that is a wait (the bridge off, Tally or the company closed): sent again by Post
   const why = WAIT_SHORT[p.sub] || "Tally could not be reached";
   return "Not posted" + (day ? " on " + day : "") + ": " + why + (w.pc ? " on " + w.pc : "") + ". It stays here; Post sends it when " + both + ".";
+}
+
+// (next-held-eta, 19-Dec-2026; the owner: "Can we give time also when the held entry will be posted after fixing") one line
+// for a held entry (needs review): when FinCom next looks in Tally for it, in India time. rk: its recheck (tally_post_rechecks,
+// migrations 251/258: open = looked for daily, person = left to a person), ck: its latest check (tally_post_checks). Tally is
+// asked at most once in 23 hours and the cloud reads the answers every 2 hours, so "about" the later of the next recheck and
+// the last look + 23 hours, plus 2 hours; the bridge off: when it is back. "" when there is nothing to say
+const LOOK_MS = 23 * 3600000, READ_MS = 2 * 3600000, KEPT_RE = /Tally kept this entry in Import Exceptions/i;
+export function clockWords(t, now = Date.now()) {
+  const r = Math.ceil(t / 600000) * 600000, d = new Date(r + 19800000), n = new Date(now + 19800000), h = d.getUTCHours();
+  const days = Math.round((Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate())) / 864e5);
+  return (h % 12 || 12) + ":" + String(d.getUTCMinutes()).padStart(2, "0") + (h < 12 ? " AM" : " PM") + (days === 0 ? " today" : days === 1 ? " tomorrow" : " on " + dayWords(r));
+}
+export function heldEta(g, p, rk, ck, now = Date.now(), jobs, devs) {
+  if (!g || g.state !== "needs_review" || !p || p.closed) return "";
+  // Import Exceptions only when Tally kept it there (258's 'exc' words, in the recheck or the register), not by the reason's
+  // main category: a missing ledger or a batch not made gets the next check
+  const open = !!rk && rk.state === "open", person = !!rk && rk.state === "person", ex = KEPT_RE.test(String((rk && rk.words) || "") + " " + String(g.tally_words || ""));
+  if (!open && !person && !ex) return "";
+  let when = "", off = false;
+  if (open) {
+    const list = jobs || (typeof CloudJobs === "object" && CloudJobs.list) || [], job = g.job_id ? list.find((j) => j && j.id === g.job_id) : null;
+    let b = null;
+    try { b = job ? bridgeBeat(job, devs || tallyDevs(), now) : null; } catch (e) { /* not known: the time */ }
+    if (b && !b.online) { off = true; when = "when FinCom Bridge" + (label(b.dev) ? " on " + label(b.dev) : "") + " is back online"; }
+    else {
+      const last = ck ? ms(ck.given_up_at || ck.checked_at || ck.last_try_at || ck.asked_at) : 0;
+      when = "about " + clockWords(Math.max(ms(rk.next_at), last ? last + LOOK_MS : 0, now) + READ_MS, now);
+    }
+  }
+  if (ex) return "Posts when it is accepted in Tally’s Import Exceptions; FinCom sees it " + (open ? "at the next check, " + when : "at its next read of Tally") + ".";
+  if (off) return "Next check: " + when + ".";
+  if (open) return "Next check in Tally: " + when + " — if it’s fixed in Tally by then, it posts then. Or press Check Tally and send again to do it now.";
+  const w = String(rk.words || "").trim();
+  // (words that already say Mark posted: the entry is in Tally, nothing to send)
+  return /Mark posted/i.test(w) ? w.replace(/\.?$/, ".") : (w ? w.replace(/\.?$/, ". ") : "") + "Once that is done, it posts within a few minutes of Check Tally and send again.";
 }
 
 // the entries one press of Send again lets through the page's own hold (bankSendWhy, postRegHeld): kept a minute
