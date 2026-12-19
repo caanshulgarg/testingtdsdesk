@@ -106,8 +106,9 @@ for t in $SIZE_TESTS $ALLOW_TESTS; do
 done
 # an explicit limit: Go's default of 10 minutes killed a full run at 588 s on 05-Oct-2026 (it passed on the next try);
 # 40 minutes from 21-Oct-2026 (2.4.5 review round 15): the full run took 1,207 s on the session's machine and 20 minutes
-# cut it at 1,200 s
-GO_TEST_TIMEOUT=40m
+# cut it at 1,200 s. 2.5.35: GO_TEST_TIMEOUT from the environment may set a longer limit for a slower machine (the full
+# suite still runs and must pass); 40 minutes when not set
+GO_TEST_TIMEOUT="${GO_TEST_TIMEOUT:-40m}"
 go test -count=1 -timeout "$GO_TEST_TIMEOUT" ./... >"$LOG" 2>&1 || fail "2 go test ./..." "$(grep -E '^(--- FAIL|FAIL|panic)' "$LOG" | head -20)" "$(tail -10 "$LOG")"
 run_named() { # $1: label, $2: -run pattern, rest: test-name prefixes that must each PASS
   local label="$1" pat="$2"; shift 2

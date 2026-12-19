@@ -107,13 +107,14 @@ function salesAfterRead(cid){
   const remapped = typeof salesRemapWaiting === "function" && salesRemapWaiting();
   // invoices filed from elsewhere are matched now
   // (next-fix-sales-hang: with the invoices listed by number once, salesByNo in src/js/26-sales-invoice.js, when it is in)
-  (window.salesByNo || (f => f()))(() => {
+  // (the ledgers worked out once for every invoice mapped here, as salesRemapWaiting does)
+  (window.salesByNo || (f => f()))(() => Ledgers.run(() => {
   const pend = S.sales.list.filter(v => v.needsMap);
   if (pend.length){ pend.forEach(v => { v.needsMap = false; mapInvoice(v); }); saveSales(); }
   // (item 6: the problems kept with an invoice waiting are worked out again on opening, so a label left from an earlier
   // state, "customer GSTIN is not valid" on a GSTIN since cleared, never stays)
   if (!remapped) S.sales.list.forEach(v => { if (["review", "ready"].includes(v.status) && !v.needsMap){ const was = JSON.stringify(v.problems || []); v.problems = salesProblemsNow(v); if (was !== JSON.stringify(v.problems)) mapInvoice(v); } });
-  });
+  }));
   salesLearnVt();
   render();
   if (bridgeLive(CO(cid))) salesAutoSync();
@@ -533,7 +534,10 @@ function customerLedgerFor(v){
   if (x.customerName){
     const want = normName(x.customerName).replace(/ /g, "");
     // (FINCOM-APP-STAGING-M) the debtors by name, and those to compare, worked out once for all the invoices of a run
-    const exact = Ledgers.memo("salesDebtorNm", () => { const m = new Map(); debtors.forEach(l => { const k = normName(l.name).replace(/ /g, ""); if (!m.has(k)) m.set(k, l); }); return m; }).get(want);
+    // (outside a run nothing is kept, so a map of every debtor made for one invoice cost each loop of mapInvoice the whole
+    // list where the plain search stops at the name: Sales opening 1 s -> 8 s with 20,000 ledgers. Only made in a run)
+    const exact = Ledgers._m ? Ledgers.memo("salesDebtorNm", () => { const m = new Map(); debtors.forEach(l => { const k = normName(l.name).replace(/ /g, ""); if (!m.has(k)) m.set(k, l); }); return m; }).get(want)
+      : debtors.find(l => normName(l.name).replace(/ /g, "") === want);
     if (exact) return {ledger: exact.name, sure: /sundry\s*debtors/i.test(exact.group || "") && !x.customerGstin, label: "Name match"};
     let best = null;
     Ledgers.memo("salesDebtorNear", () => debtors.filter(l => /sundry\s*debtors|current\s*assets|loans/i.test(l.group || ""))).forEach(l => { const s = nameSim(x.customerName, l.name); if (s >= 0.85 && (!best || s > best.s)) best = {l, s}; });

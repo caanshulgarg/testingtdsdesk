@@ -1,6 +1,6 @@
 # Security review: FinCom Bridge 2.5.35 (the beat's data folder)
 
-Range: eedb794f7..9f9eb69c7
+Range: eedb794f7..5e518e008
 
 Reviewed: 18-Dec-2026, read only, as part of the two independent review rounds of next-bridge-datafolder (see
 bridge-2.5.35-code-review.md for the findings and fixes). This note records what the reviewers reported to the

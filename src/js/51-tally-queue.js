@@ -387,7 +387,7 @@ const TallyProof = {
   // on a cloud without the column
   async deletedIn(book, q){
     if (this.hasDel === false) return new Set();
-    try { const r = await TCloud.restPages("tally_vouchers?select=guid&book_id=eq." + encodeURIComponent(book) + q + "&deleted_at=not.is.null&order=guid.asc"); this.hasDel = true; return new Set((r || []).map(x => x.guid)); }
+    try { const r = await TCloud.restPages("tally_vouchers?select=guid&book_id=eq." + encodeURIComponent(book) + q + "&deleted_at=not.is.null&source=neq.fincom&order=guid.asc"); this.hasDel = true; return new Set((r || []).map(x => x.guid)); }
     catch (e){ if (/deleted_at|42703/i.test(String((e && e.message) || e))) this.hasDel = false; return new Set(); }
   },
   async check(cid, force){
@@ -406,7 +406,7 @@ const TallyProof = {
     for (let i = 0; i < list.length; i += 80){
       const p = list.slice(i, i + 80), gs = p.map(gid);
       const q = G ? G.q(p.map(e => String(e.id).replace(/["(),]/g, "")), gs) : "&guid=in.(" + encodeURIComponent(gs.map(x => '"' + x + '"').join(",")) + ")";
-      const rows = await this.live("tally_vouchers?select=guid,cancelled" + (G ? ",fincom_id" : "") + "&book_id=eq." + encodeURIComponent(bk.book) + q);
+      const rows = await this.live("tally_vouchers?select=guid,cancelled" + (G ? ",fincom_id" : "") + "&book_id=eq." + encodeURIComponent(bk.book) + "&source=neq.fincom" + q);
       (rows || []).forEach(r => { if (!r.cancelled){ found.add(r.guid); if (r.fincom_id) tags.add(String(r.fincom_id)); } });
     }
     let n = 0;
@@ -436,7 +436,7 @@ const TallyProof = {
     const G = typeof GoneSure === "object" ? GoneSure : null, fidOf = r => fpHash(r.fp || r.id), withId = rows.filter(r => r.tally && r.tally.guid), found = new Set(), tags = new Set();
     for (let i = 0; i < withId.length; i += 80){
       const p = withId.slice(i, i + 80), g = p.map(r => String(r.tally.guid).replace(/["(),]/g, ""));
-      const got = G ? await this.live("tally_vouchers?select=guid,cancelled,fincom_id&book_id=eq." + encodeURIComponent(bk.book) + G.q(p.map(fidOf), g)) : [];
+      const got = G ? await this.live("tally_vouchers?select=guid,cancelled,fincom_id&book_id=eq." + encodeURIComponent(bk.book) + "&source=neq.fincom" + G.q(p.map(fidOf), g)) : [];
       (got || []).forEach(x => { if (!x.cancelled){ found.add(x.guid); if (x.fincom_id) tags.add(String(x.fincom_id)); } });
     }
     // no voucher id: the account's ledger on that day, for that amount

@@ -1098,7 +1098,7 @@ export async function readMonth(cid, ym, days, g = G) {
     Array.from(new Set(ds.concat([lastDay(ym)]))).forEach((d) => { const b = bookFor(g, cid, d); if (b) byBook.set(b, (byBook.get(b) || []).concat(ds.includes(d) ? [d] : [])); });
     if (!byBook.size || !g.Cloud || typeof g.Cloud.api !== "function") return null;
     const books = Array.from(byBook.keys()), B = "&book_id=in.(" + books.map(encodeURIComponent).join(",") + ")", re = tagRe(ym, cid);
-    const [vs, ...dr] = await Promise.all([g.Cloud.api("tally_vouchers?select=guid,alter_id,vno,narration,cancelled,optional,deleted_at,book_id" + B + "&narration=like." + encodeURIComponent("*TDSDesk:dc-tp-" + ym + "-*"))]
+    const [vs, ...dr] = await Promise.all([g.Cloud.api("tally_vouchers?select=guid,alter_id,vno,narration,cancelled,optional,deleted_at,book_id" + B + "&source=neq.fincom&narration=like." + encodeURIComponent("*TDSDesk:dc-tp-" + ym + "-*"))]
       .concat(books.filter((b) => byBook.get(b).length).map((b) => g.Cloud.api("tally_days?select=day,at&book_id=eq." + encodeURIComponent(b) + "&day=in.(" + byBook.get(b).join(",") + ")"))));
     const parts = {}, live = [], dayAt = {};
     dr.forEach((rows) => (rows || []).forEach((r) => { if (r && r.day) dayAt[String(r.day).slice(0, 10)] = String(r.at || ""); }));

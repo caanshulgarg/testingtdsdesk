@@ -44,7 +44,8 @@ STUB = """(co) => { window.__toasts = []; const t0 = window.toast; window.toast 
   CloudTally.call = async () => ({ok: true, via: "cloud", vouchers: []});
   TallyProof.checkBank = async () => 0;
   Cloud.api = async (path) => { window.__api.push(path); const m = /^tally_vouchers\\?.*fincom_id=in\\.\\(([^)]*)\\)/.exec(decodeURIComponent(path));
-    if (!m) return []; const want = m[1].split(",").map(s => s.replace(/"/g, "")); return window.__copyRows.filter(v => want.includes(v.fincom_id)); };
+    if (!m) return []; const want = m[1].split(",").map(s => s.replace(/"/g, "")); const noFc = /[?&]source=neq\\.fincom(&|$)/.test(path);
+    return window.__copyRows.filter(v => want.includes(v.fincom_id) && !(noFc && v.source === "fincom")); };
   TCloud.rpc = async (fn, args) => { window.__rpc.push([fn, JSON.parse(JSON.stringify(args))]); return window.__rpc0(fn, args); };
   window.__rpc0 = () => ({ok: true});
   CloudPost.row = async (id) => JSON.parse(JSON.stringify((window.__rows || {})[id] || null));
@@ -79,10 +80,11 @@ with sync_playwright() as p:
       b.rows = [window.__line("s1-1", "fp-g1", 1, sent), window.__line("s1-2", "fp-g2", 2, sent), window.__line("s1-3", "fp-g3", 3, {state: "intally", matchedAt: "2026-11-27T11:41:00.000Z", tallyHow: "posted by FinCom earlier"}),
         window.__line("s1-4", "fp-g4", 4, Object.assign({}, sent, {sentAt: "2026-11-28T09:00:00.000Z"})), window.__line("s1-5", "fp-g5", 5, sent),
         window.__line("s1-6", "fp-g6", 6, {postError: HELD, goneSent: {at: SENT, ok: true}}), window.__line("s1-7", "fp-g7", 7, {state: "intally", matchedAt: SENT, tallyHow: "same amount and date"}),
-        window.__line("s1-8", "fp-g8", 8, Object.assign({}, sent, {sentOptional: true}))];
+        window.__line("s1-8", "fp-g8", 8, Object.assign({}, sent, {sentOptional: true})), window.__line("s1-9", "fp-g9", 9, sent)];
       b.postedTags[fpHash("fp-g3")] = SENT; b.postedTags[fpHash("fp-g7")] = "tally:" + SENT;
       const row = (fp, del) => ({fincom_id: fpHash(fp), deleted_at: del || null});
-      window.__copyRows = [row("fp-g1", DEL), row("fp-g2"), row("fp-g3", DEL), row("fp-g4", DEL), row("fp-g6", DEL), row("fp-g7", DEL), row("fp-g8", DEL)];
+      window.__copyRows = [row("fp-g1", DEL), row("fp-g2"), row("fp-g3", DEL), row("fp-g4", DEL), row("fp-g6", DEL), row("fp-g7", DEL), row("fp-g8", DEL),
+        Object.assign(row("fp-g9", DEL), {source: "fincom"})];     // migration 251: FinCom's own row of an accepted entry, retired: no proof of a delete in Tally
       if (typeof BankCopyGone === "object") BankCopyGone.at = {}; window.__toasts = []; window.__rpc = []; window.__api = []; S.tab = "bank"; render(); }""", [SENT, DEL, HELD, CONAME])
     P.wait_for_timeout(1500)
     R = P.evaluate("() => Object.fromEntries(B().rows.map(r => [r.id, {st: r.state, err: r.postError || '', gone: !!r.goneSent, sent: r.sentAt || ''}]))")
@@ -90,6 +92,7 @@ with sync_playwright() as p:
        "a sent line and an In Tally line FinCom posted, deleted in FinCom's copy: ready to post, with the copy's words (%s, %s)" % (R["s1-1"], R["s1-3"]))
     ok([R[k]["st"] for k in ("s1-2", "s1-4", "s1-5", "s1-7", "s1-8")] == ["sent", "sent", "sent", "intally", "sent"],
        "live in the copy, posted again after the deletion, nothing in the copy, found by its amount, sent as Optional: as they were (%s)" % [R[k]["st"] for k in ("s1-2", "s1-4", "s1-5", "s1-7", "s1-8")])
+    ok(R["s1-9"]["st"] == "sent" and not R["s1-9"]["err"], "(251) only FinCom's own row of it, retired: not deleted in Tally, nothing to post again (%s)" % R["s1-9"])
     ok(R["s1-6"]["st"] == "ready" and "Deleted in Tally" in R["s1-6"]["err"] and not R["s1-6"]["gone"], "a ready line held by an earlier posting: the copy's words, not asked about again (%s)" % R["s1-6"])
     t = [x for x in P.evaluate("() => window.__toasts") if "deleted in Tally" in x]
     ok(t == ["2 bank lines were deleted in Tally: they are ready to post again."], "one plain toast (%s)" % t)

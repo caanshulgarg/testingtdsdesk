@@ -316,7 +316,7 @@ async function bankCopyGone(cid, force){
   try {
     for (let i = 0; i < rows.length; i += 80){
       const part = rows.slice(i, i + 80), fids = Array.from(new Set(part.map(fidOf))), guids = Array.from(new Set(part.map(r => GoneSure.guid(r)).filter(Boolean)));
-      const vs = await Cloud.api("tally_vouchers?select=fincom_id,guid,deleted_at&book_id=eq." + encodeURIComponent(bk.book) + GoneSure.q(fids, guids));
+      const vs = await Cloud.api("tally_vouchers?select=fincom_id,guid,deleted_at&book_id=eq." + encodeURIComponent(bk.book) + "&source=neq.fincom" + GoneSure.q(fids, guids));
       [].concat(vs || []).forEach(v => {
         if (v.guid && !v.deleted_at) live.add(String(v.guid));
         const k = String(v.fincom_id || ""); if (!k) return;
