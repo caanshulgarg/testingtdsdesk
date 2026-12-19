@@ -196,6 +196,7 @@ So auto-confirm can be safe, but today it covers little. It should grow as clean
 - In the bank screen, rank the ledger dropdown by the hybrid, and show "ML suggests X (92%)" only where rules have no answer.
 - Add the accuracy dashboard per client per month.
 - Auto-confirm stays off.
+- Built (migration 249, `server/ml-nightly/`): the nightly job writes `ml_predictions` in shadow mode; the daily morning learning report reads `ml_runs`, `ml_client_metrics` and `ml_learned`.
 
 **Phase 2 (months 2–3).**
 - Turn on per-client auto-confirm for clients that meet the gate. Expect 5–10% of lines at first, growing as clean history builds up.

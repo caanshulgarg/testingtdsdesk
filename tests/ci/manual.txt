@@ -95,3 +95,4 @@ run_console_coupons_ui.py   the console's Coupons screens (Playwright + Deno sta
 run_console_ai_ui.py   the console's AI control centre screens (Playwright + Deno stand): as run_console_ui.py, needs a built console (CONSOLE_DIST)
 run_console_ops_ui.py   the console's phase 5 screens (Playwright + Deno stand): needs console/node_modules; run it with CONSOLE_DIST set to a built console
 run_announce_bar.py     the user app's announcement bar and flags: run on the React test build (TDSDESK_SITE=../app/dist-test)
+run_ml_nightly.py   migration 249 and the nightly learning job (pg_stand): needs psycopg 3 and scikit-learn, which CI does not install; run it with FINCOM_ML_PY set to a python that has them
