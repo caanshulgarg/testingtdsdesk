@@ -115,6 +115,9 @@ window.loadBankLayout = () => import("./lib/bankLayout.js").then((m) => m.BankLa
 // next-legacy-room: the bill reader (src/js/01-reading-bills.js), loaded the first time a bill is read (readerLoad, src/js/82).
 // Not refreshed by itself when it cannot come: bills waiting in the reading queue would be lost; the bill says why instead
 window.loadReader = () => import("../../src/js/01-reading-bills.js");
+// a read bill's fields a person changed or confirmed, as labelled examples (billMemLearn, src/js/01): sent by the bank's
+// sender (lib/learnLoop.js: one write, waits and retries), in lib/bankCard.js's chunk, fetched only then
+window.mlRecord = (list) => import("./lib/bankCard.js").then((m) => m.record(list)).catch(() => {});
 // ROUND 99: the financial statements' Excel and PDF (src/lib/finExport.js, FinSt with it), loaded the first time they
 // are asked for. Until then FinXlsx / FinPdf load it and pass the call on; the PDF's window is opened at once (a pop-up
 // opened after a wait is blocked) and filled when the module is in. A module that cannot be loaded rejects with

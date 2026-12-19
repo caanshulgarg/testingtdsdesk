@@ -889,16 +889,45 @@ function freeParse(text, cid, fileName, opts){
     legibilityNote: noNumber ? "The bill has no bill number: a reference from its date is used." : "",
     salesOf
   };
+  // what this client's own approved bills of the supplier taught (party.mem: src/js/01 billMemLearn), the supplier known by
+  // its GSTIN, or by its name on the bill's top lines: it fills only what the free reading did not find, and checks the rest;
+  // a printed value that differs from it is kept as printed and marked amber. Another client's memory is never looked at
+  const memNm = (x) => normName(x.name).length >= 4 && lines.slice(0, 15).some(l => normName(l).includes(normName(x.name)));
+  const mp = cid && S.data[cid] ? Object.values(S.data[cid].parties || {}).find(x => x.mem && ((supplier && x.gstin === supplier.gstin) || (!(supplier && x.gstin) && memNm(x)))) : null;
+  if (!opts.ocr) j.pdfHint = j.hint;   // a text PDF's own words: where its number and date sit is learned from them (billMemLearn)
+  if (mp){
+    const m = mp.mem, at = m.at || {}, all = lines.join(" "), low = all.toLowerCase(), amber = [], was = known;
+    let fill = 0;
+    // the text right after where the value sat on its earlier bills ("doc ref", "dated :")
+    const after = (lab) => { const i = lab ? low.indexOf(lab) : -1; return i < 0 ? "" : all.slice(i + lab.length, i + lab.length + 40); };
+    const no = ((after(at.no).match(/^[\s:#.\-]*([A-Z0-9][A-Z0-9\/\-.]*)/i) || [])[1] || "").replace(/[.\-]+$/, ""), dt = datesIn(after(at.date).slice(0, 30))[0] || "";
+    if (/\d/.test(no)){
+      if (!invoiceNo || noNumber){ j.invoiceNo = no; fill++; j.uncertainFields = j.uncertainFields.filter(k => k !== "invoiceNo"); j.legibilityNote = ""; const w = why.indexOf("bill number not found"); if (w >= 0) why.splice(w, 1); }
+      else if (normInv(j.invoiceNo) !== normInv(no)) amber.push("invoiceNo");
+    }
+    if (dt){
+      if (!j.invoiceDate){ j.invoiceDate = dt; fill++; const w = why.indexOf("date not found"); if (w >= 0) why.splice(w, 1); }
+      else if (j.invoiceDate !== dt) amber.push("invoiceDate");
+    }
+    if (!supplier && !supplierPan && m.gstin){ j.vendorGstin = m.gstin; fill++; const w = why.indexOf("supplier GSTIN not found"); if (w >= 0) why.splice(w, 1); }
+    else if (supplier && m.gstin && supplier.gstin !== m.gstin) amber.push("vendorGstin");
+    if (gst > 0 && taxable && (m.rates || []).length && !(rec && rec.mixed) && !m.rates.some(r => Math.abs(gst / taxable * 100 - r) <= 0.15)) ["cgst", "sgst", "igst"].forEach(k => { if (j[k]) amber.push(k); });
+    if ((m.hsn || []).length && j.items.some(i => i.hsn && m.hsn.indexOf(i.hsn) < 0)) amber.push("description");
+    j.vendorName = mp.name || j.vendorName; known = true;
+    if (mp.natureDefault){ j.natureId = mp.natureDefault; j.natureReason = "Saved payment type for this deductee"; j.confidence = 0.95; }
+    j.uncertainFields = Array.from(new Set(j.uncertainFields.filter(k => k !== "vendorName" && k !== "vendorPan").concat(amber)));
+    j.mem = {n: m.n || 0, saved: fill > 0 || !was};
+  }
   const checks = why.length ? [] : [supplierPan ? "supplier PAN (no GSTIN, no GST)" : "supplier GSTIN check digit", "bill number", "date", "taxable value + GST = total"].concat(gst > 0 ? ["GST at " + Math.round(gst / taxable * 1000) / 10 + "%"] : [], extraChecks);
   // which fields are missing or doubtful, for a partly read draft
   const missing = [];
-  if (!supplier && !supplierPan) missing.push("vendorGstin");
-  if (!invoiceNo) missing.push("invoiceNo");
-  if (!invoiceDate) missing.push("invoiceDate");
+  if (!j.vendorGstin && !supplierPan) missing.push("vendorGstin");
+  if (!j.invoiceNo) missing.push("invoiceNo");
+  if (!j.invoiceDate) missing.push("invoiceDate");
   if (total === null || why.some(w => /total/.test(w))) missing.push("total");
   if (taxable === null || why.some(w => /taxable|GST is/.test(w))) missing.push("taxable");
   if (why.some(w => /CGST|IGST|GST is/.test(w))) missing.push("cgst", "sgst", "igst");
-  const found = [supplier || supplierPan || null, invoiceNo, invoiceDate, total, taxable].filter(v => v !== null && v !== undefined && v !== "").length;
+  const found = [j.vendorGstin || supplierPan || null, j.invoiceNo, j.invoiceDate, total, taxable].filter(v => v !== null && v !== undefined && v !== "").length;
   return {ok: why.length === 0, known, j, cid, why, checks, missing, found};
 }
 async function freeReadOnly(file){
@@ -943,6 +972,8 @@ function crossCheckOcr(j, texts){
   }
   return unsure;
 }
+// a text PDF's first lines as one line, as freeParse keeps them (hint)
+const hintOf = (t) => String(t || "").split(/\n/).map(l => l.replace(/[|]/g, " ").replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 80).join(" ").slice(0, 1500);
 async function extract(file, careful, page, cidHint, force){
   if (!S.engine && !S.freeFirst) throw {code: S.sampleReady ? "no_engine" : "not_ready"};
   let text = "", canvases = [], kind;
@@ -1077,6 +1108,7 @@ async function extract(file, careful, page, cidHint, force){
   // 2. text PDFs: Claude with the text only
   if (kind === "pdf_text" && !careful){
     const j = checkAiDate(await claudeRead(buildPrompt(text, file.name, 0, "pdf_text"), [], false, file.name), [text]);
+    j.pdfHint = hintOf(text);
     const ok = checksPass(j);
     step("Claude (text only)", ok || !S.imgMax, ok ? "read the whole bill from the PDF's text" : "its figures did not add up; trying the page image");
     if (ok || !S.imgMax) return {j, kind, preview, method:"claude-text", freeWhy, trace};
@@ -1093,6 +1125,7 @@ async function extract(file, careful, page, cidHint, force){
     if (!images.length) throw {code:"unreadable", trace};
   }
   const j = checkAiDate(await claudeRead(buildPrompt(text, file.name, images.length, kind), images, careful, file.name), [text].concat(ocrTexts));
+  if (kind === "pdf_text") j.pdfHint = hintOf(text);
   step(careful ? "Claude (careful re-read)" : "Claude (images)", true, "read from " + images.length + " image" + (images.length === 1 ? "" : "s"));
   return {j, kind, preview, method: careful ? "claude-careful" : "claude-images", freeWhy, trace};
 }
@@ -1188,6 +1221,7 @@ if (typeof freeParse !== "undefined") globalThis.freeParse = freeParse;
 if (typeof freeReadOnly !== "undefined") globalThis.freeReadOnly = freeReadOnly;
 if (typeof checksPass !== "undefined") globalThis.checksPass = checksPass;
 if (typeof crossCheckOcr !== "undefined") globalThis.crossCheckOcr = crossCheckOcr;
+if (typeof hintOf !== "undefined") globalThis.hintOf = hintOf;
 if (typeof extract !== "undefined") globalThis.extract = extract;
 if (typeof needsCarefulRead !== "undefined") globalThis.needsCarefulRead = needsCarefulRead;
 if (typeof extractBest !== "undefined") globalThis.extractBest = extractBest;
