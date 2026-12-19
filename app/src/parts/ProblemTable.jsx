@@ -40,7 +40,7 @@ function Menu({ list }) {
 
 const HEAD = [["date", "Date"], ["vtype", "Voucher type"], ["party", "Party / narration"], ["no", "Bill or voucher no."], ["amount", "Amount", "n"], ["main", "Problem"], ["sub", "Sub problem"], ["", "What to do"], ["", "Action"]];
 
-// items: [{key, date, vtype, party, narr, no, amount, dr, main, subWords, todo, tag, primary, menu, details: [[label, text]],
+// items: [{key, date, vtype, party, narr, no, amount, dr, main, subWords, todo, eta (a grey line under it), tag, primary, menu, details: [[label, text]],
 //   tick (may be ticked), rowAttrs, tickAttrs}]; closed: the Closed list (Problem = closed as, What to do = the note);
 // bulk: [{label(n), run(selected items), attr, danger, any (shown with nothing ticked too)}]; tick: the tick column shown
 export function ProblemTable({ id, items, closed, bulk, tick, help, top, foot, empty, allAttrs, searchAttrs, label }) {
@@ -91,7 +91,7 @@ export function ProblemTable({ id, items, closed, bulk, tick, help, top, foot, e
           <td className="pt-c-amount n" data-label="Amount">{it.amount ? amt(it.amount) : ""}{it.dr != null && it.amount ? <span className="muted">{it.dr ? " Dr" : " Cr"}</span> : null}</td>
           <td className="pt-c-main" data-label="Problem">{closed ? <span className="tag">{it.mainWords}</span> : <span className={"tag " + (m.tone || "")} title={m.words} data-pt-problem={it.main}>{m.short || it.main}</span>}</td>
           <td className="pt-c-sub" data-label="Sub problem" data-pt-sub="">{it.subWords}</td>
-          <td className="pt-c-todo" data-label={closed ? "Note" : "What to do"} {...(it.todoAttrs || {})}>{it.todo}</td>
+          <td className="pt-c-todo" data-label={closed ? "Note" : "What to do"} {...(it.todoAttrs || {})}>{it.todo}{it.eta && <span className="pt-eta" data-pt-eta="">{it.eta}</span>}</td>
           <td className="pt-c-act"><span className="pt-acts">
             <Act a={it.primary} cls="btn small primary pt-primary" />
             <Menu list={it.menu} />
@@ -115,7 +115,7 @@ const CSS = ".pt{margin:4px 0 12px;min-width:0;max-width:100%}.pt-help{margin:0 
   ".pt-sort{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;font-weight:600}.pt-c-tick{width:24px}.pt-c-date{white-space:nowrap}.pt-c-vtype{white-space:nowrap}" +
   ".pt-c-party{min-width:110px;max-width:210px}.pt-party{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}" +
   ".pt-narr{display:block;color:var(--muted,#6b7280);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:210px}.pt-tag{margin-right:4px}" +
-  ".pt-c-no{max-width:96px;overflow-wrap:anywhere}.pt-c-amount{white-space:nowrap}.pt-c-main .tag{white-space:nowrap}.pt-c-sub{min-width:96px;max-width:150px}.pt-c-todo{min-width:140px;max-width:230px;color:var(--text,#1f2937)}" +
+  ".pt-c-no{max-width:96px;overflow-wrap:anywhere}.pt-c-amount{white-space:nowrap}.pt-c-main .tag{white-space:nowrap}.pt-c-sub{min-width:96px;max-width:150px}.pt-c-todo{min-width:140px;max-width:230px;color:var(--text,#1f2937)}.pt-eta{display:block;margin-top:4px;color:var(--muted,#6b7280);font-size:12px}" +
   ".pt-c-act{width:1%;min-width:120px;max-width:170px}.pt-table th.pt-h-act{width:1%}" +
   ".pt-tick-m{display:none}.pt-acts{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;position:relative}.pt-primary{white-space:normal;text-align:left;line-height:1.25;max-width:170px}.pt-det-btn{font-size:12px;flex-basis:100%;text-align:left}" +
   ".pt-menu{position:relative}.pt-menu>summary{list-style:none;cursor:pointer}.pt-menu>summary::-webkit-details-marker{display:none}" +

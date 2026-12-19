@@ -10,7 +10,7 @@
 // Pages: Bank (and Purchase › Credit cards, the same page), Sales, Purchase (bills, and the journals and other entries of
 // its Post to Tally), Payroll. Kept out of the app's first file and of legacy.js (their size budgets).
 import "../../../src/js/98-post-register.js";
-import { problem, isGone, waitLine, waitingOn, sendNow, ACT_WORDS, installHolds, postRowsAll, billGone, postKind, bridgeOf, verLess } from "../lib/notThrough.js";
+import { problem, isGone, waitLine, waitingOn, sendNow, ACT_WORDS, installHolds, postRowsAll, billGone, postKind, bridgeOf, verLess, heldEta } from "../lib/notThrough.js";
 import { PostDup, regTwins, shortFix, subWords } from "../lib/problemTable.js";
 import { ProblemTable } from "./ProblemTable.jsx";
 import { goTallyPage } from "./HomeLink.jsx";
@@ -206,6 +206,19 @@ const closable = (it) => !!it && !!it.p && !it.p.closed && ["refused", "needs_re
 // Exceptions; a person says they checked Tally and deleted it there), "check" (the outcome is not known, it may already be in
 // Tally: Check Tally first, the bridge looks; once it did not find it, "held"), "" (not deletable)
 const MAYBE = new Set(["no_answer", "partial_batch", "ignored", "being_checked", "stopped_part_way", "not_finished", "duplicate_guard"]);
+// (next-held-eta) the firm's held entries' daily rechecks (tally_post_rechecks; migration 202's read policy: the firm's own
+// rows), read at most once in 5 minutes while a held entry is drawn; not readable: no time line
+const RK = { m: null, at: 0, busy: false };
+function recheckOf(g) {
+  if (!RK.busy && Date.now() - RK.at > 300000 && typeof TCloud === "object" && TCloud.on()) {
+    RK.busy = true;
+    TCloud.restAll("tally_post_rechecks?select=job_id,fincom_id,state,next_at,words&state=in.(open,person)")
+      .then((rows) => { RK.m = new Map([].concat(rows || []).map((x) => [x.job_id + "|" + x.fincom_id, x])); if (typeof render === "function") render(); })
+      .catch(() => { /* the next look, in 5 minutes */ })
+      .finally(() => { RK.busy = false; RK.at = Date.now(); });
+  }
+  return (RK.m && RK.m.get(g.job_id + "|" + g.fincom_id)) || null;
+}
 const checkOf = (it) => { const g = it.p.reg; return typeof PostChecks === "object" && g.job_id ? PostChecks.of(S.coId, g.job_id, String(g.entry_id || g.fincom_id)) : null; };
 export function delKind(it) {
   if (!closable(it)) return "";
@@ -474,9 +487,11 @@ function rowOf(it, page, own) {
   if (it.kind === "bank" && it.x && it.x.ntDel) menu.push({ label: "Upload the statement again", run: () => { ntClose(); render(); }, attr: { "data-nt-upload": it.id } });
   if (main === "duplicate" && settle() && G.PostReg && typeof PostReg.markPosted === "function" && !(v && v.verdict === "deleted") && p.action !== "accept_in_tally") menu.push({ label: "It is in Tally: mark posted", run: () => PostReg.markPosted(cid, stub(it)), attr: { "data-nt-mark": it.id } });
   const vt = it.vt || g.vch_type || "";
+  // (next-held-eta) when it posts once fixed: only beside the reason's own fix (not a duplicate or a stale copy)
+  const eta = !it.stale && main === p.main && sub === p.sub ? heldEta(g, p, recheckOf(g), checkOf(it)) : "";
   return {
     key: it.key, it, date: it.date, vtype: vt, party: it.who || (it.kind === "journal" ? "Journal entry" : it.party), narr: it.narr || "", no: it.no || "", amount: it.amount, dr: it.kind === "bank" ? !!it.dr : null,
-    tag: it.kind === "journal" ? "journal" : "", main, subWords: subWords(sub, p.words), todo, primary, menu, dupNote, dupLedgers,
+    tag: it.kind === "journal" ? "journal" : "", main, subWords: subWords(sub, p.words), todo, eta, primary, menu, dupNote, dupLedgers,
     tick: own && closable(it) && (k === "safe" || k === "held"),
     search: [p.words, g.tally_words, it.party].join(" "),
     details: [["Tally's words", String(g.tally_words || "").trim() || p.raw || ""], ["What happened", p.words], ["Sent", [sentWords(g), pcOf(g) ? "from " + pcOf(g) : ""].filter(Boolean).join(" ")],
