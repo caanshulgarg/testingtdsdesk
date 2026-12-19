@@ -2,9 +2,9 @@
 
 Range: 13c9b8a5a..0c34cfc4b
 
-## Independent review (of 13c9b8a5a..9bff1eda0)
+## Independent review (of 13c9b8a5a to 9bff1eda0)
 
-Part of the one independent review of 13c9b8a5a..9bff1eda0 (see bridge-2.5.39-code-review.md). Verdict: **no
+Part of the one independent review of 13c9b8a5a to 9bff1eda0 (see bridge-2.5.39-code-review.md). Verdict: **no
 blockers**; the four items there fixed in 81aee07d9 (Tally's work bounded: two stops in a row rest 7 days, plain ErrorVouchers
 dropped; the bridge's read_at; the delivering computer's cache entry only; unmarked entries a count only). The fixes
 after 9bff1eda0, the beat fixture's table hash and the merge of origin/staging-next 40e816160 (2.5.38 released; no code)

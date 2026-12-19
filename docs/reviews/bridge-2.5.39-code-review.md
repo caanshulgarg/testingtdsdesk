@@ -2,9 +2,9 @@
 
 Range: 13c9b8a5a..0c34cfc4b
 
-## Independent review (of 13c9b8a5a..9bff1eda0)
+## Independent review (of 13c9b8a5a to 9bff1eda0)
 
-One independent review of 13c9b8a5a..9bff1eda0, reported to the coordinating session on 19-Dec-2026. Verdict: **no
+One independent review of 13c9b8a5a to 9bff1eda0, reported to the coordinating session on 19-Dec-2026. Verdict: **no
 blockers**. Four items to fix before release (the owner's top worry is FinCom slowing Tally), all fixed in 81aee07d9:
 
 1. **Tally's work was not bounded**: the 2 s stop only ends the bridge's wait. Fixed: two stops in a row (any form,
@@ -25,7 +25,7 @@ The fixes after 9bff1eda0 (that is, 81aee07d9), the beat fixture's table hash (w
 origin/staging-next 40e816160 (2.5.38 released: assets, release log, review notes and the allow-list's decision line
 only; no code) in 0c34cfc4b were checked by the build session, not by the independent reviewer.
 
-## What the review covered (13c9b8a5a..9bff1eda0)
+## What the review covered (13c9b8a5a to 9bff1eda0)
 
 - One request added, FinComParked: built by fcCollection (company escaped), fixed forms only; checkAllowed pins it;
   tally.go lets it go only while that exact form is being asked, under the 2 s stop.
