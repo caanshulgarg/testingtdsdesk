@@ -75,10 +75,20 @@ console.log("6. when a held entry posts once fixed (next-held-eta): the next che
   t = E(rv, open(NOW + 90 * M), null, devs);
   ok(t === "Next check: when FinCom Bridge on Computer K7R is back online." && !/SECRET|asha|PC-/.test(t), "the bridge off: by its FinCom label, never a Windows name: " + t);
   t = E(rv, { state: "person", words: "Found 2 vouchers like it in Contour Demo Pvt Ltd (12, 14): a person picks the one it is (Mark posted). It is never sent again by itself" });
-  ok(/by itself\. Once that is done, it posts within a few minutes of Check Tally and send again\.$/.test(t) && !/\d:\d\d/.test(t), "left to a person: no time, the person's words: " + t);
+  ok(t === "Found 2 vouchers like it in Contour Demo Pvt Ltd (12, 14): a person picks the one it is (Mark posted). It is never sent again by itself.", "left to a person, words say Mark posted: no time, nothing appended: " + t);
+  t = E(rv, { state: "person", words: "Its date or amount could not be read from the posting, so FinCom cannot prove it is not in Contour Demo Pvt Ltd: a person must look in Tally" });
+  ok(/Tally\. Once that is done, it posts within a few minutes of Check Tally and send again\.$/.test(t) && !/\d:\d\d/.test(t), "left to a person: the person's words, then the sentence: " + t);
+  const NEXT = "Next check in Tally: about 3:00 PM today — if it’s fixed in Tally by then, it posts then. Or press Check Tally and send again to do it now.";
   t = E(rx, open(NOW + 90 * M));
-  ok(t === "Posts when it is accepted in Tally’s Import Exceptions; FinCom sees it at the next check, about 3:00 PM today.", "Import Exceptions: " + t);
-  ok(E(rx, null) === "Posts when it is accepted in Tally’s Import Exceptions; FinCom sees it at its next read of Tally.", "Import Exceptions, no recheck: no time");
+  ok(t === NEXT, "missing ledger (exceptions 1 in the reply, not kept): the next check, not Import Exceptions: " + t);
+  const rb = reg("needs_review", "Tally's reply: created 3 of 4, exceptions 1: Ledger 'Somebody Else' does not exist!", { job_id: "j2" });
+  ok(P(rb).sub === "partial_batch" && E(rb, open(NOW + 90 * M)) === NEXT, "part of a batch not made: the next check");
+  const kept = "Tally kept this entry in Import Exceptions: open Import Exceptions in Tally, check the ledger, then accept it there. FinCom will not send it again";
+  t = E(rx, { state: "open", next_at: iso(NOW + 90 * M), words: kept });
+  ok(t === "Posts when it is accepted in Tally’s Import Exceptions; FinCom sees it at the next check, about 3:00 PM today.", "kept in Import Exceptions (258's words): " + t);
+  t = E(rb, { state: "person", words: kept });
+  ok(t === "Posts when it is accepted in Tally’s Import Exceptions; FinCom sees it at its next read of Tally.", "kept, left to a person: no time: " + t);
+  ok(E(rx, null) === "", "no recheck: no line");
   ok(E(rv, null) === "" && L.heldEta(reg("refused", "Voucher No. is missing"), P(reg("refused", "Voucher No. is missing")), open(NOW), NOW) === "", "no recheck, or not held: no line");
 }
 

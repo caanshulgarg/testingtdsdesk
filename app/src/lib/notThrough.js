@@ -94,7 +94,7 @@ export function waitLine(g, cid, co, now = Date.now(), jobs, devs) {
 // migrations 251/258: open = looked for daily, person = left to a person), ck: its latest check (tally_post_checks). Tally is
 // asked at most once in 23 hours and the cloud reads the answers every 2 hours, so "about" the later of the next recheck and
 // the last look + 23 hours, plus 2 hours; the bridge off: when it is back. "" when there is nothing to say
-const LOOK_MS = 23 * 3600000, READ_MS = 2 * 3600000;
+const LOOK_MS = 23 * 3600000, READ_MS = 2 * 3600000, KEPT_RE = /Tally kept this entry in Import Exceptions/i;
 export function clockWords(t, now = Date.now()) {
   const r = Math.ceil(t / 600000) * 600000, d = new Date(r + 19800000), n = new Date(now + 19800000), h = d.getUTCHours();
   const days = Math.round((Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate())) / 864e5);
@@ -102,7 +102,9 @@ export function clockWords(t, now = Date.now()) {
 }
 export function heldEta(g, p, rk, ck, now = Date.now(), jobs, devs) {
   if (!g || g.state !== "needs_review" || !p || p.closed) return "";
-  const open = !!rk && rk.state === "open", person = !!rk && rk.state === "person", ex = p.main === "exception";
+  // Import Exceptions only when Tally kept it there (258's 'exc' words, in the recheck or the register), not by the reason's
+  // main category: a missing ledger or a batch not made gets the next check
+  const open = !!rk && rk.state === "open", person = !!rk && rk.state === "person", ex = KEPT_RE.test(String((rk && rk.words) || "") + " " + String(g.tally_words || ""));
   if (!open && !person && !ex) return "";
   let when = "", off = false;
   if (open) {
@@ -118,7 +120,9 @@ export function heldEta(g, p, rk, ck, now = Date.now(), jobs, devs) {
   if (ex) return "Posts when it is accepted in Tally’s Import Exceptions; FinCom sees it " + (open ? "at the next check, " + when : "at its next read of Tally") + ".";
   if (off) return "Next check: " + when + ".";
   if (open) return "Next check in Tally: " + when + " — if it’s fixed in Tally by then, it posts then. Or press Check Tally and send again to do it now.";
-  return (rk.words ? String(rk.words).trim().replace(/\.?$/, ". ") : "") + "Once that is done, it posts within a few minutes of Check Tally and send again.";
+  const w = String(rk.words || "").trim();
+  // (words that already say Mark posted: the entry is in Tally, nothing to send)
+  return /Mark posted/i.test(w) ? w.replace(/\.?$/, ".") : (w ? w.replace(/\.?$/, ". ") : "") + "Once that is done, it posts within a few minutes of Check Tally and send again.";
 }
 
 // the entries one press of Send again lets through the page's own hold (bankSendWhy, postRegHeld): kept a minute
