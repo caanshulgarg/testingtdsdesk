@@ -10,7 +10,7 @@ import (
 )
 
 func TestR2527Version(t *testing.T) {
-	if BridgeVersion != "2.5.35" /* 2.5.35 (r2535version_test.go); 2.5.34 (r2534version_test.go); 2.5.33 (r2533version_test.go); 2.5.32 (r2532version_test.go); 2.5.31 (r2531version_test.go); 2.5.30 (r2530version_test.go); 2.5.29 (r2529version_test.go); 2.5.28 (r2528version_test.go) */ || !newerVersion("2.5.27", "2.5.26") || newerVersion("2.5.26", "2.5.27") {
+	if BridgeVersion != "2.5.36" /* 2.5.36 (r2536version_test.go); 2.5.35 (r2535version_test.go); 2.5.34 (r2534version_test.go); 2.5.33 (r2533version_test.go); 2.5.32 (r2532version_test.go); 2.5.31 (r2531version_test.go); 2.5.30 (r2530version_test.go); 2.5.29 (r2529version_test.go); 2.5.28 (r2528version_test.go) */ || !newerVersion("2.5.27", "2.5.26") || newerVersion("2.5.26", "2.5.27") {
 		t.Fatalf("version %s", BridgeVersion)
 	}
 	for _, f := range []string{"../docs/bridge-2.5.27-test-sheet.txt", "../docs/bridge-2.5.27-notes.md"} {
@@ -18,10 +18,10 @@ func TestR2527Version(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(tallyAllowList) != r2521Requests+1 {
+	if requestsBefore2536() != r2521Requests+1 { // 2.5.36 (expalloc2536_test.go)
 		t.Errorf("2.5.27 adds no request: %d on the allow-list", len(tallyAllowList))
 	}
-	if h := allowListHash(allowListRowsOf(allowListSamples2529(), allowListNow())); h != "bf2b82ca3c0af1f960513ec5b4a8ffe2793013871aa13ba8453b6db9f097bf6f" { // 2.5.30 changes FinComPayrollImport's shape (r2530version_test.go)
+	if h := allowListHash(allowListRowsOf(allowListSamples2529(), allowListNow2535())); h != "bf2b82ca3c0af1f960513ec5b4a8ffe2793013871aa13ba8453b6db9f097bf6f" { // 2.5.30 changes FinComPayrollImport's shape (r2530version_test.go)
 		t.Errorf("the table changed: %s", h)
 	}
 	al := readText("../docs/tally-allowlist.md")

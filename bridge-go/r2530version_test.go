@@ -27,13 +27,13 @@ func payrollImportSample2529(company string) string {
 
 // the allow-list's samples as 2.5.29 had them
 func allowListSamples2529() map[string]string {
-	s := allowListSamples()
+	s := allowListSamples2535()                               // 2.5.36 (expalloc2536_test.go)
 	s[payrollImportID] = payrollImportSample2529("SAMPLE CO") // allowListSamples' company
 	return s
 }
 
 func TestR2530Version(t *testing.T) {
-	if BridgeVersion != "2.5.35" /* 2.5.35 (r2535version_test.go); 2.5.34 (r2534version_test.go); 2.5.33 (r2533version_test.go); 2.5.32 (r2532version_test.go); 2.5.31 (r2531version_test.go) */ || !newerVersion("2.5.30", "2.5.29") || newerVersion("2.5.29", "2.5.30") {
+	if BridgeVersion != "2.5.36" /* 2.5.36 (r2536version_test.go); 2.5.35 (r2535version_test.go); 2.5.34 (r2534version_test.go); 2.5.33 (r2533version_test.go); 2.5.32 (r2532version_test.go); 2.5.31 (r2531version_test.go) */ || !newerVersion("2.5.30", "2.5.29") || newerVersion("2.5.29", "2.5.30") {
 		t.Fatalf("version %s", BridgeVersion)
 	}
 	for _, f := range []string{"../docs/bridge-2.5.30-test-sheet.txt", "../docs/bridge-2.5.30-notes.md"} {
@@ -41,12 +41,12 @@ func TestR2530Version(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(tallyAllowList) != r2521Requests+1 {
+	if requestsBefore2536() != r2521Requests+1 { // 2.5.36 (expalloc2536_test.go)
 		t.Errorf("2.5.30 adds no request: %d on the allow-list", len(tallyAllowList))
 	}
 	// the table is 2.5.29's but for the payroll voucher's row
-	was := allowListRowsOf(allowListSamples2529(), allowListNow())
-	now := allowListRows()
+	was := allowListRowsOf(allowListSamples2529(), allowListNow2535())
+	now := allowListRows2535() // 2.5.36 (expalloc2536_test.go)
 	if was == now {
 		t.Error("the payroll voucher's shape did not change")
 	}

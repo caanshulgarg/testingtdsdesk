@@ -287,7 +287,7 @@ func TestPay244SalaryPaymentKept(t *testing.T) {
 		t.Fatalf("got  %s\nwant %s", got, want2)
 	}
 	// the request is unchanged byte for byte (none of these in its FETCHLIST)
-	if shapeOf(allowListSamples()[vchObjectID]) != "ce0e72f74e72" {
+	if shapeOf(allowListSamples2535()[vchObjectID]) != "ce0e72f74e72" /* 2.5.36: 2.5.35's request (expalloc2536_test.go) */ {
 		t.Fatal("the entry request changed")
 	}
 	if strings.Join(liveKeepPay244, ",") != "ALLLEDGERENTRIES.BANKALLOCATIONS.BANKEMPLOYEENAME,ALLLEDGERENTRIES.BANKALLOCATIONS.AMOUNT" {

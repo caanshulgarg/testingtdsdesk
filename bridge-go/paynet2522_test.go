@@ -292,7 +292,7 @@ func TestPayNet2522OthersUnchanged(t *testing.T) {
 // no request changes: the entry request's shape, the group request's FETCH, the allow-list's table and hash; the
 // 2-second rule and the payroll entry's 3 s as before
 func TestPayNet2522NoRequestChange(t *testing.T) {
-	if shapeOf(allowListSamples()[vchObjectID]) != "ce0e72f74e72" {
+	if shapeOf(allowListSamples2535()[vchObjectID]) != "ce0e72f74e72" /* 2.5.36: 2.5.35's request (expalloc2536_test.go) */ {
 		t.Fatal("the entry request changed")
 	}
 	if !batchFetchOK() || !batchFetch2518OK() {

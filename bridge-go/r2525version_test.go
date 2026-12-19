@@ -15,13 +15,13 @@ import (
 var added2525 = []string{employeeImportID}
 
 // the number of requests on the allow-list before 2.5.25
-func requestsBefore2525() int { return len(tallyAllowList) - len(added2525) }
+func requestsBefore2525() int { return requestsBefore2536() - len(added2525) } // 2.5.36 (expalloc2536_test.go)
 
 // the allow-list's table as 2.5.24 had it: 2.5.25's rows left out (2.5.26: the payroll voucher's shape as 2.5.25's,
 // r2526version_test.go allowListSamples2525)
 func allowListRows2524() string {
 	list := map[string]allowedReq{}
-	for k, v := range allowListNow() {
+	for k, v := range allowListNow2535() {
 		list[k] = v
 	}
 	for _, id := range added2525 {
@@ -31,7 +31,7 @@ func allowListRows2524() string {
 }
 
 func TestR2525Version(t *testing.T) {
-	if BridgeVersion != "2.5.35" /* 2.5.35 (r2535version_test.go); 2.5.34 (r2534version_test.go); 2.5.33 (r2533version_test.go); 2.5.32 (r2532version_test.go); 2.5.31 (r2531version_test.go); 2.5.30 (r2530version_test.go); 2.5.29 (r2529version_test.go); 2.5.28 (r2528version_test.go); 2.5.27 (r2527version_test.go); 2.5.26 (r2526version_test.go) */ || !newerVersion("2.5.25", "2.5.24") || newerVersion("2.5.24", "2.5.25") {
+	if BridgeVersion != "2.5.36" /* 2.5.36 (r2536version_test.go); 2.5.35 (r2535version_test.go); 2.5.34 (r2534version_test.go); 2.5.33 (r2533version_test.go); 2.5.32 (r2532version_test.go); 2.5.31 (r2531version_test.go); 2.5.30 (r2530version_test.go); 2.5.29 (r2529version_test.go); 2.5.28 (r2528version_test.go); 2.5.27 (r2527version_test.go); 2.5.26 (r2526version_test.go) */ || !newerVersion("2.5.25", "2.5.24") || newerVersion("2.5.24", "2.5.25") {
 		t.Fatalf("version %s", BridgeVersion)
 	}
 	for _, f := range []string{"../docs/bridge-2.5.25-test-sheet.txt", "../docs/bridge-2.5.25-notes.md"} {
@@ -40,7 +40,7 @@ func TestR2525Version(t *testing.T) {
 		}
 	}
 	al := readText("../docs/tally-allowlist.md")
-	if len(tallyAllowList) != r2521Requests+1 {
+	if requestsBefore2536() != r2521Requests+1 { // 2.5.36 (expalloc2536_test.go)
 		t.Errorf("2.5.25 adds one request: %d on the allow-list, 2.5.24 had %d", len(tallyAllowList), r2521Requests)
 	}
 	if h := allowListHash(allowListRows2524()); h != r2522TableHash {

@@ -50,7 +50,7 @@ func TestTDS243KeptFieldsExactly(t *testing.T) {
 
 // the entry requests are unchanged: none of these in either FETCHLIST, both shapes as measured and proven
 func TestTDS243VoucherRequestUnchanged(t *testing.T) {
-	if shapeOf(allowListSamples()[vchObjectID]) != "ce0e72f74e72" || shapeOf(allowListSamples()[vchByNumberID]) != "2167477221dc" {
+	if shapeOf(allowListSamples2535()[vchObjectID]) != "ce0e72f74e72" /* 2.5.36: 2.5.35's request (expalloc2536_test.go) */ || shapeOf(allowListSamples()[vchByNumberID]) != "2167477221dc" {
 		t.Fatalf("the entry requests' shapes changed: object %s, by number %s", shapeOf(allowListSamples()[vchObjectID]), shapeOf(allowListSamples()[vchByNumberID]))
 	}
 	for _, f := range liveFetchFields() {
