@@ -1520,20 +1520,22 @@ async function handoverBook(firm: string, company: string): Promise<string | nul
   return data && data.book_id ? String(data.book_id) : "";
 }
 // (item 2) the book's own proof (bookProof): its most recent vouchers FinCom posted (a FinCom mark and a GUID), and the
-// last FinCom voucher the read saw deleted; read the same way by posts_take and handover_take
+// last FinCom voucher the read saw deleted; read the same way by posts_take and handover_take. Migration 251: only rows
+// Tally's read wrote (an accepted entry FinCom put into its books, source 'fincom', proves nothing of Tally's copy); the
+// same in handoverRecord and handoverCloud
 async function handoverBookProof(firm: string, company: string) {
   const book = await handoverBook(firm, company);
   if (!book) return { dates: [], present: [], absent: [] };
-  const lv = await db.from("tally_vouchers").select("fincom_id, guid, day, narration, cancelled, optional, deleted_at, alter_id").eq("book_id", book).not("fincom_id", "is", null).is("deleted_at", null)
+  const lv = await db.from("tally_vouchers").select("fincom_id, guid, day, narration, cancelled, optional, deleted_at, alter_id").eq("book_id", book).not("fincom_id", "is", null).is("deleted_at", null).neq("source", "fincom")
     .order("alter_id", { ascending: false }).limit(40);
-  const dl = await db.from("tally_vouchers").select("fincom_id, guid, day, narration, deleted_at").eq("book_id", book).not("fincom_id", "is", null).not("deleted_at", "is", null)
+  const dl = await db.from("tally_vouchers").select("fincom_id, guid, day, narration, deleted_at").eq("book_id", book).not("fincom_id", "is", null).not("deleted_at", "is", null).neq("source", "fincom")
     .order("deleted_at", { ascending: false }).limit(5);
   if (lv.error) return { dates: [], present: [], absent: [] };
   // (a deleted FinCom voucher posted again since: live under the same FinCom id: never "absent")
   const dels = dl.error ? [] : (dl.data || []) as any[];
   let liveAgain: any[] = [];
   if (dels.length) {
-    const r = await db.from("tally_vouchers").select("fincom_id").eq("book_id", book).in("fincom_id", dels.map((d) => d.fincom_id)).is("deleted_at", null);
+    const r = await db.from("tally_vouchers").select("fincom_id").eq("book_id", book).in("fincom_id", dels.map((d) => d.fincom_id)).is("deleted_at", null).neq("source", "fincom");
     if (r.error) return bookProof(lv.data || [], []);
     liveAgain = r.data || [];
   }
@@ -1626,7 +1628,7 @@ async function handoverRecord(firm: string, j: any) {
   const { data: tc } = await db.from("tally_companies").select("book_id").eq("firm_id", firm).eq("company", j.company).maybeSingle();
   const fids = [...new Set(ids.map((i: any) => String(i.fincom_id || "")).filter(Boolean))];
   if (tc && tc.book_id) for (let i = 0; i < fids.length; i += 200) {
-    const r = await pageAll((a: number, b: number) => db.from("tally_vouchers").select("fincom_id, guid, deleted_at").eq("book_id", tc.book_id).in("fincom_id", fids.slice(i, i + 200)).order("guid").range(a, b), 20000);
+    const r = await pageAll((a: number, b: number) => db.from("tally_vouchers").select("fincom_id, guid, deleted_at").eq("book_id", tc.book_id).in("fincom_id", fids.slice(i, i + 200)).neq("source", "fincom").order("guid").range(a, b), 20000);
     if (r.error) { if (!missingRel(r.error)) return null; break; }
     if (r.cut) return null;
     book.push(...r.rows);
@@ -1658,7 +1660,7 @@ async function handoverCloud(firm: string, j: any, full: any, rec: any): Promise
     const guids = [...new Set(hit.map((l) => String(l.guid || "")).filter(Boolean))];
     const live = new Set<string>();
     for (let i = 0; i < guids.length; i += 200) {
-      const vs = await pageAll((a: number, b: number) => db.from("tally_vouchers").select("guid, deleted_at").eq("book_id", tc.book_id).in("guid", guids.slice(i, i + 200)).order("guid").range(a, b), 20000);
+      const vs = await pageAll((a: number, b: number) => db.from("tally_vouchers").select("guid, deleted_at").eq("book_id", tc.book_id).in("guid", guids.slice(i, i + 200)).neq("source", "fincom").order("guid").range(a, b), 20000);
       if (vs.error || vs.cut) return { ...out, unchecked: true };
       for (const v of vs.rows) if (v && !v.deleted_at) live.add(String(v.guid));
     }
@@ -2336,12 +2338,13 @@ async function stampShadowAcceptances(firm: string, body: any) {
   const { data: fj } = await db.from("tally_post_jobs").select("firm_id").eq("id", id).maybeSingle();
   if (!fj || fj.firm_id !== firm) return;
   // migration 199: in one call; before it, one by one as before
-  try { if (await stampMany(id, acc.map((r: any) => ({ id: postFid(r.id), vch: postVchOf(r) })))) return; }
+  try { if (await stampMany(id, acc.map((r: any) => ({ id: postFid(r.id), vch: postVchOf(r) })))) return await postToBooks(firm, id); }
   catch (e) { fail("tally_post_id_accept", e, "posts_update"); console.error("tally_post_id_accept_many (shadow)", (e as Error).message); return; }
   for (const r of acc) {
     const { error } = await db.rpc("tally_post_id_accept", { p_job: id, p_id: postFid(r.id), p_vch: postVchOf(r) });
     if (error && !/tally_post_id_accept|schema cache|does not exist/i.test(error.message)) { fail("tally_post_id_accept", error, "posts_update"); console.error("tally_post_id_accept (shadow)", error.message); }
   }
+  await postToBooks(firm, id);     // migration 251
 }
 // go-bridge: a call from FinCom Bridge 2.0.0 in test mode ("shadow"). It runs beside bridge 1.15.0 with the same computer
 // key to be compared with it, so nothing it sends may change what 1.15.0 keeps:
@@ -4618,6 +4621,43 @@ async function retryHeldShort(firm: string, job: string) {
       if (!e2) console.log("tally-ingest posts_update: held short lines retried", book, JSON.stringify({ applied: (r as any)?.applied, held: (r as any)?.held, skipped: (r as any)?.skipped }));
     }
   } catch (e) { console.log("tally-ingest posts_update: held short lines", job, (e as Error).message); }
+}
+// Migration 251 (the owner's decision of 19-Dec-2026): an entry Tally accepted goes into FinCom's books at once, not when
+// its day is read back. Every accepted entry of the posting (tally_post_xml_for: the live, accepted posting of each FinCom
+// id) is read from its POSTED XML with parse.js as a Day Book is read (withIds: Tally's GUID when the reply gave one, else
+// fincom:<id>; its voucher number from the reply when the XML has none) and written by tally_post_books_put, which checks
+// the acceptance, the month lock and a filed GST month again and writes nothing over Tally's own row. The read-back later
+// puts Tally's version in its place (one row). Never fails the update; a cloud without 251: skipped
+async function postToBooks(firm: string, job: string) {
+  try {
+    const { data: j, error: je } = await db.from("tally_post_jobs").select("company, results").eq("id", job).eq("firm_id", firm).maybeSingle();
+    if (je || !j) return;
+    const book = await handoverBook(firm, String(j.company || ""));
+    if (!book) return;
+    const { data: ids, error: ie } = await db.from("tally_post_ids").select("fincom_id").eq("job_id", job).not("accepted_at", "is", null).is("released_at", null).limit(1000);
+    const fids = ie ? [] : [...new Set(((ids || []) as any[]).map((x) => String(x.fincom_id || "")).filter(Boolean))];
+    if (!fids.length) return;
+    const { data, error } = await db.rpc("tally_post_xml_for", { p_firm: firm, p_book: book, p_fids: fids });
+    if (error) { if (!missingFn(String(error.message || ""))) fail("post_books", error); return; }
+    const res = (Array.isArray(j.results) ? j.results : []) as any[];
+    let wrote = 0;
+    for (const p of (((data as any)?.posts || []) as any[])) {
+      if (!p || typeof p.xml !== "string" || p.xml.length > MAX_RECORDER_XML) continue;
+      const fid = String(p.fincomId || p.fid || "");
+      const r0 = res.find((r: any) => r && postFid(r.id) === postFid(fid)) || {};
+      const guid = typeof r0.guid === "string" && r0.guid.trim() ? r0.guid.trim().slice(0, 100) : "fincom:" + fid;
+      const r = parseDay(withIds(p.xml, guid, 0));
+      const v = r.vouchers.find((x: any) => x?.guid === guid);
+      if (!v || !isDay(v.date)) continue;
+      const d = dayVouchers({ vouchers: [v] })[0];
+      const vouchers = [{ ...d, no: d.no || String(r0.vchNumber || r0.vchNo || "").slice(0, 60), day: iso(v.date) }];
+      const lines = dayLines(r).filter((x: any) => Array.isArray(x) && x[0] === guid);
+      const { data: put, error: pe } = await db.rpc("tally_post_books_put", { p_firm: firm, p_book: book, p_fid: fid, p_vouchers: vouchers, p_lines: lines });
+      if (pe) { if (!missingFn(String(pe.message || ""))) { fail("post_books", pe); console.log("tally-ingest posts_update: into the books", job, fid, String(pe.message || "").slice(0, 200)); } return; }
+      if ((put as any)?.written) wrote++;
+    }
+    if (wrote) { gstWant(book); console.log("tally-ingest posts_update: " + wrote + " accepted entries into the books", book, job); }
+  } catch (e) { fail("post_books", e); console.log("tally-ingest posts_update: into the books", job, (e as Error).message); }
 }
 // the bridge's starting point (the owner's change of 04-Oct: reading is prospective): kept once per book and company GUID
 async function startPoint(dev: any, firm: string, book: string, body: any) {
@@ -7061,6 +7101,8 @@ Deno.serve(sentry.wrap(async (req) => {
         if (body.window !== undefined && body.window !== null) await postWindow(firm, dev, id, body.window);
         // migration 45 (the review's M6): short lines held before this acceptance reached the cloud are applied now
         if (accepted.size) await retryHeldShort(firm, id);
+        // migration 251: the entries Tally accepted go into FinCom's books now, not when the day is read back
+        if (accepted.size) await postToBooks(firm, id);
         // migration 37 (item 7): an entry refused or not found in Tally releases its id (tally_post_id_release: job, id,
         // why), per entry, so Post again is offered for it alone. On the states after the guard above: never an unknown
         // entry, never one Tally accepted. Before migration 37 the function is missing: skipped
