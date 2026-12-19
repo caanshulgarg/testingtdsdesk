@@ -50,8 +50,8 @@ def block(t, name):
 for name, n in SPEC.items():
     d = [x for x in difflib.unified_diff(block(open(M(n)).read(), name).split("\n"), block(text, name).split("\n"), lineterm="", n=0) if x[:1] in "+-" and x[:3] not in ("+++", "---")]
     plus = [x for x in d if x.startswith("+")]
-    bad = [x for x in plus if not re.search(r"--.*\b251\b", x) or "source <> 'fincom'" not in x]
-    ok(plus and not bad and len(plus) == len(d) // 2, "%s: %s's text, %d lines changed, each marked 251, each leaving out FinCom's rows" % (name, n, len(plus)))
+    bad = [x for x in plus if not re.search(r"--.*\b251\b", x)]
+    ok(plus and not bad and any("source <> 'fincom'" in x for x in plus), "%s: %s's text, %d lines changed or added, each marked 251, FinCom's rows left out" % (name, n, len(plus)))
     ok(("comment on function public.%s(" % name) in text and re.search(r"grant execute on function public\.%s\(" % name, text), "%s: its grants explicit" % name)
 
 st = T.build(int(os.environ.get("PG251_PORT") or 8391), with221=True, with222=True); db = st.db; j = st.j
@@ -319,6 +319,34 @@ try:
     db.sql("insert into tally_recorder_lines (firm_id, book_id, event, state, object_guid, alter_id) values (%s, %s, 'deleted', 'applied', %s, 99999)" % (q(F), q(BK), q(gr)))
     a = put("pbk-033", x33, guid=gr)
     ok(a.get("skipped") == "deleted or cancelled in Tally since" and live("pbk-033") == [] and day_tot(Dk(17), "Rent") == 0.0, "a delete already received undoes it at once: not reported as written (%s)" % a)
+
+    print("== 9. an edited Tally row the exact match cannot pair: the day is read again an hour after the acceptance")
+    D9 = Dk(18)
+    x40 = post(40, "pbk-040", D9); put("pbk-040", x40)
+    g40 = CG + "-%08x" % 540
+    ed = untag(x40, "pbk-040").replace("<AMOUNT>-10000.00</AMOUNT>", "<AMOUNT>-12000.00</AMOUNT>").replace("<AMOUNT>9000.00</AMOUNT>", "<AMOUNT>11000.00</AMOUNT>")
+    p = parse([{"xml": ed, "guid": g40, "alter": 9140, "no": "J-40"}])[0]
+    j("select tally_ingest_entries(%s::uuid, %s::jsonb, %s::jsonb, true, false)::text" % (q(BK), q(json.dumps(p["vouchers"])), q(json.dumps(p["lines"]))))
+    ok(len(live("pbk-040")) == 1, "the recorder brings Tally's edited row (no tag, other amounts): FinCom's row stays (no exact match)")
+    # the day as 238 left it: counted and done hours ago, its entry held
+    db.sql("insert into tally_period_days (book_id, firm_id, day, tally_n, held_n, heads, counted_at, done_at, asked_at) values (%s, %s, %s, 1, 1, %s::jsonb, now() - interval '3 hours', now() - interval '3 hours', now() - interval '7 hours')"
+           % (q(BK), q(F), q(D9.isoformat()), q(json.dumps([[g40, 540, 9140, "Journal"]]))))
+    ok(len(live("pbk-040")) == 1, "a list taken before the acceptance retires nothing")
+    nxt = lambda: j("set role service_role; select tally_period_next_paced(%s::uuid, 30, false)::text" % q(BK))
+    fetch = lambda out: [e["day"] for e in (out if isinstance(out, list) else []) if e.get("fetch")]
+    u0 = j("select tally_unread_status(%s::uuid)::text" % q(BK)).get("n")
+    ok(d8(D9) not in fetch(nxt()), "accepted under an hour ago: not yet a day to read again")
+    db.sql("update tally_post_ids set accepted_at = now() - interval '2 hours' where job_id = %s" % q(JOB(40)))
+    u1 = j("select tally_unread_status(%s::uuid)::text" % q(BK))
+    ok(u1.get("n") == u0 + 1, "an hour on: 250's status counts it unread (%s -> %s)" % (u0, u1))
+    out = nxt()
+    ok(d8(D9) in fetch(out), "an hour on: a day to fetch again, done as it is (%s)" % fetch(out))
+    ok(d8(D9) not in fetch(nxt()), "238's back-off: not handed out again at once")
+    # the fetch: Tally's list of the day taken now (tally_period_heads), the edited entry held by its GUID: done, the row retired
+    r = j("set role service_role; select tally_period_heads(%s::uuid, %s::date, %s::jsonb, 'period')::text" % (q(BK), q(D9.isoformat()), q(json.dumps([[g40, 540, 9140, "Journal"]]))))
+    lv = int(db.one("select count(*) from tally_vouchers where book_id = %s and day = %s and deleted_at is null" % (q(BK), q(D9.isoformat()))))
+    ok(live("pbk-040") == [] and lv == 1 and day_tot(D9, "Rent") == -12000.0, "the fetch done on a list taken after the acceptance: FinCom's row retired, Tally's entry counted once (%s live, Rent %s; %s)" % (lv, day_tot(D9, "Rent"), str(r)[:80]))
+    ok(j("select tally_unread_status(%s::uuid)::text" % q(BK)).get("n") == u0, "and the status line no longer counts it")
 finally:
     st.stop()
 

@@ -30,7 +30,10 @@
 --                                    FinCom row's, one to one; anything less certain is left to the day's complete read
 --        tally_ingest_day            its complete read marks every entry of the day it lacks, FinCom's row too (as is)
 --        tally_post_books_read_done  a period fetch (tally_period_days) or a whole-day check (tally_check_days) of the day
---                                    done, its list taken after the acceptance
+--                                    done (or, done already, its list taken again), its list taken after the acceptance.
+--                                    A day whose FinCom row is over an hour old is overdue (tally_post_books_due): 238's
+--                                    fetch reads it again (with 238's back-off, never in a locked month) and 250's status
+--                                    counts it unread, so even an edited Tally row the exact match cannot pair is settled
 --        tally_post_ids_books_out    an id released, withdrawn or undone (unless another live acceptance of it keeps it)
 --   3. The checks that ask "what has Tally's read told us" (in the database, tally-ingest and the browser) leave the
 --      'fincom' rows out, so each answers exactly as before 251 (each the staging text, every changed line marked "251"):
@@ -42,7 +45,7 @@
 --        tally_post_recheck_step (202)            never matched against it
 --      The rest include it as an entry of the books: the voucher-number reservations (245), the day cache and every
 --      report, GST and TDS reader, the self-check's totals. A function this cloud does not have is skipped.
--- Add-only: six functions and five triggers added; ten functions replaced (same signatures, same grants); no column, no
+-- Add-only: seven functions and five triggers added; ten functions replaced (same signatures, same grants); no column, no
 -- row of the file's own; no new Tally request, no bridge change. One transaction, lock_timeout 10 s; safe to run twice.
 -- SECURITY DEFINER with search_path public, pg_temp; grants explicit.
 begin;
@@ -137,6 +140,19 @@ begin
 end $function$;
 comment on function public.tally_post_books_retire(uuid, text[]) is 'FinCom''s rows retired (migration 251)';
 revoke all on function public.tally_post_books_retire(uuid, text[]) from public, anon, authenticated, service_role;
+
+-- a day holding a live FinCom row Tally accepted over an hour ago (never a locked month's day): its read-back is overdue,
+-- so 238's period fetch reads the day again and 250's status counts it unread (review of 8ea59661: an edited Tally row the
+-- exact match cannot pair comes only through the recorder; nothing else would ever read the day whole)
+create or replace function public.tally_post_books_due(p_book uuid, p_day date) returns boolean
+language sql stable security definer set search_path = public, pg_temp as $function$
+  select tally_month_locked(p_book, array[p_day]) is null and exists (
+    select 1 from tally_vouchers f where f.book_id = p_book and f.day = p_day and f.source = 'fincom' and f.deleted_at is null
+       and coalesce((select max(i.accepted_at) from tally_post_ids i where i.firm_id = f.firm_id and i.fincom_id = f.fincom_id and i.accepted_at is not null),
+                    'infinity'::timestamptz) < now() - interval '1 hour')
+$function$;
+comment on function public.tally_post_books_due(uuid, date) is 'an accepted entry''s day overdue for a read (migration 251)';
+revoke all on function public.tally_post_books_due(uuid, date) from public, anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------- 1. accepted entries into the books, one call per book
 create or replace function public.tally_post_books_put(p_firm uuid, p_book uuid, p_items jsonb)
@@ -288,11 +304,16 @@ create trigger tally_lines_post_books after insert on public.tally_lines referen
 -- ---------------------------------------------------------------- 2. retired: a period fetch or a whole-day check done
 create or replace function public.tally_post_books_read_done() returns trigger
 language plpgsql security definer set search_path = public, pg_temp as $function$
-declare lt timestamptz;
+declare lt timestamptz; lt0 timestamptz; k text := case when tg_table_name = 'tally_check_days' then 'listed_at' else 'counted_at' end;
 begin
-  if new.done_at is null or (tg_op = 'UPDATE' and old.done_at is not null) then return null; end if;
-  lt := nullif(to_jsonb(new)->>case when tg_table_name = 'tally_check_days' then 'listed_at' else 'counted_at' end, '')::timestamptz;
-  if lt is null or nullif(to_jsonb(new)->>'upload_at', '') is not null then return null; end if;
+  -- done now, or done and its list taken again (a re-read of a done day whose entries FinCom holds: done_at stays)
+  lt := nullif(to_jsonb(new)->>k, '')::timestamptz;
+  if tg_op = 'UPDATE' then lt0 := nullif(to_jsonb(old)->>k, '')::timestamptz; end if;
+  if new.done_at is null or lt is null or (tg_op = 'UPDATE' and old.done_at is not null and lt0 is not distinct from lt) then return null; end if;
+  if nullif(to_jsonb(new)->>'upload_at', '') is not null then return null; end if;
+  if not exists (select 1 from tally_vouchers f where f.book_id = new.book_id and f.day = new.day and f.source = 'fincom' and f.deleted_at is null) then return null; end if;
+  -- the book's lock, as every writer of its entries takes it (re-entrant: the fetch's entry path holds it already)
+  perform pg_advisory_xact_lock(hashtext(new.book_id::text));
   -- the day's FinCom rows accepted before the list was taken: the read is the truth for them
   perform tally_post_books_retire(new.book_id, array(
     select f.guid from tally_vouchers f where f.book_id = new.book_id and f.day = new.day and f.source = 'fincom' and f.deleted_at is null
@@ -305,11 +326,11 @@ do $t$
 begin
   if to_regclass('public.tally_period_days') is not null then
     drop trigger if exists tally_period_days_books_done on public.tally_period_days;
-    create trigger tally_period_days_books_done after insert or update of done_at on public.tally_period_days for each row execute function public.tally_post_books_read_done();
+    create trigger tally_period_days_books_done after insert or update of done_at, counted_at on public.tally_period_days for each row execute function public.tally_post_books_read_done();
   end if;
   if to_regclass('public.tally_check_days') is not null then
     drop trigger if exists tally_check_days_books_done on public.tally_check_days;
-    create trigger tally_check_days_books_done after insert or update of done_at on public.tally_check_days for each row execute function public.tally_post_books_read_done();
+    create trigger tally_check_days_books_done after insert or update of done_at, listed_at on public.tally_check_days for each row execute function public.tally_post_books_read_done();
   end if;
 end $t$;
 
@@ -342,17 +363,21 @@ begin
   execute $x251$
 create or replace function public.tally_unread_status(p_book uuid) returns jsonb
 language plpgsql stable security definer set search_path = public, pg_temp as $function$
-declare n bigint := 0; d0 date; d1 date;
+declare n bigint := 0; d0 date; d1 date; md date[];     -- 251
 begin
   if not tally_service_or_owner() then perform tally_period_member(p_book, false); end if;
-  select coalesce(sum(s.miss), 0), min(s.day), max(s.day) into n, d0, d1 from (
+  select coalesce(sum(s.miss), 0), min(s.day), max(s.day), array_agg(s.day) into n, d0, d1, md from (     -- 251
     select x.day, x.tally_n - case when jsonb_typeof(x.heads) = 'array' then (select h.held from tally_period_held(p_book, x.heads, 0, c.seen) h) else c.n end as miss
       from tally_period_days x
      cross join lateral (select case when jsonb_typeof(x.seen) = 'object' then x.seen else '{}'::jsonb end as seen) s0
      cross join lateral (select s0.seen, (select count(*) from tally_vouchers v where v.book_id = p_book and v.day = x.day and v.deleted_at is null and v.source <> 'fincom')     -- 251
                                        + (select count(*) from jsonb_object_keys(s0.seen)) as n) c
      where x.book_id = p_book and x.tally_n > 0 and x.upload_at is null and x.tally_n > c.n) s     -- the cheap count first, as 238
-   where s.miss > 0;
+   where s.miss > 0;     -- 251
+  -- an entry Tally accepted over an hour ago that only FinCom's row holds (not read back yet, on a day not counted above)     -- 251
+  select n + count(*), least(d0, min(f.day)), greatest(d1, max(f.day)) into n, d0, d1 from tally_vouchers f     -- 251
+   where f.book_id = p_book and f.source = 'fincom' and f.deleted_at is null and not (f.day = any(coalesce(md, '{}'::date[])))     -- 251
+     and tally_month_locked(p_book, array[f.day]) is null and coalesce((select max(i.accepted_at) from tally_post_ids i where i.firm_id = f.firm_id and i.fincom_id = f.fincom_id and i.accepted_at is not null), 'infinity'::timestamptz) < now() - interval '1 hour';     -- 251
   return jsonb_build_object('ok', true, 'n', n, 'from', to_char(d0, 'YYYYMMDD'), 'to', to_char(d1, 'YYYYMMDD'));
 end $function$;
 $x251$;
@@ -398,10 +423,13 @@ begin
      and tally_month_locked(p_book, array[x.day]) is not null;     -- 238
   select coalesce(array_agg(z.day order by z.o1, z.o2, z.day desc), '{}'::date[]) into fd from (     -- 238
     select x.day, (x.done_at is not null) as o1, (x.asked_at is not null and x.asked_at > now() - interval '2 minutes') as o2 from tally_period_days x     -- 238
-     where x.book_id = p_book and x.day between r.d_from and least(r.d_to, today) and x.tally_n > 0 and x.upload_at is null     -- 238
+     where x.book_id = p_book and x.day between r.d_from and least(r.d_to, today) and (x.tally_n > 0 or tally_post_books_due(p_book, x.day)) and x.upload_at is null     -- 238; 251
        and not exists (select 1 from tally_period_day_retry rr where rr.book_id = p_book and rr.day = x.day and rr.retry_at > now())     -- 238: 197's hold
        and (x.done_at is null     -- 238
-            or (jsonb_typeof(x.heads) = 'array' and tally_month_locked(p_book, array[x.day]) is null     -- 238: never a locked month's day (review 4)
+            -- a day whose entry Tally accepted over an hour ago only FinCom's row holds: read again, with 238's back-off (its fetch, done     -- 251
+            -- on a list taken after the acceptance, retires the row: tally_post_books_read_done); never a locked month's day (the function)     -- 251
+            or (tally_post_books_due(p_book, x.day) and coalesce(x.asked_at, '-infinity'::timestamptz) < now() - interval '6 hours' * power(2, least(x.refetch_n, 5)))     -- 251
+            or (jsonb_typeof(x.heads) = 'array' and tally_month_locked(p_book, array[x.day]) is null     -- 238: never a locked month's day (review 4); 251
                 -- 238 (review 2): read again 6 h after its last hand-out, then 12, 24, 48, 96, 192 h (refetch_n: the re-reads so far)
                 and coalesce(x.asked_at, '-infinity'::timestamptz) < now() - interval '6 hours' * power(2, least(x.refetch_n, 5))     -- 238
                 -- 238: the cheap count first (live entries dated the day, plus those kept as seen), then 98's own rule by GUID on
