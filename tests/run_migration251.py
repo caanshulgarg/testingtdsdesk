@@ -39,10 +39,10 @@ print("  md5 of %s: %s (%d bytes)" % (os.path.basename(M251), hashlib.md5(text.e
 ok(re.search(r"^begin;\s*\nset local lock_timeout = '10s';", text, re.M) is not None and text.rstrip().endswith("commit;") and code.count("\nbegin;") == 1 and code.count("\ncommit;") == 1, "one transaction, lock_timeout 10 s")
 outer = re.sub(r"\$x251\$.*?\$x251\$", "", re.sub(r"\$function\$.*?\$function\$", "", code, flags=re.S), flags=re.S)
 ok(not re.search(r"\b(drop\s+table|drop\s+function|truncate|alter\s+table|create\s+table|delete\s+from|insert\s+into|update\s+\w+\s+set|drop\s+column)\b", outer), "add-only: nothing dropped, no table or column made, no row written by the file itself")
-ok(re.findall(r"drop trigger if exists (\w+)", code) == ["tally_vouchers_post_books", "tally_post_ids_books_out"], "only its own two triggers made again")
+ok(re.findall(r"drop trigger if exists (\w+)", code) == ["tally_vouchers_post_books", "tally_lines_post_books", "tally_period_days_books_done", "tally_check_days_books_done", "tally_post_ids_books_out"], "only its own five triggers made again")
 ok(not re.search(r"supabase\.co|\.supabase\.|qbocskaiewaxqcvaunzc|https?://|project[_ ]ref", low), "names no real database")
-ok(all(re.search(r"create or replace function public\.%s\([^$]*security definer set search_path = public, pg_temp as \$function\$" % f, low) for f in ("tally_post_books_put", "tally_vouchers_post_books", "tally_post_ids_books_out")), "its three functions: security definer, search_path public, pg_temp")
-SPEC = {"tally_unread_status": 250, "tally_period_next_paced": 250, "tally_recorder_gap_check": 182, "tally_post_copy_resend": 247, "tally_post_person_resend": 247,
+ok(all(re.search(r"create or replace function public\.%s\([^$]*security definer set search_path = public, pg_temp as \$function\$" % f, low) for f in ("tally_post_books_acc", "tally_post_books_read_after", "tally_post_books_retire", "tally_post_books_put", "tally_vouchers_post_books", "tally_lines_post_books", "tally_post_books_read_done", "tally_post_ids_books_out")), "its eight functions: security definer, search_path public, pg_temp")
+SPEC = {"tally_unread_status": 250, "tally_period_next_paced": 250, "tally_recorder_gap_check": 182, "tally_post_copy_resend": 247, "tally_post_copy_resend_many": 247, "tally_post_person_resend": 247,
         "tally_post_parked_resend": 237, "tally_post_register_dup_verdicts": 247, "tally_post_register_settle_book": 111, "tally_post_recheck_step": 202}
 def block(t, name):
     i = t.index("create or replace function public." + name + "("); m = re.compile(r"\bas\s+(\$\w*\$)", re.I).search(t, i); tag = m.group(1)
@@ -114,9 +114,15 @@ def post(n, fid, day, accept=True, **kw):
            % (q(JOB(n)), q(F), q(CO), q(json.dumps({"vouchers": [{"id": fid, "xml": xml}]}))))
     if accept: j("select tally_post_id_accept(%s::uuid, %s, '77')::text" % (q(JOB(n)), q(fid)))
     return xml
-def put(fid, xml, guid=None, no=""):
+def item(fid, xml, guid=None, no=""):
+    """an entry as tally-ingest's postToBooks builds it from the posted XML"""
     p = parse([{"xml": xml, "guid": guid or "fincom:" + fid, "alter": 0, "no": no}])[0]
-    return j("select tally_post_books_put(%s::uuid, %s::uuid, %s, %s::jsonb, %s::jsonb)::text" % (q(F), q(BK), q(fid), q(json.dumps(p["vouchers"])), q(json.dumps(p["lines"]))))
+    return {"fid": fid, "vouchers": p["vouchers"], "lines": p["lines"]}
+def put_many(items):
+    return j("select tally_post_books_put(%s::uuid, %s::uuid, %s::jsonb)::text" % (q(F), q(BK), q(json.dumps(items))))
+def put(fid, xml, guid=None, no=""):
+    a = put_many([item(fid, xml, guid, no)])
+    return (a.get("results") or [a])[0]
 def read_day(day, entries, n=None):
     """the read-back: the day's Day Book (each entry as Tally gives it: its GUID, AlterID and number) through tally_ingest_day"""
     p = parse([{"xml": x, "guid": g, "alter": a, "no": no} for x, g, a, no in entries])
@@ -174,7 +180,7 @@ try:
     ok(day_tot(D1, "Rent") == -10000.0 and day_tot(D1, "Made Up Estates") == 9000.0, "the day's totals have it (%s, %s)" % (day_tot(D1, "Rent"), day_tot(D1, "Made Up Estates")))
     cg = db.one("select cmp_gstin from tally_vouchers where book_id = %s and guid = 'fincom:pbk-001'" % q(BK))
     ok(cg == GST, "its company GSTIN for the GST readers (%s)" % cg)
-    a = put("pbk-001", x1); ok(a.get("written") is True and len(rows("pbk-001")) == 1, "put again (a later report): still one row (%s)" % a)
+    a = put("pbk-001", x1); ok(a.get("skipped") == "in the books already" and len(rows("pbk-001")) == 1, "put again (a later report): skipped, still one row (%s)" % a)
 
     print("== 2. the read-back: still one row, Tally's")
     g1 = CG + "-%08x" % 501
@@ -250,8 +256,69 @@ try:
     a = put("pbk-013", x13); ok(a.get("skipped") == "taken out after the acceptance" and live("pbk-013") == [], "never brought back by a later put (%s)" % a)
     ok(db.one("select released_at is null and withdrawn_at is null from tally_post_ids where job_id = %s" % q(JOB(13))) in (True, "t", "true"), "its post id untouched (the post register's rules decide)")
     # service role only
-    x = j("select tally_post_books_put(%s::uuid, %s::uuid, 'pbk-001', '[]'::jsonb, '[]'::jsonb)::text" % (q(F), q(BK)), uid=T.STAFF, role="authenticated")
+    x = j("select tally_post_books_put(%s::uuid, %s::uuid, '[]'::jsonb)::text" % (q(F), q(BK)), uid=T.STAFF, role="authenticated")
     ok("not allowed" in str(x.get("_error", "")), "a member cannot call it (%s)" % str(x)[:80])
+
+    print("== 7. B3: FinCom's row lives only until the first complete read of its day after the acceptance")
+    Dk = lambda k: TODAY - datetime.timedelta(days=k)
+    untag = lambda xml, fid: xml.replace("TDSDesk:" + fid, "edited in Tally")
+    # (a) a complete Day Book read: Tally's row lost the tag (an edited narration): counted once, FinCom's row retired at once
+    x20 = post(20, "pbk-020", Dk(8)); put("pbk-020", x20)
+    rd = read_day(Dk(8), [(untag(x20, "pbk-020"), CG + "-%08x" % 520, 9120, "J-31")])
+    nl = int(db.one("select count(*) from tally_vouchers where book_id = %s and day = %s and deleted_at is null" % (q(BK), q(Dk(8).isoformat()))))
+    ok(nl == 1 and [r["gone"] for r in rows("pbk-020")] == [True] and day_tot(Dk(8), "Rent") == -10000.0, "a Day Book read, Tally's row untagged: one live entry, FinCom's retired, the totals once (%s live)" % nl)
+    # (b) a recorder body (not a complete read): untagged, matched exactly one to one: retired in the same call
+    x21 = post(21, "pbk-021", Dk(9)); put("pbk-021", x21)
+    p = parse([{"xml": untag(x21, "pbk-021"), "guid": CG + "-%08x" % 521, "alter": 9121, "no": "J-32"}])[0]
+    j("select tally_ingest_entries(%s::uuid, %s::jsonb, %s::jsonb, true, false)::text" % (q(BK), q(json.dumps(p["vouchers"])), q(json.dumps(p["lines"]))))
+    ok([r["gone"] for r in rows("pbk-021")] == [True] and day_tot(Dk(9), "Rent") == -10000.0, "an entry line's body, untagged, exactly the same: FinCom's retired, the totals once (%s)" % day_tot(Dk(9), "Rent"))
+    # (b') two FinCom rows it could be: ambiguous, left to the day's read; that read then retires both
+    x22 = post(22, "pbk-022", Dk(10)); put("pbk-022", x22); x23 = post(23, "pbk-023", Dk(10)); put("pbk-023", x23)
+    tx = untag(x22, "pbk-022").replace("RENT-pbk-022", "RENT-X")
+    p = parse([{"xml": tx, "guid": CG + "-%08x" % 522, "alter": 9122, "no": "J-33"}])[0]
+    j("select tally_ingest_entries(%s::uuid, %s::jsonb, %s::jsonb, true, false)::text" % (q(BK), q(json.dumps(p["vouchers"])), q(json.dumps(p["lines"]))))
+    ok(len(live("pbk-022")) == 1 and len(live("pbk-023")) == 1, "ambiguous (two FinCom rows fit): both kept for the day's read")
+    read_day(Dk(10), [(tx, CG + "-%08x" % 522, 9122, "J-33")])
+    ok(live("pbk-022") == [] and live("pbk-023") == [] and day_tot(Dk(10), "Rent") == -10000.0, "the day's complete read: both retired, Tally's one entry counted once (%s)" % day_tot(Dk(10), "Rent"))
+    # (c) a period fetch done: its list taken after the acceptance retires; one taken before does not
+    x24 = post(24, "pbk-024", Dk(11)); put("pbk-024", x24)
+    db.sql("insert into tally_period_days (book_id, firm_id, day, tally_n, held_n, heads, counted_at, done_at) values (%s, %s, %s, 0, 0, '[]'::jsonb, now() - interval '1 hour', now())" % (q(BK), q(F), q(Dk(11).isoformat())))
+    ok(len(live("pbk-024")) == 1, "a period fetch done on a list taken before the acceptance: kept")
+    x25 = post(25, "pbk-025", Dk(12)); put("pbk-025", x25)
+    db.sql("insert into tally_period_days (book_id, firm_id, day, tally_n, held_n, heads, counted_at) values (%s, %s, %s, 0, 0, '[]'::jsonb, now() + interval '1 second')" % (q(BK), q(F), q(Dk(12).isoformat())))
+    db.sql("update tally_period_days set done_at = now() where book_id = %s and day = %s" % (q(BK), q(Dk(12).isoformat())))
+    ok(live("pbk-025") == [] and day_tot(Dk(12), "Rent") == 0.0, "a period fetch done on a list taken after it: retired, the totals back (%s)" % day_tot(Dk(12), "Rent"))
+    # a whole-day check done after it: retired; in a locked month: kept
+    x26 = post(26, "pbk-026", Dk(13)); put("pbk-026", x26)
+    db.sql("insert into tally_check_days (book_id, firm_id, day, listed_at, done_at) values (%s, %s, %s, now() + interval '1 second', now() + interval '1 second')" % (q(BK), q(F), q(Dk(13).isoformat())))
+    ok(live("pbk-026") == [], "a whole-day check done after the acceptance: retired")
+    lm = FY + datetime.timedelta(days=100)
+    x27 = post(27, "pbk-027", lm); put("pbk-027", x27)
+    db.sql("insert into tally_month_locks (firm_id, client_id, book_id, month) values (%s, 'c1', %s, %s)" % (q(F), q(BK), q(lm.replace(day=1).isoformat())))
+    db.sql("insert into tally_check_days (book_id, firm_id, day, listed_at, done_at) values (%s, %s, %s, now() + interval '1 second', now() + interval '1 second')" % (q(BK), q(F), q(lm.isoformat())))
+    ok(len(live("pbk-027")) == 1, "the same in a month locked since: never touched")
+    # (d) the day read completely after the acceptance: nothing written, the read is the truth
+    x28 = post(28, "pbk-028", Dk(14))
+    read_day(Dk(14), [(posted_xml("tly-901", Dk(14), rent=3000), CG + "-%08x" % 901, 9901, "J-91")])
+    a = put("pbk-028", x28); ok(a.get("skipped") == "its day was read from Tally after the acceptance" and rows("pbk-028") == [], "put after a complete read of the day: skipped (%s)" % a)
+    # (e) a short read: nothing retired
+    x29 = post(29, "pbk-029", Dk(15)); put("pbk-029", x29)
+    read_day(Dk(15), [(posted_xml("tly-902", Dk(15), rent=3000), CG + "-%08x" % 902, 9902, "J-92")], n=2)
+    ok(len(live("pbk-029")) == 1, "a short read (1 of 2): kept")
+
+    print("== 8. B4 and the rest: one call, each entry on its own; a delete already received")
+    x30 = post(30, "pbk-030", Dk(16)); x31 = post(31, "pbk-031", Dk(16)); x32 = post(32, "pbk-032", Dk(16))
+    bad = item("pbk-031", x31); bad["lines"][0][2] = "not a number"
+    a = put_many([item("pbk-030", x30), {"fid": "no id!", "vouchers": [], "lines": []}, bad, item("pbk-032", x32)])
+    rs = {x["fid"]: x for x in a.get("results", [])}
+    ok(a.get("written") == 2 and rs["pbk-030"].get("written") and rs["pbk-032"].get("written") and rs["no id!"].get("skipped") == "no FinCom id" and "error" in rs["pbk-031"] and rows("pbk-031") == [],
+       "four in one call: two written, a bad id skipped, one that fails reported while the others go on (%s)" % {k: v.get("written") or v.get("skipped") or v.get("error", "")[:40] for k, v in rs.items()})
+    ok(day_tot(Dk(16), "Rent") == -20000.0, "the day's totals right after the one call (%s)" % day_tot(Dk(16), "Rent"))
+    gr = CG + "-%08x" % 533
+    x33 = post(33, "pbk-033", Dk(17))
+    db.sql("insert into tally_recorder_lines (firm_id, book_id, event, state, object_guid, alter_id) values (%s, %s, 'deleted', 'applied', %s, 99999)" % (q(F), q(BK), q(gr)))
+    a = put("pbk-033", x33, guid=gr)
+    ok(a.get("skipped") == "deleted or cancelled in Tally since" and live("pbk-033") == [] and day_tot(Dk(17), "Rent") == 0.0, "a delete already received undoes it at once: not reported as written (%s)" % a)
 finally:
     st.stop()
 
@@ -277,9 +344,9 @@ try:
     # this chain's gap check is an older one (staging runs 182's, checked on the first stand): taken off here, 251 skips it
     pdb.sql("drop function if exists public.tally_recorder_gap_check(uuid, uuid, bigint, timestamp with time zone)")
     ok(not bad, "the chain applies (%s)" % bad)
-    REG = ["tally_post_copy_resend", "tally_post_person_resend", "tally_post_parked_resend", "tally_post_register_dup_verdicts", "tally_post_register_settle_book", "tally_post_recheck_step"]
+    REG = ["tally_post_copy_resend", "tally_post_copy_resend_many", "tally_post_person_resend", "tally_post_parked_resend", "tally_post_register_dup_verdicts", "tally_post_register_settle_book", "tally_post_recheck_step"]
     md0 = {x["proname"]: x["m"] for x in pdb.rows("select proname, md5(prosrc) m from pg_proc where proname in (%s)" % ",".join(q(k) for k in REG))}
-    ok(len(md0) == 6, "staging's texts of the six are here (%s)" % sorted(md0))
+    ok(len(md0) == 7, "staging's texts of the seven are here (%s)" % sorted(md0))
     r = P.psql_text(text); ok(r.returncode == 0, "251 runs on it" + ("" if not r.returncode else ": " + r.stderr[-400:]))
     r = P.psql_text(text); ok(r.returncode == 0, "and twice" + ("" if not r.returncode else ": " + r.stderr[-300:]))
     for fn in REG:
@@ -295,6 +362,16 @@ try:
     pdb.sql("insert into tally_days (book_id, firm_id, day, n, at) values (%s, %s, current_date - 1, 0, now()) on conflict (book_id, day) do update set at = now()" % (q(PS.BK), q(PS.F)))
     x = P.rpc(PS.OWNER, "select tally_post_copy_resend(%s::uuid, 'pbk-101')::text" % q(J))
     ok(x.get("ok") is False and x.get("state") == "none", "copy_resend: FinCom's own row taken out is no proof of a delete in Tally: none, nothing sent (%s)" % str(x)[:200])
+    # B1: the many-at-once Post again (the browser calls it first) on the same case: nothing sent
+    J2 = "00000102-0000-4000-8000-000000000251"
+    pdb.sql("insert into tally_post_jobs (id, firm_id, client_id, company, payload, n, status) values (%s, %s, 'c1', %s, %s::jsonb, 1, 'done')"
+            % (q(J2), q(PS.F), q(PS.CO), q(json.dumps({"vouchers": [{"id": "pbk-102", "xml": "<VOUCHER><NARRATION>TDSDesk:pbk-102</NARRATION></VOUCHER>"}]}))))
+    pdb.sql("update tally_post_ids set accepted_at = now() - interval '1 hour' where job_id = %s" % q(J2))
+    pdb.sql("insert into tally_vouchers (book_id, firm_id, guid, day, alter_id, vtype, vno, party, narration, cancelled, optional, fincom_id, source, origin, deleted_at) values "
+            "(%s, %s, 'fincom:pbk-102', current_date - 1, 0, 'Journal', '', 'Made Up Estates', 'TDSDesk:pbk-102', false, false, 'pbk-102', 'fincom', 'fincom', now() - interval '5 minutes')" % (q(PS.BK), q(PS.F)))
+    x = P.rpc(PS.OWNER, "select tally_post_copy_resend_many(%s::uuid, array['pbk-102'])::text" % q(J2))
+    st2 = pdb.one("select status from tally_post_jobs where id = %s" % q(J2))
+    ok("deleted" not in json.dumps(x) and st2 == "done", "copy_resend_many: FinCom's row taken out is no proof of a delete: nothing sent, the posting as it was (%s; %s)" % (str(x)[:220], st2))
     x = P.rpc(PS.OWNER, "select tally_post_person_resend(%s::uuid, 'pbk-101', false)::text" % q(J))
     ok(x.get("copy") in (None, "none") and x.get("state") != "deleted", "person_resend: the copy says none (%s)" % str(x)[:200])
 finally:

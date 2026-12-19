@@ -5,37 +5,46 @@
 -- its lines, so reports, GST / TDS, ledgers and balances show it) as soon as Tally accepts it, not only once the bridge
 -- reads the day back (staging, last 7 days: 1,097 entries accepted, 329 read back; about 100 minutes on average).
 --
+-- The rule (review of 3c96cbee2, B3): FinCom's row (source 'fincom') lives ONLY until the first COMPLETE read of its day
+-- that finishes after its acceptance (a Day Book day read, a period fetch of the day, a whole-day check). That read retires
+-- it, in the same transaction, whatever it found: from then on Tally's data alone is the truth for that day. Tally has the
+-- entry (tagged or not): it is counted once. Tally does not: 247's "not in Tally" rules apply, and no check of Tally's read
+-- ever takes FinCom's row for Tally's (4 below), so a retired row is never "deleted in Tally".
+--
 -- What 251 does:
---   1. tally_post_books_put(firm, book, fid, vouchers, lines)   service role (tally-ingest calls it after posts_update stamps
---      Tally's acceptance; the entry read from the POSTED XML with parse.js, exactly as a Day Book is read). Writes the
---      entry through the one entry path (tally_ingest_entries: header, lines, bills, GST / TDS details, the day cache) as
---      source 'fincom', origin 'fincom', with its FinCom id, under Tally's GUID when the reply gave one, else
---      'fincom:<id>'. ONLY for an entry Tally accepted (tally_post_ids.accepted_at) that nobody released, withdrew or undid
---      (released_at / withdrawn_at / undone_at); never in a locked month (tally_month_locked) nor in a month a GST return
---      was filed for (gst_returns, status ok, the company's GSTIN: the month, or its quarter's last month); never over a
---      row Tally's read wrote (any source but 'fincom'); never brings back a row taken out after the acceptance.
---   2. tally_vouchers_post_books (BEFORE INSERT OR UPDATE on tally_vouchers, after tally_vouchers_origin by name): Tally's
---      version always wins and is never a second row. The same GUID (the reply gave it): the read's upsert updates the row
---      and its source becomes 'tally' (an AlterID above 0: Tally's). Another GUID (the usual case): the row written at the
---      acceptance is taken out the way a read takes an entry out (deleted_at; kept, never removed), its day's totals
---      rebuilt. A day read that does not find the entry marks it deleted as it marks any entry (tally_ingest_day, as is).
---   3. tally_post_ids_books_out (AFTER UPDATE OF released_at, withdrawn_at, undone_at on tally_post_ids): an id released,
---      withdrawn or undone takes its 'fincom' row out the same way (deleted_at), unless another live acceptance of the
---      same FinCom id keeps it; never in a locked month.
---   4. The checks that ask "what has Tally's read told us" leave the 'fincom' rows out, so each answers exactly as before
---      251 until the read-back brings Tally's own row (each the staging text, every changed line marked "251"):
+--   1. tally_post_books_put(firm, book, items)   service role, one call per book (tally-ingest, after posts_update stamps
+--      Tally's acceptances: the entries read from the POSTED XML with parse.js, exactly as a Day Book is read). One lock,
+--      each entry in its own savepoint (one that fails is reported, the others go on), each day's totals rebuilt once.
+--      Each written through the one entry path (tally_ingest_entries: header, lines, bills, GST / TDS details) as source
+--      'fincom', origin 'fincom', with its FinCom id, under Tally's GUID when the reply gave one, else 'fincom:<id>'. ONLY
+--      for an entry Tally accepted that nobody released, withdrew or undid; never when its day was read completely after
+--      the acceptance (the read is the truth), in a locked month, in a month a GST return was filed for (gst_returns, status
+--      ok, the company's GSTIN: the month or its quarter's last month), over a row Tally's read wrote, over a live FinCom
+--      row, nor back over one taken out after the acceptance; one a delete already received takes out again is not
+--      reported as written.
+--   2. Retired (deleted_at, as a read takes an entry out; kept, never removed; never in a locked month):
+--        tally_vouchers_post_books   a Tally row carrying the FinCom id (another GUID), the moment it is written; the same
+--                                    GUID: the row itself turns Tally's (source 'tally')
+--        tally_lines_post_books      a Tally row WITHOUT the tag (an edited narration) written after the acceptance whose
+--                                    day, voucher type, number (when both have one), total and ledgers are exactly the
+--                                    FinCom row's, one to one; anything less certain is left to the day's complete read
+--        tally_ingest_day            its complete read marks every entry of the day it lacks, FinCom's row too (as is)
+--        tally_post_books_read_done  a period fetch (tally_period_days) or a whole-day check (tally_check_days) of the day
+--                                    done, its list taken after the acceptance
+--        tally_post_ids_books_out    an id released, withdrawn or undone (unless another live acceptance of it keeps it)
+--   3. The checks that ask "what has Tally's read told us" (in the database, tally-ingest and the browser) leave the
+--      'fincom' rows out, so each answers exactly as before 251 (each the staging text, every changed line marked "251"):
 --        tally_unread_status, tally_period_next_paced (238's count)   a day holding only FinCom's row is still unread
 --        tally_recorder_gap_check (182)        a posted entry not read back still counts as not read back
---        tally_post_copy_resend, tally_post_person_resend, tally_post_parked_resend   never "there" / "deleted" by it
---        tally_post_register_dup_verdicts (247)   never 'in_tally' or 'deleted' by it (an entry Tally lacks follows 247's
---                                              rules: it is not in Tally, a person decides; never "Deleted in Tally")
+--        tally_post_copy_resend, _copy_resend_many, _person_resend, _parked_resend   never "there" / "deleted" by it
+--        tally_post_register_dup_verdicts (247)   never 'in_tally' or 'deleted' by it
 --        tally_post_register_settle_book (111)    never "in the Day Book" by it
 --        tally_post_recheck_step (202)            never matched against it
---      The rest include it as an entry of the books: the voucher-number reservations (245: its number is taken), the day
---      cache and every report, GST and TDS reader, the self-check's totals. A function this cloud does not have is skipped.
--- Add-only: three functions and two triggers added; nine functions replaced (same signatures, same grants); no column,
--- no row of the file's own; no new Tally request, no bridge change. One transaction, lock_timeout 10 s; safe to run
--- twice. SECURITY DEFINER with search_path public, pg_temp; grants explicit.
+--      The rest include it as an entry of the books: the voucher-number reservations (245), the day cache and every
+--      report, GST and TDS reader, the self-check's totals. A function this cloud does not have is skipped.
+-- Add-only: six functions and five triggers added; ten functions replaced (same signatures, same grants); no column, no
+-- row of the file's own; no new Tally request, no bridge change. One transaction, lock_timeout 10 s; safe to run twice.
+-- SECURITY DEFINER with search_path public, pg_temp; grants explicit.
 begin;
 set local lock_timeout = '10s';
 
@@ -44,7 +53,7 @@ declare bad text[] := '{}'; c text; r record;
 begin
   foreach c in array array['tally_vouchers.source', 'tally_vouchers.origin', 'tally_vouchers.fincom_id', 'tally_vouchers.deleted_at', 'tally_vouchers.alter_id',
                            'tally_post_ids.accepted_at', 'tally_post_ids.released_at', 'tally_post_ids.withdrawn_at', 'tally_post_ids.undone_at',
-                           'tally_post_jobs.company', 'tally_companies.book_id'] loop
+                           'tally_post_jobs.company', 'tally_companies.book_id', 'tally_days.at', 'tally_days.n', 'tally_voucher_versions.seen_at'] loop
     if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = split_part(c, '.', 1) and column_name = split_part(c, '.', 2)) then
       bad := bad || ('column ' || c);
     end if;
@@ -58,6 +67,7 @@ begin
       ('tally_period_next_paced(uuid,integer,boolean)', 'aa555b16c52cd294958debdd9b0a14c6'),
       ('tally_recorder_gap_check(uuid,uuid,bigint,timestamp with time zone)', '4b6ed08aac4e0c7ac3ff5791f499f885'),
       ('tally_post_copy_resend(uuid,text)', '46dff98a81fdbd86d4dc6cae8a00e053'),
+      ('tally_post_copy_resend_many(uuid,text[])', '8af7b46e9e5dd202b5a06692778bfd14'),
       ('tally_post_person_resend(uuid,text,boolean)', 'f304a7ecd7914817beca4b1ae476de9f'),
       ('tally_post_parked_resend(uuid,text[])', 'c201ceed393f7c920712c453beee3b18'),
       ('tally_post_register_dup_verdicts(uuid,text)', 'ae5bb6dbd24738c2dd288e1bbf348aa5'),
@@ -68,94 +78,161 @@ begin
       bad := bad || ('function ' || r.sig || ' is not the text staging runs');
     end if;
   end loop;
-  if exists (select 1 from pg_trigger g where g.tgname = 'tally_vouchers_post_books' and g.tgrelid = 'public.tally_vouchers'::regclass
-               and g.tgfoid <> coalesce(to_regprocedure('public.tally_vouchers_post_books()'), 0)) then
-    bad := bad || 'a trigger tally_vouchers_post_books that is not 251''s'::text;
-  end if;
+  for r in select * from (values ('tally_vouchers_post_books', 'tally_vouchers'), ('tally_lines_post_books', 'tally_lines'), ('tally_post_ids_books_out', 'tally_post_ids'),
+                                 ('tally_period_days_books_done', 'tally_period_days'), ('tally_check_days_books_done', 'tally_check_days')) v(tg, tb) loop
+    if to_regclass('public.' || r.tb) is not null and exists (select 1 from pg_trigger g join pg_proc p on p.oid = g.tgfoid where g.tgname = r.tg and g.tgrelid = to_regclass('public.' || r.tb)
+                                                               and coalesce(obj_description(p.oid, 'pg_proc'), '') not like '%(migration 251)') then
+      bad := bad || ('a trigger ' || r.tg || ' that is not 251''s');
+    end if;
+  end loop;
   if cardinality(bad) > 0 then raise exception 'migration 251: %. Nothing was changed.', array_to_string(bad, '; '); end if;
 end $guard$;
 
--- ---------------------------------------------------------------- 1. an accepted entry into the books
-create or replace function public.tally_post_books_put(p_firm uuid, p_book uuid, p_fid text, p_vouchers jsonb, p_lines jsonb)
+-- ---------------------------------------------------------------- the pieces
+-- the time Tally accepted this FinCom id for this book (its live acceptance: not released, withdrawn or undone), or null
+create or replace function public.tally_post_books_acc(p_firm uuid, p_book uuid, p_fid text) returns timestamptz
+language sql stable security definer set search_path = public, pg_temp as $function$
+  select max(i.accepted_at) from tally_post_ids i join tally_post_jobs j on j.id = i.job_id
+    join tally_companies c on c.firm_id = j.firm_id and c.company = j.company and c.book_id = p_book
+   where i.firm_id = p_firm and j.firm_id = p_firm and i.fincom_id = p_fid and i.accepted_at is not null
+     and i.released_at is null and i.withdrawn_at is null and i.undone_at is null
+$function$;
+comment on function public.tally_post_books_acc(uuid, uuid, text) is 'an accepted entry''s acceptance (migration 251)';
+revoke all on function public.tally_post_books_acc(uuid, uuid, text) from public, anon, authenticated, service_role;
+
+-- was the day read COMPLETELY after p_at? A Day Book stored after it whose count the copy holds (never a short read), a
+-- period fetch or a whole-day check done whose list was taken after it
+create or replace function public.tally_post_books_read_after(p_book uuid, p_day date, p_at timestamptz) returns boolean
+language plpgsql stable security definer set search_path = public, pg_temp as $function$
+declare hit boolean := false;
+begin
+  select true into hit from tally_days t where t.book_id = p_book and t.day = p_day and t.at > p_at and coalesce(t.n, -1) >= 0
+     and t.n = (select count(*) from tally_vouchers v where v.book_id = p_book and v.day = p_day and v.deleted_at is null and v.source <> 'fincom');
+  if coalesce(hit, false) then return true; end if;
+  if to_regclass('public.tally_period_days') is not null then
+    execute 'select exists (select 1 from tally_period_days d where d.book_id = $1 and d.day = $2 and d.done_at > $3 and d.counted_at > $3)' into hit using p_book, p_day, p_at;
+    if hit then return true; end if;
+  end if;
+  if to_regclass('public.tally_check_days') is not null then
+    execute 'select exists (select 1 from tally_check_days d where d.book_id = $1 and d.day = $2 and d.done_at > $3 and d.listed_at > $3)' into hit using p_book, p_day, p_at;
+    if hit then return true; end if;
+  end if;
+  return false;
+end $function$;
+comment on function public.tally_post_books_read_after(uuid, date, timestamptz) is 'a complete read of the day after a time (migration 251)';
+revoke all on function public.tally_post_books_read_after(uuid, date, timestamptz) from public, anon, authenticated, service_role;
+
+-- FinCom's live rows of these GUIDs retired as a read takes an entry out (never in a locked month); their days rebuilt
+create or replace function public.tally_post_books_retire(p_book uuid, p_guids text[]) returns integer
+language plpgsql security definer set search_path = public, pg_temp as $function$
+declare days date[]; n int;
+begin
+  if coalesce(cardinality(p_guids), 0) = 0 then return 0; end if;
+  with u as (update tally_vouchers v set deleted_at = now()
+              where v.book_id = p_book and v.guid = any(p_guids) and v.source = 'fincom' and v.deleted_at is null and tally_month_locked(p_book, array[v.day]) is null
+              returning v.day)
+  select array_agg(distinct u.day), count(*) into days, n from u;
+  if coalesce(cardinality(days), 0) > 0 then perform tally_ledger_day_rebuild(p_book, days); end if;
+  return coalesce(n, 0);
+end $function$;
+comment on function public.tally_post_books_retire(uuid, text[]) is 'FinCom''s rows retired (migration 251)';
+revoke all on function public.tally_post_books_retire(uuid, text[]) from public, anon, authenticated, service_role;
+
+-- ---------------------------------------------------------------- 1. accepted entries into the books, one call per book
+create or replace function public.tally_post_books_put(p_firm uuid, p_book uuid, p_items jsonb)
 returns jsonb language plpgsql security definer set search_path = public, pg_temp as $function$
-declare x jsonb; d date; g text; g0 text; acc timestamptz; cur record; lk date; regs text[]; filed boolean := false; ls jsonb; res jsonb;
+declare it jsonb; fid text; x jsonb; d date; g text; g0 text; acc timestamptz; cur record; lk date; regs text[]; filed boolean; ls jsonb; res jsonb;
+  outs jsonb := '[]'::jsonb; days date[] := '{}'; r jsonb; n int := 0;
 begin
   if coalesce(auth.role(), '') <> 'service_role' then raise exception 'not allowed' using errcode = '42501'; end if;
   perform set_config('lock_timeout', '5s', true);
-  if coalesce(p_fid, '') !~ '^[A-Za-z0-9._-]{1,80}$' then return jsonb_build_object('ok', false, 'skipped', 'no FinCom id'); end if;
-  if jsonb_typeof(p_vouchers) is distinct from 'array' or jsonb_array_length(p_vouchers) <> 1 or jsonb_typeof(p_lines) is distinct from 'array' then
-    return jsonb_build_object('ok', false, 'skipped', 'one entry and its lines are needed');
+  if jsonb_typeof(p_items) is distinct from 'array' or jsonb_array_length(p_items) > 500 then
+    return jsonb_build_object('ok', false, 'error', 'a list of at most 500 entries is needed');
   end if;
-  if not exists (select 1 from tally_books k where k.book_id = p_book and k.firm_id = p_firm) then return jsonb_build_object('ok', false, 'skipped', 'no such book'); end if;
-  perform pg_advisory_xact_lock(hashtext(p_book::text));     -- the entry path's own lock (re-entrant)
-  -- only an entry Tally accepted, posted into this book's company, that nobody released, withdrew or undid
-  select max(i.accepted_at) into acc from tally_post_ids i join tally_post_jobs j on j.id = i.job_id
-    join tally_companies c on c.firm_id = j.firm_id and c.company = j.company and c.book_id = p_book
-   where i.firm_id = p_firm and j.firm_id = p_firm and i.fincom_id = p_fid and i.accepted_at is not null
-     and i.released_at is null and i.withdrawn_at is null and i.undone_at is null;
-  if acc is null then return jsonb_build_object('ok', true, 'skipped', 'not accepted'); end if;
-  x := p_vouchers->0;
-  d := tally_d8(replace(coalesce(x->>'day', ''), '-', ''));
-  if d is null then return jsonb_build_object('ok', false, 'skipped', 'no date'); end if;
-  g0 := nullif(btrim(coalesce(x->>'guid', '')), '');
-  g := coalesce(g0, 'fincom:' || p_fid);
-  -- Tally's read holds it already (its own row, by FinCom id or GUID): Tally's version stays, nothing is added
-  if exists (select 1 from tally_vouchers v where v.book_id = p_book and (v.fincom_id = p_fid or v.guid = g) and v.source <> 'fincom') then
-    return jsonb_build_object('ok', true, 'skipped', 'in the books from Tally');
-  end if;
-  -- one row per FinCom id; one taken out after this acceptance (a read without it, a release) is never brought back
-  select v.guid, v.deleted_at into cur from tally_vouchers v where v.book_id = p_book and v.fincom_id = p_fid and v.source = 'fincom'
-   order by v.deleted_at desc nulls first limit 1;
-  if found then
-    if cur.deleted_at is not null and cur.deleted_at >= acc then return jsonb_build_object('ok', true, 'skipped', 'taken out after the acceptance'); end if;
-    g := cur.guid;
-  end if;
-  -- a locked month, or a month a GST return was filed for: never changed here (the read-back follows its own rules)
-  lk := tally_month_locked(p_book, array[d]);
-  if lk is not null then return jsonb_build_object('ok', true, 'skipped', 'month locked: ' || to_char(lk, 'YYYY-MM')); end if;
-  if to_regclass('public.gst_returns') is not null then
-    select array_agg(distinct upper(btrim(z))) into regs from (
-      select x->>'cmp' as z union all select c.gstin from tally_companies c where c.book_id = p_book) q where coalesce(btrim(z), '') <> '';
-    if regs is not null then
-      execute 'select exists (select 1 from public.gst_returns r where r.firm_id = $1 and r.status = ''ok'' and upper(btrim(r.gstin)) = any($2) and r.period = any($3))'
-        into filed using p_firm, regs, array[to_char(d, 'MMYYYY'), to_char((date_trunc('quarter', d) + interval '2 months')::date, 'MMYYYY')];
-    end if;
-    if filed then return jsonb_build_object('ok', true, 'skipped', 'a GST return is filed for ' || to_char(d, 'YYYY-MM')); end if;
-  end if;
-  -- the one entry path, as a read writes an entry; then the row is marked FinCom's
-  select coalesce(jsonb_agg(jsonb_set(l, '{0}', to_jsonb(g)) order by o), '[]'::jsonb) into ls
-    from jsonb_array_elements(p_lines) with ordinality as t(l, o) where jsonb_typeof(l) = 'array' and l->>0 = coalesce(g0, 'fincom:' || p_fid);
+  if not exists (select 1 from tally_books k where k.book_id = p_book and k.firm_id = p_firm) then return jsonb_build_object('ok', false, 'error', 'no such book'); end if;
+  perform pg_advisory_xact_lock(hashtext(p_book::text));     -- the entry path's own lock (re-entrant), once for the call
   perform set_config('fincom.post_books', 'on', true);
-  res := tally_ingest_entries(p_book, jsonb_build_array(x || jsonb_build_object('guid', g, 'fid', p_fid, 'alter', 0, 'day', d)), ls, true, false);
-  update tally_vouchers v set source = 'fincom', origin = 'fincom', fincom_id = p_fid where v.book_id = p_book and v.guid = g;
+  for it in select y from jsonb_array_elements(p_items) y loop
+    fid := it->>'fid'; d := null;
+    begin     -- each entry in its own savepoint: one that fails is reported, the others go on
+      r := null;
+      if coalesce(fid, '') !~ '^[A-Za-z0-9._-]{1,80}$' then r := jsonb_build_object('skipped', 'no FinCom id'); end if;
+      if r is null and (jsonb_typeof(it->'vouchers') is distinct from 'array' or jsonb_array_length(it->'vouchers') <> 1 or jsonb_typeof(it->'lines') is distinct from 'array') then
+        r := jsonb_build_object('skipped', 'one entry and its lines are needed');
+      end if;
+      if r is null then
+        acc := tally_post_books_acc(p_firm, p_book, fid);
+        x := it->'vouchers'->0;
+        d := tally_d8(replace(coalesce(x->>'day', ''), '-', ''));
+        g0 := nullif(btrim(coalesce(x->>'guid', '')), '');
+        g := coalesce(g0, 'fincom:' || fid);
+        cur := null;
+        select v.guid, v.deleted_at into cur from tally_vouchers v where v.book_id = p_book and v.fincom_id = fid and v.source = 'fincom'
+         order by v.deleted_at desc nulls first limit 1;
+        if acc is null then r := jsonb_build_object('skipped', 'not accepted');
+        elsif d is null then r := jsonb_build_object('skipped', 'no date');
+        elsif exists (select 1 from tally_vouchers v where v.book_id = p_book and (v.fincom_id = fid or v.guid = g) and v.source <> 'fincom') then
+          r := jsonb_build_object('skipped', 'in the books from Tally');
+        elsif cur.guid is not null and cur.deleted_at is null then r := jsonb_build_object('skipped', 'in the books already');
+        elsif cur.guid is not null and cur.deleted_at >= acc then r := jsonb_build_object('skipped', 'taken out after the acceptance');
+        elsif tally_post_books_read_after(p_book, d, acc) then r := jsonb_build_object('skipped', 'its day was read from Tally after the acceptance');
+        else
+          lk := tally_month_locked(p_book, array[d]);
+          if lk is not null then r := jsonb_build_object('skipped', 'month locked: ' || to_char(lk, 'YYYY-MM')); end if;
+        end if;
+      end if;
+      if r is null and to_regclass('public.gst_returns') is not null then
+        regs := null; filed := false;
+        select array_agg(distinct upper(btrim(z))) into regs from (
+          select x->>'cmp' as z union all select c.gstin from tally_companies c where c.book_id = p_book) q where coalesce(btrim(z), '') <> '';
+        if regs is not null then
+          execute 'select exists (select 1 from public.gst_returns r where r.firm_id = $1 and r.status = ''ok'' and upper(btrim(r.gstin)) = any($2) and r.period = any($3))'
+            into filed using p_firm, regs, array[to_char(d, 'MMYYYY'), to_char((date_trunc('quarter', d) + interval '2 months')::date, 'MMYYYY')];
+        end if;
+        if filed then r := jsonb_build_object('skipped', 'a GST return is filed for ' || to_char(d, 'YYYY-MM')); end if;
+      end if;
+      if r is null then
+        if cur.guid is not null then g := cur.guid; end if;     -- one row per FinCom id
+        select coalesce(jsonb_agg(jsonb_set(l, '{0}', to_jsonb(g)) order by o), '[]'::jsonb) into ls
+          from jsonb_array_elements(it->'lines') with ordinality as t(l, o) where jsonb_typeof(l) = 'array' and l->>0 = coalesce(g0, 'fincom:' || fid);
+        res := tally_ingest_entries(p_book, jsonb_build_array(x || jsonb_build_object('guid', g, 'fid', fid, 'alter', 0, 'day', d)), ls, false, false);
+        update tally_vouchers v set source = 'fincom', origin = 'fincom', fincom_id = fid where v.book_id = p_book and v.guid = g;
+        days := days || d;
+        if not coalesce((res->>'ok')::boolean, false) then r := jsonb_build_object('skipped', coalesce(res->>'refused', 'not stored'));
+        -- a delete or cancel already received for this GUID took it out again at once: not written
+        elsif exists (select 1 from tally_vouchers v where v.book_id = p_book and v.guid = g and (v.deleted_at is not null or v.cancelled)) then
+          r := jsonb_build_object('skipped', 'deleted or cancelled in Tally since');
+        else r := jsonb_build_object('written', true, 'guid', g); n := n + 1;
+        end if;
+      end if;
+    exception when others then
+      r := jsonb_build_object('error', left(sqlerrm, 300));
+    end;
+    outs := outs || jsonb_build_array(jsonb_build_object('fid', fid) || r || case when d is null then '{}'::jsonb else jsonb_build_object('day', d) end);
+  end loop;
   perform set_config('fincom.post_books', '', true);
-  if not coalesce((res->>'ok')::boolean, false) then return jsonb_build_object('ok', true, 'skipped', coalesce(res->>'refused', 'not stored')); end if;
-  return jsonb_build_object('ok', true, 'written', true, 'guid', g, 'day', d, 'lines', jsonb_array_length(ls));
+  -- each day's totals rebuilt once
+  if cardinality(days) > 0 then perform tally_ledger_day_rebuild(p_book, array(select distinct z from unnest(days) z)); end if;
+  return jsonb_build_object('ok', true, 'written', n, 'results', outs);
 end $function$;
-comment on function public.tally_post_books_put(uuid, uuid, text, jsonb, jsonb) is 'an accepted entry into the books (migration 251)';
-revoke all on function public.tally_post_books_put(uuid, uuid, text, jsonb, jsonb) from public, anon, authenticated;
-grant execute on function public.tally_post_books_put(uuid, uuid, text, jsonb, jsonb) to service_role;
+comment on function public.tally_post_books_put(uuid, uuid, jsonb) is 'accepted entries into the books (migration 251)';
+revoke all on function public.tally_post_books_put(uuid, uuid, jsonb) from public, anon, authenticated;
+grant execute on function public.tally_post_books_put(uuid, uuid, jsonb) to service_role;
 
--- ---------------------------------------------------------------- 2. Tally's version wins, never a second row
+-- ---------------------------------------------------------------- 2. retired: Tally's row carrying the FinCom id
 create or replace function public.tally_vouchers_post_books() returns trigger
 language plpgsql security definer set search_path = public, pg_temp as $function$
-declare days date[];
 begin
   if coalesce(current_setting('fincom.post_books', true), '') = 'on' then return new; end if;     -- 251's own writes
-  if tg_op = 'UPDATE' then
+  if tg_op = 'UPDATE' and old.source = 'fincom' and new.source = 'fincom' then
     -- the read's upsert of the same GUID brings Tally's version (an AlterID above 0): the row is Tally's from now on
-    if old.source = 'fincom' and new.source = 'fincom' and coalesce(new.alter_id, 0) > 0 then new.source := 'tally'; end if;
+    if coalesce(new.alter_id, 0) > 0 then new.source := 'tally'; end if;
     return new;
   end if;
-  -- Tally's version under its own GUID: the row written at the acceptance is taken out as a read takes an entry out
-  if new.fincom_id is not null and coalesce(new.source, 'tally') <> 'fincom' then
-    with u as (update tally_vouchers v set deleted_at = now()
-                where v.book_id = new.book_id and v.fincom_id = new.fincom_id and v.source = 'fincom' and v.guid <> new.guid and v.deleted_at is null
-                returning v.day)
-    select array_agg(distinct u.day) into days from u;
-    -- the entry path rebuilds the new row's day; another day is rebuilt here
-    days := array(select x from unnest(days) x where x is distinct from new.day);
-    if cardinality(days) > 0 then perform tally_ledger_day_rebuild(new.book_id, days); end if;
+  -- Tally's row with the FinCom id (written now, or tagged now): FinCom's row of that id under another GUID is retired
+  if new.fincom_id is not null and coalesce(new.source, 'tally') <> 'fincom' and (tg_op = 'INSERT' or old.fincom_id is distinct from new.fincom_id) then
+    perform tally_post_books_retire(new.book_id, array(select v.guid from tally_vouchers v where v.book_id = new.book_id and v.fincom_id = new.fincom_id
+                                                         and v.source = 'fincom' and v.guid <> new.guid and v.deleted_at is null));
   end if;
   return new;
 end $function$;
@@ -164,10 +241,82 @@ revoke all on function public.tally_vouchers_post_books() from public, anon, aut
 drop trigger if exists tally_vouchers_post_books on public.tally_vouchers;
 create trigger tally_vouchers_post_books before insert or update on public.tally_vouchers for each row execute function public.tally_vouchers_post_books();
 
--- ---------------------------------------------------------------- 3. released, withdrawn or undone: out of the books
+-- ---------------------------------------------------------------- 2. retired: Tally's row without the tag, matched exactly
+-- (statement level, after the lines of the entries just written: inside the same call of the entry path)
+create or replace function public.tally_lines_post_books() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $function$
+declare r record; gs text[];
+begin
+  if coalesce(current_setting('fincom.post_books', true), '') = 'on' then return null; end if;
+  -- nothing to do unless a FinCom row is live on a day these lines are of (one indexed look)
+  if not exists (select 1 from (select distinct nl.book_id, nl.day from nl) k
+                  where exists (select 1 from tally_vouchers f where f.book_id = k.book_id and f.day = k.day and f.source = 'fincom' and f.deleted_at is null)) then
+    return null;
+  end if;
+  for r in
+    with nv as (select distinct v.book_id, v.guid, v.day, lower(btrim(v.vtype)) as t, nullif(btrim(v.vno), '') as no
+                  from (select distinct nl.book_id, nl.guid from nl) k join tally_vouchers v on v.book_id = k.book_id and v.guid = k.guid
+                 where v.source <> 'fincom' and v.fincom_id is null and v.deleted_at is null and not coalesce(v.cancelled, false) and not coalesce(v.optional, false)),
+         fv as (select f.book_id, f.guid, f.day, lower(btrim(f.vtype)) as t, nullif(btrim(f.vno), '') as no,
+                       (select max(i.accepted_at) from tally_post_ids i where i.firm_id = f.firm_id and i.fincom_id = f.fincom_id and i.accepted_at is not null) as acc
+                  from tally_vouchers f join (select distinct book_id, day from nv) k on k.book_id = f.book_id and k.day = f.day
+                 where f.source = 'fincom' and f.deleted_at is null),
+         sig as (select l.book_id, l.guid, round(sum(abs(l.amount)), 2) as tot, array_agg(distinct l.ledger order by l.ledger) as leds
+                   from tally_lines l join (select book_id, guid from nv union select book_id, guid from fv) k on k.book_id = l.book_id and k.guid = l.guid
+                  group by l.book_id, l.guid),
+         pairs as (select n.book_id, n.guid as tg, f.guid as fg
+                     from nv n join fv f on f.book_id = n.book_id and f.day = n.day and f.t = n.t and (n.no is null or f.no is null or n.no = f.no)
+                     join sig sn on sn.book_id = n.book_id and sn.guid = n.guid join sig sf on sf.book_id = f.book_id and sf.guid = f.guid
+                    where sn.tot = sf.tot and sn.leds = sf.leds
+                      -- Tally's row first seen after the acceptance (never an older entry that only looks the same)
+                      and f.acc is not null and (select min(w.seen_at) from tally_voucher_versions w where w.book_id = n.book_id and w.tally_guid = n.guid) >= f.acc)
+    -- one to one only: a FinCom row two Tally rows could be (or a Tally row two FinCom rows could be) is left to the day's read
+    select p.book_id, array_agg(p.fg) as fgs from pairs p
+     where (select count(*) from pairs a where a.book_id = p.book_id and a.fg = p.fg) = 1
+       and (select count(*) from pairs b where b.book_id = p.book_id and b.tg = p.tg) = 1
+     group by p.book_id
+  loop
+    perform tally_post_books_retire(r.book_id, r.fgs);
+  end loop;
+  return null;
+end $function$;
+comment on function public.tally_lines_post_books() is 'an untagged Tally row retires the accepted entry it exactly is (migration 251)';
+revoke all on function public.tally_lines_post_books() from public, anon, authenticated, service_role;
+drop trigger if exists tally_lines_post_books on public.tally_lines;
+create trigger tally_lines_post_books after insert on public.tally_lines referencing new table as nl for each statement execute function public.tally_lines_post_books();
+
+-- ---------------------------------------------------------------- 2. retired: a period fetch or a whole-day check done
+create or replace function public.tally_post_books_read_done() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $function$
+declare lt timestamptz;
+begin
+  if new.done_at is null or (tg_op = 'UPDATE' and old.done_at is not null) then return null; end if;
+  lt := nullif(to_jsonb(new)->>case when tg_table_name = 'tally_check_days' then 'listed_at' else 'counted_at' end, '')::timestamptz;
+  if lt is null or nullif(to_jsonb(new)->>'upload_at', '') is not null then return null; end if;
+  -- the day's FinCom rows accepted before the list was taken: the read is the truth for them
+  perform tally_post_books_retire(new.book_id, array(
+    select f.guid from tally_vouchers f where f.book_id = new.book_id and f.day = new.day and f.source = 'fincom' and f.deleted_at is null
+       and coalesce((select max(i.accepted_at) from tally_post_ids i where i.firm_id = f.firm_id and i.fincom_id = f.fincom_id and i.accepted_at is not null), 'infinity'::timestamptz) < lt));
+  return null;
+end $function$;
+comment on function public.tally_post_books_read_done() is 'a complete read of the day retires the accepted entries (migration 251)';
+revoke all on function public.tally_post_books_read_done() from public, anon, authenticated, service_role;
+do $t$
+begin
+  if to_regclass('public.tally_period_days') is not null then
+    drop trigger if exists tally_period_days_books_done on public.tally_period_days;
+    create trigger tally_period_days_books_done after insert or update of done_at on public.tally_period_days for each row execute function public.tally_post_books_read_done();
+  end if;
+  if to_regclass('public.tally_check_days') is not null then
+    drop trigger if exists tally_check_days_books_done on public.tally_check_days;
+    create trigger tally_check_days_books_done after insert or update of done_at on public.tally_check_days for each row execute function public.tally_post_books_read_done();
+  end if;
+end $t$;
+
+-- ---------------------------------------------------------------- 2. retired: released, withdrawn or undone
 create or replace function public.tally_post_ids_books_out() returns trigger
 language plpgsql security definer set search_path = public, pg_temp as $function$
-declare bk uuid; days date[];
+declare bk uuid;
 begin
   if not ((old.released_at is null and new.released_at is not null) or (old.withdrawn_at is null and new.withdrawn_at is not null)
           or (old.undone_at is null and new.undone_at is not null)) then return null; end if;
@@ -177,13 +326,7 @@ begin
   select c.book_id into bk from tally_post_jobs j join tally_companies c on c.firm_id = j.firm_id and c.company = j.company where j.id = new.job_id;
   if bk is null then return null; end if;
   perform pg_advisory_xact_lock(hashtext(bk::text));
-  perform set_config('fincom.post_books', 'on', true);
-  with u as (update tally_vouchers v set deleted_at = now()
-              where v.book_id = bk and v.fincom_id = new.fincom_id and v.source = 'fincom' and v.deleted_at is null and tally_month_locked(bk, array[v.day]) is null
-              returning v.day)
-  select array_agg(distinct u.day) into days from u;
-  perform set_config('fincom.post_books', '', true);
-  if cardinality(days) > 0 then perform tally_ledger_day_rebuild(bk, days); end if;
+  perform tally_post_books_retire(bk, array(select v.guid from tally_vouchers v where v.book_id = bk and v.fincom_id = new.fincom_id and v.source = 'fincom' and v.deleted_at is null));
   return null;
 end $function$;
 comment on function public.tally_post_ids_books_out() is 'a released, withdrawn or undone entry out of the books (migration 251)';
@@ -191,7 +334,7 @@ revoke all on function public.tally_post_ids_books_out() from public, anon, auth
 drop trigger if exists tally_post_ids_books_out on public.tally_post_ids;
 create trigger tally_post_ids_books_out after update of released_at, withdrawn_at, undone_at on public.tally_post_ids for each row execute function public.tally_post_ids_books_out();
 
--- ---------------------------------------------------------------- 4. the checks of Tally's read leave FinCom's rows out
+-- ---------------------------------------------------------------- 3. the checks of Tally's read leave FinCom's rows out
 -- tally_unread_status (staging's text, from migration 250; every changed line marked 251)
 do $w251$
 begin
@@ -600,6 +743,136 @@ $x251$;
   comment on function public.tally_post_copy_resend(uuid, text) is 'tally post copy resend (migration 251)';
   revoke all on function public.tally_post_copy_resend(uuid, text) from public, anon;
   grant execute on function public.tally_post_copy_resend(uuid, text) to authenticated, service_role;
+end $w251$;
+
+-- tally_post_copy_resend_many (staging's text, from migration 247; every changed line marked 251)
+do $w251$
+begin
+  if to_regprocedure('public.tally_post_copy_resend_many(uuid,text[])') is null then raise notice 'migration 251: tally_post_copy_resend_many is not here: skipped'; return; end if;
+  execute $x251$
+create or replace function public.tally_post_copy_resend_many(p_job uuid, p_ids text[]) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $function$
+declare f uuid := my_firm(); cl text; j tally_post_jobs%rowtype; v jsonb; pid text; eid text; fid text; bk uuid; n_all int; n_del int; n_opt int;
+  r record; st text; held text; acc timestamptz; last_send timestamptz; max_del timestamptz; rep timestamptz; fresh boolean;
+  out jsonb := '[]'::jsonb; go_f text[] := '{}'; go_e text[] := '{}'; go_s text[] := '{}'; go_p text[] := '{}'; why text; i int; review boolean := false;
+  unsure constant text := 'FinCom''s copy of Tally is not up to date for this company, so it cannot tell whether this entry is still in Tally. Nothing was sent.';
+begin
+  if f is null or not can_write() then
+    raise exception 'only a member of the firm who may post (an owner or staff) can post this again' using errcode = '42501'; end if;
+  if p_ids is null or coalesce(array_length(p_ids, 1), 0) = 0 then return jsonb_build_object('ok', false, 'job', p_job, 'error', 'Nothing to post again.'); end if;
+  if array_length(p_ids, 1) > 2000 then return jsonb_build_object('ok', false, 'job', p_job, 'error', 'Too many entries in one go; post fewer at a time.'); end if;
+  -- (219's order) enqueue_core's lock for the firm and client first, then the posting's row
+  select x.client_id into cl from tally_post_jobs x where x.id = p_job and x.firm_id = f;
+  if not found then raise exception 'this posting is not in your firm (or not found)'; end if;
+  perform pg_advisory_xact_lock(hashtext('tally_post_enqueue'), hashtext(f::text || ':' || coalesce(cl, '')));
+  select * into j from tally_post_jobs where id = p_job and firm_id = f for update;
+  if not found then raise exception 'this posting is not in your firm (or not found)'; end if;
+  if j.status = 'cancelled' then
+    return jsonb_build_object('ok', false, 'state', 'cancelled', 'job', p_job, 'error', 'That posting was cancelled, so it is not sent again from here. Nothing was changed.');
+  end if;
+  if j.status = 'failed' then
+    return jsonb_build_object('ok', false, 'state', 'failed', 'job', p_job, 'error', 'That posting did not finish. Use Retry on it on the Post page. Nothing was changed.');
+  end if;
+  if j.status <> 'done' or coalesce(j.checking, false) or j.stop_reason is not null then
+    return jsonb_build_object('ok', false, 'state', 'busy', 'job', p_job, 'error', 'That posting is still being sent or settled; nothing was changed.');
+  end if;
+  held := tally_post_job_blocked(p_job);
+  if held is not null then
+    return jsonb_build_object('ok', false, 'state', 'blocked', 'job', p_job, 'error', left('Posting into Tally is not allowed for this posting now: ' || held, 500));
+  end if;
+  select l.book_id into bk from tally_links l where l.firm_id = f and l.client_id = j.client_id and l.state = 'linked'
+     and lower(tally_nm(l.company_name)) = lower(tally_nm(j.company)) order by l.linked_at desc nulls last, l.book_id limit 1;
+  -- 1. every entry decided, nothing changed yet (219's rules, in its order)
+  for pid in select distinct x from unnest(p_ids) x where coalesce(x, '') <> '' loop
+    v := null;
+    select x into v from jsonb_array_elements(coalesce(j.payload->'vouchers', '[]'::jsonb)) x where tally_post_id_match(tally_fincom_id(x), x->>'id', pid) limit 1;
+    if v is null then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'state', 'notin', 'error', 'That posting does not carry this entry. Nothing was changed.')); continue;
+    end if;
+    eid := v->>'id'; fid := tally_fincom_id(v);
+    -- (247) a record closed as a duplicate in FinCom: skipped and said; the others go on
+    if exists (select 1 from tally_post_register cr where cr.firm_id = f and cr.fincom_id = fid and cr.closed_at is not null and cr.closed_as = 'duplicate') then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'closed', 'error', 'Closed as a duplicate in FinCom: not sent. Reopen it first if it is not in Tally.')); continue;
+    end if;
+    if fid = any(go_f) then continue; end if;   -- (the same entry asked twice: decided once)
+    select x.accepted_at into acc from tally_post_ids x where x.job_id = p_job and x.live and tally_post_id_match(x.fincom_id, x.entry_id, pid) limit 1;
+    if not found then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'notheld', 'error', 'That posting does not hold this entry any more, so there is nothing to release. Nothing was changed.')); continue;
+    end if;
+    if exists (select 1 from tally_post_ids o where o.firm_id = f and o.fincom_id = fid and o.live and o.job_id <> p_job)
+       or exists (select 1 from tally_post_resend_reserved(f) rr where rr.fincom_id = fid and rr.job_id <> p_job) then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'elsewhere', 'error', 'Another posting holds this entry; it is not sent twice. Nothing was changed.')); continue;
+    end if;
+    select vv.vtype, vv.vno, vv.day into r from tally_vouchers vv join tally_companies t on t.book_id = vv.book_id
+     where t.firm_id = f and t.client_id = j.client_id and lower(tally_nm(t.company)) = lower(tally_nm(j.company))
+       and vv.fincom_id = fid and vv.source <> 'fincom' and vv.deleted_at is null and not coalesce(vv.cancelled, false) and not coalesce(vv.optional, false)     -- 251
+     order by vv.day desc, vv.vno limit 1;
+    if found then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'there', 'vtype', r.vtype, 'vno', r.vno, 'day', r.day,
+        'error', 'FinCom''s copy of Tally has it as a regular entry; nothing was sent.')); continue;
+    end if;
+    if bk is null then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'none', 'error', 'This company is not linked to a Tally company in FinCom, so FinCom''s copy cannot tell. Nothing was sent.')); continue;
+    end if;
+    select count(*), count(*) filter (where vv.deleted_at is not null),
+           count(*) filter (where vv.deleted_at is null and coalesce(vv.optional, false) and not coalesce(vv.cancelled, false)), max(vv.deleted_at)
+      into n_all, n_del, n_opt, max_del
+      from tally_vouchers vv where vv.book_id = bk and vv.fincom_id = fid and vv.source <> 'fincom';     -- 251
+    if n_all = 0 then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'none', 'error', 'FinCom''s copy of Tally has no entry carrying this FinCom id, so it cannot tell whether it is in Tally. Nothing was sent.')); continue;
+    end if;
+    st := case when n_del > 0 then 'deleted' when n_opt > 0 then 'optional' else 'cancelled' end;
+    select greatest(acc, j.taken_at, j.first_taken_at,
+                    (select case when x->>'sentAt' ~ '^\d{4}-\d\d-\d\dT' then (x->>'sentAt')::timestamptz end
+                       from jsonb_array_elements(case when jsonb_typeof(j.results) = 'array' then j.results else '[]'::jsonb end) x where x->>'id' = eid limit 1))
+      into last_send;
+    if acc is not null and (max_del is null or max_del <= acc) then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'unsure', 'copy', st, 'error', unsure)); continue;
+    end if;
+    select greatest(max_del, (select max(w.seen_at) from tally_voucher_versions w where w.book_id = bk and w.tally_guid in (select vv.guid from tally_vouchers vv where vv.book_id = bk and vv.fincom_id = fid and vv.source <> 'fincom')))     -- 251
+      into rep;
+    if exists (select 1 from tally_post_marks m where m.job_id = p_job and m.entry_id = eid and m.action = 'released' and m.at > coalesce(rep, '-infinity'::timestamptz)) then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'unsure', 'copy', st, 'error', unsure)); continue;
+    end if;
+    fresh := last_send is not null and (
+               exists (select 1 from tally_recorder_lines rl where rl.book_id = bk and rl.state = 'applied' and coalesce(rl.applied_at, rl.received_at) > last_send)
+            or exists (select 1 from tally_days d where d.book_id = bk and d.at > last_send and d.day in (select vv.day from tally_vouchers vv where vv.book_id = bk and vv.fincom_id = fid and vv.source <> 'fincom')))     -- 251
+         and not exists (select 1 from tally_recorder_lines h where h.book_id = bk and h.state in ('held', 'fetching')
+                           and (h.object_guid in (select vv.guid from tally_vouchers vv where vv.book_id = bk and vv.fincom_id = fid and vv.source <> 'fincom')     -- 251
+                                or h.vch_date in (select vv.day from tally_vouchers vv where vv.book_id = bk and vv.fincom_id = fid and vv.source <> 'fincom')));     -- 251
+    if not fresh then
+      out := out || jsonb_build_array(jsonb_build_object('id', pid, 'eid', eid, 'state', 'unsure', 'copy', st, 'error', unsure)); continue;
+    end if;
+    go_f := go_f || fid; go_e := go_e || eid; go_s := go_s || st; go_p := go_p || pid;
+  end loop;
+  if coalesce(array_length(go_f, 1), 0) = 0 then
+    return jsonb_build_object('ok', true, 'job', p_job, 'resent', false, 'n', 0, 'items', out);
+  end if;
+  -- 2. each one to go released (as 219), then the posting handed back once for all of them
+  for i in 1 .. array_length(go_f, 1) loop
+    why := 'FinCom''s copy of Tally shows it ' || case go_s[i] when 'deleted' then 'deleted in Tally' when 'optional' then 'only as an Optional voucher' else 'only as a cancelled voucher' end
+           || ' (' || to_char(now() at time zone 'Asia/Kolkata', 'DD-Mon-YYYY HH24:MI') || ' IST): posted again';
+    perform tally_post_release_core(f, auth.uid(), p_job, go_p[i], why);
+  end loop;
+  select * into j from tally_post_jobs where id = p_job;
+  review := tally_post_job_accepted(p_job, j.results, j.items) is not null;
+  if not review then
+    update tally_post_jobs set resend_only = to_jsonb(go_e), status = 'waiting', checking = false, taken_at = null,
+           attempts = coalesce(attempts, 0) + 1, updated_at = now(),
+           message = left('FinCom''s copy of Tally shows ' || array_length(go_e, 1) || case when array_length(go_e, 1) = 1 then ' entry' else ' entries' end
+                          || ' of this posting deleted in Tally (or only Optional or cancelled): posted again (those alone)', 500)
+     where id = p_job;
+  end if;
+  for i in 1 .. array_length(go_f, 1) loop
+    out := out || jsonb_build_array(jsonb_build_object('id', go_p[i], 'eid', go_e[i], 'state', go_s[i], 'released', true, 'resent', not review)
+                 || case when review then jsonb_build_object('review', true, 'error', 'Released, but another entry of that posting needs a person first, so it was not sent yet.') else '{}'::jsonb end);
+  end loop;
+  return jsonb_build_object('ok', true, 'job', p_job, 'resent', not review, 'n', array_length(go_f, 1), 'items', out);
+end $function$;
+$x251$;
+  comment on function public.tally_post_copy_resend_many(uuid, text[]) is 'tally post copy resend many (migration 251)';
+  revoke all on function public.tally_post_copy_resend_many(uuid, text[]) from public, anon;
+  grant execute on function public.tally_post_copy_resend_many(uuid, text[]) to authenticated, service_role;
 end $w251$;
 
 -- tally_post_person_resend (staging's text, from migration 247; every changed line marked 251)

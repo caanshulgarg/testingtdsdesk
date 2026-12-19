@@ -249,6 +249,7 @@
 //                                                       answers {done, next} until next is null
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { parseDay, amt, cleanName, d8, dropBankDetails } from "./parse.js";
+import { booksItems, parts } from "./postbooks.js";     // migration 251
 import { packMonth, monthEnd } from "./monthpack.js";
 // 28-Oct-2026 (the owner: "anyone can upload XML or JSON"): a Day Book exported from TallyPrime as JSON, each object read as
 // the XML element Tally writes for it (the one rule, shared with the app: server/_shared/tallyjson.js)
@@ -2332,19 +2333,19 @@ async function stampShadowAcceptances(firm: string, body: any) {
   const rs = (Array.isArray(body.results) ? body.results : []).slice(0, POST_MAX).filter((r: any) => r && typeof r === "object" && s(r.id, 200)).map((r: any) => ({
     id: s(r.id, 200), ok: !!r.ok, accepted: !!r.accepted, held: !!r.held, alreadySent: !!r.alreadySent, refused: !!r.refused, postOnly: !!r.postOnly, needsReview: !!r.needsReview,
     created: Math.max(0, Math.floor(Number(r.created) || 0)), altered: Math.max(0, Math.floor(Number(r.altered) || 0)), lastVchId: s(r.lastVchId, 30), vchId: s(r.vchId, 30),
-    vchNumber: s(r.vchNumber, 60), masterId: s(r.masterId, 30), guid: s(r.guid, 100), message: s(r.message, 1000), reason: s(r.reason, 500), batchN: Math.max(0, Math.min(500, Math.floor(Number(r.batchN) || 0))) }));
+    vchNumber: s(r.vchNumber, 60), masterId: s(r.masterId, 30), guid: s(r.guid, 100), wrongCompany: s(r.wrongCompany, 200), message: s(r.message, 1000), reason: s(r.reason, 500), batchN: Math.max(0, Math.min(500, Math.floor(Number(r.batchN) || 0))) }));
   const acc = rs.filter(postAcceptedRes);
   if (!acc.length) return;
   const { data: fj } = await db.from("tally_post_jobs").select("firm_id").eq("id", id).maybeSingle();
   if (!fj || fj.firm_id !== firm) return;
   // migration 199: in one call; before it, one by one as before
-  try { if (await stampMany(id, acc.map((r: any) => ({ id: postFid(r.id), vch: postVchOf(r) })))) return await postToBooks(firm, id); }
+  try { if (await stampMany(id, acc.map((r: any) => ({ id: postFid(r.id), vch: postVchOf(r) })))) return await postToBooks(firm, id, acc.map((r: any) => r.id), acc); }
   catch (e) { fail("tally_post_id_accept", e, "posts_update"); console.error("tally_post_id_accept_many (shadow)", (e as Error).message); return; }
   for (const r of acc) {
     const { error } = await db.rpc("tally_post_id_accept", { p_job: id, p_id: postFid(r.id), p_vch: postVchOf(r) });
     if (error && !/tally_post_id_accept|schema cache|does not exist/i.test(error.message)) { fail("tally_post_id_accept", error, "posts_update"); console.error("tally_post_id_accept (shadow)", error.message); }
   }
-  await postToBooks(firm, id);     // migration 251
+  await postToBooks(firm, id, acc.map((r: any) => r.id), acc);     // migration 251
 }
 // go-bridge: a call from FinCom Bridge 2.0.0 in test mode ("shadow"). It runs beside bridge 1.15.0 with the same computer
 // key to be compared with it, so nothing it sends may change what 1.15.0 keeps:
@@ -4623,38 +4624,53 @@ async function retryHeldShort(firm: string, job: string) {
   } catch (e) { console.log("tally-ingest posts_update: held short lines", job, (e as Error).message); }
 }
 // Migration 251 (the owner's decision of 19-Dec-2026): an entry Tally accepted goes into FinCom's books at once, not when
-// its day is read back. Every accepted entry of the posting (tally_post_xml_for: the live, accepted posting of each FinCom
-// id) is read from its POSTED XML with parse.js as a Day Book is read (withIds: Tally's GUID when the reply gave one, else
-// fincom:<id>; its voucher number from the reply when the XML has none) and written by tally_post_books_put, which checks
-// the acceptance, the month lock and a filed GST month again and writes nothing over Tally's own row. The read-back later
-// puts Tally's version in its place (one row). Never fails the update; a cloud without 251: skipped
-async function postToBooks(firm: string, job: string) {
+// its day is read back. Only the entries THIS report newly accepted (fids, never one Tally created in another company);
+// those FinCom's books hold already (a live row of the FinCom id, or Tally's own row) are skipped before anything is read.
+// Each is read from its POSTED XML (tally_post_xml_for: the live, accepted posting of each FinCom id) with parse.js as a
+// Day Book is read (withIds: Tally's GUID when the reply gave one, else fincom:<id>; its voucher number from the reply when
+// the XML has none) and written by tally_post_books_put, one call per 200 entries of the book (one lock, each day's totals
+// rebuilt once), which checks the acceptance, a complete read of the day since, the month lock and a filed GST month
+// again. An entry that fails is reported and the others go on. Never fails the update; a cloud without 251: skipped
+async function postToBooks(firm: string, job: string, fids: string[], results: any[]) {
+  const want = [...new Set(fids.map((f) => postFid(f)).filter(Boolean))].sort();
+  if (!want.length) return;
   try {
-    const { data: j, error: je } = await db.from("tally_post_jobs").select("company, results").eq("id", job).eq("firm_id", firm).maybeSingle();
+    const { data: j, error: je } = await db.from("tally_post_jobs").select("company").eq("id", job).eq("firm_id", firm).maybeSingle();
     if (je || !j) return;
     const book = await handoverBook(firm, String(j.company || ""));
     if (!book) return;
-    const { data: ids, error: ie } = await db.from("tally_post_ids").select("fincom_id").eq("job_id", job).not("accepted_at", "is", null).is("released_at", null).limit(1000);
-    const fids = ie ? [] : [...new Set(((ids || []) as any[]).map((x) => String(x.fincom_id || "")).filter(Boolean))];
-    if (!fids.length) return;
-    const { data, error } = await db.rpc("tally_post_xml_for", { p_firm: firm, p_book: book, p_fids: fids });
-    if (error) { if (!missingFn(String(error.message || ""))) fail("post_books", error); return; }
-    const res = (Array.isArray(j.results) ? j.results : []) as any[];
-    let wrote = 0;
-    for (const p of (((data as any)?.posts || []) as any[])) {
-      if (!p || typeof p.xml !== "string" || p.xml.length > MAX_RECORDER_XML) continue;
-      const fid = String(p.fincomId || p.fid || "");
-      const r0 = res.find((r: any) => r && postFid(r.id) === postFid(fid)) || {};
-      const guid = typeof r0.guid === "string" && r0.guid.trim() ? r0.guid.trim().slice(0, 100) : "fincom:" + fid;
-      const r = parseDay(withIds(p.xml, guid, 0));
+    // the posted XML of each, 1000 ids a call (tally_post_xml_for's limit)
+    const posts: any[] = [];
+    for (let i = 0; i < want.length; i += 1000) {
+      const { data, error } = await db.rpc("tally_post_xml_for", { p_firm: firm, p_book: book, p_fids: want.slice(i, i + 1000) });
+      if (error) { if (missingFn(String(error.message || ""))) return; fail("post_books", error); continue; }     // the next part goes on
+      for (const p of (((data as any)?.posts || []) as any[])) if (p && typeof p.xml === "string" && p.xml.length <= MAX_RECORDER_XML && (p.fincomId || p.fid)) posts.push(p);
+    }
+    // the ones the books hold already: skipped (every page read, in order)
+    const held = new Set<string>();
+    const ids = [...new Set(posts.map((p) => String(p.fincomId || p.fid)))].sort();
+    for (let i = 0; i < ids.length; i += 200) {
+      const r = await pageAll((a: number, b: number) => db.from("tally_vouchers").select("fincom_id, source, deleted_at").eq("book_id", book).in("fincom_id", ids.slice(i, i + 200)).order("guid").range(a, b), 20000);
+      if (r.error || r.cut) { if (r.error && !missingRel(r.error)) fail("post_books", r.error); continue; }     // not read: the put checks again
+      for (const v of r.rows) if (v && v.fincom_id && (v.source !== "fincom" || !v.deleted_at)) held.add(String(v.fincom_id));
+    }
+    // postbooks.js: the rules (wrongCompany never, held skipped, the reply's GUID and number), each read as a Day Book is
+    const items = booksItems(posts, results, held, (xml: string, guid: string) => {
+      const r = parseDay(withIds(xml, guid, 0));
       const v = r.vouchers.find((x: any) => x?.guid === guid);
-      if (!v || !isDay(v.date)) continue;
-      const d = dayVouchers({ vouchers: [v] })[0];
-      const vouchers = [{ ...d, no: d.no || String(r0.vchNumber || r0.vchNo || "").slice(0, 60), day: iso(v.date) }];
-      const lines = dayLines(r).filter((x: any) => Array.isArray(x) && x[0] === guid);
-      const { data: put, error: pe } = await db.rpc("tally_post_books_put", { p_firm: firm, p_book: book, p_fid: fid, p_vouchers: vouchers, p_lines: lines });
-      if (pe) { if (!missingFn(String(pe.message || ""))) { fail("post_books", pe); console.log("tally-ingest posts_update: into the books", job, fid, String(pe.message || "").slice(0, 200)); } return; }
-      if ((put as any)?.written) wrote++;
+      if (!v || !isDay(v.date)) return null;
+      return { voucher: { ...dayVouchers({ vouchers: [v] })[0], day: iso(v.date) }, lines: dayLines(r).filter((x: any) => Array.isArray(x) && x[0] === guid) };
+    });
+    let wrote = 0;
+    for (const part of parts(items, 200)) {
+      const { data: put, error: pe } = await db.rpc("tally_post_books_put", { p_firm: firm, p_book: book, p_items: part });
+      if (pe) {
+        if (missingFn(String(pe.message || ""))) return;
+        fail("post_books", pe); console.log("tally-ingest posts_update: into the books", job, String(pe.message || "").slice(0, 200));
+        continue;     // the next part goes on
+      }
+      wrote += Number((put as any)?.written) || 0;
+      for (const x of (((put as any)?.results || []) as any[])) if (x && x.error) { fail("post_books", String(x.error)); console.log("tally-ingest posts_update: into the books", job, x.fid, String(x.error).slice(0, 200)); }
     }
     if (wrote) { gstWant(book); console.log("tally-ingest posts_update: " + wrote + " accepted entries into the books", book, job); }
   } catch (e) { fail("post_books", e); console.log("tally-ingest posts_update: into the books", job, (e as Error).message); }
@@ -7102,7 +7118,7 @@ Deno.serve(sentry.wrap(async (req) => {
         // migration 45 (the review's M6): short lines held before this acceptance reached the cloud are applied now
         if (accepted.size) await retryHeldShort(firm, id);
         // migration 251: the entries Tally accepted go into FinCom's books now, not when the day is read back
-        if (accepted.size) await postToBooks(firm, id);
+        if (toStamp.length) await postToBooks(firm, id, toStamp, results as any[]);
         // migration 37 (item 7): an entry refused or not found in Tally releases its id (tally_post_id_release: job, id,
         // why), per entry, so Post again is offered for it alone. On the states after the guard above: never an unknown
         // entry, never one Tally accepted. Before migration 37 the function is missing: skipped
