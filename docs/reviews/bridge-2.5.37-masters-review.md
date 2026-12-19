@@ -34,7 +34,7 @@ Bridge (Go, `bridge-go/`; most of it in the new `masters2537.go` so it merges cl
    held for a posting, Tally not backed off, no person's request waiting on Tally, within the background's share of
    Tally's time. The count is kept on disk (`masters-auto.json`, by the bridge's day), so a restart does not reset it.
    When the day's tries are used up after a failure, one plain line for staff goes on FinCom's masters line (the
-   company's trouble), e.g. `Tally gave no ledgers for ZZ CO on computer <this computer> (groups came, ledgers empty). Open the
+   company's trouble), e.g. `Tally gave no ledgers for ZZ CO on this computer (groups came, ledgers empty). Open the
    company in Tally and press Update from Tally; FinCom tries again by itself tomorrow.` It tries again the next day.
    The old in-memory limits (`MastersRetryMax`, `MastersRetryDayMax`, `MastersRetryMin`) are replaced by these.
    Within one run, a masters read that came back empty is not asked again (one go): it is kept on the company
@@ -74,6 +74,24 @@ Cloud (`server/tally-cloud/`):
    (A first version also had the cloud ask a whole-list re-read when Tally's count differed from FinCom's live
    ledgers; it was dropped for the owner's "precise, in one go": the bridge now re-reads only the missing ledgers.)
 
+## The independent review of 52b79dd69 (fixed)
+
+- **B1 (privacy).** The line for staff named the computer from `computerName()`, which the page showed unscrubbed. It
+  now says "on this computer"; nothing the bridge sends in this change names the computer
+  (`TestM2537NoComputerNameSent`).
+- **B2.** The emptiness check ran after the held ledgers known to hang Tally were merged into the round, so an empty
+  answer on such a company completed a round and said every other ledger gone. It now judges what Tally gave, before
+  the merge (`TestM2537EmptyWithHeldPoisonFails`: fails, no `ledAt`, nothing gone, the saved list unchanged).
+- **C.** The cloud's "ledgers" wakes (entries naming unknown ledgers) started full masters reads outside the daily
+  budget. Now every masters read a run nobody pressed makes (the retry, the wake, the nightly and daily catch-ups)
+  counts once a run in `masters-auto.json`; after a failure with the day's 3 used up, `wakeLedgers` refuses (its why is
+  the line for staff) and an automatic run reads the entries only. A person's Update from Tally always reads them
+  (`TestM2537WakesCountAgainstTheDay`). A company read well all day by wakes uses the same count, so its 24 h refresh
+  is not made that day either.
+- Minor: Tally's own error to the masters no longer marks the company up to date in the nightly run (the entries go
+  on, the masters are not asked again in that run). A follow-up request for one ledger stopped at 2 s is recorded like
+  any ledger that holds Tally (skipped, asked again at a later night's run).
+
 ## Rules kept
 
 - No new kind of Tally request XML. Only FinComCompany, FinComGroups, FinComLedgers, FinComLedgerIds and
@@ -112,8 +130,9 @@ expected without the file (`RED_WITHOUT_255=1`).
 
 ## For the release
 
-- `BridgeVersion` (util.go) is still 2.5.35 on this branch and the version tests are not touched, so this merges cleanly
-  after 2.5.36; bump to 2.5.37 when 2.5.36 is in.
+- origin/next-bridge-expalloc (2.5.36, not yet on staging-next) is merged in; `BridgeVersion` is 2.5.37, the version
+  tests name it (`r2537version_test.go`), and docs/tally-allowlist.md says 2.5.37 adds or changes no request (the owner's
+  standing decision of 16-Dec-2026). The two JSON fixtures carry the new version.
 - `release-check.sh` was not run: it needs the version bump, the code and security reviews and the test sheet for
   2.5.37, and runs the whole suite.
 - Deploy order: migration 255, then tally-ingest; then the bridge.
