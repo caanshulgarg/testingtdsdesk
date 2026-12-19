@@ -1,6 +1,6 @@
 # Security review: FinCom Bridge 2.5.37 (masters read automatically, bounded and precise)
 
-Range: b15d75240..232f27a55
+Range: b15d75240..9db4c3097
 
 Reviewed: 19-Dec-2026, read only, as part of the one independent review of 52b79dd69 and the targeted re-check of
 bb7b93536 (see bridge-2.5.37-code-review.md). This note records what the reviewers reported to the coordinating session.
