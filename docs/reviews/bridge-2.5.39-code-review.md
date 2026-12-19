@@ -1,6 +1,6 @@
 # Code review: FinCom Bridge 2.5.39 (FinCom sees Tally's parked entries)
 
-Range: 13c9b8a5a..81aee07d9
+Range: 13c9b8a5a..0c34cfc4b
 
 ## Independent review (of 13c9b8a5a..9bff1eda0)
 
@@ -21,8 +21,9 @@ blockers**. Four items to fix before release (the owner's top worry is FinCom sl
 4. **Entries without a FinCom mark**: sent as a count only (unmarked), no GUID, number, date or type; the cloud keeps a
    row only with a mark. Tests: TestParked2539Rows, TestParked2539FormsOnceADay, run_migration259.py.
 
-The fixes after 9bff1eda0 (that is, 81aee07d9) were checked by the coordinating session's build session, not by the
-independent reviewer.
+The fixes after 9bff1eda0 (that is, 81aee07d9), the beat fixture's table hash (written by round21_test) and the merge of
+origin/staging-next 40e816160 (2.5.38 released: assets, release log, review notes and the allow-list's decision line
+only; no code) in 0c34cfc4b were checked by the build session, not by the independent reviewer.
 
 ## What the review covered (13c9b8a5a..9bff1eda0)
 
