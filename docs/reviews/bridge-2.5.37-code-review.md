@@ -1,6 +1,6 @@
 # Code review: FinCom Bridge 2.5.37 (masters read automatically, bounded and precise)
 
-Range: b15d75240..9db4c3097
+Range: b15d75240..ea6f8e7e4
 
 Reviewed: 19-Dec-2026. One independent review of next-bridge-masters at 52b79dd69, then a targeted re-check of the
 fixes at bb7b93536. This note records what the reviewers reported to the coordinating session. Verdict after the
@@ -47,5 +47,5 @@ are not the owner's own words.
 ## Not reviewed independently
 
 The merges after bb7b93536 were not reviewed independently: 2.5.36 from next-bridge-expalloc, the version bump to
-2.5.37 with its version tests, fixtures and allow-list lines, and origin/staging-next, and the allow-list wording fix (9db4c3097). The build itself and the
+2.5.37 with its version tests, fixtures and allow-list lines, and origin/staging-next, the allow-list wording fix (9db4c3097) and the save-timing test's fix (ea6f8e7e4). The build itself and the
 docs-only commits were not reviewed independently either.
