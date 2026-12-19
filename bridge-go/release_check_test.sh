@@ -170,10 +170,10 @@ expect "red 14: the line re-measured before the last release row's date" 1 "befo
 setup; printf '# Tally allow-list\n\nre-measured on 2026-10-02\n| id | purpose | worst case (s) | measured on |\n|---|---|---|---|\nledgers | ledger list | 4 | 2026-09-30\n' >"$R/docs/tally-allowlist.md"; g add -A; g commit -qm "no rows"
 expect "red 9: no row of the allow-list table can be parsed" 1 "no rows parsed"
 
-# pin: every go test command in the script carries the explicit 40-minute limit (GO_TEST_TIMEOUT=40m, used on each line)
+# pin: every go test command in the script carries the explicit limit, 40 minutes unless GO_TEST_TIMEOUT is set (2.5.35)
 S="${RELEASE_CHECK_SCRIPT:-$HERE/release-check.sh}"
 nt="$(grep -cE '^[[:space:]]*go test ' "$S")"; nl="$(grep -E '^[[:space:]]*go test ' "$S" | grep -cF -- '-timeout "$GO_TEST_TIMEOUT"')"
-if [ "$nt" -ge 2 ] && [ "$nt" = "$nl" ] && grep -qx 'GO_TEST_TIMEOUT=40m' "$S"; then echo "PASS  pin: all $nt go test lines run with -timeout 40m"
+if [ "$nt" -ge 2 ] && [ "$nt" = "$nl" ] && grep -qxF 'GO_TEST_TIMEOUT="${GO_TEST_TIMEOUT:-40m}"' "$S"; then echo "PASS  pin: all $nt go test lines run with -timeout 40m"
 else echo "FAIL  pin: $nl of $nt go test lines carry -timeout \$GO_TEST_TIMEOUT, or GO_TEST_TIMEOUT=40m is missing"; FAILS=$((FAILS+1)); fi
 
 echo
