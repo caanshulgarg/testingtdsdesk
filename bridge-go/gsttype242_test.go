@@ -49,7 +49,7 @@ func TestGST242KeptFieldsExactly(t *testing.T) {
 
 // the request is unchanged: not in the FETCHLIST of either entry request, both shapes as measured and proven
 func TestGST242RequestShapeUnchanged(t *testing.T) {
-	if shapeOf(allowListSamples()[vchObjectID]) != "ce0e72f74e72" || shapeOf(allowListSamples()[vchByNumberID]) != "2167477221dc" {
+	if shapeOf(allowListSamples2535()[vchObjectID]) != "ce0e72f74e72" /* 2.5.36: 2.5.35's request (expalloc2536_test.go) */ || shapeOf(allowListSamples()[vchByNumberID]) != "2167477221dc" {
 		t.Fatalf("the entry requests' shapes changed: object %s, by number %s", shapeOf(allowListSamples()[vchObjectID]), shapeOf(allowListSamples()[vchByNumberID]))
 	}
 	for _, q := range []string{voucherObjectRequest("FinCom Spike Co", "4"), allowListSamples()[vchByNumberID]} {

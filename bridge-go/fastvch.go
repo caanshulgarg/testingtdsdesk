@@ -156,6 +156,16 @@ var liveKeepPost2519 = []string{"ISPOSTDATED"}
 // Not part of fastApprovedPaths: the strip writes them itself, never through the generic field walk
 var liveKeepPayNet2522 = []string{"CATEGORYENTRY.CATEGORY", "CATEGORYENTRY.EMPLOYEEENTRIES.EMPLOYEENAME", "CATEGORYENTRY.EMPLOYEEENTRIES.AMOUNT"}
 
+// 2.5.36 (the owner's decision of 19-Dec-2026: "Approved, read expense allocation lines too"): an item invoice whose
+// lines Tally keeps under an item's expense allocations (ALLINVENTORYENTRIES.LIST > EXPENSEALLOCATIONS.LIST: a ledger and
+// its amount per item, as an additional cost) was held whole before 2.5.36 ("its lines in
+// ALLINVENTORYENTRIES.EXPENSEALLOCATIONS, which FinCom's entry request does not read"). These three fields are added to
+// FinComVoucherObject's FETCHLIST (the one request change; Tally sends the whole voucher whatever it names) and read by
+// the strip only to write the entry's ledger lines: per ledger, the allocations' total as one ALLLEDGERENTRIES line
+// (fastExpLines). Never kept under the item, and NOT in FinComVoucherBatch's or FinComVoucherByNumber's FETCH
+var liveKeepExp2536 = []string{"ALLINVENTORYENTRIES.EXPENSEALLOCATIONS.LEDGERNAME", "ALLINVENTORYENTRIES.EXPENSEALLOCATIONS.AMOUNT",
+	"ALLINVENTORYENTRIES.EXPENSEALLOCATIONS.ISDEEMEDPOSITIVE"}
+
 // never kept, whatever list approves (the owner's decision of 12-Oct-2026, items 3 and 5)
 var fastNeverPay244 = map[string]bool{"ALLLEDGERENTRIES.BANKALLOCATIONS.ACCOUNTNUMBER": true, "ALLLEDGERENTRIES.BANKALLOCATIONS.IFSCODE": true,
 	"ALLLEDGERENTRIES.BANKALLOCATIONS.PAYMENTFAVOURING": true}
@@ -214,6 +224,9 @@ func voucherObjectRequest(company, mid string) string {
 	}
 	var fl strings.Builder
 	for _, f := range liveFetchFields() {
+		fl.WriteString("<FETCH>" + f + "</FETCH>")
+	}
+	for _, f := range liveKeepExp2536 { // 2.5.36: at the end, so the fields before stay byte for byte 2.5.35's
 		fl.WriteString("<FETCH>" + f + "</FETCH>")
 	}
 	return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Object</TYPE><SUBTYPE>Voucher</SUBTYPE>` +
@@ -522,6 +535,7 @@ func fastStrip(v string, hold bool) (string, string) {
 		}
 	}
 	payOK := len(heads) > 0 && !payBad
+	exps, expOK := fastExpLines(root, hasAll, childText) // 2.5.36
 	ok0 := ok
 	var lost string
 	var walk func(e *fastEl, prefix string)
@@ -533,6 +547,9 @@ func fastStrip(v string, hold bool) (string, string) {
 		p := seg
 		if prefix != "" {
 			p = prefix + "." + seg
+		}
+		if expOK && p == "ALLINVENTORYENTRIES.EXPENSEALLOCATIONS" {
+			return // 2.5.36: read as the entry's ledger lines (fastExpLines)
 		}
 		if !e.hasKids {
 			if lost == "" && fastLineNames[seg] && strings.TrimSpace(e.text) != "" && !fastPathOK(ok0, p) {
@@ -601,6 +618,18 @@ func fastStrip(v string, hold bool) (string, string) {
 			name = "ALLLEDGERENTRIES.LIST"
 		}
 		fastEmit(&b, k, name, "", ok)
+	}
+	for _, e := range exps {
+		pos := "No"
+		if e.amt < 0 {
+			pos = "Yes"
+		}
+		b.WriteString("<ALLLEDGERENTRIES.LIST><LEDGERNAME>" + e.name + "</LEDGERNAME><ISDEEMEDPOSITIVE>" + pos + "</ISDEEMEDPOSITIVE><AMOUNT>" +
+			strconv.FormatFloat(e.amt+0, 'f', 2, 64) + "</AMOUNT>")
+		if e.rate != "" {
+			b.WriteString("<RATEDETAILS.LIST><GSTRATEDUTYHEAD>IGST</GSTRATEDUTYHEAD><GSTRATEVALUATIONTYPE>" + e.vt + "</GSTRATEVALUATIONTYPE><GSTRATE>" + e.rate + "</GSTRATE></RATEDETAILS.LIST>")
+		}
+		b.WriteString("</ALLLEDGERENTRIES.LIST>")
 	}
 	if keepNets {
 		for i := 0; i < len(emps); {
@@ -745,6 +774,93 @@ func fastPayrollShape(v string) string {
 		zero = "no"
 	}
 	return fmt.Sprintf("ALLLEDGERENTRIES.LIST %d, CATEGORYENTRY.LIST %d, EMPLOYEEENTRIES.LIST %d, PARTYLEDGERNAME %d; lines total zero: %s", lines, cats, emps, party, zero)
+}
+
+// 2.5.36: an item invoice's expense allocations (liveKeepExp2536) as ledger lines: per ledger and the GST rate of the
+// items they are on (first seen first), the allocations' total, with that rate. ok when the entry is whole with them: its kept lines (the ledger lines and the lines under the items)
+// already total zero (the allocations repeat lines the entry has: nothing written), or total zero with them added (the
+// lines returned). Anything else (an amount that cannot be read, lines that total zero neither way): not ok, and the
+// entry is held exactly as before 2.5.36
+type fastExpLine struct {
+	name, vt, rate string // vt, rate: the item's IGST valuation type and rate (Tally's own RATEDETAILS on the item)
+	amt            float64
+}
+
+func fastExpLines(root *fastEl, hasAll bool, childText func(*fastEl, string) string) ([]fastExpLine, bool) {
+	num := func(e *fastEl) (float64, bool) {
+		a := strings.ReplaceAll(strings.TrimSpace(childText(e, "AMOUNT")), ",", "")
+		if a == "" {
+			return 0, true
+		}
+		v, err := strconv.ParseFloat(a, 64)
+		return math.Round(v*100) / 100, err == nil
+	}
+	var out []fastExpLine
+	at := map[string]int{}
+	sum, add := 0.0, 0.0
+	for _, k := range root.kids {
+		if k.name == "ALLLEDGERENTRIES.LIST" || k.name == "LEDGERENTRIES.LIST" && !hasAll {
+			if strings.TrimSpace(childText(k, "LEDGERNAME")) == "" {
+				continue
+			}
+			v, ok := num(k)
+			if !ok {
+				return nil, false
+			}
+			sum += v
+			continue
+		}
+		if k.name != "ALLINVENTORYENTRIES.LIST" {
+			continue
+		}
+		// the item's GST rate goes with its allocations: Tally apportions them into the item's value (FinCom's cloud works
+		// the GST of a ledger line out from its IGST rate, parse.js igstRate)
+		vt, rate := "", ""
+		for _, r := range k.kids {
+			if r.name == "RATEDETAILS.LIST" && strings.TrimSpace(childText(r, "GSTRATEDUTYHEAD")) == "IGST" {
+				vt, rate = strings.TrimSpace(childText(r, "GSTRATEVALUATIONTYPE")), strings.TrimSpace(childText(r, "GSTRATE"))
+			}
+		}
+		for _, a := range k.kids {
+			n := strings.TrimSpace(childText(a, "LEDGERNAME"))
+			if n == "" || a.name != "ACCOUNTINGALLOCATIONS.LIST" && a.name != "EXPENSEALLOCATIONS.LIST" {
+				continue
+			}
+			v, ok := num(a)
+			if !ok {
+				return nil, false
+			}
+			if a.name == "ACCOUNTINGALLOCATIONS.LIST" {
+				sum += v
+				continue
+			}
+			add += v
+			key := strings.ToLower(html.UnescapeString(n)) + "|" + vt + "|" + rate
+			if i, seen := at[key]; seen {
+				out[i].amt = math.Round((out[i].amt+v)*100) / 100
+				continue
+			}
+			at[key] = len(out)
+			out = append(out, fastExpLine{n, vt, rate, v})
+		}
+	}
+	if len(out) == 0 {
+		return nil, false
+	}
+	zero := func(x float64) bool { return math.Abs(math.Round(x*100)/100) < 0.005 }
+	switch {
+	case zero(sum):
+		return nil, true
+	case zero(sum + add):
+		var o []fastExpLine
+		for _, e := range out {
+			if !zero(e.amt) {
+				o = append(o, e)
+			}
+		}
+		return o, true
+	}
+	return nil, false
 }
 
 // 2.5.12: the entry has an item of its own (an ALLINVENTORYENTRIES list naming a stock item)

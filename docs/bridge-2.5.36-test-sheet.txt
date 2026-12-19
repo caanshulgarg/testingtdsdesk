@@ -1,0 +1,22 @@
+FinCom Bridge 2.5.36 - test sheet (made-up data only; for ZZ TEST only)
+
+File: FinComBridge-Setup-2.5.36.exe (not built yet: the owner decides the build)
+      The paper: docs/bridge-2.5.36-notes.md. Branch next-bridge-expalloc.
+
+One test computer with FinComBridge-Setup-2.5.36.exe over 2.5.35, ZZ TEST open. Do not type in Tally while a step runs
+(the typing gate still holds the bridge's reads back while you type). Each request stays under 2 s.
+
+ 1. A sale with expense allocations.
+    Check: in ZZ TEST make a made-up sales invoice with two items and a freight ledger appropriated to the goods (its
+    amount allocated to the items), GST on. You should see it in FinCom with the freight as one line, its lines adding
+    up to zero and no "held" for it.
+ 2. A sale without allocations.
+    Check: a plain made-up item invoice reads exactly as before.
+ 3. Stock positions (off by default).
+    First: before switching anything on, see that the bridge's log has no "Stock positions of" line after Update now.
+    Then switch it on for the test computer only (a row in tally_stock_positions_on, by the owner, service_role).
+    Check: on ZZ BIG TEST (4,000 items) press Update now and wait a minute with Tally left alone. You should see in the
+    bridge's log "Stock positions of ZZ BIG TEST at ...: 4000 items in N requests", each request under 2 s; note the
+    slowest one for the allow-list row.
+
+Nothing else changes: tally.ini is only read, no Tally setting is changed.

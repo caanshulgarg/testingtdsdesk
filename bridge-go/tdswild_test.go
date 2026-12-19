@@ -64,7 +64,7 @@ func TestTDSWildFetchExactly(t *testing.T) {
 		}
 	}
 	// the object export: one MasterID, its FETCHLIST the named fields (no wildcard), its bytes as proven on real Tally
-	if strings.Contains(object, "*") || strings.Count(object, "<FETCH>") != len(liveFetchFields()) || shapeOf(allowListSamples()[vchObjectID]) != tdsWildObjectShape {
+	if strings.Contains(object, "*") || strings.Count(voucherObject2535(object), "<FETCH>") != len(liveFetchFields()) || shapeOf(allowListSamples2535()[vchObjectID]) != tdsWildObjectShape /* 2.5.36: 2.5.35's request (expalloc2536_test.go) */ {
 		t.Fatalf("the object export changed: %s", object)
 	}
 	// the strip keeps the TDS list and its sub-list whole (and nothing else new)
@@ -105,7 +105,7 @@ func TestTDSWildAllowListShapes(t *testing.T) {
 			t.Errorf("%s: with 2.3.1's fetch put back the shape is %s, not 2.3.1's %s: more than the fetch changed", id, back, old)
 		}
 	}
-	if got := shapeOf(samples[vchObjectID]); got != tdsWildObjectShape {
+	if got := shapeOf(voucherObject2535(samples[vchObjectID])); got != tdsWildObjectShape { /* 2.5.36: 2.5.35's request (expalloc2536_test.go) */
 		t.Errorf("%s: shape %s, not the proven %s", vchObjectID, got, tdsWildObjectShape)
 	}
 	// review L4 of 2.4.0 part 2 (08-Oct-2026): the 2.4.0 line is IN FORCE (the decision line release-check reads, not a

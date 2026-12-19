@@ -83,7 +83,7 @@ var tallyAllowList = map[string]allowedReq{
 	datesProbeID:   {purpose: "measure (the read test): one past-year month's entries as GUID, MasterID, AlterID and date, in each date form", measureOnly: true},
 	editLogProbeID: {purpose: "measure (the read test): one entry by MasterID with its edit-log sub-collection (candidate names)", measureOnly: true},
 	// next-fastfetch (the owner's approval of 07-Oct-2026 and decision of 08-Oct-2026): replaces FinComVoucherByMaster
-	vchObjectID: {purpose: "the entry request (next-fastfetch, replacing FinComVoucherByMaster): ONE voucher by its MasterID, Tally's object export ID:<MasterID> (keyed: it does not read every voucher of the company), its FETCHLIST the approved fields of FinComVoucherByMaster; Tally sends the whole voucher and the bridge keeps exactly those fields (ledger lines as ALLLEDGERENTRIES), dropping the rest before anything is logged, stored or sent; read only, no period; stopped at 2 s, a payroll voucher's at 3 s (2.4.4, the owner's decision of 12-Oct-2026)", maxSec: 2.2,
+	vchObjectID: {purpose: "the entry request (next-fastfetch, replacing FinComVoucherByMaster): ONE voucher by its MasterID, Tally's object export ID:<MasterID> (keyed: it does not read every voucher of the company), its FETCHLIST the approved fields of FinComVoucherByMaster; Tally sends the whole voucher and the bridge keeps exactly those fields (ledger lines as ALLLEDGERENTRIES), dropping the rest before anything is logged, stored or sent; read only, no period; stopped at 2 s, a payroll voucher's at 3 s (2.4.4, the owner's decision of 12-Oct-2026)" + vchObjectWords2536, maxSec: 2.2,
 		measuredOn: "2026-10-12 (real TallyPrime 3.0, 4.1, 5.1, 6.2, 7.1; tally-versions mode paym, run 38263695475: a payroll entry of 500 employees, 2,189 ms worst (6.2), under its 3 s; push-design runs 37718386662 and 37747408916 (2026-10-08): 9-23 ms median, 61 ms worst for an ordinary entry at 4,000-100,000 vouchers, 1.7 s worst for a 500-item invoice)"},
 	vchByNumberID:        {purpose: "the recorder's new entry (2.2.1): one entry by its voucher type and number, the line's own date as the period, the body fetch's fields (2.3.1: the whole entry, as the body fetch)"},
 	"FinComMeasureB":     {purpose: "measure: entries above an AlterID over the year", measureOnly: true},
@@ -103,6 +103,11 @@ var tallyAllowList = map[string]allowedReq{
 	fetchTestE: {purpose: "measure (Test fetching an entry): form E, the 2.2.2 by-MasterID entry request with the dates as d-MMM-yyyy TYPE=Date", measureOnly: true},
 	fetchTestF: {purpose: "measure (Test fetching an entry): form F, form B with no dates", measureOnly: true},
 }
+
+// 2.5.36: the entry request's row says what its FETCHLIST gained (fastvch.go liveKeepExp2536)
+const vchObjectWords2536 = "; 2.5.36: three fields at the FETCHLIST's end, ALLINVENTORYENTRIES.EXPENSEALLOCATIONS.LEDGERNAME, .AMOUNT and .ISDEEMEDPOSITIVE, " +
+	"read only as the entry's ledger lines, allowed for 2.5.36 by the owner's decision of 2026-12-19 (read EXPENSEALLOCATIONS lines); its worst case is " +
+	"2.5.35's (not timed again: Tally sends the whole voucher whatever the FETCHLIST names)"
 
 // next-fast-entries (PROTOTYPE, not released; docs/fast-entries-design.md): the two window requests are on the list only
 // while FastEntries is switched on (off by default). With it off the table, its hash and "measured" are exactly
@@ -253,7 +258,8 @@ func allowListSamples() map[string]string {
 		empListID:            employeeChunkRequest(c, 0, 2000),
 		dayHeadsID:           dayHeadsRequest(c, a),
 		ledIdsID:             ledgerIdsRequest(c, 0, 0),
-		stockID:              stockRequest(c, a, z), // 2.5.2 (stock.go)
+		stockID:              stockRequest(c, a, z),                        // 2.5.2 (stock.go)
+		stockPosID:           stockPosRequestBuilt(c, z, 0, stockPosChunk), // 2.5.36 (stockpos2536.go)
 		vchBatchID:           voucherBatchRangeRequest(c, a, 1, 100),
 		"TDSDeskLedgers":     ledgersFullRequest(c, 0, 2000),
 		"TDSDeskGroups":      groupsFullRequest(c),

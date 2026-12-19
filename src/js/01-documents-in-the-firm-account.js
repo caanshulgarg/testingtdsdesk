@@ -2019,6 +2019,9 @@ function applyExtraction(e, j, cid){
   e.natureId = party && party.natureDefault ? party.natureDefault : suggested;
   fillLedgers(e, party, cid);
   e.narration = narrationFor(e);
+  // as read, for what a person changes or confirms before approving (billMemLearn); t: a text PDF's own words
+  e.read = {x: {vendorName: e.x.vendorName, vendorGstin: e.x.vendorGstin, invoiceNo: e.x.invoiceNo, invoiceDate: e.x.invoiceDate, taxable: e.x.taxable, rate: billRate(e.x)}, u: e.uncertain.slice(), led: e.expenseLedger, t: j.pdfHint || ""};
+  e.supMem = j.mem || null;
 }
 /* ---------- how this supplier has been booked before, in Tally ---------- */
 const NOT_EXPENSE = /(duties|taxes|bank|cash|sundry\s*creditors|sundry\s*debtors|current\s*liabilities|capital)/i;
@@ -2852,9 +2855,13 @@ async function runJob(j){
   else if (r.method === "free+claude-text" || r.method === "google+claude-text") S.readStats.freePlusClaude = (S.readStats.freePlusClaude || 0) + 1;
   else if (r.method === "claude-text") S.readStats.claudeText++;
   else S.readStats.claudeImages++;
+  // a remembered supplier's bill read with no Claude call, the memory having filled it (party.mem: freeParse)
+  const memSaved = !!(r.j && r.j.mem && r.j.mem.saved && /^free-|^google-ocr$/.test(r.method));
+  if (memSaved) S.readStats.memSaved = (S.readStats.memSaved || 0) + 1;
   if (cidForCount(j)){
     const co = CO(cidForCount(j));
     co.readCounts = co.readCounts || {free:0, google:0, claude:0};
+    if (memSaved) co.readCounts.mem = (co.readCounts.mem || 0) + 1;
     const grp = /^free-/.test(r.method) ? "free" : r.method === "google-ocr" ? "google" : "claude";
     co.readCounts[grp] = (co.readCounts[grp] || 0) + 1;
     Store.saveCompany(co);
@@ -3024,12 +3031,59 @@ function routeCompany(j){
 /* ------------------------------------------------------------------ */
 /* Approve / undo / reject (current client)                            */
 /* ------------------------------------------------------------------ */
+// what a person changed, or confirmed in amber, on a read bill: one labelled example a field (ml_examples 'bill_field',
+// migration 253: the field, the value read and the one kept, the supplier's GSTIN and name key, how it was read; never the
+// image; only to FinCom's own cloud, by the bank's sender, lib/learnLoop.js, through window.mlRecord). A bill approved with
+// nothing left to check is remembered for this client's supplier (party.mem; freeParse fills its next bill from it)
+const MEM_F = {vendorName: "supplier_name", vendorGstin: "gstin", invoiceNo: "invoice_no", invoiceDate: "invoice_date", taxable: "taxable_value", rate: "rate", led: "ledger"};
+function billRate(x){ const t = num(x.taxable); return t > 0 ? Math.round((num(x.cgst) + num(x.sgst) + num(x.igst)) / t * 1000) / 10 : 0; }
+// where an ISO date is printed in a text (dd-mm-yyyy, dd/mm/yy, 5 Nov 2026): every place
+function datesAt(t, iso){
+  const re = /(\d{1,2})[\/\-. ]+([A-Za-z]{3,9}|\d{1,2})[\/\-. ,]+(\d{4}|\d{2})/g, out = []; let m;
+  while ((m = re.exec(t))){ const mo = /\d/.test(m[2]) ? +m[2] : "janfebmaraprmayjunjulaugsepoctnovdec".indexOf(m[2].slice(0, 3).toLowerCase()) / 3 + 1;
+    if ((m[3].length === 2 ? "20" : "") + m[3] + "-" + String(mo).padStart(2, "0") + "-" + m[1].padStart(2, "0") === iso) out.push(m.index); }
+  return out;
+}
+// a place a bill number or date is learned by: 6 characters or more, with a word that names it ("phone no" is not one)
+function memLabOk(l, kd){ return String(l || "").length >= 6 && (kd === "no" ? /\b(invoice|inv|bill|doc|ref|voucher|no|number)\b/ : /\b(date|dated)\b/).test(l) && !/\b(phone|mobile|tel|fax|shop|plot|flat|house|pin|due|order|po|dc|challan|e-?way|ack|irn)\b/.test(l); }
+function billMemLearn(e, party, cid){
+  const rd = e.read, x = e.x, u = (rd && rd.u) || [];
+  if (!rd) return;
+  if (!rd.sent){
+    const now = Object.assign({}, x, {rate: billRate(x), led: e.expenseUserSet ? e.expenseLedger : rd.led}), was = Object.assign({}, rd.x, {led: rd.led}), at = Date.now().toString(36), out = [];
+    Object.keys(MEM_F).forEach(k => {
+      const a = String(was[k] == null ? "" : was[k]), b = String(now[k] == null ? "" : now[k]);
+      const ev = a !== b ? "correct" : u.indexOf(k) >= 0 || (k === "rate" && u.some(f => /^[csi]gst$/.test(f))) ? "confirm" : "";
+      if (ev && b) out.push({eid: "b" + e.id + k + at, client_id: String(cid), task: "bill_field", item_ref: e.id + ":" + MEM_F[k], event: ev, label: b, suggested: a || null,
+        suggested_by: "bill", is_human: true, decided_at: new Date().toISOString(), features: {field: MEM_F[k], gstin: x.vendorGstin || "", key: normName(x.vendorName).slice(0, 80), how: e.readMode || ""}});
+    });
+    if (out.length && typeof window.mlRecord === "function") window.mlRecord(out);
+    rd.sent = 1;   // an approval undone and given again sends none again
+  }
+  // remembered only from a bill approved with nothing left to check, whose GSTIN was read (never one typed in its place)
+  if ((e.uncertain || []).length || !x.vendorGstin) return;
+  const t = rd.t || "", r = billRate(x), m = party.mem || {};
+  // the words just before a value on the bill ("doc ref :", "dated :"), when the value is printed there and nowhere else
+  const lab = (is, kd) => { if (is.length !== 1) return ""; const l = t.slice(Math.max(0, is[0] - 40), is[0]).replace(/^.*\d/, "").replace(/^\S*\s/, "").trim().toLowerCase().slice(-30); return memLabOk(l, kd) ? l : ""; };
+  const nos = [], esc = String(x.invoiceNo || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (esc) for (const mm of t.matchAll(new RegExp("(?<![A-Za-z0-9])" + esc + "(?![A-Za-z0-9])", "g"))) nos.push(mm.index);
+  // what this bill taught, kept under its id: an undone or rejected approval takes it back (billMemForget)
+  const b = {id: e.id, r, h: Array.from(new Set((x.items || []).map(i => i.hsn).filter(Boolean))).slice(0, 8), no: t ? lab(nos, "no") : "", date: t ? lab(datesAt(t, x.invoiceDate), "date") : ""};
+  m.gstin = x.vendorGstin; m.bills = (m.bills || []).filter(y => y.id !== e.id).concat([b]).slice(-20);
+  party.mem = m;
+}
+function billMemForget(e, cid){
+  Object.values(D(cid).parties || {}).forEach(p => { const bs = p.mem && p.mem.bills; if (bs && bs.some(y => y.id === e.id)){ p.mem.bills = bs.filter(y => y.id !== e.id); Store.saveParty(cid, p); } });
+}
 // o.bulk: one of many approved from the review table (its own toast says how many; the page does not move per bill)
 function approve(e, o){
   if (notReadYet(e)){ toast(e.fileName + " is not read yet (" + e.notRead.reason.replace(/\.$/, "") + "). Press Retry, or type in the supplier, date and total, before approving."); return; }
   const cid = S.coId;
   // (a draft approved while the drafts are still being matched a part a task, billAutoAllSoon: matched now, as before)
   try { billAutoLedgers(e, cid); } catch (x){}
+  // many at once (the review table, the daily check, Post automatically): never a bill with a field in amber, until a person
+  // has looked (Fields look right, or the field typed)
+  if (o && o.bulk && (e.uncertain || []).length) return;
   const c = compute(e, cid);
   if (c.missing.length){ toast("Fill in " + c.missing.join(", ") + " before approving."); return; }
   const parties = D(cid).parties;
@@ -3045,6 +3099,7 @@ function approve(e, o){
   party.expenseLedger = e.expenseLedger;
   if (!party.pan && c.pan) party.pan = c.pan;
   if (!party.gstin && e.x.vendorGstin) party.gstin = e.x.vendorGstin;
+  billMemLearn(e, party, cid);
   party.ytd = party.ytd || {};
   party.ytd[c.fy] = party.ytd[c.fy] || {};
   const cur = party.ytd[c.fy][c.rule.id] || {credited:0, tdsBase:0};
@@ -3095,6 +3150,7 @@ function billOldHold(e, cid){ const c = e.deletedInTally && e.deletedInTally.ver
 // this posting (src/js/24)
 function unapply(e, cid, o){
   if (!(o && o.force) && billPostLive(e, cid)){ toast(e.exportedAt ? "Posted to Tally. Delete it in Tally first, then press \u201cDeleted in Tally\u201d under this bill." : "Its posting to Tally is still being sent or checked. Wait for it to finish, then undo here."); return false; }
+  billMemForget(e, cid);
   const a = e.applied, p = a && D(cid).parties[a.partyId];
   if (p && p.ytd && p.ytd[a.fy] && p.ytd[a.fy][a.natureId]){
     const cur = p.ytd[a.fy][a.natureId];

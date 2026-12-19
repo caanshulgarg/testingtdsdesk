@@ -36,7 +36,7 @@ func allowListRows2518() string {
 	}
 	samples[vchBatchID] = strings.Replace(samples[vchBatchID], ", ISPOSTDATED</FETCH>", "</FETCH>", 1)
 	list := map[string]allowedReq{}
-	for k, v := range allowListNow() {
+	for k, v := range allowListNow2535() {
 		list[k] = v
 	}
 	for _, id := range added2519 {

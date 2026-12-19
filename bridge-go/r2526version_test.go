@@ -26,13 +26,13 @@ func payrollImportSample2525(company string) string {
 
 // the allow-list's samples as 2.5.25 had them: the payroll voucher in its 2.5.25 shape
 func allowListSamples2525() map[string]string {
-	s := allowListSamples()
+	s := allowListSamples2535()                               // 2.5.36 added three fields to the entry request (expalloc2536_test.go)
 	s[payrollImportID] = payrollImportSample2525("SAMPLE CO") // allowListSamples' company
 	return s
 }
 
 func TestR2526Version(t *testing.T) {
-	if BridgeVersion != "2.5.35" /* 2.5.35 (r2535version_test.go); 2.5.34 (r2534version_test.go); 2.5.33 (r2533version_test.go); 2.5.32 (r2532version_test.go); 2.5.31 (r2531version_test.go); 2.5.30 (r2530version_test.go); 2.5.29 (r2529version_test.go); 2.5.28 (r2528version_test.go); 2.5.27 (r2527version_test.go) */ || !newerVersion("2.5.26", "2.5.25") || newerVersion("2.5.25", "2.5.26") {
+	if BridgeVersion != "2.5.36" /* 2.5.36 (r2536version_test.go); 2.5.35 (r2535version_test.go); 2.5.34 (r2534version_test.go); 2.5.33 (r2533version_test.go); 2.5.32 (r2532version_test.go); 2.5.31 (r2531version_test.go); 2.5.30 (r2530version_test.go); 2.5.29 (r2529version_test.go); 2.5.28 (r2528version_test.go); 2.5.27 (r2527version_test.go) */ || !newerVersion("2.5.26", "2.5.25") || newerVersion("2.5.25", "2.5.26") {
 		t.Fatalf("version %s", BridgeVersion)
 	}
 	for _, f := range []string{"../docs/bridge-2.5.26-test-sheet.txt", "../docs/bridge-2.5.26-notes.md"} {
@@ -41,11 +41,11 @@ func TestR2526Version(t *testing.T) {
 		}
 	}
 	// no request added; the table is 2.5.25's but for the payroll voucher's shape
-	if len(tallyAllowList) != r2521Requests+1 {
+	if requestsBefore2536() != r2521Requests+1 { // 2.5.36 (expalloc2536_test.go)
 		t.Errorf("2.5.26 adds no request: %d on the allow-list", len(tallyAllowList))
 	}
-	was := allowListRowsOf(allowListSamples2525(), allowListNow())
-	now := allowListRows()
+	was := allowListRowsOf(allowListSamples2525(), allowListNow2535())
+	now := allowListRows2535() // 2.5.36 (expalloc2536_test.go)
 	if was == now {
 		t.Error("the payroll voucher's shape did not change")
 	}

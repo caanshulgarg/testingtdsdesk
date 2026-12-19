@@ -179,14 +179,17 @@ export default function DailyCheck() {
   useEffect(() => { reload(); }, [reload]);
   const run = (fn) => { setBusy(true); return Promise.resolve().then(fn).then(reload, oops).finally(() => setBusy(false)); };
   const approveMany = async (list) => {
-    setBusy(true); let ok = 0, jv = 0, q = 0;
-    try { for (const e of list) { const r = await approveEntry(e).catch((x) => { oops(x); return false; }); if (r) { ok++; if (JOURNAL.has(e.source)) jv++; if (r === "queued") q++; } else break; } }
+    setBusy(true); let ok = 0, jv = 0, q = 0, look = 0;
+    try { for (const e of list) { const r = await approveEntry(e).catch((x) => { oops(x); return false; }); if (r === "look") { look++; continue; } if (r) { ok++; if (JOURNAL.has(e.source)) jv++; if (r === "queued") q++; } else break; } }
     finally { setBusy(false); }
     if (typeof navHome === "function") navHome("daily");
     // a journal goes to Tally at once (the existing path for a hand-made voucher), or waits in the cloud's queue for the
     // Tally computer (said so: review 5); a bill or a bank line waits on the Post page
     const Q = "queued for the Tally computer (it posts by itself)";
-    if (ok) say(jv === ok ? (!q ? (ok === 1 ? "Approved and sent to Tally." : ok + " approved and sent to Tally.") : q === ok ? (ok === 1 ? "Approved and " + Q + "." : ok + " approved and " + Q + ".")
+    // a bill with a field in amber is never approved from here, and never in silence
+    const lk = look ? look + (look === 1 ? " bill needs" : " bills need") + " a look first: open each and check the fields in amber." : "";
+    if (lk && !ok) say(lk);
+    if (ok) say((lk ? lk + " " : "") + jv === ok ? (!q ? (ok === 1 ? "Approved and sent to Tally." : ok + " approved and sent to Tally.") : q === ok ? (ok === 1 ? "Approved and " + Q + "." : ok + " approved and " + Q + ".")
       : ok + " approved: " + (ok - q) + " sent to Tally, " + q + " " + Q + ".") : ok === 1 ? "Approved. It is on the Post page." : ok + " approved. Bills and bank lines are on the Post page.");
     reload();
   };

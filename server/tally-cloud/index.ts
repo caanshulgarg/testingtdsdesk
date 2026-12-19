@@ -260,6 +260,7 @@ import { linkDevice, beatNewOpen, cleanCompany, latestEntryDay, linkPlace, coTri
 import { gateTrack, checkWindow, busyWhy, peerNear } from "./updategate.js";   // migration 139: the gated rollout of bridge updates
 import { updateNowAnswer } from "./updatenow.js";   // bridge 2.5.31: Update now for the company pressed
 import { periodPace, speedOf, speedBooks, olderNextMax, fastOn } from "./periodpace.js";   // next-fast-entries: 30 days an answer by day to a bridge reading windows
+import { stockPosPart } from "./stockpos.js";   // FinCom Bridge 2.5.36 (migration 254): the stock positions
 import { renameRefused } from "./renamerefusal.js";   // FINCOM-CLOUD-STAGING-7: a rename the guard refuses is an answer, not a fault (left out of Sentry)
 import { storeFailReport } from "./recorderfail.js";   // migration 225: a recorder line the database could not store goes to Sentry (codes only)
 import { cleanFastMeasure, fastMeasurePass } from "./fastmeasure.js";   // next-fast-measure (migration 148): the fast-read measurement
@@ -5706,6 +5707,16 @@ async function stockWake(firm: string, body: any, userId = "") {
   }
   return reply(200, { ok: true, asked: true, at, book, woken, told, read: stockRead(a.row) });
 }
+// FinCom Bridge 2.5.36 (migration 254): the stock positions' switch, per computer (tally_stock_positions_on, set by
+// service_role only; no row: off, the default). The heartbeat answers stockPos: true only while the row is there; a cloud
+// without the table answers nothing (off), and does not ask again for 10 minutes
+let stockPosMissing = 0;
+async function stockPosOnFor(device: string) {
+  if (Date.now() - stockPosMissing < 600000) return false;
+  const { data, error } = await db.from("tally_stock_positions_on").select("device_id").eq("device_id", device).maybeSingle();
+  if (error) { stockPosMissing = Date.now(); return false; }
+  return !!data;
+}
 // the bridge's answer to a click (kind "stock"): checked, then kept against that click (tally_stock_answer)
 async function stockAnswer(firm: string, book: string, body: any) {
   const from = stockD8(body.from), to = stockD8(body.to), at = typeof body.at === "string" ? body.at.slice(0, 40) : "";
@@ -6318,6 +6329,7 @@ Deno.serve(sentry.wrap(async (req) => {
         // round 19 (migration 46): the owner's switch "Trial tools on this computer" (tally_devices.trial_tools); a cloud
         // without the column answers false
         const trialTools = (dev as any).trial_tools === true;
+        const stockPos = await stockPosOnFor(String(dev.id));   // 2.5.36 (migration 254): off unless switched on for this computer
         // round 20 (migration 47): where this computer's changes come from (the owner's tally_device_recorder_source): addon,
         // alterid or both; left out when the cloud has no column (the bridge keeps its own default)
         const rs = (dev as any).recorder_source, recorderSource = rs === "addon" || rs === "alterid" || rs === "both" ? rs : null;
@@ -6390,7 +6402,7 @@ Deno.serve(sentry.wrap(async (req) => {
           auto.full.splice(0, auto.full.length, ...keepFull);
         }
         if (auto.full.length) { const at = new Date().toISOString(); for (const c of auto.full) ledgers[c] = at; console.log("tally-ingest beat: the full ledger list asked", dev.id, JSON.stringify(auto.full)); }
-        return reply(200, { ok: true, updateNow: updateNowSaid, posts: posts || 0, wake, opened, ledgers, ...(Object.keys(stock).length ? { stock } : {}), activityAt, settings, trialTools, ...(recorderSource ? { recorderSource } : {}), ...(Object.keys(recorder).length ? { recorder } : {}), ...(heldLines ? { heldLines } : {}), ...(refetchAll ? { refetch: refetchAll } : {}), ...(ledgersWanted ? { ledgersWanted } : {}), ...(periodDays ? { periodDays } : {}), ...(booksFrom ? { booksFrom } : {}), periodFetch, periodNight: periodNight || (pace.catchUp && !!periodDays?.length), ...(co ? { notMain: true, changesOnly: true, error: CHANGES_ONLY } : may ? {} : { notMain: true }), ...ctl.out });
+        return reply(200, { ok: true, updateNow: updateNowSaid, posts: posts || 0, wake, opened, ledgers, ...(Object.keys(stock).length ? { stock } : {}), activityAt, settings, trialTools, ...(stockPos ? { stockPos: true } : {}), ...(recorderSource ? { recorderSource } : {}), ...(Object.keys(recorder).length ? { recorder } : {}), ...(heldLines ? { heldLines } : {}), ...(refetchAll ? { refetch: refetchAll } : {}), ...(ledgersWanted ? { ledgersWanted } : {}), ...(periodDays ? { periodDays } : {}), ...(booksFrom ? { booksFrom } : {}), periodFetch, periodNight: periodNight || (pace.catchUp && !!periodDays?.length), ...(co ? { notMain: true, changesOnly: true, error: CHANGES_ONLY } : may ? {} : { notMain: true }), ...ctl.out });
       }
       case "make_main": return await makeMain(dev, bridgeOf(dev, body, false).id);
       case "posts_take": {
@@ -7282,6 +7294,26 @@ Deno.serve(sentry.wrap(async (req) => {
         // next-book-start: after the entries are stored, the day just sent counted when they were taken
         await bookStartFromState(book, { day: stored.status === 200 ? String(body.day || "") : "" });
         return stored;
+      }
+      case "stock_positions": {
+        // FinCom Bridge 2.5.36 (migration 254): a part of a day's stock positions, from the computer that named the company
+        // in its own heartbeat, its GUID the book's (as "stock" below)
+        if (!periodAllowed(String(dev.id))) return reply(429, { ok: false, error: "This computer has sent too many calls in the last minute; try again in a minute." });
+        const book = await bookFor(firm, String(body.company || ""));
+        if (!book) return reply(409, { ok: false, notLinked: true, error: "This Tally company is not linked to a FinCom client yet." });
+        { const elsewhere = await otherPlace(firm, book, dev, body); if (elsewhere) return reply(409, elsewhere); }
+        if (!(await deviceNamed(dev, book, String(body.company || "")))) return reply(403, { ok: false, notMine: true, error: "This computer has not named this Tally company in its own heartbeat; FinCom answers it only for its own companies." });
+        const recorded = await bookGuidOf(book), sent = typeof body.company_guid === "string" ? body.company_guid.trim() : "";
+        if (recorded && sent.toLowerCase() !== recorded.toLowerCase()) return reply(409, { ok: false, otherGuid: true, error: "This Tally company's GUID is not the one FinCom keeps for this client's books." });
+        const sp = stockPosPart(body);
+        if (!sp) return reply(400, { ok: false, error: "Not a part of the stock positions FinCom takes." });
+        const { data, error } = await db.rpc("tally_stock_positions_put", { p_firm: firm, p_book: book, p_as_of: sp.asOf, p_part: sp.part, p_rows: sp.rows });
+        if (error) {
+          if (missingFn(String(error.message || ""))) return reply(409, { ok: false, notSetUp: true, error: "Keeping the stock positions is not set up in FinCom's cloud yet (migration 254 not run)." });
+          throw new Error(error.message);
+        }
+        if (!data || data.ok !== true) return reply(409, { ok: false, error: String(data?.error || "not taken") });
+        return reply(200, { ok: true, kept: data.kept, skipped: data.skipped });
       }
       case "stock": {
         // FinCom Bridge 2.5.2 (migration 134): Tally's answer to a person's click for the stock (stockAnswer)

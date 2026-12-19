@@ -1088,6 +1088,8 @@ func beatOnce() {
 		if o := obj(r.json["stock"]); len(o) > 0 {
 			stockFromBeat(o)
 		}
+		// 2.5.36: the stock positions, only while FinCom's cloud switches them on for this computer (off by default)
+		stockPosSwitch(truthy(r.json["stockPos"]))
 		// Update now pressed in FinCom on another computer; postings waiting: started, never waited for here. Neither is
 		// stopped by "Pause background reading"
 		// 2.5.31 (the owner's "Ok" of 16-Dec-2026): {companies:[…]} from a cloud that knows what was pressed: those only;

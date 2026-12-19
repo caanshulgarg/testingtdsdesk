@@ -9,4 +9,4 @@ import "../../../src/js/96-bank-card.js";
 // history; every decision kept as a labelled example): lib/learnLoop.js, on the same names, after the parts above
 // (re-exported: the screens that need it import it from here, so it rides in this file's chunk and adds no entry to the
 // app's first file)
-export { isSuspense, crossSuspense, crossClean } from "./learnLoop.js";
+export { isSuspense, crossSuspense, crossClean, record } from "./learnLoop.js";

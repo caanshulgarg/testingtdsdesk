@@ -945,7 +945,7 @@ func newStandCloud(t *testing.T) *standCloud {
 				c.recBodies = append(c.recBodies, o)
 			}
 			out["results"], out["applied"] = res, len(res)
-		case "period_heads", "period_entries", "ledger_progress", "period_stop", "period_day_stop", "oldtest", "stock", "fast_measure", "post_ok", "tieout_groups": // 2.5.15: post_ok; 2.5.16: period_day_stop; 2.5.19: tieout_groups
+		case "period_heads", "period_entries", "ledger_progress", "period_stop", "period_day_stop", "oldtest", "stock", "fast_measure", "post_ok", "tieout_groups", "stock_positions": // 2.5.15: post_ok; 2.5.16: period_day_stop; 2.5.19: tieout_groups; 2.5.36: stock_positions
 			if c.other != nil {
 				code, ans := c.other(k, o)
 				if code != 200 {

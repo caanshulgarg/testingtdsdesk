@@ -1591,6 +1591,9 @@ func keepWorker(r runReq) {
 				if k.caughtUp && r.day {
 					k.tieOut(o.name, o.port) // 2.5.19 (C8, option a): the daily tie-out, after the company's other reads
 				}
+				if k.caughtUp && (r.day || r.kind == "now") {
+					k.stockPositions(o.name, o.port, r.kind == "now") // 2.5.36: the stock positions, once a day and on Update now
+				}
 				if k.caughtUp {
 					upToDate[o.name] = true
 				}

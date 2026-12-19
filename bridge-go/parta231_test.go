@@ -222,7 +222,7 @@ func TestPartAFetchExactly(t *testing.T) {
 	}
 	// next-fastfetch: by MasterID the object export, its FETCHLIST exactly these fields (fast234form_test.go)
 	// (release-240: the TDS list's "LIST.*" items are kept by the strip, not named in the FETCHLIST: tdswild_test.go)
-	if testFetchOf(voucherObjectRequest(spikeCo, "21")) != strings.TrimSuffix(liveFetchField, tdsWildAdded) {
+	if testFetchOf(voucherObject2535(voucherObjectRequest(spikeCo, "21"))) != strings.TrimSuffix(liveFetchField, tdsWildAdded) { // 2.5.36: its three fields at the end (expalloc2536_test.go)
 		t.Fatal("the entry request does not name exactly the approved fields")
 	}
 	byNumber := voucherByNumberRequest(spikeCo, "20261002", "Sales", "201")

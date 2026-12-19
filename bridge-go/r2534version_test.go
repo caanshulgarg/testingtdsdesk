@@ -9,7 +9,7 @@ import (
 )
 
 func TestR2534Version(t *testing.T) {
-	if BridgeVersion != "2.5.35" /* 2.5.35 (r2535version_test.go) */ || !newerVersion("2.5.34", "2.5.33") || newerVersion("2.5.33", "2.5.34") {
+	if BridgeVersion != "2.5.36" /* 2.5.36 (r2536version_test.go); 2.5.35 (r2535version_test.go) */ || !newerVersion("2.5.34", "2.5.33") || newerVersion("2.5.33", "2.5.34") {
 		t.Fatalf("version %s", BridgeVersion)
 	}
 	for _, f := range []string{"../docs/bridge-2.5.34-test-sheet.txt", "../docs/bridge-2.5.34-notes.md"} {
@@ -17,10 +17,10 @@ func TestR2534Version(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(tallyAllowList) != r2521Requests+1 {
+	if requestsBefore2536() != r2521Requests+1 { // 2.5.36 (expalloc2536_test.go)
 		t.Errorf("2.5.34 adds no request: %d on the allow-list", len(tallyAllowList))
 	}
-	if h := allowListHash(allowListRows()); h != "0246864b97393598ecd42111b4fbb836b1342741cf0ce1160baa74d6117457ee" {
+	if h := allowListHash(allowListRows2535()); h != "0246864b97393598ecd42111b4fbb836b1342741cf0ce1160baa74d6117457ee" {
 		t.Errorf("the table changed: %s", h)
 	}
 	al := readText("../docs/tally-allowlist.md")
