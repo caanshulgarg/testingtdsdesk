@@ -291,7 +291,7 @@ function salesLineSet(v, role, rate, ledger){
     const rates = lines.filter(x => x.role === "sales" && (all || num(x.rate) === num(rate))).map(x => num(x.rate));
     if (!rates.length) return false;
     v.salesLedgers = Object.assign({}, v.salesLedgers); v.salesBy = Object.assign({}, v.salesBy);
-    const was = Object.values(v.salesLedgers || {}).find(Boolean) || "";
+    const was = (lines.find(x => x.role === "sales" && (all || num(x.rate) === num(rate))) || {}).ledger || "";   // the ledger it replaces
     rates.forEach(r => { if (!v.salesBy[r]) v.salesBy[r] = {was: (v.salesLedgers || {})[r] || ""}; v.salesLedgers[r] = l; });
     salesLearnLedger(v, l, was);
   } else {
@@ -309,7 +309,9 @@ function salesLearnLedger(v, l, was){
   try {
     const x = v.x || {}, cid = SL() && SL().cid, susp = globalThis.__learnLoop ? globalThis.__learnLoop.isSuspense(l) : /suspense/i.test(l);
     if (!cid || typeof window.mlRecord !== "function") return;
-    window.mlRecord([{eid: "sl" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), client_id: String(cid), task: "sales_ledger", item_ref: "sales:" + v.id,
+    const eid = "sl" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    v.mlSales = {eid, l};   // (its Undo names this example: salesUndo, src/js/26-sales-from-a-marketplace.js)
+    window.mlRecord([{eid, client_id: String(cid), task: "sales_ledger", item_ref: "sales:" + v.id,
       event: was && was !== l ? "correct" : "confirm", label: l, suggested: was || null, suggested_by: was ? "sales" : "none", is_human: true, decided_at: new Date().toISOString(),
       features: Object.assign({narr: (x.items || []).map(i => (i && i.desc) || "").filter(Boolean).join(" | ").slice(0, 160), party: x.customerName || "", gstin: x.customerGstin || "",
         amt: num(x.taxable) || 0, vtype: "Sales", date: x.date || ""}, susp ? {suspense: true} : {})}]);

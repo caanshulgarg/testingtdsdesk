@@ -1,41 +1,34 @@
 -- migration-256 (next-ml-all-tasks, 19-Dec-2026). Written, NOT run: the owner reads it and runs it after his own review
--- (staging first, after 246, 249, 252 and 253). Numbered 256: 255 is the highest on origin's branches.
+-- (staging first, after 246, 249 and 252). Numbered 256: 255 is the highest on origin's branches.
 -- Why (the owner, 19-Dec-2026: "from today.. we start learning all these things"): the nightly job (train.py) learns every
 -- area now, in shadow mode (suggestions stored, never shown), before each area's screens use it. Besides the bank lines
 -- (252), each client's own Tally books already hold labelled examples of every other decision.
--- What 256 does (add-only, except where said):
---   1. ml_examples.task may also be 'schedule3' (the balance-sheet head of a ledger): the check made again with one more
---      value, and ml_examples_add replaced by 253's text with 'schedule3' among its tasks, nothing else. Replaced only when
---      it is 253's text as staging runs it (md5 of its source b29e5b29d765a211a1d821b5376eb799) or this migration's own.
---   2. ml_client_metrics and ml_predictions get a column task (default 'bank_ledger': every row there is the bank's), and
---      their primary keys take it in: (run_id, firm_id, client_id, task) and (firm_id, client_id, task, item_ref). The one
---      change that is not an add: the old keys are dropped and made again with task (rows are not changed).
---   3. ml_task_history_rows(firm, client, task): one row per labelled example from the client's own Tally books (book ->
---      client and firm), in the shape train.py reads from ml_training_rows (features, label, event 'tally_history',
---      decided_at, item_ref):
+-- What 256 does (add-only: two new tables, new functions; nothing existing is changed):
+--   1. ml_task_metrics: per run, client and task, the metrics ml_client_metrics keeps for the bank (249), plus suggest
+--      (whether that task's suggestions are written yet). ml_task_predictions: per client, task and item, the suggestion.
+--      RLS as 249's: a firm's members read their own firm's rows; only ml_worker (and service_role) write.
+--   2. ml_th_<task>(firm, client), one plain SQL function a task, and ml_task_history_rows(firm, client, task) choosing
+--      among them: one row per labelled example from the client's own Tally books (book -> client and firm), in the shape
+--      train.py reads from ml_training_rows (features, label, event 'tally_history', decided_at, item_ref):
 --        purchase_ledger  a Purchase voucher, or a Journal with a creditor: the party (and GSTIN) and narration -> the
 --                         largest debit line under Purchase Accounts, Direct / Indirect Expenses or Fixed Assets
 --        sales_ledger     a Sales voucher: the customer and narration -> the largest credit line under Sales Accounts or
 --                         Direct / Indirect Incomes
---        gst_rate         an item line (tally_item_lines) -> its GST rate, with its HSN; on a voucher with no item line, a
---                         ledger line carrying a rate (tally_lines.rate, the whole rate) and its HSN
---        tds_section      Tally's TDS detail (tally_tds_lines): the party, nature and TDS ledger -> the section; else a
---                         voucher with a credit line on a TDS ledger (Duties & Taxes, named TDS): the party and expense
---                         ledger -> the section in the TDS ledger's name (194C, 194J, ...), else that ledger
---        payroll_head     a Payroll voucher's line on a pay head (a ledger with a pay type) -> that ledger (the head's name
---                         and type, so a salary sheet's column can be mapped by name)
---        schedule3        every ledger -> its Schedule III head, by a rule map from Tally's reserved groups up its chain
---                         (an expense ledger by its name: salary, interest, depreciation); learned for ledgers under the
---                         client's own groups
---        gstr2b_match     a person's accept or reject of a 2B pair (gst_2b_decisions; none on staging yet: collected
---                         from now on), the client from the purchases the app sent for that GSTIN and year
+--        gst_rate         an item line (tally_item_lines) -> its own GST rate, above 0 (never a ledger line's, never a
+--                         bill's blended rate), with its HSN
+--        tds_section      Tally's TDS detail, else a credit line on a TDS ledger: the party, nature and expense ledger ->
+--                         a real section code (ml_tds_section: 194C, 194J, ... from the detail or the ledger's name); a row
+--                         with none is no example
+--        payroll_head     a Payroll voucher's line on a pay head (a ledger with a pay type) -> that ledger
+--        schedule3        every ledger -> its Schedule III head by a rule map from Tally's reserved groups (ml_schedule3_head)
+--        gstr2b_match     a person's accept or reject of a 2B pair (gst_2b_decisions; none on staging yet)
 --      Never: a cancelled, optional or deleted voucher, one FinCom posted (source or origin 'fincom', or a fincom_id), a
 --      deleted client, a label that is Suspense (by name or group chain) or a ledger gone from Tally (deleted_at).
---   4. ml_open_task_items(firm, client, task): what tonight's model scores: the client's draft bills (purchase_ledger,
---      gst_rate per item), open sales invoices (sales_ledger, gst_rate per item) and every ledger (schedule3); none for
---      the others (no open source yet).
--- The functions for ml_worker and service_role only. One transaction, lock_timeout 5 s. SECURITY DEFINER with search_path
--- public, pg_temp. A function of the same name not made by this migration stops it: nothing is changed.
+--   3. ml_open_task_items(firm, client, task): what tonight's model scores: the client's draft bills (purchase_ledger; and
+--      their items, gst_rate, entry:<id>:<n>), open sales invoices (sales_ledger; their items) and every ledger (schedule3).
+-- The functions for ml_worker and service_role only (the two helpers: nobody). One transaction, lock_timeout 5 s.
+-- SECURITY DEFINER with search_path public, pg_temp. A table or function of the same name not made by this migration
+-- stops it: nothing is changed.
 begin;
 set local lock_timeout = '5s';
 
@@ -43,158 +36,92 @@ do $guard$
 declare bad text[] := '{}'; t text; f record;
 begin
   if not exists (select 1 from pg_roles where rolname = 'ml_worker') then bad := bad || 'role ml_worker is missing (run migration 249 first)'::text; end if;
-  foreach t in array array['ml_examples','ml_client_metrics','ml_predictions','tally_books','tally_vouchers','tally_lines','tally_ledgers','tally_item_lines',
+  foreach t in array array['ml_runs','ml_training_rows','tally_books','tally_vouchers','tally_lines','tally_ledgers','tally_item_lines',
                            'tally_tds_lines','gst_2b_decisions','gst_2b_inputs','records','clients'] loop
     if to_regclass('public.' || t) is null then bad := bad || ('table public.' || t || ' is missing'); end if;
   end loop;
-  if to_regprocedure('public.ml_tally_history_rows(uuid,text)') is null then bad := bad || 'function ml_tally_history_rows is missing (run migration 252 first)'::text; end if;
-  if not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'ml_examples_add'
-                   and pg_get_function_identity_arguments(p.oid) = 'p_rows jsonb'
-                   and (md5(p.prosrc) = 'b29e5b29d765a211a1d821b5376eb799' or coalesce(obj_description(p.oid, 'pg_proc'), '') like '%(migration 256)')) then
-    bad := bad || 'function public.ml_examples_add(jsonb) is not migration 253''s (nor 256''s)'::text; end if;
+  if to_regprocedure('public.ml_tally_history_clients()') is null then bad := bad || 'function ml_tally_history_clients is missing (run migration 252 first)'::text; end if;
+  foreach t in array array['ml_task_metrics', 'ml_task_predictions'] loop
+    if to_regclass('public.' || t) is not null and coalesce(obj_description(('public.' || t)::regclass, 'pg_class'), '') not like '%(migration 256)' then
+      bad := bad || ('another table named ' || t || ' exists'); end if;
+  end loop;
   for f in select x.proname, coalesce(obj_description(x.oid, 'pg_proc'), '') c from pg_proc x
-            where x.pronamespace = 'public'::regnamespace
-              and x.proname in ('ml_task_vouchers', 'ml_task_lines', 'ml_schedule3_head', 'ml_task_history_rows', 'ml_open_task_items') loop
+            where x.pronamespace = 'public'::regnamespace and x.proname in ('ml_tds_section', 'ml_schedule3_head', 'ml_task_history_rows', 'ml_open_task_items', 'ml_th_purchase_ledger', 'ml_th_sales_ledger', 'ml_th_gst_rate', 'ml_th_tds_section', 'ml_th_payroll_head', 'ml_th_schedule3', 'ml_th_gstr2b_match') loop
     if f.c not like '%(migration 256)' then bad := bad || ('another function named ' || f.proname || ' exists'); end if;
   end loop;
   if array_length(bad, 1) > 0 then raise exception 'migration 256: %. Nothing was changed.', array_to_string(bad, '; '); end if;
 end $guard$;
 
--- 1. the task 'schedule3' (every check on ml_examples.task made again as one, named)
-do $chk$
-declare c record;
+-- 1. per run, client and task (the bank's stay in ml_client_metrics and ml_predictions, as they are)
+create table if not exists public.ml_task_metrics (
+  run_id        bigint not null references public.ml_runs(id) on delete cascade,
+  firm_id       uuid not null,
+  client_id     text not null,
+  task          text not null check (task in ('card_ledger','gstr2b_match','tds_section','gst_rate','payroll_head','sales_ledger','purchase_ledger','schedule3')),
+  status        text not null check (status in ('ok','skipped','failed')),
+  error         text,
+  suggest       boolean not null default false,  -- the task's suggestions are written (off: trained and measured only)
+  examples      integer not null default 0,
+  holdout       integer not null default 0,
+  repeat_n      integer not null default 0,
+  repeat_top1   real,
+  all_top1      real,
+  all_top3      real,
+  coverage98    real,                            -- null while suggest is off
+  threshold98   real,
+  used_lines    integer not null default 0,
+  used_accepted integer not null default 0,
+  used_changed  integer not null default 0,
+  used_autofill integer not null default 0,
+  used_autofill_right integer not null default 0,
+  predictions   integer not null default 0,
+  seconds       real,
+  model         jsonb not null default '{}',
+  created_at    timestamptz not null default now(),
+  primary key (run_id, firm_id, client_id, task)
+);
+comment on table public.ml_task_metrics is 'the nightly job''s metrics per run, client and task other than the bank (migration 256)';
+create index if not exists ml_task_metrics_client on public.ml_task_metrics (firm_id, client_id, task, run_id desc);
+create table if not exists public.ml_task_predictions (
+  firm_id       uuid not null,
+  client_id     text not null,
+  task          text not null check (task in ('card_ledger','gstr2b_match','tds_section','gst_rate','payroll_head','sales_ledger','purchase_ledger','schedule3')),
+  item_ref      text not null,
+  ledger        text not null,                   -- the answer (a ledger, a rate, a section, a head)
+  certainty     real not null,
+  top3          jsonb not null default '[]',
+  model_version text not null,
+  run_id        bigint references public.ml_runs(id) on delete set null,
+  created_at    timestamptz not null default now(),
+  primary key (firm_id, client_id, task, item_ref)
+);
+comment on table public.ml_task_predictions is 'the nightly job''s shadow-mode suggestions per client, task and item (migration 256)';
+alter table public.ml_task_metrics enable row level security;
+alter table public.ml_task_predictions enable row level security;
+do $pol$
+declare t text;
 begin
-  for c in select con.conname from pg_constraint con where con.conrelid = 'public.ml_examples'::regclass and con.contype = 'c'
-             and pg_get_constraintdef(con.oid) ~ '\mtask\M' loop
-    execute format('alter table public.ml_examples drop constraint %I', c.conname);
-  end loop;
-end $chk$;
-alter table public.ml_examples add constraint ml_examples_task_check
-  check (task in ('bank_ledger','card_ledger','gstr2b_match','tds_section','gst_rate','payroll_head','sales_ledger','purchase_ledger','anomaly','bill_field','schedule3')) not valid;
-alter table public.ml_examples validate constraint ml_examples_task_check;
-
--- the one way in, with 'schedule3' among its tasks (otherwise 253's text)
-create or replace function public.ml_examples_add(p_rows jsonb)
-returns integer language plpgsql security definer set search_path = public, pg_temp as $function$
-declare
-  f uuid := my_firm(); u uuid := auth.uid(); e jsonb; n integer := 0; nid bigint; last bigint; at timestamptz; cl text; item text; total integer;
-  cap constant integer := 50000;
-  tasks text[] := array['bank_ledger','card_ledger','gstr2b_match','tds_section','gst_rate','payroll_head','sales_ledger','purchase_ledger','anomaly','bill_field','schedule3'];
-  events text[] := array['confirm','correct','undo','ignore','reject','posted','found_in_tally','tally_history'];
-  mine text[];
-begin
-  if f is null or not can_write() then raise exception 'only the firm''s owner or staff can record examples' using errcode = '42501'; end if;
-  if p_rows is null or jsonb_typeof(p_rows) <> 'array' then raise exception 'give the examples as a list'; end if;
-  if jsonb_array_length(p_rows) > 500 then raise exception 'at most 500 examples at a time'; end if;
-  -- the firm's own clients among those named (one look for the whole call)
-  select coalesce(array_agg(c.id::text), '{}') into mine from clients c
-   where c.firm_id = f and not coalesce(c.deleted, false)
-     and c.id::text in (select distinct left(x->>'client_id', 80) from jsonb_array_elements(p_rows) x where jsonb_typeof(x) = 'object');
-  for e in select x from jsonb_array_elements(p_rows) x loop
-    if jsonb_typeof(e) <> 'object' or coalesce(btrim(e->>'client_id'), '') = '' or coalesce(btrim(e->>'item_ref'), '') = ''
-       or not ((e->>'task') = any (tasks)) or not ((e->>'event') = any (events)) then continue; end if;
-    cl := left(e->>'client_id', 80); item := left(e->>'item_ref', 300);
-    if not (cl = any (mine)) then continue; end if;
-    -- the page's clock, never later than the cloud's nor older than a day; else now
-    at := now();
-    if coalesce(e->>'decided_at', '') ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$' then
-      begin at := least(now(), greatest(now() - interval '1 day', (e->>'decided_at')::timestamptz)); exception when others then at := now(); end;
+  foreach t in array array['ml_task_metrics','ml_task_predictions'] loop
+    if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = t and policyname = t || '_read') then
+      execute format('create policy %I on public.%I for select to authenticated using (firm_id = (select public.my_firm()))', t || '_read', t);
     end if;
-    nid := null;
-    insert into ml_examples (firm_id, client_id, task, item_ref, event, is_suspense, eid, undoes, label, label_key, suggested, suggested_by, suggested_p, features, is_human, decided_by, decided_at)
-    values (f, cl, e->>'task', item, e->>'event',
-            coalesce(e->'features'->'suspense' = 'true'::jsonb, false) or coalesce(e->'is_suspense' = 'true'::jsonb, false),
-            nullif(left(e->>'eid', 80), ''), case when e->>'event' = 'undo' then nullif(left(e->>'undoes', 80), '') end, left(e->>'label', 300), left(e->>'label_key', 300),
-            left(e->>'suggested', 300), left(e->>'suggested_by', 60),
-            case when jsonb_typeof(e->'suggested_p') = 'number' and (e->>'suggested_p')::real between 0 and 1 then (e->>'suggested_p')::real end,
-            case when jsonb_typeof(e->'features') = 'object' and length((e->'features')::text) <= 4000 then e->'features' else '{}'::jsonb end,
-            coalesce(e->'is_human' <> 'false'::jsonb, true), u, at)
-    on conflict (firm_id, eid) where eid is not null do nothing
-    returning id into nid;
-    if nid is null then continue; end if;          -- sent before (the same eid): kept once
-    if e->>'event' = 'undo' then
-      -- an undo takes out only the example it names (undoes: its eid), if live and of the same line, and puts back the one
-      -- that example had replaced; an undo naming none takes out nothing (never the line's other decisions)
-      last := null;
-      if coalesce(e->>'undoes', '') <> '' then
-        select x.id into last from ml_examples x
-         where x.firm_id = f and x.eid = left(e->>'undoes', 80) and x.client_id = cl and x.task = e->>'task' and x.item_ref = item
-           and x.superseded_by is null and x.event <> 'undo';
-      end if;
-      if last is not null then
-        update ml_examples x set superseded_by = null where x.superseded_by = last and x.firm_id = f;
-        update ml_examples x set superseded_by = nid where x.id = last;
-      end if;
-    else
-      -- a decision takes every earlier live one of the same item out of training (an undo row too)
-      update ml_examples x set superseded_by = nid
-       where x.firm_id = f and x.client_id = cl and x.task = e->>'task' and x.item_ref = item and x.id < nid and x.superseded_by is null;
-    end if;
-    n := n + 1;
-  end loop;
-  if n > 0 then
-    insert into ml_examples_daily as d (firm_id, day, n) values (f, (now() at time zone 'utc')::date, n)
-    on conflict (firm_id, day) do update set n = d.n + excluded.n returning d.n into total;
-    if total > cap then
-      raise exception 'daily limit of 50,000 examples reached for this firm; FinCom sends the rest tomorrow' using errcode = 'P0001';
-    end if;
-  end if;
-  return n;
-end $function$;
-
-comment on function public.ml_examples_add(jsonb) is 'labelled examples of decisions on suggestions, and of a read bill''s fields (migration 256)';
-revoke all on function public.ml_examples_add(jsonb) from public, anon;
-grant execute on function public.ml_examples_add(jsonb) to authenticated;
-
--- 2. a task on each metrics row and suggestion (every row there now is the bank's)
-alter table public.ml_client_metrics add column if not exists task text not null default 'bank_ledger';
-alter table public.ml_predictions add column if not exists task text not null default 'bank_ledger';
-do $pk$
-declare t text; k text; want text;
-begin
-  foreach t in array array['ml_client_metrics', 'ml_predictions'] loop
-    want := case t when 'ml_client_metrics' then 'run_id, firm_id, client_id, task' else 'firm_id, client_id, task, item_ref' end;
-    select con.conname into k from pg_constraint con where con.conrelid = ('public.' || t)::regclass and con.contype = 'p';
-    if k is null or pg_get_constraintdef((select oid from pg_constraint where conrelid = ('public.' || t)::regclass and contype = 'p')) <> 'PRIMARY KEY (' || want || ')' then
-      if k is not null then execute format('alter table public.%I drop constraint %I', t, k); end if;
-      execute format('alter table public.%I add primary key (%s)', t, want);
-    end if;
-    if not exists (select 1 from pg_constraint where conrelid = ('public.' || t)::regclass and conname = t || '_task_check') then
-      execute format('alter table public.%I add constraint %I check (task in (''bank_ledger'',''card_ledger'',''gstr2b_match'',''tds_section'',''gst_rate'',''payroll_head'',''sales_ledger'',''purchase_ledger'',''schedule3''))', t, t || '_task_check');
+    if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = t and policyname = t || '_worker') then
+      execute format('create policy %I on public.%I for all to ml_worker using (true) with check (true)', t || '_worker', t);
     end if;
   end loop;
-end $pk$;
+end $pol$;
+revoke all on public.ml_task_metrics, public.ml_task_predictions from public, anon, authenticated;
+grant select on public.ml_task_metrics, public.ml_task_predictions to authenticated;
+grant select, insert, update on public.ml_task_metrics to ml_worker;
+grant select, insert, update, delete on public.ml_task_predictions to ml_worker;
 
--- 3. the client's own Tally vouchers a trainer may learn from (252's filters)
-create or replace function public.ml_task_vouchers(p_firm uuid, p_client text)
-returns table (book_id uuid, guid text, day date, vtype text, party text, narration text, gstin text)
-language sql stable security definer set search_path = public, pg_temp as $function$
-  select v.book_id, v.guid, v.day, coalesce(v.vtype, ''), coalesce(v.party, ''), coalesce(v.narration, ''), coalesce(v.gstin, '')
-    from tally_vouchers v
-    join tally_books b on b.book_id = v.book_id and b.firm_id = p_firm and b.client_id = p_client
-    join clients c on c.id = b.client_id and c.firm_id = b.firm_id and not coalesce(c.deleted, false)
-   where v.firm_id = p_firm and not coalesce(v.cancelled, false) and not coalesce(v.optional, false) and v.deleted_at is null
-     and coalesce(v.source, '') <> 'fincom' and coalesce(v.origin, '') <> 'fincom' and v.fincom_id is null
+-- 2. each task's history, one plain SQL function a task (each filters its own vouchers first: fast for a large client)
+-- a real section code in a text ("TDS 194C Payable", "194Jprof" -> 194J, "194-IA"), the longest that the text starts with; else null
+create or replace function public.ml_tds_section(p text)
+returns text language sql immutable set search_path = public, pg_temp as $function$
+  select (select s from unnest(array['192', '192A', '193', '194', '194A', '194B', '194BB', '194C', '194D', '194DA', '194E', '194EE', '194F', '194G', '194H', '194I', '194IA', '194IB', '194IC', '194J', '194K', '194LA', '194LB', '194LBA', '194LBB', '194LBC', '194LC', '194LD', '194M', '194N', '194O', '194P', '194Q', '194R', '194S', '194T', '195', '196A', '196B', '196C', '196D', '206C']) s
+           where replace(replace(upper(substring(p from '(?i)(?<![0-9])(?:19[2-6]|206)(?![0-9])-?[a-z]*')), ' ', ''), '-', '') like s || '%' order by length(s) desc limit 1)
 $function$;
-comment on function public.ml_task_vouchers(uuid, text) is 'a client''s own Tally vouchers a trainer may learn from (migration 256)';
-
--- their lines, one per voucher and ledger, with the ledger's groups (parent, chain, primary); live: the ledger is still in
--- Tally; susp: Suspense by name or group
-create or replace function public.ml_task_lines(p_firm uuid, p_client text)
-returns table (book_id uuid, guid text, day date, vtype text, party text, narration text, gstin text, ledger text, amt numeric,
-               grp text[], led_gstin text, pay_type text, pay_stat_type text, tds_nature text, live boolean, susp boolean)
-language sql stable security definer set search_path = public, pg_temp as $function$
-  with v as (select * from ml_task_vouchers(p_firm, p_client)),
-  ln as (select l.book_id, l.guid, l.ledger, sum(l.amount) as amt from tally_lines l join v using (book_id, guid) where l.firm_id = p_firm group by 1, 2, 3)
-  select v.book_id, v.guid, v.day, v.vtype, v.party, v.narration, v.gstin, ln.ledger, ln.amt,
-         array_remove(array[g.parent] || coalesce(g.chain, '{}') || array[g.primary_group], null), coalesce(g.gstin, ''),
-         coalesce(g.pay_type, ''), coalesce(g.pay_stat_type, ''), coalesce(g.tds_nature, ''), g.name is not null,
-         ln.ledger ~* 'suspense' or coalesce(g.parent, '') ~* 'suspense' or coalesce(array_to_string(g.chain, '|'), '') ~* 'suspense'
-    from ln join v using (book_id, guid)
-    left join tally_ledgers g on g.book_id = ln.book_id and g.name = ln.ledger and g.deleted_at is null
-   where ln.amt <> 0
-$function$;
-comment on function public.ml_task_lines(uuid, text) is 'a client''s own Tally voucher lines with their ledger groups (migration 256)';
 
 -- a ledger's Schedule III head (Division I), from Tally's reserved groups up its chain (the most specific first)
 create or replace function public.ml_schedule3_head(p_name text, p_grp text[])
@@ -227,120 +154,211 @@ returns text language sql immutable set search_path = public, pg_temp as $functi
       else 'Other expenses' end
   end
 $function$;
-comment on function public.ml_schedule3_head(text, text[]) is 'a ledger''s Schedule III head by Tally''s groups (migration 256)';
+
+create or replace function public.ml_th_purchase_ledger(p_firm uuid, p_client text)
+returns table (features jsonb, label text, event text, decided_at timestamptz, item_ref text)
+language sql stable security definer set search_path = public, pg_temp as $function$
+  with v as (select v.book_id, v.guid, v.day, coalesce(v.vtype, '') as vtype, coalesce(v.party, '') as party, coalesce(v.narration, '') as narration, coalesce(v.gstin, '') as gstin
+               from tally_books b
+               join clients c on c.id = b.client_id and c.firm_id = b.firm_id and not coalesce(c.deleted, false)
+               join tally_vouchers v on v.book_id = b.book_id and v.firm_id = p_firm
+              where b.firm_id = p_firm and b.client_id = p_client and not coalesce(v.cancelled, false) and not coalesce(v.optional, false) and v.deleted_at is null
+                and coalesce(v.source, '') <> 'fincom' and coalesce(v.origin, '') <> 'fincom' and v.fincom_id is null
+                and v.vtype ~* 'purchase|journal'),
+  t as materialized (select v.*, x.ledger, x.amt, g.name is not null as live, coalesce(g.gstin, '') as led_gstin, coalesce(g.pay_type, '') as pay_type,
+                coalesce(g.pay_stat_type, '') as pay_stat_type, coalesce(g.tds_nature, '') as tds_nature,
+                array_remove(array[g.parent] || coalesce(g.chain, '{}') || array[g.primary_group], null) as grp,
+                x.ledger ~* 'suspense' or coalesce(g.parent, '') ~* 'suspense' or coalesce(array_to_string(g.chain, '|'), '') ~* 'suspense' as susp
+           from (select l.book_id, l.guid, l.ledger, sum(l.amount) as amt from tally_lines l join v using (book_id, guid) where l.firm_id = p_firm group by 1, 2, 3) x
+           join v using (book_id, guid)
+           left join tally_ledgers g on g.book_id = x.book_id and g.name = x.ledger and g.deleted_at is null
+          where x.amt <> 0),
+  w as (select t.book_id, t.guid, t.day, t.vtype, t.party, t.narration, t.gstin,
+               (array_agg(t.ledger order by t.amt, t.ledger) filter (where t.amt < 0 and t.live and not t.susp
+                  and t.grp && array['Purchase Accounts', 'Direct Expenses', 'Indirect Expenses', 'Fixed Assets']))[1] as label,
+               (array_agg(t.amt order by t.amt, t.ledger) filter (where t.amt < 0 and t.live and not t.susp
+                  and t.grp && array['Purchase Accounts', 'Direct Expenses', 'Indirect Expenses', 'Fixed Assets']))[1] as amt,
+               (array_agg(t.ledger order by t.amt desc, t.ledger) filter (where t.amt > 0 and t.grp && array['Sundry Creditors']))[1] as cr,
+               (array_agg(t.led_gstin order by t.amt desc, t.ledger) filter (where t.amt > 0 and t.grp && array['Sundry Creditors']))[1] as cr_gstin
+          from t group by t.book_id, t.guid, t.day, t.vtype, t.party, t.narration, t.gstin)
+  select jsonb_build_object('narr', left(w.narration, 160), 'party', coalesce(nullif(w.party, ''), w.cr, ''), 'gstin', coalesce(nullif(w.gstin, ''), w.cr_gstin, ''),
+           'amt', abs(w.amt), 'vtype', w.vtype, 'date', w.day::text),
+         w.label, 'tally_history'::text, w.day::timestamptz, 'tally:' || w.book_id || ':' || w.guid
+    from w where w.label is not null and (w.vtype ~* 'purchase' or w.cr is not null)
+$function$;
+comment on function public.ml_th_purchase_ledger(uuid, text) is 'a client''s own Tally history as labelled examples of purchase_ledger (migration 256)';
+
+create or replace function public.ml_th_sales_ledger(p_firm uuid, p_client text)
+returns table (features jsonb, label text, event text, decided_at timestamptz, item_ref text)
+language sql stable security definer set search_path = public, pg_temp as $function$
+  with v as (select v.book_id, v.guid, v.day, coalesce(v.vtype, '') as vtype, coalesce(v.party, '') as party, coalesce(v.narration, '') as narration, coalesce(v.gstin, '') as gstin
+               from tally_books b
+               join clients c on c.id = b.client_id and c.firm_id = b.firm_id and not coalesce(c.deleted, false)
+               join tally_vouchers v on v.book_id = b.book_id and v.firm_id = p_firm
+              where b.firm_id = p_firm and b.client_id = p_client and not coalesce(v.cancelled, false) and not coalesce(v.optional, false) and v.deleted_at is null
+                and coalesce(v.source, '') <> 'fincom' and coalesce(v.origin, '') <> 'fincom' and v.fincom_id is null
+                and v.vtype ~* 'sale' and v.vtype !~* 'purchase|order'),
+  t as materialized (select v.*, x.ledger, x.amt, g.name is not null as live, coalesce(g.gstin, '') as led_gstin, coalesce(g.pay_type, '') as pay_type,
+                coalesce(g.pay_stat_type, '') as pay_stat_type, coalesce(g.tds_nature, '') as tds_nature,
+                array_remove(array[g.parent] || coalesce(g.chain, '{}') || array[g.primary_group], null) as grp,
+                x.ledger ~* 'suspense' or coalesce(g.parent, '') ~* 'suspense' or coalesce(array_to_string(g.chain, '|'), '') ~* 'suspense' as susp
+           from (select l.book_id, l.guid, l.ledger, sum(l.amount) as amt from tally_lines l join v using (book_id, guid) where l.firm_id = p_firm group by 1, 2, 3) x
+           join v using (book_id, guid)
+           left join tally_ledgers g on g.book_id = x.book_id and g.name = x.ledger and g.deleted_at is null
+          where x.amt <> 0),
+  w as (select t.book_id, t.guid, t.day, t.vtype, t.party, t.narration, t.gstin,
+               (array_agg(t.ledger order by t.amt desc, t.ledger) filter (where t.amt > 0 and t.live and not t.susp
+                  and t.grp && array['Sales Accounts', 'Direct Incomes', 'Indirect Incomes']))[1] as label,
+               (array_agg(t.amt order by t.amt desc, t.ledger) filter (where t.amt > 0 and t.live and not t.susp
+                  and t.grp && array['Sales Accounts', 'Direct Incomes', 'Indirect Incomes']))[1] as amt,
+               (array_agg(t.ledger order by t.amt, t.ledger) filter (where t.amt < 0 and t.grp && array['Sundry Debtors']))[1] as dr,
+               (array_agg(t.led_gstin order by t.amt, t.ledger) filter (where t.amt < 0 and t.grp && array['Sundry Debtors']))[1] as dr_gstin
+          from t group by t.book_id, t.guid, t.day, t.vtype, t.party, t.narration, t.gstin)
+  select jsonb_build_object('narr', left(w.narration, 160), 'party', coalesce(nullif(w.party, ''), w.dr, ''), 'gstin', coalesce(nullif(w.gstin, ''), w.dr_gstin, ''),
+           'amt', abs(w.amt), 'vtype', w.vtype, 'date', w.day::text),
+         w.label, 'tally_history'::text, w.day::timestamptz, 'tally:' || w.book_id || ':' || w.guid
+    from w where w.label is not null
+$function$;
+comment on function public.ml_th_sales_ledger(uuid, text) is 'a client''s own Tally history as labelled examples of sales_ledger (migration 256)';
+
+create or replace function public.ml_th_gst_rate(p_firm uuid, p_client text)
+returns table (features jsonb, label text, event text, decided_at timestamptz, item_ref text)
+language sql stable security definer set search_path = public, pg_temp as $function$
+  with v as (select v.book_id, v.guid, v.day, coalesce(v.vtype, '') as vtype, coalesce(v.party, '') as party, coalesce(v.narration, '') as narration, coalesce(v.gstin, '') as gstin
+               from tally_books b
+               join clients c on c.id = b.client_id and c.firm_id = b.firm_id and not coalesce(c.deleted, false)
+               join tally_vouchers v on v.book_id = b.book_id and v.firm_id = p_firm
+              where b.firm_id = p_firm and b.client_id = p_client and not coalesce(v.cancelled, false) and not coalesce(v.optional, false) and v.deleted_at is null
+                and coalesce(v.source, '') <> 'fincom' and coalesce(v.origin, '') <> 'fincom' and v.fincom_id is null)
+  -- each item line's own rate (never a ledger line's, never a bill's blended rate; never 0 or none)
+  select jsonb_build_object('narr', left(coalesce(i.item, ''), 160), 'party', v.party, 'gstin', v.gstin, 'hsn', coalesce(i.hsn, ''), 'amt', abs(coalesce(i.taxable, 0)),
+           'vtype', v.vtype, 'date', v.day::text),
+         trim_scale(i.gst_rate)::text, 'tally_history'::text, v.day::timestamptz, 'item:' || i.book_id || ':' || i.guid || ':' || i.line_no
+    from tally_item_lines i join v using (book_id, guid)
+   where i.firm_id = p_firm and i.gone_at is null and i.gst_rate > 0
+$function$;
+comment on function public.ml_th_gst_rate(uuid, text) is 'a client''s own Tally history as labelled examples of gst_rate (migration 256)';
+
+create or replace function public.ml_th_tds_section(p_firm uuid, p_client text)
+returns table (features jsonb, label text, event text, decided_at timestamptz, item_ref text)
+language sql stable security definer set search_path = public, pg_temp as $function$
+  with v as (select v.book_id, v.guid, v.day, coalesce(v.vtype, '') as vtype, coalesce(v.party, '') as party, coalesce(v.narration, '') as narration, coalesce(v.gstin, '') as gstin
+               from tally_books b
+               join clients c on c.id = b.client_id and c.firm_id = b.firm_id and not coalesce(c.deleted, false)
+               join tally_vouchers v on v.book_id = b.book_id and v.firm_id = p_firm
+              where b.firm_id = p_firm and b.client_id = p_client and not coalesce(v.cancelled, false) and not coalesce(v.optional, false) and v.deleted_at is null
+                and coalesce(v.source, '') <> 'fincom' and coalesce(v.origin, '') <> 'fincom' and v.fincom_id is null
+                and (exists (select 1 from tally_tds_lines d where d.book_id = v.book_id and d.guid = v.guid and d.gone_at is null)
+                     or exists (select 1 from tally_lines l where l.book_id = v.book_id and l.guid = v.guid and l.ledger ~* '\mtds\M'))),
+  t as materialized (select v.*, x.ledger, x.amt, g.name is not null as live, coalesce(g.gstin, '') as led_gstin, coalesce(g.pay_type, '') as pay_type,
+                coalesce(g.pay_stat_type, '') as pay_stat_type, coalesce(g.tds_nature, '') as tds_nature,
+                array_remove(array[g.parent] || coalesce(g.chain, '{}') || array[g.primary_group], null) as grp,
+                x.ledger ~* 'suspense' or coalesce(g.parent, '') ~* 'suspense' or coalesce(array_to_string(g.chain, '|'), '') ~* 'suspense' as susp
+           from (select l.book_id, l.guid, l.ledger, sum(l.amount) as amt from tally_lines l join v using (book_id, guid) where l.firm_id = p_firm group by 1, 2, 3) x
+           join v using (book_id, guid)
+           left join tally_ledgers g on g.book_id = x.book_id and g.name = x.ledger and g.deleted_at is null
+          where x.amt <> 0),
+  w as materialized (select t.book_id, t.guid,
+               (array_agg(t.ledger order by t.amt, t.ledger) filter (where t.amt < 0 and not (t.grp && array['Duties & Taxes', 'Bank Accounts', 'Cash-in-Hand'])))[1] as e_ledger,
+               (array_agg(t.amt order by t.amt, t.ledger) filter (where t.amt < 0 and not (t.grp && array['Duties & Taxes', 'Bank Accounts', 'Cash-in-Hand'])))[1] as e_amt,
+               (array_agg(t.tds_nature order by t.amt, t.ledger) filter (where t.amt < 0 and not (t.grp && array['Duties & Taxes', 'Bank Accounts', 'Cash-in-Hand'])))[1] as e_nature,
+               (array_agg(t.ledger order by t.amt desc, t.ledger) filter (where t.amt > 0 and t.grp && array['Sundry Creditors']))[1] as cr
+          from t group by t.book_id, t.guid),
+  r as (
+    -- Tally's own TDS detail: its section, else the section in its TDS ledger's name
+    select jsonb_build_object('narr', left(v.narration, 160), 'party', coalesce(nullif(d.party, ''), v.party), 'nature', coalesce(d.nature, ''), 'ledger', coalesce(d.ledger, ''),
+             'amt', abs(coalesce(d.assessable, d.amount, 0)), 'vtype', v.vtype, 'date', v.day::text) as f,
+           coalesce(ml_tds_section(d.section), ml_tds_section(d.ledger)) as s, v.day, 'tdsl:' || d.book_id || ':' || d.guid || ':' || d.line_no as ref
+      from tally_tds_lines d join v on v.book_id = d.book_id and v.guid = d.guid
+     where d.firm_id = p_firm and d.gone_at is null and coalesce(d.ledger, '') !~* 'suspense'
+    union all
+    -- no TDS detail: the credit line on a TDS ledger (Duties & Taxes, named TDS), the section in that ledger's name
+    select jsonb_build_object('narr', left(t.narration, 160), 'party', coalesce(nullif(t.party, ''), w.cr, ''), 'nature', coalesce(w.e_nature, ''), 'ledger', coalesce(w.e_ledger, ''),
+             'amt', abs(coalesce(w.e_amt, 0)), 'vtype', t.vtype, 'date', t.day::text),
+           ml_tds_section(t.ledger), t.day, 'tally:' || t.book_id || ':' || t.guid || ':' || t.ledger
+      from t join w on w.book_id = t.book_id and w.guid = t.guid
+     where t.amt > 0 and t.live and not t.susp and t.grp && array['Duties & Taxes'] and t.ledger ~* '\mtds\M'
+       and not exists (select 1 from tally_tds_lines d where d.book_id = t.book_id and d.guid = t.guid and d.gone_at is null))
+  -- a row with no real section code is no example
+  select r.f, r.s, 'tally_history'::text, r.day::timestamptz, r.ref from r where r.s is not null
+$function$;
+comment on function public.ml_th_tds_section(uuid, text) is 'a client''s own Tally history as labelled examples of tds_section (migration 256)';
+
+create or replace function public.ml_th_payroll_head(p_firm uuid, p_client text)
+returns table (features jsonb, label text, event text, decided_at timestamptz, item_ref text)
+language sql stable security definer set search_path = public, pg_temp as $function$
+  with v as (select v.book_id, v.guid, v.day, coalesce(v.vtype, '') as vtype, coalesce(v.party, '') as party, coalesce(v.narration, '') as narration, coalesce(v.gstin, '') as gstin
+               from tally_books b
+               join clients c on c.id = b.client_id and c.firm_id = b.firm_id and not coalesce(c.deleted, false)
+               join tally_vouchers v on v.book_id = b.book_id and v.firm_id = p_firm
+              where b.firm_id = p_firm and b.client_id = p_client and not coalesce(v.cancelled, false) and not coalesce(v.optional, false) and v.deleted_at is null
+                and coalesce(v.source, '') <> 'fincom' and coalesce(v.origin, '') <> 'fincom' and v.fincom_id is null
+                and v.vtype ~* 'payroll'),
+  t as materialized (select v.*, x.ledger, x.amt, g.name is not null as live, coalesce(g.gstin, '') as led_gstin, coalesce(g.pay_type, '') as pay_type,
+                coalesce(g.pay_stat_type, '') as pay_stat_type, coalesce(g.tds_nature, '') as tds_nature,
+                array_remove(array[g.parent] || coalesce(g.chain, '{}') || array[g.primary_group], null) as grp,
+                x.ledger ~* 'suspense' or coalesce(g.parent, '') ~* 'suspense' or coalesce(array_to_string(g.chain, '|'), '') ~* 'suspense' as susp
+           from (select l.book_id, l.guid, l.ledger, sum(l.amount) as amt from tally_lines l join v using (book_id, guid) where l.firm_id = p_firm group by 1, 2, 3) x
+           join v using (book_id, guid)
+           left join tally_ledgers g on g.book_id = x.book_id and g.name = x.ledger and g.deleted_at is null
+          where x.amt <> 0)
+  select jsonb_build_object('narr', left(t.ledger, 160), 'party', t.pay_type, 'nature', t.pay_stat_type, 'amt', abs(t.amt), 'vtype', t.vtype, 'date', t.day::text),
+         t.ledger, 'tally_history'::text, t.day::timestamptz, 'tally:' || t.book_id || ':' || t.guid || ':' || t.ledger
+    from t where t.pay_type <> '' and t.live and not t.susp
+$function$;
+comment on function public.ml_th_payroll_head(uuid, text) is 'a client''s own Tally history as labelled examples of payroll_head (migration 256)';
+
+create or replace function public.ml_th_schedule3(p_firm uuid, p_client text)
+returns table (features jsonb, label text, event text, decided_at timestamptz, item_ref text)
+language sql stable security definer set search_path = public, pg_temp as $function$
+  select s.f, s.h, 'tally_history'::text, s.at, 'ledger:' || s.name
+    from (select distinct on (g.name) g.name, coalesce(g.seen_at, b.ledgers_at, now()) as at,
+                 jsonb_build_object('narr', left(g.name, 160), 'party', coalesce(g.parent, ''), 'chain', array_to_string(g.chain, ' > '), 'vtype', coalesce(g.primary_group, '')) as f,
+                 ml_schedule3_head(g.name, array_remove(array[g.parent] || coalesce(g.chain, '{}') || array[g.primary_group], null)) as h
+            from tally_books b
+            join clients c on c.id = b.client_id and c.firm_id = b.firm_id and not coalesce(c.deleted, false)
+            join tally_ledgers g on g.book_id = b.book_id and g.firm_id = p_firm
+           where b.firm_id = p_firm and b.client_id = p_client and g.deleted_at is null and coalesce(g.merged_into, '') = ''
+             and g.name !~* 'suspense' and coalesce(g.parent, '') !~* 'suspense' and coalesce(array_to_string(g.chain, '|'), '') !~* 'suspense'
+           order by g.name, b.from_date desc nulls last) s
+   where s.h is not null
+$function$;
+comment on function public.ml_th_schedule3(uuid, text) is 'a client''s own Tally history as labelled examples of schedule3 (migration 256)';
+
+create or replace function public.ml_th_gstr2b_match(p_firm uuid, p_client text)
+returns table (features jsonb, label text, event text, decided_at timestamptz, item_ref text)
+language sql stable security definer set search_path = public, pg_temp as $function$
+  select jsonb_build_object('narr', left(d.pair_id, 300), 'party', d.gstin, 'date', d.at::date::text), d.decision, 'tally_history'::text, d.at,
+         '2b:' || d.gstin || ':' || d.fy || ':' || left(d.pair_id, 200)
+    from gst_2b_decisions d
+    join gst_2b_inputs i on i.firm_id = d.firm_id and i.gstin = d.gstin and i.fy = d.fy and i.side = 'books' and i.period = ''
+    join clients c on c.id = i.client_id and c.firm_id = i.firm_id and not coalesce(c.deleted, false)
+   where d.firm_id = p_firm and i.client_id = p_client
+$function$;
+comment on function public.ml_th_gstr2b_match(uuid, text) is 'a client''s own Tally history as labelled examples of gstr2b_match (migration 256)';
 
 create or replace function public.ml_task_history_rows(p_firm uuid, p_client text, p_task text)
 returns table (features jsonb, label text, event text, decided_at timestamptz, item_ref text)
 language plpgsql stable security definer set search_path = public, pg_temp as $function$
-#variable_conflict use_column
-declare
-  exp text[] := array['Purchase Accounts', 'Direct Expenses', 'Indirect Expenses', 'Fixed Assets'];
-  inc text[] := array['Sales Accounts', 'Direct Incomes', 'Indirect Incomes'];
 begin
-  if p_task = 'purchase_ledger' then
-    return query
-    with t as (select * from ml_task_lines(p_firm, p_client) x where x.vtype ~* 'purchase|journal'),
-    pick as (select distinct on (t.book_id, t.guid) t.* from t where t.amt < 0 and t.live and not t.susp and t.grp && exp
-              order by t.book_id, t.guid, t.amt, t.ledger),
-    cr as (select distinct on (t.book_id, t.guid) t.book_id, t.guid, t.ledger, t.led_gstin from t where t.amt > 0 and t.grp && array['Sundry Creditors']
-            order by t.book_id, t.guid, t.amt desc, t.ledger)
-    select jsonb_build_object('narr', left(p.narration, 160), 'party', coalesce(nullif(p.party, ''), cr.ledger, ''), 'gstin', coalesce(nullif(p.gstin, ''), cr.led_gstin, ''),
-             'amt', abs(p.amt), 'vtype', p.vtype, 'date', p.day::text),
-           p.ledger, 'tally_history'::text, p.day::timestamptz, 'tally:' || p.book_id || ':' || p.guid
-      from pick p left join cr using (book_id, guid)
-     where p.vtype ~* 'purchase' or cr.ledger is not null;
-  elsif p_task = 'sales_ledger' then
-    return query
-    with t as (select * from ml_task_lines(p_firm, p_client) x where x.vtype ~* 'sale' and x.vtype !~* 'purchase|order'),
-    pick as (select distinct on (t.book_id, t.guid) t.* from t where t.amt > 0 and t.live and not t.susp and t.grp && inc
-              order by t.book_id, t.guid, t.amt desc, t.ledger),
-    dr as (select distinct on (t.book_id, t.guid) t.book_id, t.guid, t.ledger, t.led_gstin from t where t.amt < 0 and t.grp && array['Sundry Debtors']
-            order by t.book_id, t.guid, t.amt, t.ledger)
-    select jsonb_build_object('narr', left(p.narration, 160), 'party', coalesce(nullif(p.party, ''), dr.ledger, ''), 'gstin', coalesce(nullif(p.gstin, ''), dr.led_gstin, ''),
-             'amt', abs(p.amt), 'vtype', p.vtype, 'date', p.day::text),
-           p.ledger, 'tally_history'::text, p.day::timestamptz, 'tally:' || p.book_id || ':' || p.guid
-      from pick p left join dr using (book_id, guid);
-  elsif p_task = 'gst_rate' then
-    return query
-    with v as (select * from ml_task_vouchers(p_firm, p_client))
-    select jsonb_build_object('narr', left(coalesce(i.item, ''), 160), 'party', v.party, 'gstin', v.gstin, 'hsn', coalesce(i.hsn, ''), 'amt', abs(coalesce(i.taxable, 0)),
-             'vtype', v.vtype, 'date', v.day::text),
-           trim_scale(i.gst_rate)::text, 'tally_history'::text, v.day::timestamptz, 'item:' || i.book_id || ':' || i.guid || ':' || i.line_no
-      from tally_item_lines i join v using (book_id, guid)
-     where i.firm_id = p_firm and i.gone_at is null and i.gst_rate is not null and i.gst_rate >= 0
-    union all
-    select jsonb_build_object('narr', left(l.ledger, 160), 'party', l.party, 'gstin', l.gstin, 'hsn', l.hsn, 'amt', abs(l.amt), 'vtype', l.vtype, 'date', l.day::text),
-           trim_scale(l.rate)::text, 'tally_history'::text, l.day::timestamptz, 'tally:' || l.book_id || ':' || l.guid || ':' || l.ledger
-      from (select v.*, x.ledger, max(x.hsn) as hsn, max(x.rate) as rate, sum(x.amount) as amt
-              from tally_lines x join v using (book_id, guid)
-             where x.firm_id = p_firm and x.rate is not null and x.rate >= 0
-               and not exists (select 1 from tally_item_lines i where i.book_id = x.book_id and i.guid = x.guid and i.gone_at is null)
-             group by v.book_id, v.guid, v.day, v.vtype, v.party, v.narration, v.gstin, x.ledger) l
-      join tally_ledgers g on g.book_id = l.book_id and g.name = l.ledger and g.deleted_at is null
-     where not (array_remove(array[g.parent] || coalesce(g.chain, '{}') || array[g.primary_group], null) && array['Duties & Taxes', 'Sundry Debtors', 'Sundry Creditors'])
-       and l.ledger !~* 'suspense' and coalesce(array_to_string(g.chain, '|'), '') !~* 'suspense';
-  elsif p_task = 'tds_section' then
-    return query
-    with v as (select * from ml_task_vouchers(p_firm, p_client)),
-    t as materialized (select * from ml_task_lines(p_firm, p_client)),
-    e as (select distinct on (x.book_id, x.guid) x.book_id, x.guid, x.ledger, x.amt, x.tds_nature from t x
-           where x.amt < 0 and not (x.grp && array['Duties & Taxes', 'Bank Accounts', 'Cash-in-Hand']) order by x.book_id, x.guid, x.amt, x.ledger),
-    cr as (select distinct on (x.book_id, x.guid) x.book_id, x.guid, x.ledger from t x where x.amt > 0 and x.grp && array['Sundry Creditors']
-            order by x.book_id, x.guid, x.amt desc, x.ledger)
-    select jsonb_build_object('narr', left(v.narration, 160), 'party', coalesce(nullif(d.party, ''), v.party), 'nature', coalesce(d.nature, ''), 'ledger', coalesce(d.ledger, ''),
-             'amt', abs(coalesce(d.assessable, d.amount, 0)), 'vtype', v.vtype, 'date', v.day::text),
-           coalesce(nullif(upper(d.section), ''), upper(substring(d.ledger from '(?i)19[2-6][a-z]{0,2}')), d.ledger),
-           'tally_history'::text, v.day::timestamptz, 'tdsl:' || d.book_id || ':' || d.guid || ':' || d.line_no
-      from tally_tds_lines d join v on v.book_id = d.book_id and v.guid = d.guid
-     where d.firm_id = p_firm and d.gone_at is null and coalesce(nullif(d.section, ''), d.ledger, '') <> '' and coalesce(d.ledger, '') !~* 'suspense'
-    union all
-    -- (a voucher with no TDS detail: its TDS ledger's credit line, the section by that ledger's name)
-    select jsonb_build_object('narr', left(x.narration, 160), 'party', coalesce(nullif(x.party, ''), cr.ledger, ''), 'nature', coalesce(e.tds_nature, ''), 'ledger', coalesce(e.ledger, ''),
-             'amt', abs(coalesce(e.amt, 0)), 'vtype', x.vtype, 'date', x.day::text),
-           coalesce(upper(substring(x.ledger from '(?i)19[2-6][a-z]{0,2}')), x.ledger),
-           'tally_history'::text, x.day::timestamptz, 'tally:' || x.book_id || ':' || x.guid || ':' || x.ledger
-      from t x
-      left join e on e.book_id = x.book_id and e.guid = x.guid
-      left join cr on cr.book_id = x.book_id and cr.guid = x.guid
-     where x.amt > 0 and x.live and not x.susp and x.grp && array['Duties & Taxes'] and x.ledger ~* '\mtds\M'
-       and not exists (select 1 from tally_tds_lines d where d.book_id = x.book_id and d.guid = x.guid and d.gone_at is null);
-  elsif p_task = 'payroll_head' then
-    return query
-    select jsonb_build_object('narr', left(t.ledger, 160), 'party', t.pay_type, 'nature', t.pay_stat_type, 'amt', abs(t.amt), 'vtype', t.vtype, 'date', t.day::text),
-           t.ledger, 'tally_history'::text, t.day::timestamptz, 'tally:' || t.book_id || ':' || t.guid || ':' || t.ledger
-      from ml_task_lines(p_firm, p_client) t
-     where t.vtype ~* 'payroll' and t.pay_type <> '' and t.live and not t.susp;
-  elsif p_task = 'schedule3' then
-    return query
-    select s.f, s.h, 'tally_history'::text, s.at, 'ledger:' || s.name
-      from (select distinct on (g.name) g.name, coalesce(g.seen_at, b.ledgers_at, now()) as at,
-                   jsonb_build_object('narr', left(g.name, 160), 'party', coalesce(g.parent, ''), 'chain', array_to_string(g.chain, ' > '), 'vtype', coalesce(g.primary_group, '')) as f,
-                   ml_schedule3_head(g.name, array_remove(array[g.parent] || coalesce(g.chain, '{}') || array[g.primary_group], null)) as h
-              from tally_ledgers g
-              join tally_books b on b.book_id = g.book_id and b.firm_id = p_firm and b.client_id = p_client
-              join clients c on c.id = b.client_id and c.firm_id = b.firm_id and not coalesce(c.deleted, false)
-             where g.firm_id = p_firm and g.deleted_at is null and coalesce(g.merged_into, '') = ''
-               and g.name !~* 'suspense' and coalesce(g.parent, '') !~* 'suspense' and coalesce(array_to_string(g.chain, '|'), '') !~* 'suspense'
-             order by g.name, b.from_date desc nulls last) s
-     where s.h is not null;
-  elsif p_task = 'gstr2b_match' then
-    return query
-    select jsonb_build_object('narr', left(d.pair_id, 300), 'party', d.gstin, 'date', d.at::date::text), d.decision, 'tally_history'::text, d.at,
-           '2b:' || d.gstin || ':' || d.fy || ':' || left(d.pair_id, 200)
-      from gst_2b_decisions d
-      join gst_2b_inputs i on i.firm_id = d.firm_id and i.gstin = d.gstin and i.fy = d.fy and i.side = 'books' and i.period = ''
-      join clients c on c.id = i.client_id and c.firm_id = i.firm_id and not coalesce(c.deleted, false)
-     where d.firm_id = p_firm and i.client_id = p_client;
+  if p_task = 'purchase_ledger' then return query select * from ml_th_purchase_ledger(p_firm, p_client);
+  elsif p_task = 'sales_ledger' then return query select * from ml_th_sales_ledger(p_firm, p_client);
+  elsif p_task = 'gst_rate' then return query select * from ml_th_gst_rate(p_firm, p_client);
+  elsif p_task = 'tds_section' then return query select * from ml_th_tds_section(p_firm, p_client);
+  elsif p_task = 'payroll_head' then return query select * from ml_th_payroll_head(p_firm, p_client);
+  elsif p_task = 'schedule3' then return query select * from ml_th_schedule3(p_firm, p_client);
+  elsif p_task = 'gstr2b_match' then return query select * from ml_th_gstr2b_match(p_firm, p_client);
   end if;
 end $function$;
 comment on function public.ml_task_history_rows(uuid, text, text) is 'a client''s own Tally history as labelled examples of one task (migration 256)';
 
--- 4. what tonight's model scores, per task: draft bills, open sales invoices, every ledger
+-- 3. what tonight's model scores, per task: draft bills, open sales invoices (and their items), every ledger
 create or replace function public.ml_open_task_items(p_firm uuid, p_client text, p_task text)
 returns table (item_ref text, features jsonb)
 language sql stable security definer set search_path = public, pg_temp as $function$
   with r as (select x.kind, x.data, coalesce(x.data->'x', '{}'::jsonb) as d from records x
-              where x.firm_id = p_firm and x.client_id = p_client and not coalesce(x.deleted, false) and jsonb_typeof(x.data) = 'object'
+              where p_task in ('purchase_ledger', 'sales_ledger', 'gst_rate') and x.firm_id = p_firm and x.client_id = p_client
+                and not coalesce(x.deleted, false) and jsonb_typeof(x.data) = 'object'
                 and ((x.kind = 'entry' and x.data->>'status' = 'draft') or (x.kind = 'sales' and x.data->>'status' in ('review', 'ready')))
                 and coalesce(x.data->>'id', '') <> '')
   select r.kind || ':' || (r.data->>'id'),
@@ -363,19 +381,21 @@ language sql stable security definer set search_path = public, pg_temp as $funct
     from r, jsonb_array_elements(case when jsonb_typeof(r.d->'items') = 'array' then r.d->'items' else '[]' end) with ordinality i(v, n)
    where p_task = 'gst_rate' and jsonb_typeof(i.v) = 'object'
   union all
-  select h.item_ref, h.features from ml_task_history_rows(p_firm, p_client, 'schedule3') h where p_task = 'schedule3'
+  select h.item_ref, h.features from ml_th_schedule3(p_firm, p_client) h where p_task = 'schedule3'
 $function$;
 comment on function public.ml_open_task_items(uuid, text, text) is 'what the nightly job scores for one task: draft bills, open invoices, ledgers (migration 256)';
+comment on function public.ml_tds_section(text) is 'a real TDS section code in a text (migration 256)';
+comment on function public.ml_schedule3_head(text, text[]) is 'a ledger''s Schedule III head by Tally''s groups (migration 256)';
 
--- grants: the worker and service_role only (the helpers: nobody; the definer functions call them as their owner)
-revoke all on function public.ml_task_vouchers(uuid, text), public.ml_task_lines(uuid, text), public.ml_schedule3_head(text, text[]),
-  public.ml_task_history_rows(uuid, text, text), public.ml_open_task_items(uuid, text, text) from public, anon, authenticated;
+-- grants: the worker and service_role run the two; nobody the rest (the definer functions call them as their owner)
+revoke all on function public.ml_tds_section(text), public.ml_schedule3_head(text, text[]), public.ml_th_purchase_ledger(uuid, text), public.ml_th_sales_ledger(uuid, text), public.ml_th_gst_rate(uuid, text), public.ml_th_tds_section(uuid, text), public.ml_th_payroll_head(uuid, text), public.ml_th_schedule3(uuid, text), public.ml_th_gstr2b_match(uuid, text), public.ml_task_history_rows(uuid, text, text), public.ml_open_task_items(uuid, text, text) from public, anon, authenticated;
 grant execute on function public.ml_task_history_rows(uuid, text, text), public.ml_open_task_items(uuid, text, text) to ml_worker;
 do $svc$
 begin
   if exists (select 1 from pg_roles where rolname = 'service_role') then
-    revoke all on function public.ml_task_vouchers(uuid, text), public.ml_task_lines(uuid, text), public.ml_schedule3_head(text, text[]) from service_role;
+    revoke all on function public.ml_tds_section(text), public.ml_schedule3_head(text, text[]), public.ml_th_purchase_ledger(uuid, text), public.ml_th_sales_ledger(uuid, text), public.ml_th_gst_rate(uuid, text), public.ml_th_tds_section(uuid, text), public.ml_th_payroll_head(uuid, text), public.ml_th_schedule3(uuid, text), public.ml_th_gstr2b_match(uuid, text) from service_role;
     grant execute on function public.ml_task_history_rows(uuid, text, text), public.ml_open_task_items(uuid, text, text) to service_role;
+    grant select on public.ml_task_metrics, public.ml_task_predictions to service_role;
   end if;
 end $svc$;
 

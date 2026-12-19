@@ -74,7 +74,7 @@ export default function AddDeduction({ form, fy, q }) {
   // the section a person gave a deduction: one example (task tds_section, migration 256), through lib/learnLoop.js
   const learnSec = (ref, was) => { try { if (typeof window.mlRecord === "function" && S.books && S.books.cid && v.section) window.mlRecord([{ eid: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
     client_id: String(S.books.cid), task: "tds_section", item_ref: ref, event: was && was !== v.section ? "correct" : "confirm", label: String(v.section).toUpperCase(), suggested: was || null,
-    suggested_by: was ? "tally" : "none", is_human: true, decided_at: new Date().toISOString(), features: { party: v.party || "", narr: "", amt: num(v.paid) || 0, vtype: "TDS " + form, date: iso(v.date) } }]); } catch (e) { /* never in the way */ } };
+    suggested_by: was ? "fincom" : "none", is_human: true, decided_at: new Date().toISOString(), features: { party: v.party || "", narr: "", amt: num(v.paid) || 0, vtype: "TDS " + form, date: iso(v.date) } }]); } catch (e) { /* never in the way */ } };
   const save = (anyway) => {
     if (rateChanged && !String(v.rateWhy || "").trim()) { const m = "Say why the rate differs from " + exp.rate + "% (" + exp.why + ")."; toast(m); setErr(m); return; }
     if (correct) {

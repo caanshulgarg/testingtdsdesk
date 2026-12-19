@@ -275,40 +275,46 @@ sys.exit(train.main([]))
     ok("MemoryMax=1500M" in open(os.path.join(ROOT, "server", "ml-nightly", "install.sh")).read(), "the installer caps the service at MemoryMax=1500M")
 
     # migration 256: every other task, from each client's own books (made-up books covering every task; firm B's small book
-    # of the same client id: too few examples there, skipped with the reason)
+    # of the same client id: too few examples there, skipped with the reason), into its own tables
     import re, ml_books_fixture as FX
     M256 = os.path.join(ROOT, "server", "tally-cloud", "migration-256-ml-all-tasks.sql")
-    M253 = os.path.join(ROOT, "server", "tally-cloud", "migration-253-ml-bill-fields.sql")
-    db.sql(FX.SCHEMA); db.sql(open(M253).read()); db.sql(open(M256).read())
+    db.sql(FX.SCHEMA); db.sql(open(M256).read())
     BA, BB = "aaaaaaaa-0000-0000-0000-0000000000a1", "bbbbbbbb-0000-0000-0000-0000000000b1"
     db.sql("""insert into clients (id, firm_id) values ('cAll', '%s'), ('cAll', '%s');
       insert into tally_books (book_id, firm_id, client_id, from_date) values ('%s', '%s', 'cAll', '2026-04-01'), ('%s', '%s', 'cAll', '2026-04-01');""" % (FA, FB, BA, FA, BB, FB))
     FX.seed(db, FA, "cAll", BA, 60, tag=" A"); FX.seed(db, FB, "cAll", BB, 8, tag=" B"); FX.open_items(db, FA, "cAll")
-    bank_before = db.one("select count(*) from ml_predictions where task = 'bank_ledger' and client_id = 'cA'")
+    bank_before = db.rows("select item_ref, ledger from ml_predictions where client_id = 'cA' order by 1")
     r = job("--dry-run")
     rep = json.JSONDecoder().raw_decode(r.stdout[r.stdout.index('{\n "status"'):])[0] if '{\n "status"' in r.stdout else {"clients": []}
     ok(r.returncode == 0 and {x.get("task") for x in rep["clients"] if x["client"] == "cAll"} >= set(FX.TASKS), "256: the dry run reports every task for each client %s" % r.stderr[-300:])
+    ok(db.one("select (select count(*) from ml_task_metrics) + (select count(*) from ml_task_predictions)") == "0", "   and writes nothing")
     r = job()
     run7 = db.one("select max(id) from ml_runs")
-    mt = {(x["firm_id"] == FA, x["task"]): x for x in db.rows("select firm_id, task, status, error, examples, holdout, all_top1, all_top3, coverage98, predictions from ml_client_metrics where run_id = %s and client_id = 'cAll'" % run7)}
+    mt = {(x["firm_id"] == FA, x["task"]): x for x in db.rows("select firm_id, task, status, error, suggest, examples, holdout, all_top1, all_top3, coverage98, threshold98, predictions from ml_task_metrics where run_id = %s and client_id = 'cAll'" % run7)}
     trained = {t: (mt.get((True, t)) or {}).get("status") for t in FX.TASKS}
-    ok(r.returncode == 0 and all(v == "ok" for v in trained.values()), "every task trained for client All, one metrics row per task (%s) %s" % (trained, r.stderr[-300:]))
-    ok(all(float(mt[(True, t)]["all_top1"] or 0) > 0.6 and mt[(True, t)]["all_top3"] != "" and mt[(True, t)]["coverage98"] != "" for t in FX.TASKS if t != "gstr2b_match"),
-       "   with its top-1, top-3 and coverage at 98%% (%s)" % {t: (mt[(True, t)]["all_top1"], mt[(True, t)]["coverage98"]) for t in FX.TASKS})
+    ok(r.returncode == 0 and all(v == "ok" for v in trained.values()), "every task trained for client All, one ml_task_metrics row per task (%s) %s" % (trained, r.stderr[-300:]))
+    ON = {"purchase_ledger", "sales_ledger"}
+    ok(all(float(mt[(True, t)]["all_top1"] or 0) > 0.6 and mt[(True, t)]["all_top3"] != "" for t in FX.TASKS if t != "gstr2b_match")
+       and all((mt[(True, t)]["suggest"] == "t") == (t in ON) for t in FX.TASKS)
+       and all(mt[(True, t)]["coverage98"] != "" for t in ON) and all(mt[(True, t)]["coverage98"] == "" and mt[(True, t)]["threshold98"] == "" for t in FX.TASKS if t not in ON),
+       "   with its top-1 and top-3; coverage at 98%% only where it suggests (purchase and sales ledger) (%s)" % {t: (mt[(True, t)]["suggest"], mt[(True, t)]["all_top1"], mt[(True, t)]["coverage98"]) for t in FX.TASKS})
     want = FX.expected(60)
     ok(all(int(mt[(True, t)]["examples"]) == want[t] for t in FX.TASKS), "   on the client's own history rows (%s)" % {t: mt[(True, t)]["examples"] for t in FX.TASKS})
     sk = {t: ((mt.get((False, t)) or {}).get("status"), (mt.get((False, t)) or {}).get("error")) for t in FX.TASKS}
     ok(all(st == "skipped" and e.startswith("too few examples") for t, (st, e) in sk.items() if FX.expected(8)[t] < 30) and sk["schedule3"][0] == "ok",
-       "firm B's client All: the tasks with under 30 examples skipped with the reason, schedule3 (35 ledgers) trained (%s)" % sk)
-    pr = {x["task"]: x["n"] for x in db.rows("select task, count(*) n from ml_predictions where client_id = 'cAll' and firm_id = '%s' group by 1" % FA)}
-    ok(pr == {"purchase_ledger": "1", "sales_ledger": "1", "gst_rate": "2", "schedule3": str(want["schedule3"])}, "suggestions only where an open item exists: the draft bill, the open invoice, their items, every ledger (%s)" % pr)
-    ok(db.one("select ledger from ml_predictions where client_id = 'cAll' and task = 'purchase_ledger' and firm_id = '%s'" % FA) == "Purchase GST 18%"
-       and db.one("select ledger from ml_predictions where client_id = 'cAll' and task = 'gst_rate' and item_ref = 'entry:e1:1' and firm_id = '%s'" % FA) == "18",
-       "   the draft bill of supplier One: Purchase GST 18%, its item at 18%")
-    ok(db.one("select count(*) from ml_predictions p, jsonb_array_elements(p.top3) x where p.client_id = 'cAll' and p.firm_id = '%s' and (x->>'ledger' ~* 'suspense|Freight Inward B|Old Expense')" % FA) == "0",
+       "firm B's client All: the tasks with under 30 examples skipped with the reason, schedule3 (%d ledgers) trained (%s)" % (FX.expected(8)["schedule3"], sk))
+    pr = {x["task"]: x["n"] for x in db.rows("select task, count(*) n from ml_task_predictions where client_id = 'cAll' and firm_id = '%s' group by 1" % FA)}
+    ok(pr == {"purchase_ledger": "1", "sales_ledger": "1"}, "suggestions only for the tasks that suggest, where an open item exists: the draft bill, the open invoice (%s)" % pr)
+    ok(all(mt[(True, t)]["predictions"] == "0" for t in FX.TASKS if t not in ON) and db.one("select count(*) from ml_task_predictions where task not in ('purchase_ledger', 'sales_ledger')") == "0",
+       "   gst_rate, schedule3, payroll_head, tds_section and 2B (suggest off): trained and measured, no suggestion written")
+    ok(db.one("select ledger from ml_task_predictions where client_id = 'cAll' and task = 'purchase_ledger' and firm_id = '%s'" % FA) == "Purchase GST 18%"
+       and db.one("select ledger from ml_task_predictions where client_id = 'cAll' and task = 'sales_ledger' and firm_id = '%s'" % FA) == "Sales GST 5%",
+       "   the draft bill of supplier One: Purchase GST 18%; buyer Two's invoice: Sales GST 5%")
+    ok(db.one("select count(*) from ml_task_predictions p, jsonb_array_elements(p.top3) x where p.client_id = 'cAll' and p.firm_id = '%s' and (x->>'ledger' ~* 'suspense|Freight Inward B|Old Expense')" % FA) == "0",
        "   never Suspense, a gone ledger or firm B's (top 3 included)")
-    ok(db.one("select count(*) from ml_predictions where task = 'bank_ledger' and client_id = 'cA'") == bank_before and db.one("select count(*) from ml_client_metrics where run_id = %s and task = 'bank_ledger'" % run7) != "0",
-       "the bank's suggestions and metrics are kept apart (task bank_ledger)")
+    ok(db.rows("select item_ref, ledger from ml_predictions where client_id = 'cA' order by 1") == bank_before and db.one("select count(*) from ml_client_metrics where run_id = %s and client_id = 'cAll'" % run7) == "2"
+       and db.one("select count(*) from ml_predictions where client_id = 'cAll'") == "0",
+       "the bank's tables keep the bank's only: its suggestions as before, one metrics row a client (no task's)")
     peaks = [int(x) for x in re.findall(r"peak (\d+) MB", r.stdout)]
     ok(peaks and max(peaks) < 1000, "tasks run one after another, each child's peak under the 1000 MB a client may add (max %s MB of %d children)" % (max(peaks or [0]), len(peaks)))
 

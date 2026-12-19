@@ -89,11 +89,7 @@ with sync_playwright() as p:
     pg.wait_for_function("() => window.__ml.length >= 2", timeout=15000)
     ml = pg.evaluate("window.__ml")
     own = [x for x in ml if x["task"] != "bill_field"]; ml = [x for x in ml if x["task"] == "bill_field"]
-    gr = [x for x in own if x["task"] == "gst_rate"]; pl = [x for x in own if x["task"] == "purchase_ledger"]
-    led = pg.evaluate("(id) => { const e = D().entries[id]; return (e.read && e.read.led) || e.expenseLedger || ''; }", r1["id"])
-    ok(len(gr) == 1 and gr[0]["label"] == "18" and gr[0]["event"] == "confirm" and gr[0]["item_ref"] == "entry:" + r1["id"] and gr[0]["features"].get("party") and gr[0]["features"].get("gstin") == SUP
-       and len(pl) == (1 if led else 0) and all(x["item_ref"] == "entry:" + r1["id"] and x["label"] == led for x in pl) and len(own) == len(gr) + len(pl),
-       "the approval also sends the nightly job's own tasks: gst_rate 18 confirmed, and the expense ledger (purchase_ledger, %r), keyed as its open bills (%s)" % (led, own))
+    ok(own == [], "FinCom's own expense ledger left as it was and the tax not touched: no purchase_ledger or gst_rate example (%s)" % own)
     fix = [x for x in ml if x["features"].get("field") == "invoice_no"]; conf = [x for x in ml if x["features"].get("field") == "invoice_date"]
     ok(len(fix) == 1 and fix[0]["task"] == "bill_field" and fix[0]["event"] == "correct" and fix[0]["suggested"] == "FT-778I" and fix[0]["label"] == "FT-7781" and fix[0]["client_id"] == A,
        "the bill number corrected: one example, read FT-778I, corrected FT-7781, for this client (%s)" % fix)
@@ -137,6 +133,26 @@ with sync_playwright() as p:
     if SHOTS:
         pg.locator("#app [data-bill-head]").screenshot(path=os.path.join(SHOTS, "known-supplier-conflict-line.png"))
         pg.locator('#app .detail .grid').first.screenshot(path=os.path.join(SHOTS, "known-supplier-conflict-amber.png"))
+
+    print("3b. the nightly job's own tasks: only what a person decided, never on a bulk or automatic approval")
+    OWN = """([cid, o, auto, userSet]) => { const p = {id: 'p-own', name: 'ZZ Own Supplies', gstin: '%s', natureDefault: 'none', ytd: {}};
+      const e = newEntry('own.pdf'); Object.assign(e.x, {vendorName: 'ZZ Own Supplies', vendorGstin: '%s', invoiceNo: 'OW-1', invoiceDate: '2026-11-05', taxable: 1100, igst: 190, total: 1290,
+        description: 'Paper and toner', items: [{desc: 'Paper', hsn: '4802', taxable: 1000, gstRate: 18}, {desc: 'Exempt book', hsn: '4901', taxable: 100, gstRate: 0}]});
+      e.expenseLedger = 'Printing And Stationery'; e.expenseUserSet = userSet; e.uncertain = [];
+      e.read = {x: {taxable: 1100, igst: 180, items: [{gstRate: 12}, {gstRate: 0}]}, u: [], led: 'General Expenses', t: ''};
+      const got = [], was = window.mlRecord; window.mlRecord = (l) => got.push(...l);
+      if (auto) { if (typeof AutoPost !== 'object') globalThis.AutoPost = {}; AutoPost.approving = {how: 'auto'}; }
+      try { billMemLearn(e, p, cid, o); } finally { window.mlRecord = was; if (auto) AutoPost.approving = null; }
+      return {id: e.id, own: got.filter(x => x.task !== 'bill_field')}; }""" % (SUP, SUP)
+    hand = pg.evaluate(OWN, [A, None, False, True])
+    pl = [x for x in hand["own"] if x["task"] == "purchase_ledger"]; gr = [x for x in hand["own"] if x["task"] == "gst_rate"]
+    ok(len(pl) == 1 and pl[0]["label"] == "Printing And Stationery" and pl[0]["event"] == "correct" and pl[0]["suggested"] == "General Expenses" and pl[0]["item_ref"] == "entry:" + hand["id"],
+       "a ledger the person set: one purchase_ledger example, keyed as the open bill (%s)" % pl)
+    ok(len(gr) == 1 and gr[0]["item_ref"] == "entry:" + hand["id"] + ":1" and gr[0]["label"] == "18" and gr[0]["suggested"] == "12" and gr[0]["event"] == "correct" and gr[0]["features"]["hsn"] == "4802",
+       "the tax changed: one gst_rate example an item, with that item's own rate (entry:<id>:1); the 0%% item none (%s)" % gr)
+    ok(pg.evaluate(OWN, [A, {"bulk": True}, False, True])["own"] == [], "approved in bulk (the review table, Approve all): no purchase_ledger or gst_rate example")
+    ok(pg.evaluate(OWN, [A, None, True, True])["own"] == [], "approved by Post automatically (AutoPost.approving): none")
+    ok([x["task"] for x in pg.evaluate(OWN, [A, None, False, False])["own"]] == ["gst_rate"], "FinCom's own ledger, not set by the person: no purchase_ledger example")
 
     print("4. another client: never sees this client's memory")
     n0 = pg.evaluate("window.__ml.length")

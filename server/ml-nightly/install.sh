@@ -25,7 +25,9 @@ that client's lines only, score it on the last 20% by date, and write what it wo
 in the app's lines. One client failing, running past its time box or losing the connection never stops the others.
 With migration 256, every other task too (TASKS: purchase and sales ledger, GST rate, TDS section, pay head, Schedule III
 head, 2B match, card ledger), each a small model of its own (TaskModel), trained per client one task after another in the
-same bounded child process, from the client's ml_training_rows and its own Tally history; one metrics row per task.
+same bounded child process, from the client's ml_training_rows and its own Tally history, into their own tables
+(ml_task_metrics, ml_task_predictions; the bank's are untouched). A task whose labels cannot yet be trusted to suggest
+(SUGGEST) is trained and measured only: no suggestions, no coverage at 98%.
 
   python3 train.py               the nightly run (DSN from FINCOM_ML_DSN, else the file /etc/fincom-ml/env)
   python3 train.py --dry-run     reads only and prints the metrics; writes nothing (also with FINCOM_ML_DRYRUN=1)
@@ -51,6 +53,10 @@ TARGET = 0.98              # auto-fill only at >= 98% certainty (shadow mode: me
 HISTORY = False            # set in main: ml_tally_history_rows (migration 252) is there
 TASKS_ON = False           # set in main: ml_task_history_rows (migration 256) is there
 TASKS = ["purchase_ledger", "sales_ledger", "gst_rate", "tds_section", "payroll_head", "schedule3", "gstr2b_match", "card_ledger"]
+# suggestions written only where the labels teach the right thing: gst_rate until its holdout is shown not to leak, schedule3
+# (its labels are a rule on the input itself), payroll_head (the input is the label), tds_section and 2B until people's
+# own examples come in, card_ledger until it has its own model
+SUGGEST = {"purchase_ledger": True, "sales_ledger": True}
 SUSPENSE = re.compile(r"suspense", re.I)   # belt and braces: the view already drops rows flagged is_suspense
 COLS = {"status": None, "error": None, "examples": 0, "holdout": 0, "repeat_n": 0, "repeat_top1": None, "all_top1": None, "all_top3": None,
         "coverage98": None, "threshold98": None, "drift": False, "drift_why": None, "used_lines": 0, "used_accepted": 0, "used_changed": 0,
@@ -176,7 +182,7 @@ def read_client(cur, firm, client):
                           count(*) filter (where p.certainty >= coalesce(%s, 2)), count(*) filter (where p.certainty >= coalesce(%s, 2) and t.label = p.ledger)
                      from ml_predictions p join ml_training_rows t on t.firm_id = p.firm_id and t.client_id = p.client_id
                       and t.task = 'bank_ledger' and t.item_ref = p.item_ref and t.decided_at > p.created_at
-                    where p.firm_id = %s and p.client_id = %s""" + (" and p.task = 'bank_ledger'" if TASKS_ON else ""), (thr, thr, firm, client))
+                    where p.firm_id = %s and p.client_id = %s""", (thr, thr, firm, client))
     used = dict(zip(["used_lines", "used_accepted", "used_changed", "used_autofill", "used_autofill_right"], cur.fetchone()))
     cur.execute("select features, label, event, decided_at, item_ref from ml_training_rows where firm_id = %s and client_id = %s and task = 'bank_ledger'", (firm, client))
     rows = cur.fetchall()
@@ -270,7 +276,7 @@ def write(cur, run_id, firm, client, version, m, learned, preds):
     cur.executemany("insert into ml_learned (run_id, firm_id, client_id, kind, pattern, ledger, was_ledger, source, n) values (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     [(run_id, firm, client) + tuple(x) for x in learned])
     if m["status"] != "ok": return
-    cur.execute("delete from ml_predictions where firm_id = %s and client_id = %s" + (" and task = 'bank_ledger'" if TASKS_ON else ""), (firm, client))
+    cur.execute("delete from ml_predictions where firm_id = %s and client_id = %s", (firm, client))
     cur.executemany("insert into ml_predictions (firm_id, client_id, item_ref, ledger, certainty, top3, model_version, open_line, run_id) values (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     [(firm, client, ref, l, p, Jsonb(top), version, op, run_id) for ref, l, p, top, op in preds])
 
@@ -337,7 +343,7 @@ def learn_task(task, rows, items, version):
     else:
         rows = sorted(rows, key=lambda r: (str((r[0] or {}).get("date") or "")[:10] or r[3].date().isoformat(), r[3], str(r[4])))
     F, y = [r[0] or {} for r in rows], [r[1] for r in rows]
-    m = {"examples": len(rows), "task": task}
+    m, suggest = {"examples": len(rows), "task": task}, SUGGEST.get(task, False)
     if len(rows) < MIN_EXAMPLES or len(set(y)) < 2:
         return dict(m, status="skipped", error="too few examples (%d)" % len(rows) if len(rows) < MIN_EXAMPLES else "one label only"), []
     try:
@@ -349,20 +355,21 @@ def learn_task(task, rows, items, version):
             ok1, ok3 = top[:, 0] == truth, (top == truth[:, None]).any(axis=1)
             seen = {tparty(f) for f in F[:cut] if tparty(f)}
             rep = np.array([bool(tparty(f)) and tparty(f) in seen for f in F[cut:]])
-            t, cov = cover98(P.max(axis=1), ok1)
-            m.update(holdout=len(truth), repeat_n=int(rep.sum()), repeat_top1=float(ok1[rep].mean()) if rep.any() else None, all_top1=float(ok1.mean()),
-                     all_top3=float(ok3.mean()), threshold98=t, coverage98=float(cov))
+            m.update(holdout=len(truth), repeat_n=int(rep.sum()), repeat_top1=float(ok1[rep].mean()) if rep.any() else None, all_top1=float(ok1.mean()), all_top3=float(ok3.mean()))
+            if suggest:   # (a task that does not suggest has no auto-fill level: none is measured)
+                t, cov = cover98(P.max(axis=1), ok1)
+                m.update(threshold98=t, coverage98=float(cov))
         else:
             m["error"] = "not evaluated: one label only in the first 80% by date"
         mdl, preds = TaskModel().fit(F, y), []
-        if items:   # only where an open source exists (draft bills, open invoices, every ledger); never the examples
+        if items and suggest:   # only where an open source exists (draft bills, open invoices); never the examples
             P, cls = mdl.proba([f or {} for _, f in items]), np.array(mdl.classes)
             for (ref, _), p in zip(items, P):
                 o = [j for j in np.argsort(-p) if cls[j] != OTHER][:3]
                 preds.append((ref, str(cls[o[0]]), float(p[o[0]]), [{"ledger": str(cls[j]), "p": round(float(p[j]), 4)} for j in o]))
     except TooLarge as e:
         return dict(m, status="skipped", error=str(e)), []
-    m.update(status="ok", predictions=len(preds), model={"version": version, "task": task, "labels": len(mdl.classes), "all_top1": m.get("all_top1")})
+    m.update(status="ok", suggest=suggest, predictions=len(preds), model={"version": version, "task": task, "labels": len(mdl.classes), "all_top1": m.get("all_top1")})
     return m, preds
 
 
@@ -372,13 +379,15 @@ def read_task(cur, firm, client, task):
     rows = cur.fetchall()
     cur.execute("select features, label, event, decided_at, item_ref from ml_task_history_rows(%s, %s, %s)", (firm, client, task))
     rows = [r for r in rows + cur.fetchall() if r[1] and not SUSPENSE.search(r[1])]
-    cur.execute("select item_ref, features from ml_open_task_items(%s, %s, %s)", (firm, client, task))
-    items = cur.fetchall()
-    cur.execute("select threshold98 from ml_client_metrics where firm_id = %s and client_id = %s and task = %s and status = 'ok' order by run_id desc limit 1", (firm, client, task))
+    items = []
+    if SUGGEST.get(task):
+        cur.execute("select item_ref, features from ml_open_task_items(%s, %s, %s)", (firm, client, task))
+        items = cur.fetchall()
+    cur.execute("select threshold98 from ml_task_metrics where firm_id = %s and client_id = %s and task = %s and status = 'ok' order by run_id desc limit 1", (firm, client, task))
     r = cur.fetchone()
     cur.execute("""select count(*), count(*) filter (where t.label = p.ledger), count(*) filter (where t.label <> p.ledger),
                           count(*) filter (where p.certainty >= coalesce(%s, 2)), count(*) filter (where p.certainty >= coalesce(%s, 2) and t.label = p.ledger)
-                     from ml_predictions p join ml_training_rows t on t.firm_id = p.firm_id and t.client_id = p.client_id
+                     from ml_task_predictions p join ml_training_rows t on t.firm_id = p.firm_id and t.client_id = p.client_id
                       and t.task = p.task and t.item_ref = p.item_ref and t.decided_at > p.created_at
                     where p.firm_id = %s and p.client_id = %s and p.task = %s""", (r and r[0], r and r[0], firm, client, task))
     used = dict(zip(["used_lines", "used_accepted", "used_changed", "used_autofill", "used_autofill_right"], cur.fetchone()))
@@ -387,11 +396,13 @@ def read_task(cur, firm, client, task):
 
 def write_task(cur, run_id, firm, client, task, version, m, preds):
     cols = list(COLS)
-    cur.execute("insert into ml_client_metrics (run_id, firm_id, client_id, task, model, %s) values (%%s, %%s, %%s, %%s, %%s, %s)" % (", ".join(cols), ", ".join(["%s"] * len(cols))),
-                [run_id, firm, client, task, Jsonb(m.get("model") or {})] + [m[c] if m.get(c) is not None else COLS[c] for c in cols])
+    cols = [c for c in cols if c not in ("drift", "drift_why")]   # (no drift measure for these yet)
+    cur.execute("insert into ml_task_metrics (run_id, firm_id, client_id, task, suggest, model, %s) values (%%s, %%s, %%s, %%s, %%s, %%s, %s)" % (", ".join(cols), ", ".join(["%s"] * len(cols))),
+                [run_id, firm, client, task, bool(m.get("suggest")), Jsonb(m.get("model") or {})] + [m[c] if m.get(c) is not None else COLS[c] for c in cols])
     if m["status"] != "ok": return
-    cur.execute("delete from ml_predictions where firm_id = %s and client_id = %s and task = %s", (firm, client, task))
-    cur.executemany("insert into ml_predictions (firm_id, client_id, task, item_ref, ledger, certainty, top3, model_version, open_line, run_id) values (%s, %s, %s, %s, %s, %s, %s, %s, true, %s)",
+    cur.execute("delete from ml_task_predictions where firm_id = %s and client_id = %s and task = %s", (firm, client, task))
+    if not m.get("suggest"): return
+    cur.executemany("insert into ml_task_predictions (firm_id, client_id, task, item_ref, ledger, certainty, top3, model_version, run_id) values (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     [(firm, client, task, ref, l, p, Jsonb(top), version, run_id) for ref, l, p, top in preds])
 
 
@@ -439,7 +450,7 @@ def main(argv=None):
     ok = failed = examples = predictions = tasks_ok = 0
     report = []
     try:
-        global HISTORY, TASKS_ON   # migration 252 (256) not run yet: learn from ml_training_rows alone (the bank's only)
+        global HISTORY, TASKS_ON   # migration 252 not run yet: learn from ml_training_rows alone (256 not run: the bank only)
         cur.execute("select to_regprocedure('public.ml_tally_history_rows(uuid,text)') is not null, to_regprocedure('public.ml_task_history_rows(uuid,text,text)') is not null")
         HISTORY, TASKS_ON = cur.fetchone()
         cur.execute("select firm_id, client_id from ml_training_rows where task = 'bank_ledger' group by 1, 2"
@@ -515,14 +526,14 @@ def main(argv=None):
                         close(conn); conn = connect(dsn, a.dry_run); cur = conn.cursor()
                         if not a.dry_run:
                             try:
-                                cur.execute("insert into ml_client_metrics (run_id, firm_id, client_id, task, status, error, seconds) values (%s, %s, %s, %s, 'failed', %s, %s)",
+                                cur.execute("insert into ml_task_metrics (run_id, firm_id, client_id, task, status, error, seconds) values (%s, %s, %s, %s, 'failed', %s, %s)",
                                             (run_id, firm, client, task, err, round(time.time() - t0, 2)))
                                 conn.commit()
                             except Exception as e2:
                                 log.error("client %s %s: could not record the failure: %s", client, task, e2)
                                 close(conn); conn = connect(dsn, a.dry_run); cur = conn.cursor()
         status = "ok" if not failed else "partial" if ok or tasks_ok else "failed"
-        reason = "%d client(s) failed; see ml_client_metrics (a task counts as one)" % failed if failed else None
+        reason = "%d client(s) failed; see ml_client_metrics (a task counts as one: ml_task_metrics)" % failed if failed else None
     except BaseException as e:
         reason = "%s: %s" % (type(e).__name__, str(e)[:300])
         log.error("run %s stopped: %s", run_id, reason)

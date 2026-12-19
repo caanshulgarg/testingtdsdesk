@@ -30,7 +30,8 @@ LEDGERS = [  # name, parent, chain (parent first, up to the primary group)
     ("Freight Inward", "Demo Direct Costs", "{Demo Direct Costs,Direct Expenses}"),   # under the client's own group
     ("Sales GST 18%", "Sales Accounts", "{Sales Accounts}"), ("Sales GST 5%", "Sales Accounts", "{Sales Accounts}"),
     ("Input IGST", "Duties & Taxes", "{Duties & Taxes,Current Liabilities}"), ("Output IGST", "Duties & Taxes", "{Duties & Taxes,Current Liabilities}"),
-    ("TDS 194C Payable", "Duties & Taxes", "{Duties & Taxes,Current Liabilities}"), ("TDS on Professional", "Duties & Taxes", "{Duties & Taxes,Current Liabilities}"),
+    ("TDS 194C Payable", "Duties & Taxes", "{Duties & Taxes,Current Liabilities}"), ("TDS 194Jprof", "Duties & Taxes", "{Duties & Taxes,Current Liabilities}"),
+    ("TDS Payable Misc", "Duties & Taxes", "{Duties & Taxes,Current Liabilities}"),
     ("Basic Salary", "Indirect Expenses", "{Indirect Expenses}"), ("House Rent Allowance", "Indirect Expenses", "{Indirect Expenses}"),
     ("Employee PF", "Duties & Taxes", "{Duties & Taxes,Current Liabilities}"), ("Salary Payable", "Current Liabilities", "{Current Liabilities}"),
     ("Interest on Loan", "Indirect Expenses", "{Indirect Expenses}"), ("Depreciation", "Indirect Expenses", "{Indirect Expenses}"),
@@ -65,16 +66,18 @@ def seed(db, firm, client, book, n=40, tag=""):
         b, bg, sl, rate2, hsn2 = [("Demo Buyer One", "27AAACB1111B1Z1", "Sales GST 18%", 18, "8471"), ("Demo Buyer Two", "27AAACB2222B1Z2", "Sales GST 5%", 5, "1006")][i % 2]
         d = vch("s%d" % i, "Sales", "INVOICE %d" % i, b, [(sl, amt), ("Output IGST", amt * rate2 // 100), (b, -(amt + amt * rate2 // 100))], bg)
         I.append(("s%d" % i, d, 1, "Demo product %s" % hsn2, hsn2, rate2, amt))
+        if i == 0: I.append(("s0", d, 2, "Demo exempt item", "0401", 0, 50))   # rate 0: never a gst_rate example
         if i % 2 == 0:   # rent with Tally's TDS detail (section 194I given by Tally)
             d = vch("t%d" % i, "Payment", "RENT %d" % i, "Demo Supplier One", [("Office Rent", -amt), ("TDS 194C Payable", amt // 10), ("HDFC Bank", amt - amt // 10)])
             T.append(("t%d" % i, d, 1, "TDS 194C Payable", "Contract", "194C", amt, amt // 10, "Demo Supplier One"))
-        else:            # professional fees, no TDS detail: the section by the TDS ledger's name (none: the ledger)
-            vch("t%d" % i, "Journal", "PROFESSIONAL FEES %d" % i, "", [("Professional Fees", -amt), ("TDS on Professional", amt // 10), ("Demo Supplier Two", amt - amt // 10)])
+        else:            # professional fees, no TDS detail: the section in the TDS ledger's name ('TDS 194Jprof': 194J)
+            vch("t%d" % i, "Journal", "PROFESSIONAL FEES %d" % i, "", [("Professional Fees", -amt), ("TDS 194Jprof", amt // 10), ("Demo Supplier Two", amt - amt // 10)])
         vch("y%d" % i, "Payroll", "SALARY %d" % i, "", [("Basic Salary", -amt), ("House Rent Allowance", -amt // 2), ("Employee PF", amt // 10), ("Salary Payable", amt + amt // 2 - amt // 10)])
     # left out: cancelled, optional, deleted, FinCom's own, a Suspense label, a gone ledger
     for j, k in enumerate([dict(cancelled=True), dict(optional=True), dict(deleted_at="2026-12-01"), dict(origin="fincom"), dict(source="fincom"), dict(fincom_id="F1")]):
         vch("x%d" % j, "Purchase", "LEFT OUT", "Demo Supplier One", [("Purchase GST 18%", -100), ("Demo Supplier One", 100)], **k)
         I.append(("x%d" % j, V[-1]["day"], 1, "left out", "8471", 12, 100))
+    vch("xt", "Journal", "TDS NO SECTION", "", [("Professional Fees", -100), ("TDS Payable Misc", 10), ("Demo Supplier Two", 90)])   # tds_section: no section, no example
     vch("xs", "Purchase", "SUSPENSE BILL", "Demo Supplier One", [("Unknown Payee", -100), ("Demo Supplier One", 100)])
     vch("xo", "Purchase", "GONE LEDGER", "Demo Supplier One", [("Old Expense", -100), ("Demo Supplier One", 100)])
     led = [(nm + tag if nm == "Freight Inward" else nm, p, c) for nm, p, c in LEDGERS]
@@ -104,7 +107,7 @@ def seed(db, firm, client, book, n=40, tag=""):
 
 def expected(n=40):
     """the rows each history function gives for seed(n)"""
-    return {"purchase_ledger": n + n // 2, "sales_ledger": n, "gst_rate": n - n // 4 + n, "tds_section": n, "payroll_head": 3 * n,
+    return {"purchase_ledger": n + n // 2 + 1, "sales_ledger": n, "gst_rate": n - n // 4 + n, "tds_section": n, "payroll_head": 3 * n,
             "schedule3": len(LEDGERS) - 2 + n, "gstr2b_match": n}
 
 

@@ -3046,7 +3046,7 @@ function datesAt(t, iso){
 }
 // a place a bill number or date is learned by: 6 characters or more, with a word that names it ("phone no" is not one)
 function memLabOk(l, kd){ return String(l || "").length >= 6 && (kd === "no" ? /\b(invoice|inv|bill|doc|ref|voucher|no|number)\b/ : /\b(date|dated)\b/).test(l) && !/\b(phone|mobile|tel|fax|shop|plot|flat|house|pin|due|order|po|dc|challan|e-?way|ack|irn)\b/.test(l); }
-function billMemLearn(e, party, cid){
+function billMemLearn(e, party, cid, o){
   const rd = e.read, x = e.x, u = (rd && rd.u) || [];
   if (!rd) return;
   if (!rd.sent){
@@ -3056,13 +3056,22 @@ function billMemLearn(e, party, cid){
       const ev = a !== b ? "correct" : u.indexOf(k) >= 0 || (k === "rate" && u.some(f => /^[csi]gst$/.test(f))) ? "confirm" : "";
       if (ev && b) out.push({eid: "b" + e.id + k + at, client_id: String(cid), task: "bill_field", item_ref: e.id + ":" + MEM_F[k], event: ev, label: b, suggested: a || null,
         suggested_by: "bill", is_human: true, decided_at: new Date().toISOString(), features: {field: MEM_F[k], gstin: x.vendorGstin || "", key: normName(x.vendorName).slice(0, 80), how: e.readMode || ""}});
-      // the expense ledger and the GST rate a person approved the bill with: the nightly job's own tasks (migration 256),
-      // item_ref as its open bills (entry:<id>); approving is the person's confirmation
-      if (b && (k === "led" || k === "rate")) out.push({eid: "m" + e.id + k + at, client_id: String(cid), task: k === "led" ? "purchase_ledger" : "gst_rate", item_ref: "entry:" + e.id,
-        event: a !== b ? "correct" : "confirm", label: b, suggested: a || null, suggested_by: "bill", is_human: true, decided_at: new Date().toISOString(),
-        features: Object.assign({narr: String(x.description || "").slice(0, 160), party: x.vendorName || "", gstin: x.vendorGstin || "", amt: num(x.taxable) || 0, vtype: "Purchase", date: x.invoiceDate || ""},
-          k === "led" && /suspense/i.test(b) ? {suspense: true} : {})});
     });
+    // what a person decided on this bill for the nightly job's own tasks (migration 256), keyed as its open bills: the expense
+    // ledger they set (never FinCom's own left as it was), each item's GST rate when they changed or confirmed the tax (one
+    // example an item, entry:<id>:<n>; never 0, no tax); never on a bulk or automatic approval (Post automatically)
+    if (!(o && o.bulk) && !(typeof AutoPost === "object" && AutoPost && AutoPost.approving)){
+      const f = {party: x.vendorName || "", gstin: x.vendorGstin || "", vtype: "Purchase", date: x.invoiceDate || ""}, d = new Date().toISOString();
+      const ex = (task, ref, ev, label, sug, feats) => ({eid: "m" + task.slice(0, 2) + ref + at, client_id: String(cid), task, item_ref: ref, event: ev, label, suggested: sug || null,
+        suggested_by: "bill", is_human: true, decided_at: d, features: Object.assign({}, f, feats)});
+      if (e.expenseUserSet && e.expenseLedger) out.push(ex("purchase_ledger", "entry:" + e.id, rd.led && rd.led !== e.expenseLedger ? "correct" : "confirm", e.expenseLedger, rd.led,
+        Object.assign({narr: String(x.description || "").slice(0, 160), amt: num(x.taxable) || 0}, /suspense/i.test(e.expenseLedger) ? {suspense: true} : {})));
+      const ri = ((rd.x || {}).items || []);
+      if (String(was.rate == null ? "" : was.rate) !== String(now.rate) || u.indexOf("rate") >= 0 || u.some(k => /^[csi]gst$/.test(k)))
+        (x.items || []).forEach((it, i) => { const r = num(it && it.gstRate), r0 = num((ri[i] || {}).gstRate);
+          if (r > 0) out.push(ex("gst_rate", "entry:" + e.id + ":" + (i + 1), r0 && r0 !== r ? "correct" : "confirm", String(r), r0 ? String(r0) : "",
+            {narr: String(it.desc || "").slice(0, 160), hsn: String(it.hsn || ""), amt: num(it.taxable) || 0})); });
+    }
     if (out.length && typeof window.mlRecord === "function") window.mlRecord(out);
     rd.sent = 1;   // an approval undone and given again sends none again
   }
@@ -3105,7 +3114,7 @@ function approve(e, o){
   party.expenseLedger = e.expenseLedger;
   if (!party.pan && c.pan) party.pan = c.pan;
   if (!party.gstin && e.x.vendorGstin) party.gstin = e.x.vendorGstin;
-  billMemLearn(e, party, cid);
+  billMemLearn(e, party, cid, o);
   party.ytd = party.ytd || {};
   party.ytd[c.fy] = party.ytd[c.fy] || {};
   const cur = party.ytd[c.fy][c.rule.id] || {credited:0, tdsBase:0};

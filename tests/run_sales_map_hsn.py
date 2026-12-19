@@ -165,6 +165,9 @@ with sync_playwright() as p:
        "   the person's pick is one labelled example (ml_examples 'sales_ledger', keyed as the nightly job's open invoices) (%s)" % sl)
     E("() => salesAct('salesUndo')"); W(500)
     ok("Commission Income" in led() and "Service" not in led(), "Undo puts Commission Income back (%s)" % led())
+    un = [x for x in E("window.__mlr") if x.get("event") == "undo"]
+    ok(len(un) == 1 and un[0]["task"] == "sales_ledger" and un[0]["undoes"] == sl[0]["eid"] and un[0]["item_ref"] == sl[0]["item_ref"] and un[0]["label"] == "Service Charges Income",
+       "   and sends an undo naming the example it takes back (%s)" % un)
     ok(E("SheetFmt.hsnOf('9.97E+05')") == "9.97E+05" and E("SheetFmt.hsnOf('9.97132E+5')") == "997132" and E("SheetFmt.hsnOf('0402')") == "0402",
        "an HSN in Excel's E-notation is written out only when every digit is there (9.97E+05 kept as given)")
     l4 = E("""() => { const g = [["Invoice No", "Invoice Date", "Taxable Value", "IGST", "Invoice Value", "HSN/SAC"], ["Q-1", "01/11/2026", "100", "18", "118", "997161"],
