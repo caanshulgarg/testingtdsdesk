@@ -1,6 +1,6 @@
 # Code review: FinCom Bridge 2.5.35 (the beat's data folder is Tally's real data folder)
 
-Range: eedb794f7..9f9eb69c7
+Range: eedb794f7..5e518e008
 
 Reviewed: 18-Dec-2026, two independent review rounds of next-bridge-datafolder against origin/staging-next eedb794f7,
 then the fixes. This note records the reviews' findings as the reviewers reported them to the coordinating session; the
@@ -58,3 +58,23 @@ Everything else passed; the cost check was fine (the beat's cache lock gone, pos
 - **No AI.**
 - **Not reviewed independently:** the build itself (bridge-go/build.sh at 9f9eb69c7) and the docs-only commits after
   9f9eb69c7 (this note, the notes' build line, the test sheet's hash, the release log row).
+
+## Targeted check of the commits after 9f9eb69c7 (19-Dec-2026, by the releasing session, not independent)
+
+The range was extended from 9f9eb69c7 to 5e518e008 by the coordinating session's decision under the owner's standing
+"when the fix is ready, make it live" (not the owner's own words). What the extension holds, checked here:
+
+- **4c722d976** (the reviews' notes): outside docs/ only file moves. `git show -M --stat --summary 4c722d976` gives three
+  100% renames, assets-test/bridge-go/FinComBridge-2.5.34.exe, FinComBridge-Setup-2.5.34.exe and its .sha256 to
+  assets-test/bridge-go-old/, no content change. Their sha256 still equal 2.5.34's published list (f3981f38..., def7300d...).
+- **0c0f05e2c** (merge of origin/staging-next b847bf479): server/ml-nightly/*, migration-249-ml-nightly.sql,
+  tests/run_ml_nightly.py, tests/ci/manual.txt, docs/ml/ml-plan.md. No bridge file; not part of this review.
+- **5e518e008**: release-check.sh reads GO_TEST_TIMEOUT from the environment, 40m when not set (this machine runs the
+  full suite in about 44 minutes); the suite still runs in full and must pass. release_check_test.sh's pin accepts the
+  line; the self-test: all cases as expected.
+- `git diff 9f9eb69c7 5e518e008 -- bridge-go ':!bridge-go/*.sh'` is empty: the program built from 9f9eb69c7 is the
+  program of this range.
+- **The build commit** (after this note): only build output and file moves. Checked hash by hash against the build of
+  9f9eb69c7 (bridge-go/dist): FinComBridge-2.5.35.exe 96b72b47173af199b0a729626ab461ce4e2598e35992a5176de209c16fdfc3a0,
+  FinComBridge-Setup-2.5.35.exe 85a87d686f080e9930a7f96bbd7368cdeaed591f53074bc06e3efc8144c60739, latest.json byte-equal
+  to dist/latest.json; assets-test/bridge-go-old/latest-2.5.34.json is 2.5.34's list as published.
