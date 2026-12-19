@@ -1431,7 +1431,7 @@ function revPick(id, on){ S.revSel = S.revSel || new Set(); if (on) S.revSel.add
 function revPickAll(on){ const sh = typeof listShownSet === "function" ? listShownSet("rev") : null; S.revSel = new Set(on ? revFiltered().filter(r => !sh || sh.has(r.e.id)).map(r => r.e.id) : []); render(); }
 function revOpen(id){ S.selected = id; S.drawerOpen = true; render(); }
 // one row of the review table: the table stays (smart moves 5: with Undo)
-function revApproveOne(id){ const e = D().entries[id]; if (e){ approve(e, {bulk: true}); refreshStats(S.coId); if (e.status !== "approved" && (e.uncertain || []).length) toast("This bill needs a look first: open it and check the fields in amber."); else if (e.status === "approved") toast("Approved.", {actions: [{label: "Undo", run: () => { if (e.status === "approved" && !e.exportedAt){ undoApproval(e); S.reviewTable = true; S.selected = null; render(); } }}]}); render(); } }
+function revApproveOne(id){ const e = D().entries[id]; if (e){ approve(e, {hold: true}); refreshStats(S.coId); if (e.status !== "approved" && (e.uncertain || []).length) toast("This bill needs a look first: open it and check the fields in amber."); else if (e.status === "approved") toast("Approved.", {actions: [{label: "Undo", run: () => { if (e.status === "approved" && !e.exportedAt){ undoApproval(e); S.reviewTable = true; S.selected = null; render(); } }}]}); render(); } }
 function revNature(id, v){ const e = D().entries[id]; if (e){ e.natureId = v; e.confirmType = false; Store.saveEntry(S.coId, e); render(); } }
 function revTds(id, on){
   const e = D().entries[id]; if (!e) return;

@@ -3098,7 +3098,8 @@ function approve(e, o){
   try { billAutoLedgers(e, cid); } catch (x){}
   // many at once (the review table, the daily check, Post automatically): never a bill with a field in amber, until a person
   // has looked (Fields look right, or the field typed)
-  if (o && o.bulk && (e.uncertain || []).length) return;
+  // (hold: one bill approved from the review table by a person, held the same way, but the person's own approval)
+  if (o && (o.bulk || o.hold) && (e.uncertain || []).length) return;
   const c = compute(e, cid);
   if (c.missing.length){ toast("Fill in " + c.missing.join(", ") + " before approving."); return; }
   const parties = D(cid).parties;
@@ -3137,7 +3138,7 @@ function approve(e, o){
   Store.saveEntry(cid, e);
   const said = "Approved. " + (c.skip ? "TDS not booked (" + (SKIP_REASONS[c.skip.reason] || c.skip.reason) + "); would have been " + money0(c.tdsWould) + "." : c.tds ? "TDS " + money0(c.tds) + " drafted for Tally." : "No TDS on this invoice.");
   refreshStats(cid);
-  if (o && o.bulk){ render(); return; }
+  if (o && (o.bulk || o.hold)){ render(); return; }
   billMoveOn(e, said, "draft", {label: "Undo", run: () => { if (e.status === "approved" && !e.exportedAt){ undoApproval(e); S.selected = e.id; render(); } }});
 }
 // smart moves round 1 (5): after a bill is approved, set aside (No entry needed), kept as a separate bill or moved back,

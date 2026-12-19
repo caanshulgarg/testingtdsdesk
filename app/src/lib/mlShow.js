@@ -1,0 +1,141 @@
+// The ML plan's phase 1 (the owner, 19-Dec-2026: "ML in every transaction"): the nightly job's suggestions
+// (server/ml-nightly/train.py, migration 249: ml_predictions, ml_client_metrics) shown on a bank or card line that has no
+// suggestion of FinCom's own. Loaded with the bank engine (lib/bankCard.js), so it adds nothing to legacy.js or the app's
+// first file.
+//  - Read once per client and half hour, after the page is drawn (never in the way of opening Bank): the client's latest
+//    metrics, then its open lines' suggestions, 1,000 a page. RLS shows a member only their firm's rows; the reads also
+//    name the firm and the client.
+//  - Shown only where the model has earned it: the client's holdout first guess right >= 80%, or the line >= 98% sure
+//    and the client's lines at >= 98% right >= 98% of the time (threshold98 at or under 98%). A rule, a bill, history
+//    or any ledger FinCom already put on the line comes first; a person's choice is never touched.
+//  - Filled in only when the client's owner turns it on (co.mlAutofill, off by default): a line >= 98% sure gets the
+//    ledger as a suggestion to check (amber), never Ready, never posted by itself (src/js/90-autopost.js stops on it).
+//  - Why a line shows none (below the bar, a rule first, no suggestion yet, already decided) goes with the line's example
+//    (features.ml, lib/learnLoop.js), and is counted here for the Bank settings.
+/* global Cloud, CO, B, render, saveBank, exactLedger, vtypeFor, isOwnBank */
+const W = window;
+const BAR = 0.8, SURE = 0.98, PAGE = 1000, PAGES = 20, FRESH = 30 * 60000;
+const D = new Map();   // cid -> {at, busy, m: latest metrics or null, p: Map(item_ref -> {ledger, certainty, top3})}
+export const WHY = { shown: "shown", filled: "filled by FinCom", bar: "below the bar", rule: "a rule or history suggested first", none: "no suggestion yet", decided: "already decided" };
+
+const cloudOn = () => typeof Cloud === "object" && Cloud && typeof Cloud.api === "function" && (typeof Cloud.on !== "function" || Cloud.on()) && Cloud.st && Cloud.st.firm;
+// the query the page sends (exported: the test checks it names this firm and client)
+// (migration 256 adds a task column: a client has rows for several tasks; here only bank_ledger's. Before 256 the column
+// is not there: the read is made without it, once found missing, for the rest of the page's life)
+let noTask = false;
+const taskGone = (e) => /task[^\n]*does not exist|does not exist[^\n]*task/i.test(String((e && e.message) || e || ""));
+async function read(firm, cid, what, off) {
+  if (!noTask) {
+    try { return await Cloud.api(mlQuery(firm, cid, what, off, true)); } catch (e) { if (!taskGone(e)) throw e; noTask = true; }
+  }
+  return Cloud.api(mlQuery(firm, cid, what, off, false));
+}
+export function mlQuery(firm, cid, what, off, task) {
+  const f = "firm_id=eq." + encodeURIComponent(firm) + "&client_id=eq." + encodeURIComponent(cid) + (task ? "&task=eq.bank_ledger" : "");
+  return what === "metrics" ? "ml_client_metrics?select=run_id,all_top1,threshold98,coverage98,holdout&" + f + "&status=eq.ok&order=run_id.desc&limit=1"
+    : "ml_predictions?select=item_ref,ledger,certainty,top3&" + f + "&open_line=is.true&order=item_ref&limit=" + PAGE + "&offset=" + (off || 0);
+}
+// the client's lines at >= 98% sure are right >= 98% of the time
+const sureOk = (m) => !!m && m.threshold98 != null && Number(m.threshold98) <= SURE;
+const barOk = (m) => !!m && Number(m.all_top1) >= BAR;
+
+export function want(cid) {
+  if (!cid || !cloudOn()) return;
+  const d = D.get(cid);
+  if (d && (d.busy || Date.now() - d.at < FRESH)) return;
+  load(cid);
+}
+async function load(cid) {
+  const d = { at: Date.now(), busy: true, m: null, p: new Map() }, old = D.get(cid);
+  if (old) { d.m = old.m; d.p = old.p; }
+  D.set(cid, d);
+  try {
+    if (typeof Cloud.afterFirstPaint === "function") await Cloud.afterFirstPaint();
+    const firm = Cloud.st.firm, m = ((await read(firm, cid, "metrics")) || [])[0] || null, p = new Map();
+    // a client below both bars shows nothing: its suggestions are not read
+    if (barOk(m) || sureOk(m)) {
+      for (let i = 0; i < PAGES; i++) {
+        // shortcut: 20,000 open lines a client at most; more waits for the next half hour's read (raise PAGES if a client has more)
+        const rows = (await read(firm, cid, "lines", i * PAGE)) || [];
+        rows.forEach((x) => { if (x && x.item_ref && x.ledger) p.set(String(x.item_ref), { ledger: x.ledger, certainty: Number(x.certainty) || 0, top3: Array.isArray(x.top3) ? x.top3 : [] }); });
+        if (rows.length < PAGE) break;
+      }
+    }
+    d.m = m; d.p = p;
+  } catch (e) { d.at = Date.now() - FRESH + 5 * 60000; /* asked again in 5 minutes */ }
+  d.busy = false;
+  const b = typeof B === "function" ? B() : null;
+  if (b && b.cid === cid) { fillAll(b); try { render(); } catch (e) { /* drawn with the next change */ } }
+}
+
+// a line's model suggestion and why it is or is not shown: {why, show: {ledger, p, alts: [{ledger, p}]} | null}
+export function mlFor(r, b) {
+  b = b || (typeof B === "function" ? B() : null);
+  if (!r || !b) return { why: "none", show: null };
+  if (!["attention", "suggested", "ready"].includes(r.state) || r.userSet) return { why: "decided", show: null };
+  const d = D.get(b.cid), x = d && d.p.get(String(r.fp || r.id));
+  if (r.source === "model") return { why: "filled", show: x ? { ledger: r.ledger, p: x.certainty, alts: [] } : null };
+  if (r.ledger) return { why: "rule", show: null };
+  if (!d || !d.m) return { why: "none", show: null };
+  if (!barOk(d.m) && !sureOk(d.m)) return { why: "bar", show: null };
+  const l = x && exactLedger(x.ledger);
+  if (!l || (typeof isOwnBank === "function" && isOwnBank(r, l))) return { why: "none", show: null };
+  if (!barOk(d.m) && !(x.certainty >= SURE && sureOk(d.m))) return { why: "bar", show: null };
+  const alts = x.top3.map((y) => ({ ledger: y && exactLedger(y.ledger), p: Number(y && y.p) || 0 })).filter((y) => y.ledger && y.ledger !== l).slice(0, 2);
+  return { why: "shown", show: { ledger: l, p: x.certainty, alts } };
+}
+// may this line be filled in by itself (the owner's setting on, the line >= 98% sure and the client earned it)
+function fillable(r, b) {
+  const co = typeof CO === "function" ? CO(b.cid) : null, d = D.get(b.cid);
+  if (!co || !co.mlAutofill || r.state !== "attention" || r.ledger || r.userSet || !d || !sureOk(d.m)) return null;
+  const s = mlFor(r, b).show;
+  return s && s.p >= Math.max(SURE, Number(d.m.threshold98) || 0) ? s : null;
+}
+function fill(r, s) {
+  Object.assign(r, { ledger: s.ledger, source: "model", level: "suggest", srcLabel: "Filled by FinCom, check", why: "Learned from your books · " + pct(s.p) + " sure", state: "suggested", userSet: false });
+  try { r.vtype = vtypeFor(r, s.ledger); } catch (e) { /* the type stays */ }
+}
+export function fillAll(b) {
+  let n = 0;
+  (b.rows || []).forEach((r) => { const s = fillable(r, b); if (s) { fill(r, s); n++; } });
+  if (n) try { saveBank({ rows: true }); } catch (e) { /* saved with the next change */ }
+  return n;
+}
+// the owner turned the fill-in off: the lines it filled that no person has confirmed go back to no ledger
+export function unfillAll(b) {
+  let n = 0;
+  (b.rows || []).forEach((r) => { if (r.source === "model" && !r.userSet && r.state === "suggested") {
+    Object.assign(r, { ledger: "", source: "", level: "none", srcLabel: "", why: "", state: "attention" }); n++; } });
+  if (n) try { saveBank({ rows: true }); } catch (e) { /* saved with the next change */ }
+  return n;
+}
+// the hints MlHint drew (screens/Bank.jsx): an example names the model's suggestion only where a person could see it
+const DRAWN = new WeakSet();
+export const mlSeen = (r) => { if (r) DRAWN.add(r); };
+export const pct = (p) => Math.round((Number(p) || 0) * 100) + "%";
+// the open lines of the statement, by why the model's suggestion is or is not shown
+export function mlStats(b) {
+  b = b || (typeof B === "function" ? B() : null);
+  const out = { shown: 0, filled: 0, bar: 0, rule: 0, none: 0, decided: 0 };
+  ((b && b.rows) || []).forEach((r) => { out[mlFor(r, b).why]++; });
+  return out;
+}
+export function mlClient(cid) { const d = D.get(cid); return d ? { m: d.m, n: d.p.size, busy: d.busy } : null; }
+// (tests) forget what was read
+export function mlForget() { D.clear(); noTask = false; }
+
+// a line suggested again (src/js/22 suggestAll) that has nothing else: filled again where the owner turned it on
+function wrapSuggest() {
+  const f = W.suggestRow;
+  if (typeof f !== "function" || f.__mlShow) return;
+  const g = function (row) {
+    const s = f.apply(this, arguments), b = typeof B === "function" ? B() : null;
+    if (!s || s.level !== "none" || !b) return s;
+    const x = fillable(Object.assign({}, row, { state: "attention", ledger: "", source: "", userSet: false }), b);
+    return x ? { ledger: x.ledger, level: "suggest", why: "Learned from your books · " + pct(x.p) + " sure", label: "Filled by FinCom, check", source: "model" } : s;
+  };
+  g.__mlShow = true; Object.keys(f).forEach((k) => { g[k] = f[k]; });
+  W.suggestRow = g;
+}
+wrapSuggest();
+W.__mlShow = { mlSeen, drawn: (r) => DRAWN.has(r), mlFor, mlStats, want, fillAll, unfillAll, mlClient, mlForget, mlQuery };

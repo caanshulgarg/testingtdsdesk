@@ -225,6 +225,8 @@ with sync_playwright() as p:
     ok(pg.evaluate(E3, r3["id"]) == "draft", "Approve all: held too")
     pg.evaluate("(id) => revApproveOne(id)", r3["id"]); pg.wait_for_timeout(200)
     ok(pg.evaluate(E3, r3["id"]) == "draft" and "needs a look first" in said[-1], "the table's one-bill Approve: held, and says so (%s)" % said[-1:])
+    oo = pg.evaluate("(id) => { const was = window.approve; let got = null; window.approve = function (e, o) { got = o || null; }; try { revApproveOne(id); } finally { window.approve = was; } return got; }", r3["id"])
+    ok(oo == {"hold": True}, "   the one-bill Approve is a person's single approval: held for amber, never passed as bulk (%s)" % oo)
     pg.evaluate("(id) => { S.selected = id; doAct('fieldsOk'); S.revSel = new Set([id]); doAct('revApprove'); }", r3["id"]); pg.wait_for_timeout(300)
     ok(pg.evaluate(E3, r3["id"]) == "approved", "once a person confirmed the fields: approved in bulk")
     br.close()

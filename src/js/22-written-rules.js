@@ -836,14 +836,14 @@ function bulkAction(kind, ledger){
   const b = B(), rows = bankSelected();
   if (!rows.length) return;
   const snaps = rows.map(rowSnapshot);
-  let n = 0, inT = 0, ign = 0, noL = 0;
+  let n = 0, inT = 0, ign = 0, noL = 0, mdl = 0;
   if (kind === "ledger"){ n = setLedgerFor(rows.filter(r => !bankInTally(r)), ledger, "bulk"); }
   else {
     rows.forEach(r => {
       if (bankInTally(r)){ inT++; return; }
       // accepted, set aside or brought back by hand: a person's choice, which no rule changes afterwards
       // (Confirm as one line's: a Tally ledger, never an ignored line)
-      if (kind === "accept"){ const l = exactLedger(r.ledger); if (r.state === "ignored"){ ign++; return; } if (!l){ noL++; return; } r.ledger = l; r.state = "ready"; r.userSet = true; n++; }
+      if (kind === "accept"){ const l = exactLedger(r.ledger); if (r.state === "ignored"){ ign++; return; } if (r.source === "model" && !r.userSet){ mdl++; return; } if (!l){ noL++; return; } r.ledger = l; r.state = "ready"; r.userSet = true; n++; }
       if (kind === "ignore"){ if (r.state !== "ignored"){ r.prevState = r.state; r.state = "ignored"; r.userSet = true; n++; } }
       if (kind === "restore"){ if (r.state === "ignored"){ r.state = r.ledger ? "ready" : "attention"; r.userSet = true; n++; } }
       b.sticky.add(r.id);
@@ -855,7 +855,7 @@ function bulkAction(kind, ledger){
     saveBank({rows: true});
   }
   const verb = {accept: "accepted", ignore: "ignored", restore: "restored", ledger: "set to " + ledger}[kind];
-  const why = [inT && inT + " already in Tally", ign && ign + " ignored (restore them first)", noL && noL + " with no Tally ledger yet"].filter(Boolean);
+  const why = [inT && inT + " already in Tally", ign && ign + " ignored (restore them first)", noL && noL + " with no Tally ledger yet", mdl && mdl + " filled by FinCom (check each and press its \u2713)"].filter(Boolean);
   if (why.length) toast("Skipped " + why.join(", ") + ".");
   b.sel.clear();
   render();
