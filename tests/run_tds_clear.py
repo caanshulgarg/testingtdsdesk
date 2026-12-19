@@ -170,7 +170,12 @@ try:
         ok(rate == "2" and tdsv == "1000", "the rate from the section and the PAN (a company, 194C: 2%%) and TDS = amount × rate (%s%%, %s)" % (rate, tdsv))
         if ch: pg.select_option(dr + 'select[aria-label="Challan"]', ch)
         pg.screenshot(path=os.path.join(SHOTS, "add-deduction-drawer-1440.png"))
+        J("() => { window.__mlr = []; window.mlRecord = (l) => { window.__mlr.push(...l); }; }")
         pg.click(dr + '[data-add-save]'); pg.wait_for_timeout(600)
+        ml = J("() => ({ml: window.__mlr, cid: S.books.cid, keys: Object.keys(S.books.tdsAdded || {})})")
+        ok(len(ml["ml"]) == 1 and ml["ml"][0]["task"] == "tds_section" and ml["ml"][0]["label"] == "194C" and ml["ml"][0]["event"] == "confirm" and ml["ml"][0]["client_id"] == ml["cid"]
+           and ml["ml"][0]["item_ref"] in ["tdsadd:" + k for k in ml["keys"]] and ml["ml"][0]["features"]["party"] == "ZZ New Vendor Pvt Ltd",
+           "the section a person gave: one labelled example (ml_examples 'tds_section') (%s)" % ml["ml"])
         added = J("() => TDS.rows().filter(r => r.added && r.party === 'ZZ New Vendor Pvt Ltd').map(r => ({id: r.id, fy: r.fy, q: r.q, paid: r.paid, tds: r.tds, pan: r.pan, challan: r.challan, src: r.src}))")
         ok(len(added) == 1 and added[0]["fy"] == "2026-27" and added[0]["q"] == "Q1" and added[0]["tds"] == 1000 and added[0]["pan"] == "AAACZ7777N" and added[0]["challan"] == (ch or "") and added[0]["src"] == "fincom",
            "kept as a deduction of Form 140 Q1, on its challan (%s)" % added)
@@ -206,6 +211,7 @@ try:
         pg.fill(ed + 'input[aria-label="Amount paid or credited"]', "60000"); pg.wait_for_timeout(300)
         pg.click(ed + '[data-add-save]'); pg.wait_for_timeout(500)
         ok(J("(id) => (TDS.rows().find(r => r.id === id) || {}).tds", rid) == 1200, "edited: ₹60,000 at 2%%, TDS ₹1,200 (%s)" % J("(id) => (TDS.rows().find(r => r.id === id) || {}).tds", rid))
+        ok(J("window.__mlr.length") == 1, "   the amount edited, the section kept: no example again")
         # a Tally deduction corrected in FinCom
         tr = J("() => (TDS.rows().find(r => r.fy === '2026-27' && r.q === 'Q1' && !r.added) || {})")
         J("(id) => { S.tdsRowDet = id; render(); }", tr["id"]); pg.wait_for_timeout(400)

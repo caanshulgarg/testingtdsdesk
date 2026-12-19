@@ -149,7 +149,7 @@ with sync_playwright() as p:
     if SHOTS: pg.screenshot(path=os.path.join(SHOTS, "3-invoice-sac-lines.png"))
 
     print("4b. a ledger picked from the list is taken once: Undo puts the old one back")
-    E("() => { window.__lp = 0; const f = window.salesLinePick; window.salesLinePick = (...a) => { window.__lp++; return f(...a); }; }")
+    E("() => { window.__lp = 0; const f = window.salesLinePick; window.salesLinePick = (...a) => { window.__lp++; return f(...a); }; window.__mlr = []; window.mlRecord = (l) => { window.__mlr.push(...l); }; }")
     led = lambda: E("() => { const v = SL().list.find(v => v.x.number === 'ZB/26-27/102'); return v ? JSON.stringify(v.salesLedgers || {}) : ''; }")
     sb = pg.locator('.bk-panel [data-svline-box="sales:18"]')
     if sb.count():
@@ -158,6 +158,11 @@ with sync_playwright() as p:
         if it.count(): it.first.click(); W(500)
         pg.click(".bk-panel h3 >> nth=0"); W(500)
     ok(E("window.__lp") == 1 and "Service Charges Income" in led(), "the sales line's ledger picked from the list: set once (%s calls, %s)" % (E("window.__lp"), led()))
+    mr = E("() => { const v = SL().list.find(v => v.x.number === 'ZB/26-27/102'); return {id: v && v.id, cid: SL().cid, ml: window.__mlr}; }")
+    sl = [x for x in mr["ml"] if x.get("task") == "sales_ledger"]
+    ok(len(sl) == 1 and sl[0]["label"] == "Service Charges Income" and sl[0]["event"] == "correct" and sl[0]["suggested"] == "Commission Income" and sl[0]["item_ref"] == "sales:" + mr["id"]
+       and sl[0]["client_id"] == mr["cid"] and sl[0]["features"]["party"] and sl[0]["features"]["vtype"] == "Sales",
+       "   the person's pick is one labelled example (ml_examples 'sales_ledger', keyed as the nightly job's open invoices) (%s)" % sl)
     E("() => salesAct('salesUndo')"); W(500)
     ok("Commission Income" in led() and "Service" not in led(), "Undo puts Commission Income back (%s)" % led())
     ok(E("SheetFmt.hsnOf('9.97E+05')") == "9.97E+05" and E("SheetFmt.hsnOf('9.97132E+5')") == "997132" and E("SheetFmt.hsnOf('0402')") == "0402",

@@ -3056,6 +3056,12 @@ function billMemLearn(e, party, cid){
       const ev = a !== b ? "correct" : u.indexOf(k) >= 0 || (k === "rate" && u.some(f => /^[csi]gst$/.test(f))) ? "confirm" : "";
       if (ev && b) out.push({eid: "b" + e.id + k + at, client_id: String(cid), task: "bill_field", item_ref: e.id + ":" + MEM_F[k], event: ev, label: b, suggested: a || null,
         suggested_by: "bill", is_human: true, decided_at: new Date().toISOString(), features: {field: MEM_F[k], gstin: x.vendorGstin || "", key: normName(x.vendorName).slice(0, 80), how: e.readMode || ""}});
+      // the expense ledger and the GST rate a person approved the bill with: the nightly job's own tasks (migration 256),
+      // item_ref as its open bills (entry:<id>); approving is the person's confirmation
+      if (b && (k === "led" || k === "rate")) out.push({eid: "m" + e.id + k + at, client_id: String(cid), task: k === "led" ? "purchase_ledger" : "gst_rate", item_ref: "entry:" + e.id,
+        event: a !== b ? "correct" : "confirm", label: b, suggested: a || null, suggested_by: "bill", is_human: true, decided_at: new Date().toISOString(),
+        features: Object.assign({narr: String(x.description || "").slice(0, 160), party: x.vendorName || "", gstin: x.vendorGstin || "", amt: num(x.taxable) || 0, vtype: "Purchase", date: x.invoiceDate || ""},
+          k === "led" && /suspense/i.test(b) ? {suspense: true} : {})});
     });
     if (out.length && typeof window.mlRecord === "function") window.mlRecord(out);
     rd.sent = 1;   // an approval undone and given again sends none again

@@ -88,6 +88,12 @@ with sync_playwright() as p:
     pg.evaluate("(id) => approve(D().entries[id])", r1["id"]); pg.wait_for_timeout(300)
     pg.wait_for_function("() => window.__ml.length >= 2", timeout=15000)
     ml = pg.evaluate("window.__ml")
+    own = [x for x in ml if x["task"] != "bill_field"]; ml = [x for x in ml if x["task"] == "bill_field"]
+    gr = [x for x in own if x["task"] == "gst_rate"]; pl = [x for x in own if x["task"] == "purchase_ledger"]
+    led = pg.evaluate("(id) => { const e = D().entries[id]; return (e.read && e.read.led) || e.expenseLedger || ''; }", r1["id"])
+    ok(len(gr) == 1 and gr[0]["label"] == "18" and gr[0]["event"] == "confirm" and gr[0]["item_ref"] == "entry:" + r1["id"] and gr[0]["features"].get("party") and gr[0]["features"].get("gstin") == SUP
+       and len(pl) == (1 if led else 0) and all(x["item_ref"] == "entry:" + r1["id"] and x["label"] == led for x in pl) and len(own) == len(gr) + len(pl),
+       "the approval also sends the nightly job's own tasks: gst_rate 18 confirmed, and the expense ledger (purchase_ledger, %r), keyed as its open bills (%s)" % (led, own))
     fix = [x for x in ml if x["features"].get("field") == "invoice_no"]; conf = [x for x in ml if x["features"].get("field") == "invoice_date"]
     ok(len(fix) == 1 and fix[0]["task"] == "bill_field" and fix[0]["event"] == "correct" and fix[0]["suggested"] == "FT-778I" and fix[0]["label"] == "FT-7781" and fix[0]["client_id"] == A,
        "the bill number corrected: one example, read FT-778I, corrected FT-7781, for this client (%s)" % fix)
