@@ -88,6 +88,8 @@ with sync_playwright() as p:
     pg.evaluate("(id) => approve(D().entries[id])", r1["id"]); pg.wait_for_timeout(300)
     pg.wait_for_function("() => window.__ml.length >= 2", timeout=15000)
     ml = pg.evaluate("window.__ml")
+    own = [x for x in ml if x["task"] != "bill_field"]; ml = [x for x in ml if x["task"] == "bill_field"]
+    ok(own == [], "FinCom's own expense ledger left as it was and the tax not touched: no purchase_ledger or gst_rate example (%s)" % own)
     fix = [x for x in ml if x["features"].get("field") == "invoice_no"]; conf = [x for x in ml if x["features"].get("field") == "invoice_date"]
     ok(len(fix) == 1 and fix[0]["task"] == "bill_field" and fix[0]["event"] == "correct" and fix[0]["suggested"] == "FT-778I" and fix[0]["label"] == "FT-7781" and fix[0]["client_id"] == A,
        "the bill number corrected: one example, read FT-778I, corrected FT-7781, for this client (%s)" % fix)
@@ -131,6 +133,26 @@ with sync_playwright() as p:
     if SHOTS:
         pg.locator("#app [data-bill-head]").screenshot(path=os.path.join(SHOTS, "known-supplier-conflict-line.png"))
         pg.locator('#app .detail .grid').first.screenshot(path=os.path.join(SHOTS, "known-supplier-conflict-amber.png"))
+
+    print("3b. the nightly job's own tasks: only what a person decided, never on a bulk or automatic approval")
+    OWN = """([cid, o, auto, userSet]) => { const p = {id: 'p-own', name: 'ZZ Own Supplies', gstin: '%s', natureDefault: 'none', ytd: {}};
+      const e = newEntry('own.pdf'); Object.assign(e.x, {vendorName: 'ZZ Own Supplies', vendorGstin: '%s', invoiceNo: 'OW-1', invoiceDate: '2026-11-05', taxable: 1100, igst: 190, total: 1290,
+        description: 'Paper and toner', items: [{desc: 'Paper', hsn: '4802', taxable: 1000, gstRate: 18}, {desc: 'Exempt book', hsn: '4901', taxable: 100, gstRate: 0}]});
+      e.expenseLedger = 'Printing And Stationery'; e.expenseUserSet = userSet; e.uncertain = [];
+      e.read = {x: {taxable: 1100, igst: 180, items: [{gstRate: 12}, {gstRate: 0}]}, u: [], led: 'General Expenses', t: ''};
+      const got = [], was = window.mlRecord; window.mlRecord = (l) => got.push(...l);
+      if (auto) { if (typeof AutoPost !== 'object') globalThis.AutoPost = {}; AutoPost.approving = {how: 'auto'}; }
+      try { billMemLearn(e, p, cid, o); } finally { window.mlRecord = was; if (auto) AutoPost.approving = null; }
+      return {id: e.id, own: got.filter(x => x.task !== 'bill_field')}; }""" % (SUP, SUP)
+    hand = pg.evaluate(OWN, [A, None, False, True])
+    pl = [x for x in hand["own"] if x["task"] == "purchase_ledger"]; gr = [x for x in hand["own"] if x["task"] == "gst_rate"]
+    ok(len(pl) == 1 and pl[0]["label"] == "Printing And Stationery" and pl[0]["event"] == "correct" and pl[0]["suggested"] == "General Expenses" and pl[0]["item_ref"] == "entry:" + hand["id"],
+       "a ledger the person set: one purchase_ledger example, keyed as the open bill (%s)" % pl)
+    ok(len(gr) == 1 and gr[0]["item_ref"] == "entry:" + hand["id"] + ":1" and gr[0]["label"] == "18" and gr[0]["suggested"] == "12" and gr[0]["event"] == "correct" and gr[0]["features"]["hsn"] == "4802",
+       "the tax changed: one gst_rate example an item, with that item's own rate (entry:<id>:1); the 0%% item none (%s)" % gr)
+    ok(pg.evaluate(OWN, [A, {"bulk": True}, False, True])["own"] == [], "approved in bulk (the review table, Approve all): no purchase_ledger or gst_rate example")
+    ok(pg.evaluate(OWN, [A, None, True, True])["own"] == [], "approved by Post automatically (AutoPost.approving): none")
+    ok([x["task"] for x in pg.evaluate(OWN, [A, None, False, False])["own"]] == ["gst_rate"], "FinCom's own ledger, not set by the person: no purchase_ledger example")
 
     print("4. another client: never sees this client's memory")
     n0 = pg.evaluate("window.__ml.length")
@@ -203,6 +225,8 @@ with sync_playwright() as p:
     ok(pg.evaluate(E3, r3["id"]) == "draft", "Approve all: held too")
     pg.evaluate("(id) => revApproveOne(id)", r3["id"]); pg.wait_for_timeout(200)
     ok(pg.evaluate(E3, r3["id"]) == "draft" and "needs a look first" in said[-1], "the table's one-bill Approve: held, and says so (%s)" % said[-1:])
+    oo = pg.evaluate("(id) => { const was = window.approve; let got = null; window.approve = function (e, o) { got = o || null; }; try { revApproveOne(id); } finally { window.approve = was; } return got; }", r3["id"])
+    ok(oo == {"hold": True}, "   the one-bill Approve is a person's single approval: held for amber, never passed as bulk (%s)" % oo)
     pg.evaluate("(id) => { S.selected = id; doAct('fieldsOk'); S.revSel = new Set([id]); doAct('revApprove'); }", r3["id"]); pg.wait_for_timeout(300)
     ok(pg.evaluate(E3, r3["id"]) == "approved", "once a person confirmed the fields: approved in bulk")
     br.close()

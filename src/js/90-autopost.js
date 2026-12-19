@@ -207,6 +207,8 @@ const AutoPost = {
     if (r.repaired || r.balOk === false || r.notRead) stop(r.balOk === false ? "the line does not agree with the running balance" : "the amount was read from the balance change");
     if (r.gap) stop("the file holds only some of the bank\u2019s lines, so this line\u2019s balance could not be checked");
     if (/^(ai|claude)$/i.test(String(r.source || ""))) stop("the ledger is an AI suggestion");
+    // (lib/mlShow.js) a ledger the nightly model filled in waits for a person
+    if (r.source === "model") stop("the ledger was filled in by FinCom's learning: a person checks it");
     const P = (key && ctx.idx.get(key + "|" + dir)) || [];
     const charges = dir === "out" && (r.dec && r.dec.mode === "CHARGES" || this.CHG_RE.test(r.narr || ""));
     const challan = dir === "out" && (this.GST_RE.test(r.narr || "") || this.TDS_RE.test(r.narr || ""));

@@ -224,3 +224,8 @@
 /* a line posted to Tally from a statement since deleted (parts/bank/goneSent.js, 01-Nov-2026) */
 #app .bs-gone { font-size: 11.5px; line-height: 1.35; color: var(--warn, #b45309); font-weight: 600; white-space: normal; }
 #app .bs-gone-n { color: var(--warn, #b45309); font-weight: 600; }
+/* the ML plan's phase 1 (screens/Bank.jsx MlHint): the nightly model's suggestion under the ledger box, in Compact too */
+#app .ml-hint { display: block; font-size: 12px; line-height: 16px; margin-top: 3px; color: var(--muted); white-space: normal; max-width: 340px; }
+#app .ml-hint b { color: var(--ink); font-weight: 600; }
+#app .ml-hint .btn.small { height: 20px; min-height: 0; padding: 0 8px; font-size: 11.5px; margin: 0 2px; }
+#app .ml-hint .linkbtn { font-size: 12px; }

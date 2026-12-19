@@ -689,7 +689,8 @@ function bankRowAct(a, id){
 // the label counted the dates shown and every suggestion, the press took every line of the statement whose ledger Tally
 // has). Suggested lines whose ledger Tally has (a NEW ledger's line is never one), of the rows given (the lines shown) or
 // of the statement's dates shown (bankRangeRows)
-function bankConfirmable(rows){ return (rows || bankRangeRows()).filter(r => r.state === "suggested" && exactLedger(r.ledger)); }
+// (lib/mlShow.js) a line FinCom's learning filled in is confirmed only by its own ✓, never in bulk
+function bankConfirmable(rows){ return (rows || bankRangeRows()).filter(r => r.state === "suggested" && r.source !== "model" && exactLedger(r.ledger)); }
 // rows: the lines to confirm as the press saw them ({id, ledger}: each is found again by its id in the statement's lines
 // as they are now), or none for every suggestion; only those still suggested with a Tally ledger are confirmed (fourth
 // review M8: a colleague's change that came in with the redraw held), and (sixth review M1) only those still showing that
