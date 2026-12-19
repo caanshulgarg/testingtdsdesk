@@ -14,7 +14,7 @@ import { useRef, useState, useEffect } from "react";
 import { useDismiss } from "./dismiss.js";
 import { newLook } from "../newlook/flag.js";
 import { listLayouts, removeLayout, storedWhere, canWrite as mayKeep } from "../lib/bankLayout.js";
-import { isSuspense, crossSuspense, crossClean } from "../lib/bankCard.js";
+import { isSuspense, crossSuspense, crossClean, mlStats, mlClient, mlWant, mlFillAll, mlUnfillAll, mlPct } from "../lib/bankCard.js";
 import "./bank/layoutAsk.css";
 
 const Btn = ({ act, className = "btn small", children, disabled }) => <button className={className} disabled={disabled} onClick={() => bankAct(act)}>{children}</button>;
@@ -46,11 +46,25 @@ function PanelBody({ b, co, std, pendingNew, nh }) {
     <section><h3>Automation</h3>
       <label className="chk"><input type="checkbox" checked={co.bankAuto !== false} onChange={(ev) => bankOptSet("bankAuto", ev.target.checked)} /> Mark sure matches as Ready (saved rules, exact bill matches, standard entries)</label>
       <label className="chk"><input type="checkbox" checked={!!co.bankOptional} onChange={(ev) => bankOptSet("bankOptional", ev.target.checked)} /> Post bank entries into Tally as Optional vouchers (they then have to be made regular in Tally)</label>
-      <label className="chk"><input type="checkbox" checked={co.bankAutoApply !== false} onChange={(ev) => bankOptSet("bankAutoApply", ev.target.checked)} /> When I choose a ledger for an entry, use it for every entry of the same party and remember it</label></section>
+      <label className="chk"><input type="checkbox" checked={co.bankAutoApply !== false} onChange={(ev) => bankOptSet("bankAutoApply", ev.target.checked)} /> When I choose a ledger for an entry, use it for every entry of the same party and remember it</label>
+      <Learned b={b} co={co} /></section>
     <LayoutsLearned />
     <section><h3>Clean up</h3><p className="note">{b.rules.length + " saved rules · " + nh + " remembered decisions · " + b.stmts.length + " statements"}</p><div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
       <Btn act="bankClearRules" disabled={!b.rules.length}>Forget saved rules</Btn><Btn act="bankClearHist" disabled={!nh}>Forget remembered decisions</Btn><Btn act="bankDelAll" className="btn small danger" disabled={!b.stmts.length}>Delete all statements</Btn></div></section>
   </>;
+}
+
+// the ML plan's phase 1 (lib/mlShow.js): how the client's learned suggestions stand, and the owner's switch to fill in the
+// lines FinCom is 98% sure of (off unless the owner turns it on; each still checked by a person, never posted by itself)
+function Learned({ b, co }) {
+  mlWant(b.cid);
+  const c = mlClient(b.cid), m = c && c.m, st = mlStats(b), owner = !!(S.account && S.account.me && S.account.me.role === "owner");
+  const set = (on) => { bankOptSet("mlAutofill", on); if (on) mlFillAll(B()); else mlUnfillAll(B()); render(); };
+  return <div data-ml-settings="">
+    <label className="chk"><input type="checkbox" data-ml-autofill="" disabled={!owner} checked={!!co.mlAutofill} onChange={(ev) => set(ev.target.checked)} /> Fill in lines FinCom has learned it is 98% sure of (shown amber, “Filled by FinCom, check”; never posted by itself){!owner && " — only the firm’s owner can change this"}</label>
+    <p className="note" data-ml-stats={JSON.stringify(st)}>{!m ? "Learned suggestions: none for this client yet (they come from the nightly learning once it has enough of your choices)."
+      : "Learned suggestions: right first time " + mlPct(m.all_top1) + " on past lines" + (m.threshold98 != null ? ", " + mlPct(m.coverage98) + " of lines 98% sure" : "") + ". On these lines: " + st.shown + " shown, " + st.filled + " filled in, "
+        + st.bar + " held back (below the bar), " + st.rule + " had a rule or history first, " + st.none + " with no suggestion yet."}</p></div>;
 }
 
 // the bank statement layouts the firm showed FinCom ("Show FinCom the columns", parts/bank/LayoutAsk.jsx): kept for every

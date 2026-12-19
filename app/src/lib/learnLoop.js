@@ -494,7 +494,9 @@ function tell(key, err, extra) {
   try { if (W.__fincomReport) W.__fincomReport(err instanceof Error ? err : new Error(String(err)), "ml-examples" + (extra ? ": " + extra : "")); } catch (x) { /* never in the way */ }
 }
 const eid = () => Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
-function snap(b) { return new Map((b.rows || []).map((r) => [r.id, { ledger: r.ledger || "", state: r.state, userSet: !!r.userSet, source: r.source || "", level: r.level || "" }])); }
+// (lib/mlShow.js, the ML plan's phase 1) the model's suggestion the person saw on the line, and why none was shown
+function snap(b) { const M = W.__mlShow; return new Map((b.rows || []).map((r) => { const m = M ? M.mlFor(r, b) : null;
+  return [r.id, { ledger: r.ledger || "", state: r.state, userSet: !!r.userSet, source: r.source || "", level: r.level || "", ml: m && m.why, hint: m && m.show && (m.why === "filled" || M.drawn(r)) ? m.show : null }]; })); }
 function feats(r, label) {
   const d = r.dec || {};
   const o = { narr: String(r.narr || "").slice(0, 160), amt: Number(r.debit || r.credit) || 0, dir: r.debit ? "out" : "in", date: r.date || "", mode: d.mode || "", key: d.key || "", upi: d.upi || "", name: d.name || "" };
@@ -505,8 +507,12 @@ function feats(r, label) {
 }
 function example(b, r, was, event) {
   const label = event === "undo" || event === "ignore" || event === "reject" ? was.ledger : r.ledger;
-  return { eid: eid(), client_id: String(b.cid), task: "bank_ledger", item_ref: String(r.fp || r.id), event, label: label || null, label_key: label && W.ledgerKey ? W.ledgerKey(label) : null,
+  const x = { eid: eid(), client_id: String(b.cid), task: "bank_ledger", item_ref: String(r.fp || r.id), event, label: label || null, label_key: label && W.ledgerKey ? W.ledgerKey(label) : null,
     suggested: was.userSet ? null : was.ledger || null, suggested_by: was.userSet ? "you" : was.source || "none", suggested_p: null, features: feats(r, label), is_human: true, decided_at: new Date().toISOString() };
+  // the model's suggestion shown (or filled in) and taken or changed: "implemented" or "corrected" in the morning report
+  if (was.hint && (event === "confirm" || event === "correct")) Object.assign(x, { suggested: was.hint.ledger, suggested_by: "model", suggested_p: Math.round(was.hint.p * 1e4) / 1e4 });
+  if (was.ml) x.features.ml = was.ml;
+  return x;
 }
 // the lines a press changed, as examples: confirm (the suggestion kept), correct (another ledger), ignore (set aside),
 // reject (made not ready again). A line brought back from "set aside" is marked restored (learnOk: not the person's yet).
@@ -522,7 +528,7 @@ function diff(b, before, undo, sent) {
     if (!undo && was.state === "ignored" && r.state !== "ignored") { r.restored = 1; return; }
     let ev = "";
     if (r.state === "ignored" && was.state !== "ignored") ev = "ignore";
-    else if (r.userSet && r.ledger && r.state === "ready") ev = was.ledger !== r.ledger ? "correct" : !was.userSet ? "confirm" : "";
+    else if (r.userSet && r.ledger && r.state === "ready") ev = (was.hint && !was.ledger ? was.hint.ledger : was.ledger) !== r.ledger ? "correct" : !was.userSet ? "confirm" : "";
     else if (!undo && was.userSet && !r.userSet && was.state === "ready") ev = "reject";
     if (ev) out.push(example(b, r, was, ev));
   });
