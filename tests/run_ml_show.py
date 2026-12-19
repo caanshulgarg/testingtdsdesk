@@ -1,0 +1,197 @@
+"""python3 run_ml_show.py - the ML plan's phase 1 (next-ml-show; app/src/lib/mlShow.js, app/src/screens/Bank.jsx MlHint,
+app/src/parts/BankSettings.jsx, app/src/lib/learnLoop.js): the nightly model's suggestions shown on the Bank page.
+Made-up firms, clients, ledgers and lines only; the cloud is a stub in the page, RLS a throwaway PostgreSQL (pg_stand).
+  1. A client whose model is right 85% of the time: a line with no suggestion shows "Suggested (learned from your books):
+     <ledger> · 92%" with its other two choices; "Use it" sets the ledger as the person's; the example sent says
+     confirm, suggested_by model, suggested_p 0.92, features.ml shown. Another choice sent as correct, suggested_by model.
+  2. A rule's suggestion keeps priority (no model hint on its line, features.ml "rule"); a line with no prediction shows
+     none ("none"); a line a person set is "decided".
+  3. A client below the bar (60%, no 98% zone) shows none, and its suggestions are not even read.
+  4. A client at 60% whose lines at >= 98% are right: a 99% line is shown, a 90% one is not; with the owner's setting
+     on, the 99% line is filled in amber ("Filled by FinCom, check"), never Ready; off by default.
+  5. Another firm's suggestions are never read: every read names this firm and client (the stub hands back the other
+     firm's rows to any read that does not), and on PostgreSQL with migrations 246 and 249 a member of firm A reading
+     the same client id sees only firm A's rows (RLS).
+  6. No page errors.
+TDSDESK_SITE=<dir> (default ../app/dist-test); STAB_PORT (default 8381) the page's port; PGMS_PORT the database's.
+Screenshots to ML_SHOTS (default /tmp/mlshow) at deviceScaleFactor 2."""
+import os, sys, threading, functools, http.server, json, shutil
+os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
+from playwright.sync_api import sync_playwright
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+SITE = os.environ.get("TDSDESK_SITE", os.path.join(HERE, "..", "app", "dist-test"))
+PORT = int(os.environ.get("STAB_PORT") or 8381)
+SHOTS = os.environ.get("ML_SHOTS") or "/tmp/mlshow"
+os.makedirs(SHOTS, exist_ok=True)
+FA, FB = "11111111-1111-1111-1111-111111111111", "55555555-5555-5555-5555-555555555555"
+UA = "22222222-2222-2222-2222-222222222222"
+class Q(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+srv = http.server.ThreadingHTTPServer(("localhost", PORT), functools.partial(Q, directory=SITE)); threading.Thread(target=srv.serve_forever, daemon=True).start()
+fails, errors = [], []
+def ok(c, w):
+    print(("  ok   " if c else "  FAIL ") + w, flush=True)
+    if not c: fails.append(w)
+
+# the cloud as the page sees it: metrics and suggestions of two firms; a read gets firm B's too unless it names its firm
+CLOUD = r"""([FA, FB]) => {
+  const P = (firm, cid, ref, ledger, p, alts) => ({firm_id: firm, client_id: cid, item_ref: ref, ledger, certainty: p, open_line: true,
+    top3: [{ledger, p}].concat(alts || [])});
+  window.__db = {
+    ml_client_metrics: [{firm_id: FA, client_id: "cGood", status: "ok", run_id: 3, all_top1: 0.85, threshold98: 0.97, coverage98: 0.4, holdout: 200},
+      {firm_id: FA, client_id: "cLow", status: "ok", run_id: 3, all_top1: 0.6, threshold98: null, coverage98: 0, holdout: 50},
+      {firm_id: FA, client_id: "cSure", status: "ok", run_id: 3, all_top1: 0.6, threshold98: 0.95, coverage98: 0.2, holdout: 80},
+      {firm_id: FB, client_id: "cGood", status: "ok", run_id: 3, all_top1: 0.99, threshold98: 0.5, coverage98: 1, holdout: 900}],
+    ml_predictions: [P(FA, "cGood", "fp-0", "Office Rent", 0.92, [{ledger: "Repairs and Maintenance", p: 0.05}, {ledger: "Freight Outward", p: 0.02}]),
+      P(FA, "cGood", "fp-1", "Printing and Stationery", 0.7, [{ledger: "Courier Charges", p: 0.2}]),
+      P(FA, "cGood", "fp-2", "Staff Welfare", 0.9),
+      P(FA, "cGood", "fp-4", "Staff Welfare", 0.95),
+      P(FA, "cLow", "fp-0", "Office Rent", 0.99),
+      P(FA, "cSure", "fp-0", "Software Expenses", 0.99), P(FA, "cSure", "fp-1", "Office Rent", 0.9),
+      P(FB, "cGood", "fp-3", "Other Firm Secret Ledger", 0.99)]};
+  window.__reads = []; window.__ml = [];
+  Cloud.on = () => true; Cloud.sess = () => ({access_token: "t", at: Date.now(), expires_in: 3600, user_id: "u-demo"});
+  Cloud.st.firm = FA; Cloud.afterFirstPaint = async () => {};
+  Cloud.api = async (path, o) => {
+    if (path === "rpc/ml_examples_add"){ window.__ml.push(...JSON.parse(JSON.stringify(o.body.p_rows))); return o.body.p_rows.length; }
+    const m = /^(ml_client_metrics|ml_predictions)\?(.*)$/.exec(path);
+    if (!m) throw new Error("Signed out");
+    window.__reads.push(path);
+    const q = new URLSearchParams(m[2]), eq = (k) => { const v = q.get(k); return v && v.startsWith("eq.") ? v.slice(3) : null; };
+    let rows = window.__db[m[1]].filter((r) => (!eq("firm_id") || r.firm_id === eq("firm_id")) && (!eq("client_id") || r.client_id === eq("client_id")) && (!eq("status") || r.status === eq("status")));
+    if (m[1] === "ml_client_metrics") rows.sort((a, b) => b.run_id - a.run_id);
+    const off = Number(q.get("offset") || 0), lim = Number(q.get("limit") || 1e9);
+    return rows.slice(off, off + lim).map((r) => { const s = (q.get("select") || "").split(","); const o = {}; s.forEach((k) => { o[k] = r[k]; }); return o; });
+  };
+}"""
+
+SETUP = r"""(cid) => {
+  const G = "Demo Client " + cid, BANK = "Demo Bank ··0042";
+  const c = newCompany({name: G, gstin: "09AAKCZ1234C1Z5"}); c.id = cid; c.tallyName = G; c.bankAccounts = [{id: "a1", bank: "Demo Bank", acct: "0042", ledger: BANK}];
+  choiceConfirm(c, "bank:a1", BANK); choiceConfirm(c, "postTo", G);
+  S.companies[c.id] = c; S.coId = c.id; S.view = "company"; S.tab = "bank"; c.stats = {};
+  S.data[c.id] = {parties: {}, entries: {}, loaded: true};
+  const N = ["ZYLO TRADING", "QUIRK MEDIA", "HAZEL WORKS", "MORAN DEPOT", "KESTREL LABS"];
+  const rows = N.map((n, i) => ({id: "r" + i, fp: "fp-" + i, date: "2026-11-" + String(3 + i).padStart(2, "0"), debit: 1000 * (i + 1), credit: 0, balance: 0,
+    narr: "NEFT DR-HDFC0001234-" + n + "-NETBANK, MUM-N3" + (100000 + i), ledger: "", state: "attention", balOk: true, userSet: false, page: 1}));
+  rows.forEach(r => { r.dec = decodeNarr(r.narr, G); });
+  // line 2: a saved rule suggests (not Ready by itself); line 4: a person set it
+  Object.assign(rows[2], {ledger: "Courier Charges", state: "suggested", source: "rule", level: "suggest", srcLabel: "Saved rule", why: "Saved rule"});
+  Object.assign(rows[4], {ledger: "Bank Charges", state: "ready", source: "you", userSet: true});
+  const st = {id: "s1", acctId: "a1", bank: "Demo Bank", acct: "0042", from: "2026-11-03", to: "2026-11-07", n: rows.length, opening: 500000, closing: 485000, summaryOk: true, fileName: "Demo 0042.pdf", uploadedAt: "2026-11-30T09:09:10.242Z", counts: {attention: 3}};
+  S.bank = {cid: c.id, loading: false, stmts: [st], cur: "s1", rowsOf: "s1", rows, rules: [{key: rows[2].dec.key, dir: "any", ledger: "Courier Charges", auto: false, label: N[2], at: "2026-10-01T00:00:00Z"}], wrules: [],
+    ledgers: {list: [{name: BANK, group: "Bank Accounts"}, {name: "Office Rent", group: "Indirect Expenses"}, {name: "Repairs and Maintenance", group: "Indirect Expenses"},
+      {name: "Freight Outward", group: "Indirect Expenses"}, {name: "Printing and Stationery", group: "Indirect Expenses"}, {name: "Staff Welfare", group: "Indirect Expenses"},
+      {name: "Courier Charges", group: "Indirect Expenses"}, {name: "Software Expenses", group: "Indirect Expenses"}, {name: "Bank Charges", group: "Indirect Expenses"}],
+      importedAt: new Date().toISOString(), live: true},
+    newLed: [], keys: {}, books: {}, filter: "review", grouped: false, showSettings: false, q: "", limit: 2000, pendingRule: null, busy: "", createFor: null, sel: new Set(), sticky: new Set(), undo: null,
+    hist: {rows: {}}, histVer: 0, postedTags: {}, salesRef: []};
+  rows.forEach(r => { S.bank.keys[r.fp] = "s1"; });
+  S.nlBankTab = "lines"; render();
+  return c.id;
+}"""
+
+with sync_playwright() as p:
+    br = p.chromium.launch(); ctx = br.new_context(viewport={"width": 1500, "height": 1000}, device_scale_factor=2)
+    ctx.add_init_script("try { localStorage.setItem('fincom:newlook:local', 'on'); } catch (e) {}")
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(2500)
+    pg.evaluate("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"); pg.wait_for_timeout(1200)
+    pg.evaluate(CLOUD, [FA, FB])
+    pg.evaluate(SETUP, "cGood")
+    pg.wait_for_function("() => !!window.__learnLoop && !!window.__mlShow", timeout=15000)
+    pg.evaluate("() => { S.account = S.account || {}; S.account.me = {role: 'owner'}; render(); }")
+    try: pg.wait_for_selector("[data-ml-hint='r0']", timeout=8000)
+    except Exception: pass
+    pg.wait_for_timeout(800)
+    # (the owner is asked for the firm's details once: Later)
+    later = pg.query_selector("button:has-text('Later')")
+    if later and later.is_visible(): later.click(); pg.wait_for_timeout(300)
+    # 1. shown, with the other two choices
+    h0 = pg.evaluate("() => { const e = document.querySelector(\"[data-ml-hint='r0']\"); return e ? e.textContent : null; }")
+    ok(h0 is not None and "Suggested (learned from your books): Office Rent · 92%" in h0 and "Repairs and Maintenance · 5%" in h0 and "Freight Outward · 2%" in h0,
+       "a line with no suggestion shows the model's: %r" % h0)
+    st = pg.evaluate("() => window.__mlShow.mlStats()")
+    ok(st == {"shown": 2, "filled": 0, "bar": 0, "rule": 1, "none": 1, "decided": 1}, "why each line shows one or not: %s" % st)
+    ok(pg.evaluate("() => !document.querySelector(\"[data-ml-hint='r2']\") && !document.querySelector(\"[data-ml-hint='r3']\") && !document.querySelector(\"[data-ml-hint='r4']\")"),
+       "no hint on the rule's line, the line with no prediction, nor the person's line")
+    ok(pg.evaluate("() => S.bank.rows[2].ledger === 'Courier Charges' && S.bank.rows[2].source === 'rule'"), "the rule's suggestion keeps priority (its ledger, not the model's Staff Welfare)")
+    row = pg.query_selector("[data-ml-hint='r0']")
+    if row: row.evaluate("e => e.closest('tr').scrollIntoView({block: 'center'})"); pg.wait_for_timeout(200); pg.screenshot(path=os.path.join(SHOTS, "1-hint-shown.png"))
+    pg.click("[data-ml-accept='r0']"); pg.wait_for_timeout(300)
+    r0 = pg.evaluate("() => { const r = S.bank.rows[0]; return {l: r.ledger, s: r.state, u: r.userSet}; }")
+    ok(r0 == {"l": "Office Rent", "s": "ready", "u": True}, "Use it: the ledger is the person's choice, Ready (%s)" % r0)
+    pg.click("[data-ml-alt='Courier Charges']"); pg.wait_for_timeout(300)
+    pg.evaluate("() => window.__learnLoop.mlRetry()"); pg.wait_for_timeout(500)
+    ex = pg.evaluate("() => window.__ml")
+    e0 = next((x for x in ex if x["item_ref"] == "fp-0"), None); e1 = next((x for x in ex if x["item_ref"] == "fp-1"), None)
+    ok(e0 is not None and e0["event"] == "confirm" and e0["suggested_by"] == "model" and e0["suggested"] == "Office Rent" and e0["suggested_p"] == 0.92 and e0["label"] == "Office Rent" and e0["features"].get("ml") == "shown",
+       "the example sent: confirm, suggested_by model, suggested_p 0.92, features.ml shown (%s)" % (e0 and {k: e0[k] for k in ("event", "suggested", "suggested_by", "suggested_p", "label")}))
+    ok(e1 is not None and e1["event"] == "correct" and e1["suggested_by"] == "model" and e1["suggested"] == "Printing and Stationery" and e1["label"] == "Courier Charges",
+       "another of the top three: correct, suggested_by model (%s)" % (e1 and {k: e1[k] for k in ("event", "suggested", "suggested_by", "label")}))
+    # the rule's line confirmed: suggested_by rule, features.ml says why no model hint
+    pg.click("[data-accept='r2']"); pg.wait_for_timeout(300); pg.evaluate("() => window.__learnLoop.mlRetry()"); pg.wait_for_timeout(400)
+    e2 = next((x for x in pg.evaluate("() => window.__ml") if x["item_ref"] == "fp-2"), None)
+    ok(e2 is not None and e2["suggested_by"] == "rule" and e2["features"].get("ml") == "rule", "a rule's line confirmed: suggested_by rule, features.ml 'rule' (%r)" % ((e2 and (e2["suggested_by"], e2["features"].get("ml"))),))
+    # 5a. every read names this firm and client; firm B's rows never reached the page
+    reads = pg.evaluate("() => window.__reads")
+    ok(reads and all(("firm_id=eq." + FA) in r and "client_id=eq.cGood" in r for r in reads), "every read names this firm and client (%d reads)" % len(reads))
+    ok(pg.evaluate("() => !document.body.textContent.includes('Other Firm Secret Ledger') && !window.__mlShow.mlFor(S.bank.rows[3]).show"), "another firm's suggestion is never shown")
+    # settings: the owner's switch is off by default, with the counts
+    pg.evaluate("() => { bankSettingsShow(true); }"); pg.wait_for_timeout(400)
+    sset = pg.evaluate("() => { const c = document.querySelector('[data-ml-autofill]'); const n = document.querySelector('[data-ml-stats]'); return c ? {on: c.checked, dis: c.disabled, note: n && n.textContent} : null; }")
+    ok(sset is not None and sset["on"] is False and sset["dis"] is False and "right first time 85%" in (sset["note"] or ""), "Bank settings: the switch is off by default; the owner may turn it on (%s)" % sset)
+    el = pg.query_selector("[data-ml-settings]")
+    if el: el.scroll_into_view_if_needed(); pg.wait_for_timeout(200); pg.screenshot(path=os.path.join(SHOTS, "2-settings.png"))
+    pg.evaluate("() => { bankSettingsShow(false); }"); pg.wait_for_timeout(200)
+
+    # 3. below the bar: none shown, its suggestions not read
+    n0 = len(pg.evaluate("() => window.__reads"))
+    pg.evaluate(SETUP, "cLow"); pg.wait_for_timeout(1200)
+    low = pg.evaluate("() => ({st: window.__mlShow.mlStats(), hint: !!document.querySelector('[data-ml-hint]'), reads: window.__reads.slice(%d)})" % n0)
+    ok(not low["hint"] and low["st"]["bar"] == 3 and low["st"]["shown"] == 0, "a client below the bar shows none, counted 'below the bar' (%s)" % low["st"])
+    ok(all("ml_client_metrics" in r for r in low["reads"]) and len(low["reads"]) == 1, "   and its suggestions are not read (%s)" % low["reads"])
+
+    # 4. the 98% zone; the owner's fill-in
+    pg.evaluate(SETUP, "cSure"); pg.wait_for_timeout(1200)
+    sure = pg.evaluate("() => ({h0: !!document.querySelector(\"[data-ml-hint='r0']\"), h1: !!document.querySelector(\"[data-ml-hint='r1']\"), st: window.__mlShow.mlStats(), r0: S.bank.rows[0].ledger})")
+    ok(sure["h0"] and not sure["h1"] and sure["st"]["bar"] == 1 and sure["r0"] == "", "60%% client: a 99%%-sure line is shown, a 90%% one held back; nothing filled while the switch is off (%s)" % sure)
+    pg.evaluate("() => { bankSettingsShow(true); }"); pg.wait_for_timeout(400)
+    pg.click("[data-ml-autofill]"); pg.wait_for_timeout(300)
+    pg.evaluate("() => { bankSettingsShow(false); }"); pg.wait_for_timeout(300)
+    f0 = pg.evaluate("() => { const r = S.bank.rows[0], r1 = S.bank.rows[1]; return {on: !!CO(S.bank.cid).mlAutofill, l: r.ledger, s: r.state, src: r.source, lab: r.srcLabel, u: r.userSet, l1: r1.ledger, s1: r1.state}; }")
+    ok(f0 == {"on": True, "l": "Software Expenses", "s": "suggested", "src": "model", "lab": "Filled by FinCom, check", "u": False, "l1": "", "s1": "attention"},
+       "switch on: the 99%% line is filled in to check (amber, not Ready); the 90%% one is not (%s)" % f0)
+    ok(pg.evaluate("() => { const e = document.querySelector(\"[data-bled='r0']\"); const x = e && (e.classList.contains('lgbox') ? e : e.closest('.lgbox')); return !!(x && x.classList.contains('sugg')); }"), "   shown as a suggestion to check (amber box)")
+    el = pg.query_selector("[data-accept='r0']")
+    if el: el.evaluate("e => e.closest('tr').scrollIntoView({block: 'center'})"); pg.wait_for_timeout(200); pg.screenshot(path=os.path.join(SHOTS, "3-filled-amber.png"))
+    pg.click("[data-accept='r0']"); pg.wait_for_timeout(300); pg.evaluate("() => window.__learnLoop.mlRetry()"); pg.wait_for_timeout(400)
+    e3 = [x for x in pg.evaluate("() => window.__ml") if x["client_id"] == "cSure"]
+    ok(len(e3) == 1 and e3[0]["event"] == "confirm" and e3[0]["suggested_by"] == "model" and e3[0]["suggested_p"] == 0.99 and e3[0]["features"].get("ml") == "filled",
+       "a filled line confirmed: confirm, suggested_by model, 0.99, features.ml filled (%s)" % (e3 and {k: e3[0][k] for k in ("event", "suggested_by", "suggested_p")}))
+    ok(not [e for e in errors if "Signed out" not in e], "no page errors (%s)" % errors[:3])
+    br.close()
+
+# 5b. RLS on PostgreSQL: a member of firm A reads only firm A's rows of the same client id
+import pg_stand
+db = pg_stand.start(int(os.environ.get("PGMS_PORT") or 55761))
+try:
+    db.sql("""insert into firms values ('%s', 'Demo A'), ('%s', 'Demo B'); insert into members values ('%s', '%s', 'Staff A', 'staff', true);
+      create table clients (id text, firm_id uuid, data jsonb, deleted boolean default false);
+      create table records (firm_id uuid, kind text, id text, client_id text, data jsonb, deleted boolean default false);
+      create role service_role bypassrls;""" % (FA, FB, UA, FA))
+    for m in ("migration-246-ml-examples.sql", "migration-249-ml-nightly.sql"): db.sql(open(os.path.join(HERE, "..", "server", "tally-cloud", m)).read())
+    db.sql("""insert into ml_runs (status) values ('ok');
+      insert into ml_client_metrics (run_id, firm_id, client_id, status, all_top1) values (1, '%s', 'cGood', 'ok', 0.85), (1, '%s', 'cGood', 'ok', 0.99);
+      insert into ml_predictions (firm_id, client_id, item_ref, ledger, certainty, model_version) values ('%s', 'cGood', 'fp-0', 'Office Rent', 0.92, 'v'), ('%s', 'cGood', 'fp-3', 'Other Firm Secret Ledger', 0.99, 'v');
+      grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated; grant select on members to authenticated""" % (FA, FB, FA, FB))
+    # the page's two reads, as PostgREST runs them for the signed-in member, without the firm filter (RLS alone)
+    seen = db.rows("set role authenticated; select item_ref, ledger from ml_predictions where client_id = 'cGood' and open_line order by item_ref limit 1000", UA)
+    met = db.rows("set role authenticated; select all_top1 from ml_client_metrics where client_id = 'cGood' and status = 'ok' order by run_id desc", UA)
+    ok(seen == [{"item_ref": "fp-0", "ledger": "Office Rent"}] and met == [{"all_top1": "0.85"}], "RLS: firm A's member reads only firm A's suggestions and metrics (%s, %s)" % (seen, met))
+finally:
+    db.stop(); shutil.rmtree(db.data, ignore_errors=True)
+
+print("\n%s: %d failed" % ("PASS" if not fails else "FAIL", len(fails)))
+sys.exit(1 if fails else 0)

@@ -10,3 +10,5 @@ import "../../../src/js/96-bank-card.js";
 // (re-exported: the screens that need it import it from here, so it rides in this file's chunk and adds no entry to the
 // app's first file)
 export { isSuspense, crossSuspense, crossClean, record } from "./learnLoop.js";
+// the nightly job's suggestions shown where nothing else suggests (the ML plan's phase 1): lib/mlShow.js
+export { mlFor, mlStats, want as mlWant, pct as mlPct, mlClient, fillAll as mlFillAll } from "./mlShow.js";

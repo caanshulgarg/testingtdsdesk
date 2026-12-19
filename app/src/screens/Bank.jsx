@@ -61,7 +61,7 @@ import { NL_BST } from "../newlook/words.js";
 import AutoMastersWords from "../parts/AutoMastersWords.jsx";
 // credit cards (Purchase › Credit cards, the owner 17-Dec-2026): the same page for the client's cards (S.cardTab), with
 // the card's question, ledger and figures (parts/cards/Card.jsx; src/js/96-bank-card.js through lib/bankCard.js)
-import "../lib/bankCard.js";
+import { mlFor, mlWant, mlPct } from "../lib/bankCard.js";
 import { CardAsk, CardLedger, CardFigures, CardSay, CardEmpty } from "../parts/cards/Card.jsx";
 // the statements of the page shown: the cards' in Purchase › Credit cards, the others on the Bank page
 const pageStmts = (b) => (typeof cardStmts === "function" ? cardStmts(b, !!S.cardTab) : b.stmts);
@@ -89,6 +89,18 @@ const live = () => Bridge.on() && Bridge.up();
 // next-fix-bank-salary: the salary match's own file comes with the Bank screen (app/src/lib/bankGuards.js)
 if (typeof bankSalaryReady === "function") bankSalaryReady();
 
+
+// the ML plan's phase 1 (lib/mlShow.js): on a line with no suggestion of FinCom's own, the nightly model's, where the
+// client's model has earned it; one click takes it (or one of its other two), as the person's own choice
+function MlHint({ r }) {
+  const b = B();
+  mlWant(b.cid);
+  const m = r.state === "attention" && !b.sugRun ? mlFor(r, b).show : null;
+  if (!m) return null;
+  return <span className="ml-hint" data-ml-hint={r.id}>Suggested (learned from your books): <b>{m.ledger}</b> · {mlPct(m.p)}{" "}
+    <button className="btn small primary" data-ml-accept={r.id} title={"Use " + m.ledger} onClick={() => bankSetLedger(r.id, m.ledger)}>Use it</button>
+    {m.alts.length > 0 && " or "}{m.alts.map((a, i) => <button key={a.ledger} className="linkbtn" data-ml-alt={a.ledger} onClick={() => bankSetLedger(r.id, a.ledger)}>{(i ? ", " : "") + a.ledger + " · " + mlPct(a.p)}</button>)}</span>;
+}
 
 function RowLedger({ r }) {
   const b = B(), tip = r.why || undefined;
@@ -125,6 +137,7 @@ function RowLedger({ r }) {
     </div>
     <span className={"src" + (r.state === "ready" ? " ok" : r.state === "attention" ? " muted" : "")} title={tip}>{said}{r.state === "ready" && r.billRef ? " · Bill " + r.billRef : ""}</span>
     {nl && <NewLedHint r={r} g={nl} />}
+    <MlHint r={r} />
     {/* the rule's name opens it in the old rule editor */}
     {rule && <span className="src" data-legacy=""><button className="linkbtn" data-redit={r.ruleId}>rule: {ruleLabel(rule)}</button></span>}
     {r.tdsAtPay > 0 && <span className="src">TDS {money(r.tdsAtPay)} deducted at payment</span>}
