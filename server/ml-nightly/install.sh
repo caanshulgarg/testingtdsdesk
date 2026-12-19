@@ -18,7 +18,8 @@ cat > "$APP/job/train.py" <<'FINCOM_TRAIN_PY'
 #!/usr/bin/env python3
 """FinCom nightly learning job (ML phase 1, shadow mode; migration 249).
 
-For each client: read its labelled bank lines (ml_training_rows; never Suspense, undo, ignore or reject), train one model on
+For each client: read its labelled bank lines (ml_training_rows; never Suspense, undo, ignore or reject; and, with migration
+252, its own past bank entries read from Tally, ml_tally_history_rows), train one model on
 that client's lines only, score it on the last 20% by date, and write what it would suggest for the client's open bank lines
 (ml_predictions), how right it was (ml_client_metrics), and what it learnt since the last run (ml_learned). Nothing changes
 in the app's lines. One client failing, running past its time box or losing the connection never stops the others.
@@ -40,6 +41,7 @@ from sklearn.linear_model import LogisticRegression
 log = logging.getLogger("fincom-ml")
 MIN_EXAMPLES = 30          # fewer: the client is skipped (too little to learn from)
 TARGET = 0.98              # auto-fill only at >= 98% certainty (shadow mode: measured, never done)
+HISTORY = False            # set in main: ml_tally_history_rows (migration 252) is there
 SUSPENSE = re.compile(r"suspense", re.I)   # belt and braces: the view already drops rows flagged is_suspense
 COLS = {"status": None, "error": None, "examples": 0, "holdout": 0, "repeat_n": 0, "repeat_top1": None, "all_top1": None, "all_top3": None,
         "coverage98": None, "threshold98": None, "drift": False, "drift_why": None, "used_lines": 0, "used_accepted": 0, "used_changed": 0,
@@ -149,7 +151,11 @@ def read_client(cur, firm, client):
                     where p.firm_id = %s and p.client_id = %s""", (thr, thr, firm, client))
     used = dict(zip(["used_lines", "used_accepted", "used_changed", "used_autofill", "used_autofill_right"], cur.fetchone()))
     cur.execute("select features, label, event, decided_at, item_ref from ml_training_rows where firm_id = %s and client_id = %s and task = 'bank_ledger'", (firm, client))
-    rows = [r for r in cur.fetchall() if r[1] and not SUSPENSE.search(r[1])]
+    rows = cur.fetchall()
+    if HISTORY:   # the client's own past Tally bank entries (migration 252), the same shape
+        cur.execute("select features, label, event, decided_at, item_ref from ml_tally_history_rows(%s, %s)", (firm, client))
+        rows += cur.fetchall()
+    rows = [r for r in rows if r[1] and not SUSPENSE.search(r[1])]
     cur.execute("select item_ref, features from ml_open_bank_lines(%s, %s)", (firm, client))
     return prev, used, rows, cur.fetchall()
 
@@ -248,7 +254,11 @@ def main(argv=None):
     ok = failed = examples = predictions = 0
     report = []
     try:
-        cur.execute("select firm_id, client_id from ml_training_rows where task = 'bank_ledger' group by 1, 2 order by 1, 2")
+        global HISTORY   # migration 252 not run yet: learn from ml_training_rows alone
+        cur.execute("select to_regprocedure('public.ml_tally_history_rows(uuid,text)') is not null")
+        HISTORY = cur.fetchone()[0]
+        cur.execute("select firm_id, client_id from ml_training_rows where task = 'bank_ledger' group by 1, 2"
+                    + (" union select firm_id, client_id from ml_tally_history_clients()" if HISTORY else "") + " order by 1, 2")
         clients = cur.fetchall()
         if not a.dry_run:
             # a run killed before it finished (out of memory, the unit's time limit) left its row 'running': close it

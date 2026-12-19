@@ -248,6 +248,12 @@ func tallyIni(exe string) M {
 	if m := group(`(?im)^\s*data\s*=\s*(.+?)\s*$`, t, 1); m != "" {
 		info["data"] = m
 	}
+	// 2.5.35 (datafolder2535.go): the Load line(s), the company numbers Tally opens, as evidence for "Data:"
+	var loads []string
+	for _, m := range reIniLoad.FindAllStringSubmatch(t, -1) {
+		loads = append(loads, m[1])
+	}
+	info["load"] = strings.Join(loads, ",")
 	return info
 }
 
@@ -1244,7 +1250,8 @@ func coInfoRequest(name string) string {
 }
 
 // 2.3.0: the Tally this bridge works with, for the heartbeat: the port of the first of the owner's Tallys that answered
-// (from the sessions the beat is made of), and the data folder its tally.ini names (when Windows says which program it is)
+// (from the sessions the beat is made of), and the data folder its tally.ini names (when Windows says which program it is;
+// 2.5.35: as a real absolute folder, or "Data:" / "" when that is not certain: datafolder2535.go)
 func myTallyFor(ports []any) (int, string) {
 	port := 0
 	for _, x := range ports {
@@ -1252,11 +1259,6 @@ func myTallyFor(ports []any) (int, string) {
 			port = toInt(o["port"])
 			break
 		}
-	}
-	myTallyMu.Lock()
-	defer myTallyMu.Unlock()
-	if !isFake() && myTallyPort == port && port != 0 && time.Since(myTallyAt) < 5*time.Minute {
-		return port, myTallyData // Windows' process list is read at most every 5 minutes for this
 	}
 	data := ""
 	ok, procs, lis := netState()
@@ -1272,18 +1274,10 @@ func myTallyFor(ports []any) (int, string) {
 				if port == 0 {
 					port = l.Port
 				}
-				data = str(tallyIni(p.Path)["data"])
+				data = dataFolderFor(ownIniOf(p.Path, vsRule(p)), p) // 2.5.35 (datafolder2535.go): the real folder, at every beat
 				break
 			}
 		}
 	}
-	myTallyAt, myTallyPort, myTallyData = time.Now(), port, data
 	return port, data
 }
-
-var (
-	myTallyMu   sync.Mutex
-	myTallyAt   time.Time
-	myTallyPort int
-	myTallyData string
-)

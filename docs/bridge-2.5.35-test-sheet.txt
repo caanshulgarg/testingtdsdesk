@@ -1,0 +1,21 @@
+FinCom Bridge 2.5.35 - test sheet (made-up data only; for ZZ TEST only)
+
+File: FinComBridge-Setup-2.5.35.exe (sha256 85a87d686f080e9930a7f96bbd7368cdeaed591f53074bc06e3efc8144c60739)
+      The paper: docs/bridge-2.5.35-notes.md. Branch next-bridge-datafolder.
+
+One test computer with FinComBridge-Setup-2.5.35.exe over 2.5.34, ZZ TEST open. Do not type in Tally while a step runs
+(the typing gate still holds the bridge's reads back while you type). Each request stays under 2 s.
+
+ 1. The real folder.
+    Check: with Tally's tally.ini saying Data=Data: (or a full folder), wait one beat (about a minute) and open FinCom's
+    Tally page. You should see the bridge's line show the full data folder (for example C:\Program Files\TallyPrime\Data,
+    or the folder tally.ini names), not "Data:".
+ 2. Not certain stays "Data:".
+    Check: only on a made-up test copy of TallyPrime whose tally.ini says Data=Data: and has no Load line (or a Load
+    company that is not a folder beside tally.exe), or whose tally.ini was saved after Tally started: the line still
+    shows "Data:" and nothing is posted there that needs 2.5.31+. Close and reopen Tally: the next beat shows the folder.
+ 3. A posting by hand-numbered type.
+    Check: post a made-up ZZ TEST receipt whose voucher type Tally numbers by hand. You should see it taken by this bridge
+    (tally_post_place 'ok' for the linked folder) and created 1 of 1.
+
+Nothing else changes: no new request to Tally, tally.ini is only read, no Tally setting is changed.

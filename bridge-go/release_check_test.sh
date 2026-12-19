@@ -16,7 +16,7 @@
 #   green 3  BridgeVersion 2.1.7 with the owner's decision line naming 2.1.7 (round 13) -> passes check 4
 #   red 10   BridgeVersion 2.1.7 with an "allowed for 2.1.7 only" line WITHOUT the owner's decision words -> fails "owner's decision"
 #   red 11   an exception line naming two versions                    -> fails "names more than one version"
-#   green 5  BridgeVersion 2.5.2 (was 2.5.1) with the real decision line of docs/tally-allowlist.md (2.5.2: the owner's decision of 2026-10-30, person's click only;
+#   green 5  the version the real decision line names (2.5.35: was 2.5.2) with the real decision line of docs/tally-allowlist.md (2.5.2: the owner's decision of 2026-10-30, person's click only;
 #            "re-measured on 2026-10-08"; the 2.3.5, 2.3.4, 2.3.3, 2.3.2, 2.3.1 and 2.3.0 lines kept as history) -> passes
 #   red 14   the same line, but the last release row dated 2026-10-09 (after its "re-measured on") -> fails "before the last release"
 #   green 6  BridgeVersion 2.4.5 with "allowed for 2.4.5 by the owner's decision of 2026-10-21" (ROUND 102) -> passes check 4
@@ -147,9 +147,11 @@ expect "red 13: a standing line and an older decision line together name two ver
 # bridge 2.3.1 (the owner's decision of 06-Oct-2026), then 2.3.2 (the owner's standing decision, 2.3.1's line kept as
 # history: "as for 2.3.1: ..."): the real decision line, as docs/tally-allowlist.md carries it
 L231="$(grep -m1 '^First table:' "$HERE/../docs/tally-allowlist.md")"
-setup; withver 2.5.2; unmeasured "$L231
+# 2.5.35: the version that line names now (it moves on with every build; 2.5.2 named it once)
+VREAL="$(printf '%s\n' "$L231" | grep -oE 'allowed for [0-9][0-9.]*' | head -1 | grep -oE '[0-9][0-9.]*$')"
+setup; withver "$VREAL"; unmeasured "$L231
 (re-measured on 2026-10-08 on real TallyPrime 3.0 to 7.1 (as for 2.3.4; no new times), for 2.3.5)"
-expect "green 5: 2.5.2 with the real decision line (the owner's decision of 2026-10-30, person's click only; 2.5.1's, 2.5.0's, 2.4.9's, 2.4.8's, 2.4.7's, 2.4.6's, 2.4.5's, 2.4.4's, 2.4.3's, 2.4.2's, 2.4.1's, 2.4.0's, 2.3.5's, 2.3.4's, 2.3.3's, 2.3.2's and 2.3.1's kept as history, re-measured on 2026-10-08) passes check 4" 0 "allowed for 2.5.2 by the owner's decision of 2026-10-30"
+expect "green 5: the version the real decision line names ($VREAL), with the earlier versions' lines kept as history, re-measured on 2026-10-08, passes check 4" 0 "(not yet measured: allowed for $VREAL by the owner's decision of"
 
 # bridge 2.4.5 (ROUND 102, the owner's decisions of 21-Oct-2026): the owner's own words as a line of their own
 setup; withver 2.4.5; unmeasured "First table: not yet measured on NWS144; allowed for 2.4.5 by the owner's decision of 2026-10-21 (FinComDayHeads, its per-voucher-type filter, FinComLedgerIds).
@@ -160,7 +162,7 @@ setup; withver 2.4.6; unmeasured "First table: not yet measured on NWS144; allow
 re-measured on 2026-10-21 (no times)"
 expect "red 15: the 2.4.5 line does not carry over to 2.4.6" 1 "not 2.4.6"
 
-setup; withver 2.5.2; unmeasured "$L231
+setup; withver "$VREAL"; unmeasured "$L231
 (re-measured on 2026-10-08 on real TallyPrime 3.0 to 7.1 (as for 2.3.4; no new times), for 2.3.5)"
 sed -i 's/| 9.9.8 | 2026-09-30 |/| 9.9.8 | 2026-10-09 |/' "$R/docs/RELEASE-CHECKLIST.md"; g add -A; g commit -qm "a later release row"
 expect "red 14: the line re-measured before the last release row's date" 1 "before the last release"
@@ -168,10 +170,10 @@ expect "red 14: the line re-measured before the last release row's date" 1 "befo
 setup; printf '# Tally allow-list\n\nre-measured on 2026-10-02\n| id | purpose | worst case (s) | measured on |\n|---|---|---|---|\nledgers | ledger list | 4 | 2026-09-30\n' >"$R/docs/tally-allowlist.md"; g add -A; g commit -qm "no rows"
 expect "red 9: no row of the allow-list table can be parsed" 1 "no rows parsed"
 
-# pin: every go test command in the script carries the explicit 40-minute limit (GO_TEST_TIMEOUT=40m, used on each line)
+# pin: every go test command in the script carries the explicit limit, 40 minutes unless GO_TEST_TIMEOUT is set (2.5.35)
 S="${RELEASE_CHECK_SCRIPT:-$HERE/release-check.sh}"
 nt="$(grep -cE '^[[:space:]]*go test ' "$S")"; nl="$(grep -E '^[[:space:]]*go test ' "$S" | grep -cF -- '-timeout "$GO_TEST_TIMEOUT"')"
-if [ "$nt" -ge 2 ] && [ "$nt" = "$nl" ] && grep -qx 'GO_TEST_TIMEOUT=40m' "$S"; then echo "PASS  pin: all $nt go test lines run with -timeout 40m"
+if [ "$nt" -ge 2 ] && [ "$nt" = "$nl" ] && grep -qxF 'GO_TEST_TIMEOUT="${GO_TEST_TIMEOUT:-40m}"' "$S"; then echo "PASS  pin: all $nt go test lines run with -timeout 40m"
 else echo "FAIL  pin: $nl of $nt go test lines carry -timeout \$GO_TEST_TIMEOUT, or GO_TEST_TIMEOUT=40m is missing"; FAILS=$((FAILS+1)); fi
 
 echo

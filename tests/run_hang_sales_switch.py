@@ -88,13 +88,13 @@ try:
         others = pg.evaluate("(cid) => Object.values(S.companies).filter((c) => c && !c.deleted && c.id !== cid).map((c) => ({id: c.id, name: c.name}))", cid)
         pg.evaluate("(cid) => Route.apply('#/c/' + cid + '/sales')", cid); pg.wait_for_timeout(3000)
         n = pg.evaluate(MAKE, SALES); pg.wait_for_timeout(500)
-        # 1. Sales open on the large list
+        # 1. Sales open on the large list (its first 100 rows drawn: ListTable FIRST, since 8603644f9)
         pg.evaluate("(cid) => Route.apply('#/c/' + cid + '/dash')", cid); pg.wait_for_timeout(2000)
         pg.evaluate("() => { S.sales = null; }")
         pg.click('#side button:has-text("Sales")')
         pg.wait_for_function("() => SL() && !SL().loading && SL().list.length > 0", timeout=60000); pg.wait_for_timeout(3000)
         rows, now = pg.evaluate(ROWS), pg.evaluate(WHERE)
-        ok(seed["n"] > 50000 and n == SALES and now["open"] == "company/sales" and now["n"] == SALES and rows >= 200 and others,
+        ok(seed["n"] > 50000 and n == SALES and now["open"] == "company/sales" and now["n"] == SALES and rows >= 100 and others,
            "1. large made-up books (%d entries); Sales open on %d made-up invoices, %d rows drawn; %d other clients" % (seed["n"], now["n"], rows, len(others)))
         pg.evaluate(INSTR)
         # 2. the client card on Sales
