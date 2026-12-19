@@ -401,6 +401,7 @@ const Ledgers = {
   // same objects, the same number of names), not at every chain(): a new object each time also made ledLook build its index
   // again (ledIdx is kept per object), so each of a 2,455-ledger client's ledgers went through every group at each look
   _par: null,
+  _byNm: new WeakMap(),
   parentsOf(cid, a, b, c){ return this.memo("P" + cid, () => {
     const n = (o) => (o ? Object.keys(o).length : 0), p = this._par;
     if (p && p.cid === cid && p.a === a && p.b === b && p.c === c && p.na === n(a) && p.nb === n(b) && p.nc === n(c)) return p.m;
@@ -411,7 +412,12 @@ const Ledgers = {
   // the group chain of a ledger, from the list held, the cloud's groups, and the client's books
   chain(cid, name){
     const s = this.st[cid], bk = S.books && S.books.cid === cid ? S.books : null;
-    const l = typeof knownLedgers === "function" && cid === this.cid() ? knownLedgers().get(String(name).toLowerCase()) : (this.list(cid).find(x => x.name.toLowerCase() === String(name).toLowerCase()));
+    // (FINCOM-APP-STAGING-M: a client not the one on screen, mid-switch, went through its whole list for each ledger asked:
+    // 20,000 x 20,000 in bankLedsOf) by name, kept per list and its length, the first of a name as find gave it
+    const k = String(name).toLowerCase(), l = typeof knownLedgers === "function" && cid === this.cid() ? knownLedgers().get(k) : (() => {
+      const a = this.list(cid); let x = this._byNm.get(a);
+      if (!x || x.n !== a.length){ x = {n: a.length, m: new Map()}; a.forEach(o => { const j = o.name.toLowerCase(); if (!x.m.has(j)) x.m.set(j, o); }); this._byNm.set(a, x); }
+      return x.m.get(k); })();
     if (l && Array.isArray(l.chain) && l.chain.length) return l.chain;
     const parents = this.parentsOf(cid, (bk && bk.groups) || null, (S.bank && S.bank.cid === cid && S.bank.ledgers && S.bank.ledgers.parents) || null, (s && s.parents) || null);
     let g = (l && l.group) || (bk && ((bk.ledInfo || {})[name] || {}).group) || (bk && (bk.under || {})[name]) || "";
