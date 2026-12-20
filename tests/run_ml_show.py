@@ -14,7 +14,12 @@ Made-up firms, clients, ledgers and lines only; the cloud is a stub in the page,
   5. Another firm's suggestions are never read: every read names this firm and client (the stub hands back the other
      firm's rows to any read that does not), and on PostgreSQL with migrations 246 and 249 a member of firm A reading
      the same client id sees only firm A's rows (RLS).
-  6. No page errors.
+  6. Migration 257's shared model: a new client (no metrics) shows "Common pattern: <its own ledger> · NN%" (no other
+     choices), never over a rule, never a ledger it does not have, capped at 97.9%, never filled in even with the owner's
+     switch on; "Use it" sends suggested_by shared. A client whose own model shows its suggestion keeps its own (the
+     shared row of the same line is not shown). Every shared read names this firm and client; before 257 (no table)
+     nothing breaks.
+  7. No page errors.
 TDSDESK_SITE=<dir> (default ../app/dist-test); STAB_PORT (default 8381) the page's port; PGMS_PORT the database's.
 Screenshots to ML_SHOTS (default /tmp/mlshow) at deviceScaleFactor 2."""
 import os, sys, threading, functools, http.server, json, shutil
@@ -54,15 +59,20 @@ CLOUD = r"""([FA, FB]) => {
       P(FA, "cLow", "fp-0", "Office Rent", 0.99),
       P(FA, "cSure", "fp-0", "Software Expenses", 0.99), P(FA, "cSure", "fp-1", "Office Rent", 0.9), P(FA, "cSure", "fp-3", "Office Rent", 0.99),
       Object.assign(P(FA, "cLow", "fp-1", "Staff Welfare", 0.99), {task: "schedule3"}),
-      P(FB, "cGood", "fp-3", "Other Firm Secret Ledger", 0.99)].map((r) => Object.assign({task: "bank_ledger"}, r))};
+      P(FB, "cGood", "fp-3", "Other Firm Secret Ledger", 0.99)].map((r) => Object.assign({task: "bank_ledger"}, r)),
+    // (migration 257) the shared model's, already mapped by the job to each client's own ledger
+    ml_shared_predictions: [P(FA, "cGood", "fp-0", "Bank Charges", 0.97), P(FA, "cNew", "fp-0", "Bank Charges", 0.97), P(FA, "cNew", "fp-1", "ESIC Payable", 0.97),
+      P(FA, "cNew", "fp-2", "Software Expenses", 0.97), P(FA, "cNew", "fp-3", "Office Rent", 0.995), P(FB, "cNew", "fp-1", "Other Firm Secret Ledger", 0.97)]};
+  window.__sreads = [];
   window.__reads = []; window.__ml = [];
   Cloud.on = () => true; Cloud.sess = () => ({access_token: "t", at: Date.now(), expires_in: 3600, user_id: "u-demo"});
   Cloud.st.firm = FA; Cloud.afterFirstPaint = async () => {};
   Cloud.api = async (path, o) => {
     if (path === "rpc/ml_examples_add"){ window.__ml.push(...JSON.parse(JSON.stringify(o.body.p_rows))); return o.body.p_rows.length; }
-    const m = /^(ml_client_metrics|ml_predictions)\?(.*)$/.exec(path);
+    const m = /^(ml_client_metrics|ml_predictions|ml_shared_predictions)\?(.*)$/.exec(path);
     if (!m) throw new Error("Signed out");
-    window.__reads.push(path);
+    if (m[1] === "ml_shared_predictions") { if (window.__no257) throw new Error('relation "public.ml_shared_predictions" does not exist'); window.__sreads.push(path); }
+    else window.__reads.push(path);
     const q = new URLSearchParams(m[2]), eq = (k) => { const v = q.get(k); return v && v.startsWith("eq.") ? v.slice(3) : null; };
     // before migration 256: no task column (PostgREST's answer)
     if (window.__no256 && q.get("task")) throw new Error("column " + m[1] + ".task does not exist");
@@ -120,7 +130,7 @@ with sync_playwright() as p:
     ok(h0 is not None and "Suggested (learned from your books): Office Rent · 92%" in h0 and "Repairs and Maintenance · 5%" in h0 and "Freight Outward · 2%" in h0,
        "a line with no suggestion shows the model's: %r" % h0)
     st = pg.evaluate("() => window.__mlShow.mlStats()")
-    ok(st == {"shown": 2, "filled": 0, "bar": 0, "rule": 1, "none": 1, "decided": 1}, "why each line shows one or not: %s" % st)
+    ok(st == {"shown": 2, "shared": 0, "filled": 0, "bar": 0, "rule": 1, "none": 1, "decided": 1}, "why each line shows one or not: %s" % st)
     ok(pg.evaluate("() => !document.querySelector(\"[data-ml-hint='r2']\") && !document.querySelector(\"[data-ml-hint='r3']\") && !document.querySelector(\"[data-ml-hint='r4']\")"),
        "no hint on the rule's line, the line with no prediction, nor the person's line")
     ok(pg.evaluate("() => S.bank.rows[2].ledger === 'Courier Charges' && S.bank.rows[2].source === 'rule'"), "the rule's suggestion keeps priority (its ledger, not the model's Staff Welfare)")
@@ -209,6 +219,35 @@ with sync_playwright() as p:
     old = pg.evaluate("() => ({hint: !!document.querySelector(\"[data-ml-hint='r0']\"), reads: window.__reads.slice(%d).filter((r) => r.includes('client_id=eq.cGood'))})" % n1)
     ok(old["hint"] and len(old["reads"]) == 3 and "task=" in old["reads"][0] and all("task=" not in r for r in old["reads"][1:]),
        "before migration 256: one read with the task fails, the rest go without it, and the hint still shows (%s)" % [r[:40] + ("+task" if "task=" in r else "") for r in old["reads"]])
+    ok(pg.evaluate("() => window.__mlShow.mlFor(S.bank.rows[0]).why === 'shown' && !document.querySelector('[data-ml-shared]')"),
+       "the client's own model comes first: its line's shared suggestion (Bank Charges) is not shown over its own (Office Rent)")
+
+    # 6. the shared model (migration 257): a new client, no metrics, no own model
+    pg.evaluate("() => { window.__no256 = false; }")
+    pg.evaluate(SETUP, "cNew"); pg.wait_for_timeout(1500)
+    # (the settings closed earlier ask once whether to keep the switch's change: not saved)
+    dz = pg.query_selector("#confirmBox button:has-text('Don’t save')")
+    if dz and dz.is_visible(): dz.click(); pg.wait_for_timeout(300)
+    nw = pg.evaluate("""() => { const q = (i) => { const e = document.querySelector("[data-ml-hint='r" + i + "']"); return e ? {t: e.textContent, sh: e.hasAttribute('data-ml-shared')} : null; };
+      return {h: [0, 1, 2, 3].map(q), st: window.__mlShow.mlStats(), p3: window.__mlShow.mlFor(S.bank.rows[3]).show.p, r2: S.bank.rows[2].ledger}; }""")
+    ok(nw["h"][0] and nw["h"][0]["sh"] and nw["h"][0]["t"].startswith("Common pattern: Bank Charges · 97%") and " or " not in nw["h"][0]["t"],
+       "a new client: \"Common pattern: <its own ledger> · 97%%\", no other choices (%s)" % nw["h"][0])
+    ok(nw["h"][1] is None and nw["h"][2] is None and nw["r2"] == "Courier Charges", "   none where it has no such ledger (ESIC Payable); a rule's line keeps the rule (%s)" % nw["h"])
+    ok(nw["h"][3] and "Office Rent · 97%" in nw["h"][3]["t"] and nw["p3"] <= 0.979 and nw["st"]["shared"] == 2 and nw["st"]["rule"] == 1, "   capped at 97.9%% (a 99.5%% row reads %s, shown 97%%, never '98%%'); counted 'shared' (%s)" % (nw["p3"], nw["st"]))
+    el = pg.query_selector("[data-ml-hint='r0']")
+    if el: el.evaluate("e => e.closest('tr').scrollIntoView({block: 'center'})"); pg.wait_for_timeout(200); pg.screenshot(path=os.path.join(SHOTS, "4-common-pattern.png"))
+    fl = pg.evaluate("() => { const co = CO(S.bank.cid); co.mlAutofill = true; const n = window.__mlShow.fillAll(B()); const v = [S.bank.rows[0].ledger, S.bank.rows[3].ledger]; co.mlAutofill = false; return [n, v]; }")
+    ok(fl == [0, ["", ""]], "   never filled in, even with the owner's switch on (%s)" % fl)
+    sr = pg.evaluate("() => window.__sreads")
+    ok(sr and all(("firm_id=eq." + FA) in r and "client_id=eq." in r for r in sr) and "Other Firm Secret Ledger" not in pg.evaluate("() => document.body.textContent"),
+       "every shared read names this firm and client; another firm's never shows (%d reads)" % len(sr))
+    pg.click("[data-ml-accept='r0']"); pg.wait_for_timeout(300); pg.evaluate("() => window.__learnLoop.mlRetry()"); pg.wait_for_timeout(500)
+    e4 = next((x for x in pg.evaluate("() => window.__ml") if x["client_id"] == "cNew" and x["item_ref"] == "fp-0"), None)
+    ok(e4 is not None and e4["event"] == "confirm" and e4["suggested_by"] == "shared" and e4["suggested"] == "Bank Charges" and e4["suggested_p"] == 0.97 and e4["features"].get("ml") == "shared",
+       "Use it: the example says suggested_by shared, 0.97, features.ml shared (%s)" % (e4 and {k: e4[k] for k in ("event", "suggested", "suggested_by", "suggested_p")}))
+    pg.evaluate("() => { window.__no257 = true; window.__mlShow.mlForget(); }")
+    pg.evaluate(SETUP, "cNew"); pg.wait_for_timeout(1200)
+    ok(pg.evaluate("() => !document.querySelector('[data-ml-hint]') && window.__mlShow.mlStats().shared === 0"), "before migration 257 (no table): nothing shown, nothing breaks")
     ok(not [e for e in errors if "Signed out" not in e], "no page errors (%s)" % errors[:3])
     br.close()
 

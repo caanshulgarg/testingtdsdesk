@@ -1338,6 +1338,22 @@ register rows (app/src/lib/notInTally.js) walks only those. Add-only, one transa
 function, policy or grant changes. The app works without it (the read is the same, slower on a large register).
 **Apply:** `sbq.sh server/tally-cloud/migration-260-notin-index.sql`. Tested: `tests/run_migration260.py` (the plan uses it).
 
+## 257: the shared generic model and automatic rollback of the nightly learning job (branch next-ml-shared, 19/20-Dec-2026)
+
+**257** (`server/tally-cloud/migration-257-ml-shared-model.sql`, md5 `2c45a3215c1997276ca9b274311e4200`; **written, not run
+yet**). Needs 249, 252 and 256 (ml_runs, ml_client_metrics, ml_task_metrics; runs after them). New: `ml_canonical_head`,
+`ml_client_heads` (ml_worker, service_role), the tables `ml_shared_patterns` (a token, direction and canonical head seen
+in 3+ different clients, tokens only from the job's allow-list shared_words.txt; no firm, client, amount, ledger or
+party; read by ml_worker and service_role only), `ml_shared_predictions` (per client, capped at 0.979)
+and `ml_shared_metrics` (the shared model's nightly measure; ml_worker and service_role only). The status checks of
+`ml_client_metrics` and `ml_task_metrics` are widened to allow `rolled_back` (the same values plus it). Also `ml_bank_line_links` (a client's bank lines linked
+to a bill / invoice / TDS payment or confirmed by Tally's read-back; ml_worker, service_role) and `ml_client_heads`'s
+`parking` column (ledgers under Suspense A/c). One transaction,
+lock_timeout 5 s, safe twice, SECURITY DEFINER search_path public, pg_temp; grants explicit. **Apply:** `sbq.sh
+server/tally-cloud/migration-257-ml-shared-model.sql`, then paste the new `server/ml-nightly/install.sh` on the fincom-ml
+server. The job runs as before without 257 (no shared model, no rollback). Tested: `tests/run_ml_nightly.py`,
+`tests/run_ml_clean_shared_rollback.py`.
+
 ## 262: entries FinCom posted, later changed or deleted in Tally (branch next-accuracy-checks, 20-Dec-2026)
 
 **262** (`server/tally-cloud/migration-262-post-corrections.sql`, md5 `cdc1da157cafa05c627beffe60bcccc1`; **written, not run yet**). 261 left for a

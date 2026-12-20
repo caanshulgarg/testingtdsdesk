@@ -98,7 +98,7 @@ function MlHint({ r }) {
   const m = r.state === "attention" && !b.sugRun ? mlFor(r, b).show : null;
   if (!m) return null;
   mlSeen(r);
-  return <span className="ml-hint" data-ml-hint={r.id}>Suggested (learned from your books): <b>{m.ledger}</b> · {mlPct(m.p)}{" "}
+  return <span className="ml-hint" data-ml-hint={r.id} data-ml-shared={m.shared ? "" : undefined}>{m.shared ? "Common pattern: " : "Suggested (learned from your books): "}<b>{m.ledger}</b> · {m.shared ? Math.floor(m.p * 100) + "%" : mlPct(m.p)}{" "}
     <button className="btn small primary" data-ml-accept={r.id} title={"Use " + m.ledger} onClick={() => bankSetLedger(r.id, m.ledger)}>Use it</button>
     {m.alts.length > 0 && " or "}{m.alts.map((a, i) => <button key={a.ledger} className="linkbtn" data-ml-alt={a.ledger} onClick={() => bankSetLedger(r.id, a.ledger)}>{(i ? ", " : "") + a.ledger + " · " + mlPct(a.p)}</button>)}</span>;
 }

@@ -2,26 +2,83 @@
 -- learnt (examples, top-1 / top-3 on the last 20% by date), how much it could auto-fill (share of that 20% at a
 -- calibrated certainty >= 98%, and how often it was right there), how many open lines it scored and how many of them
 -- are at >= 98% now, how last night's suggestions were used, and why a line is not auto-filled. Reads ml_runs,
--- ml_client_metrics and ml_predictions only (migration 249): no narration is read or printed.
+-- ml_client_metrics and ml_predictions only (migration 249): no narration is read or printed. shared_accepted and
+-- shared_changed (migration 257's shared model): its "Common pattern" suggestions people took or changed between the run
+-- before and the last one (the examples the app sends with suggested_by 'shared'; read from ml_training_rows, 246).
+-- ab_*: the same holdout scored without (old) and with (new) the cleaned counterparty (20-Dec-2026): the cleaning's gain.
+-- labels_*: examples left out before training (parking labels such as suspense / misc / to be identified, a Suspense A/c
+-- ledger, or an older decision on a line later corrected) and spellings merged into the Tally ledger; known_matches:
+-- examples a bill / invoice / TDS link or Tally's read-back confirms, weighed x2; weight_off/on: the same holdout without
+-- and with that weight.
+-- models: the three models on the same holdout (linear: the current one; trees; meaning), top-1 / at98 coverage /
+-- at98 accuracy each, and served_model: the one whose suggestions staff see (the linear one for the first 7 nights).
+-- Then (each section starts with a "-- section:" line) "rolled back": every client model, task model or the shared model
+-- the last run measured worse than the last good one, with why (its suggestions were not written: the last good one's
+-- stay); and "shared model": its holdout precision and coverage, and the cold-start clients it served.
 --   psql "$FINCOM_ML_DSN" -f morning-report.sql        (as ml_worker or service_role; changes nothing)
 begin transaction read only;
-with last as (select id from public.ml_runs where finished_at is not null order by id desc limit 1)
+with last as (select id, started_at from public.ml_runs where finished_at is not null order by id desc limit 1),
+before as (select max(r.started_at) as at from public.ml_runs r, last where r.finished_at is not null and r.id < last.id)
 select m.firm_id, m.client_id, m.status, m.examples, m.holdout,
        round(m.all_top1::numeric * 100, 1) as top1_pct,
        round(m.all_top3::numeric * 100, 1) as top3_pct,
        round((m.model -> 'at98' ->> 'coverage')::numeric * 100, 1) as at98_coverage_pct,
        round((m.model -> 'at98' ->> 'accuracy')::numeric * 100, 1) as at98_accuracy_pct,
+       round((m.model -> 'ab' -> 'old' ->> 'all_top1')::numeric * 100, 1) as ab_old_top1_pct,
+       round((m.model -> 'ab' -> 'new' ->> 'all_top1')::numeric * 100, 1) as ab_new_top1_pct,
+       round((m.model -> 'ab' -> 'old' -> 'at98' ->> 'coverage')::numeric * 100, 1) as ab_old_at98_coverage_pct,
+       round((m.model -> 'ab' -> 'new' -> 'at98' ->> 'coverage')::numeric * 100, 1) as ab_new_at98_coverage_pct,
+       round((m.model -> 'ab' -> 'old' -> 'at98' ->> 'accuracy')::numeric * 100, 1) as ab_old_at98_accuracy_pct,
+       round((m.model -> 'ab' -> 'new' -> 'at98' ->> 'accuracy')::numeric * 100, 1) as ab_new_at98_accuracy_pct,
+       (m.model -> 'labels' ->> 'dropped_bad')::int + (m.model -> 'labels' ->> 'dropped_older')::int as labels_dropped,
+       (m.model -> 'labels' ->> 'merged')::int as labels_merged,
+       (m.model -> 'labels' ->> 'weighted')::int as known_matches,
+       round((m.model -> 'ab_weight' -> 'off' ->> 'all_top1')::numeric * 100, 1) as weight_off_top1_pct,
+       round((m.model -> 'ab_weight' -> 'on' ->> 'all_top1')::numeric * 100, 1) as weight_on_top1_pct,
+       m.model ->> 'served_model' as served_model,
+       (select string_agg(format('%s: top-1 %s%%, at98 %s%% of lines, %s%% right%s', k,
+                                 coalesce(round((v ->> 'all_top1')::numeric * 100, 1)::text, '-'), coalesce(round((v -> 'at98' ->> 'coverage')::numeric * 100, 1)::text, '-'),
+                                 coalesce(round((v -> 'at98' ->> 'accuracy')::numeric * 100, 1)::text, '-'),
+                                 case when coalesce(v ->> 'status', 'ok') <> 'ok' then ' (' || (v ->> 'status') || ')' else '' end), ' | ' order by array_position(array['linear', 'trees', 'meaning'], k))
+          from jsonb_each(coalesce(m.model -> 'models', '{}')) e(k, v)) as models,
        m.predictions,
        (select count(*) from public.ml_predictions p
          where p.firm_id = m.firm_id and p.client_id = m.client_id and p.run_id = m.run_id and p.open_line and p.certainty >= 0.98) as open_at98,
        m.used_lines, m.used_accepted, m.used_changed, m.used_autofill, m.used_autofill_right,
-       case when m.status <> 'ok' then coalesce(m.error, m.status)
+       s.shared_accepted, s.shared_changed,
+       case when m.status = 'rolled_back' then m.error || ' (the last good model''s suggestions kept)'
+            when m.status <> 'ok' then coalesce(m.error, m.status)
             when m.model -> 'at98' is null then coalesce(m.error, 'not evaluated')
             when coalesce((m.model -> 'at98' ->> 'n')::int, 0) = 0 then 'nothing reached 98% on its last 20%: needs more confirmed lines'
             else 'shadow mode: suggested only, never auto-filled' end as why_not_auto
   from public.ml_client_metrics m join last on m.run_id = last.id
+  cross join before
+  left join lateral (select count(*) filter (where t.label = t.suggested) as shared_accepted, count(*) filter (where t.label <> t.suggested) as shared_changed
+                       from public.ml_training_rows t
+                      where t.firm_id = m.firm_id and t.client_id = m.client_id and t.task = 'bank_ledger' and t.suggested_by = 'shared'
+                        and t.decided_at <= last.started_at and t.decided_at > coalesce(before.at, '-infinity')) s on true
  order by m.firm_id, m.client_id;
 commit;
+
+-- The next two sections need migration 257 (skipped, nothing printed, until it is run).
+select to_regclass('public.ml_shared_metrics') is not null as has_257 \gset
+\if :has_257
+begin transaction read only;
+-- section: rolled back
+with last as (select id from public.ml_runs where finished_at is not null order by id desc limit 1)
+select 'client' as model, m.firm_id::text as firm_id, m.client_id, 'bank_ledger' as task, m.error as why from public.ml_client_metrics m join last on m.run_id = last.id where m.status = 'rolled_back'
+union all
+select 'task', t.firm_id::text, t.client_id, t.task, t.error from public.ml_task_metrics t join last on t.run_id = last.id where t.status = 'rolled_back'
+union all
+select 'shared', null, null, 'shared', s.error from public.ml_shared_metrics s join last on s.run_id = last.id where s.status = 'rolled_back'
+order by 1, 2, 3, 4;
+-- section: shared model
+with last as (select id from public.ml_runs where finished_at is not null order by id desc limit 1)
+select s.status, s.error, s.patterns, s.clients, s.holdout, round(s.coverage::numeric * 100, 1) as coverage_pct, round(s.precision::numeric * 100, 1) as precision_pct,
+       s.predictions, s.cold_clients, s.cold_served
+  from public.ml_shared_metrics s join last on s.run_id = last.id;
+commit;
+\endif
 
 -- Corrections after posting (migration 262): per client, the last 7 days: entries FinCom put in Tally, how many a person
 -- later changed or deleted in Tally (FinCom's copy of the Day Book, read by the bridge's ordinary reads; the nightly scan

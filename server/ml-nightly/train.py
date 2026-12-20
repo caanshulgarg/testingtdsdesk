@@ -6,17 +6,33 @@ For each client: read its labelled bank lines (ml_training_rows; never Suspense,
 that client's lines only, score it on the last 20% by date, and write what it would suggest for the client's open bank lines
 (ml_predictions), how right it was (ml_client_metrics), and what it learnt since the last run (ml_learned). Nothing changes
 in the app's lines. One client failing, running past its time box or losing the connection never stops the others.
+With migration 257, a shared generic model (shared_*): across every firm, the KIND of ledger (a canonical head, by
+ml_client_heads) a narration's generic words point to, kept only where 3+ different clients support it (ml_shared_patterns,
+with no firm or client column; parties' names never counted), and for each client's open bank lines that head mapped back to the client's own ledger
+(ml_shared_predictions, capped at 0.979; the app shows it only where the client's own model shows nothing).
 With migration 256, every other task too (TASKS: purchase and sales ledger, GST rate, TDS section, pay head, Schedule III
 head, 2B match, card ledger), each a small model of its own (TaskModel), trained per client one task after another in the
 same bounded child process, from the client's ml_training_rows and its own Tally history, into their own tables
 (ml_task_metrics, ml_task_predictions; the bank's are untouched). A task whose labels cannot yet be trusted to suggest
 (SUGGEST) is trained and measured only: no suggestions, no coverage at 98%.
+Bank lines are cleaned first (clean: the channel and one counterparty token beside the raw text); AB also scores the model
+without it on the same holdout (model->'ab'). Rollback (257): a client's model, a task's or the shared one that measures
+worse than the last good one (rollback_why) is recorded 'rolled_back' and the last good one's suggestions stay.
+Phase 2 (shadow): two challengers measured on the same holdout every night, in model->'models' {linear, trees, meaning}:
+boosted trees re-ranking the linear model's top 3 with tabular features (Trees), and a local multilingual sentence-embedding
+model's neighbours (learn_meaning, its own child process; files from install.sh, embeddings cached in STATE_DIR). From a
+client's 8th night a challenger is served only if it beats the linear model on both top-1 and accuracy at 98% (choose);
+the rollback applies to whichever is served (finish). --no-ab / --no-shadow turn the extra measuring off.
+Phase 3: before training (and the shared model), clean_labels drops parking labels (suspense, misc, unclassified, to be
+identified, a Suspense A/c ledger) and older decisions on an item, merges near-duplicate spellings into the Tally ledger,
+and weighs examples a bill / invoice / TDS link or Tally's read-back confirms (ml_bank_line_links, 257) KNOWN_W times;
+model->'labels' counts them, model->'ab_weight' the same holdout without the weights.
 
   python3 train.py               the nightly run (DSN from FINCOM_ML_DSN, else the file /etc/fincom-ml/env)
   python3 train.py --dry-run     reads only and prints the metrics; writes nothing (also with FINCOM_ML_DRYRUN=1)
 Exit code: 0 when every client ran (or was skipped for too few examples), 1 when any failed, 2 with no database address.
 """
-import argparse, hashlib, json, logging, math, multiprocessing, os, re, resource, signal, sys, time
+import argparse, datetime, hashlib, json, logging, math, multiprocessing, os, re, resource, signal, sys, time
 from collections import Counter
 import numpy as np
 import psycopg
@@ -27,6 +43,7 @@ from sklearn.feature_extraction import DictVectorizer
 from sklearn.feature_extraction.text import HashingVectorizer, TfidfTransformer
 from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LogisticRegression, SGDClassifier
+from threadpoolctl import threadpool_limits
 
 log = logging.getLogger("fincom-ml")
 MIN_EXAMPLES = 30          # fewer: the client is skipped (too little to learn from)
@@ -40,6 +57,18 @@ CONF = 0.9                 # how sure the >= 98% bucket must be of being >= 98% 
 TARGET = 0.98              # auto-fill only at >= 98% certainty (shadow mode: measured, never done)
 HISTORY = False            # set in main: ml_tally_history_rows (migration 252) is there
 TASKS_ON = False           # set in main: ml_task_history_rows (migration 256) is there
+SHARED_ON = False          # set in main: ml_client_heads (migration 257) is there
+SHARED_CLIENTS = 3         # a shared pattern needs this many different clients behind it (the owner's rule, 20-Dec-2026)
+SHARED_MIN = 0.6           # and at least this share of its token's lines (smoothed) going to its head, to be suggested
+VTYPES = ("Receipt", "Payment", "Contra")
+AB = True                  # also score the model without the cleaned counterparty on the same holdout: model->'ab' {old, new}
+ROLLBACK_ON = False        # set in main: 257 is there (its status 'rolled_back')
+ROLLBACK_TOP1 = 0.03       # tonight's holdout top-1 more than 3 points under the last good model's: keep the last good one
+ROLLBACK_MAX = 3           # but never more than 3 nights in a row (then the newer data wins, flagged as drift)
+# words of a client's own ledger names are dropped before the shared model sees a line, except these (the heads' own words)
+GENERIC = set("electricity electric elec power telephone phone mobile internet broadband fuel petrol diesel software subscription bank charges charge "
+              "commission interest fixed deposit esi esic epf epfo provident fund tds gst cash ledger professional tax salary salaries wages payable "
+              "staff reimbursement rent challan cpin".split())
 TASKS = ["purchase_ledger", "sales_ledger", "gst_rate", "tds_section", "payroll_head", "schedule3", "gstr2b_match", "card_ledger"]
 # suggestions written only where the labels teach the right thing: gst_rate until its holdout is shown not to leak, schedule3
 # (its labels are a rule on the input itself), payroll_head (the input is the label), tds_section and 2B until people's
@@ -95,6 +124,40 @@ def parse(narr):
     return mode, " ".join(words), " ".join(cp), h.group(0) if h else ""
 
 
+# never the counterparty: UPI apps' and people's remarks, legal suffixes, web and city words
+NOTE = set("payment payments from ph sent cash wdl int pd using paid via google gpay phonepe paytm bhim amazonpay na nil none remarks upi advance bill bills inv invoice "
+           "salary rent fees fee charges charge collect request order refund cashback purchase transfer txn trf self ms ltd pvt private limited llp "
+           "co company and the www com in net org india mumbai pune delhi new bangalore bengaluru gurgaon gurugram noida chennai hyderabad kolkata "
+           "ahmedabad jaipur thane andheri retail stores store online".split())
+CLEAN = True   # the cleaned counterparty token as a feature and a memory key; off: the model as before 20-Dec-2026 (the A/B)
+
+
+def clean(narr):
+    """(channel, counterparty) of an Indian bank narration: channel upi / neft / rtgs / imps / ach / card / cash / cheque /
+    interest / charges / transfer / ''; counterparty one token, the payee's name words (of the piece between separators
+    with the most of them; never numbers, references, dates, masked cards, bank codes, VPA handles, banks, UPI apps,
+    months, remarks or legal suffixes) run together and cut at 12 letters, so a name cut at 16 or 20 letters by the bank
+    is still one token; with no name, a VPA's own letters (swiggy.stores@axb -> swiggystores; a phone number: none)."""
+    mode, best, h = names(narr)
+    cp = "".join(best)[:12] or (h[:12] if len(h) >= 3 and h not in NOTNAME else "")
+    return mode, cp
+
+
+def names(narr):
+    """(channel, the counterparty's name words, a VPA's letters) for clean"""
+    s = str(narr or "").lower()
+    mode = next((m for rx, m in MODES if re.search(rx, s)), "")
+    best, h = [], ""
+    for seg in re.split(r"[/\\|*:;,()\[\]_-]+", s):
+        if "@" in seg:
+            local = re.findall(r"[a-z0-9.]+$", seg.split("@")[0])
+            if not h and local and not re.search(r"\d", local[0]): h = local[0].replace(".", "")
+            continue
+        name = [w for w in re.findall(r"[a-z0-9]+", seg) if w.isalpha() and len(w) > 1 and not re.fullmatch(r"x+", w) and w not in BOILER and w not in NOTNAME and w not in NOTE]
+        if len(name) > len(best): best = name
+    return mode, best, h
+
+
 def meta(f, pr):
     amt, d = abs(float(f.get("amt") or 0)), f.get("dir") or "in"
     m = {"dir=" + d: 1, "amt=%s|%d" % (d, int(math.log10(amt + 1) * 4)): 1, "mode=" + str(f.get("mode") or ""): 1, "bm=%s|%s" % (pr[0], d): 1}
@@ -103,6 +166,7 @@ def meta(f, pr):
     if pkey(f): m["pk=%s|%s" % (pkey(f), d)] = 3                   # the party is the strongest signal
     if pr[2]: m["cp=%s|%s" % (pr[2], d)] = 3                       # so is the payee named in the narration
     if pr[3]: m["h=%s|%s" % (pr[3], d)] = 3
+    if len(pr) > 4 and pr[4]: m["ct=%s|%s" % (pr[4], d)] = 3          # the cleaned counterparty (CLEAN)
     return m
 
 
@@ -110,13 +174,14 @@ class TooLarge(Exception):
     pass
 
 
-KINDS = ("pk", "nk", "cp", "h")
+KINDS = ("pk", "nk", "cp", "h", "ct")
 
 
 def keys(f, pr):
-    """exact keys a line is remembered by, each with its direction: party key, normalised narration, payee, UPI handle"""
+    """exact keys a line is remembered by, each with its direction: party key, normalised narration, payee, UPI handle,
+    cleaned counterparty (CLEAN only)"""
     d = "|" + (f.get("dir") or "in")
-    return {t: t + ":" + v + d for t, v in zip(KINDS, (pkey(f), pr[1], pr[2], pr[3])) if v}
+    return {t: t + ":" + v + d for t, v in zip(KINDS, (pkey(f),) + tuple(pr[1:])) if v}
 
 
 class Model:
@@ -128,7 +193,7 @@ class Model:
     cal = None
 
     def X(self, F, fit=False):
-        prs = [parse(f.get("narr")) for f in F]
+        prs = [parse(f.get("narr")) + ((clean(f.get("narr"))[1],) if CLEAN else ()) for f in F]
         tx = [p[1] for p in prs]
         if fit: self.dv = DictVectorizer(); M = self.dv.fit_transform([meta(f, p) for f, p in zip(F, prs)])
         else: M = self.dv.transform([meta(f, p) for f, p in zip(F, prs)])
@@ -150,7 +215,8 @@ class Model:
         self.tf, self.tw = TfidfTransformer(sublinear_tf=True), TfidfTransformer(sublinear_tf=True)
         X = hstack([self.tf.fit_transform(self.hv.transform(tx)), self.tw.fit_transform(self.hw.transform(tx)), M]).tocsr()
         del tx, M
-        self.lr = SGDClassifier(loss="modified_huber", alpha=1e-5, max_iter=30, tol=1e-3, random_state=0).fit(X, y)
+        w = np.array([f.get("_w", 1) for f in F], dtype=float) if WEIGHT else None   # known matches (phase 3) weigh more
+        self.lr = SGDClassifier(loss="modified_huber", alpha=1e-5, max_iter=30, tol=1e-3, random_state=0).fit(X, y, sample_weight=w)
         del X
         self.classes = list(self.lr.classes_)
         self.hist, self.mem = {}, {}
@@ -228,15 +294,10 @@ class Calibrator:
         self.lr = LogisticRegression(max_iter=500).fit(Z, ok) if 0 < ok.sum() < len(ok) else None
         s = self.s(Z)
         self.iso = IsotonicRegression(y_min=0, y_max=1, out_of_bounds="clip").fit(s, ok)
-        e = self.sure(Z)
-        o = np.argsort(-s[e])
-        ss, k, n = s[e][o], np.cumsum(ok[e][o]), np.arange(1, e.sum() + 1)
-        lb = np.where(k > 0, beta.ppf(1 - CONF, np.maximum(k, 1), n - k + 1), 0)
-        good = np.where(np.r_[ss[1:] != ss[:-1], True] & (lb >= TARGET))[0]   # never split a tie
-        self.t = ss[good[-1]] if len(good) else np.inf
+        self.t = cp_threshold(s, ok, self.sure(Z))
 
     def sure(self, Z):
-        j = np.array([4 + 5 * KINDS.index(t) for t in ("pk", "cp", "h")])
+        j = np.array([4 + 5 * KINDS.index(t) for t in ("pk", "cp", "h", "ct")])
         return ((Z[:, j + 1] >= 0.9) & (Z[:, j + 3] >= math.log(4) - 1e-9)).any(axis=1)
 
     def s(self, Z):
@@ -246,6 +307,17 @@ class Calibrator:
         if not len(Z): return np.zeros(0)
         s = self.s(Z); p = self.iso.predict(s)
         return np.where(self.sure(Z) & (s >= self.t), np.maximum(p, TARGET), np.minimum(p, TARGET - 0.001))
+
+
+def cp_threshold(s, ok, gate):
+    """the lowest score t at which the gated lines from t up (ties never split) were >= 98% right at 90% confidence
+    (Clopper-Pearson lower bound): 98% needs at least 114 right in a row; none: inf"""
+    s, ok = s[gate], np.asarray(ok, float)[gate]
+    o = np.argsort(-s)
+    ss, k, n = s[o], np.cumsum(ok[o]), np.arange(1, len(s) + 1)
+    lb = np.where(k > 0, beta.ppf(1 - CONF, np.maximum(k, 1), n - k + 1), 0)
+    good = np.where(np.r_[ss[1:] != ss[:-1], True] & (lb >= TARGET))[0]
+    return ss[good[-1]] if len(good) else np.inf
 
 
 def cover98(p, ok):
@@ -284,12 +356,13 @@ def scored(F, y, a, b, c):
     """A model trained on lines [a, b) scored on [b, c): (model, top certainty, Z, top-1 right, top-3 right). Scored
     CHUNK lines at a time, so lines x ledgers is never held for them all."""
     mdl = Model().fit(F[a:b], y[a:b])
-    cls, ps, Zs, tops = np.array(mdl.classes), [], [], []
+    cls, ps, Zs, tops, tps = np.array(mdl.classes), [], [], [], []
     for i in range(b, c, CHUNK):
         P, Z = mdl.score(F[i:min(i + CHUNK, c)])
         o = np.argsort(-P, axis=1)[:, :3]
-        ps.append(P.max(axis=1)); Zs.append(Z); tops.append(cls[o])
+        ps.append(P.max(axis=1)); Zs.append(Z); tops.append(cls[o]); tps.append(np.take_along_axis(P, o, axis=1))
     truth, top = np.array(y[b:c]), np.vstack(tops)
+    mdl.top3 = (top, np.vstack(tps))   # for the trees' candidates (shadow)
     return mdl, np.concatenate(ps), np.vstack(Zs), top[:, 0] == truth, (top == truth[:, None]).any(axis=1)
 
 
@@ -299,13 +372,15 @@ def evaluate(F, y, cut):
     calibration was fitted on two earlier windows (48-64% and 64-80% by date, each scored by a model trained on all
     before it), never on the lines it is measured on. Also returns cal for the final model, fitted on the two most
     recent windows (64-80% and the last 20%)."""
-    c1, c2, cal, Zs, oks = int(cut * 0.6), int(cut * 0.8), None, [], []
+    c1, c2, cal, Zs, oks, wins = int(cut * 0.6), int(cut * 0.8), None, [], [], []
     for a, b in ((c1, c2), (c2, cut)):
         if b - a >= 10 and len(set(y[:a])) >= 2:
-            _, _, Z, ok, _ = scored(F, y, 0, a, b)
-            Zs.append(Z); oks.append(ok)
+            w, _, Z, ok, _ = scored(F, y, 0, a, b)
+            Zs.append(Z); oks.append(ok); wins.append((a, b) + w.top3)
+            del w
     if sum(map(len, oks)) >= 20: cal = Calibrator(np.vstack(Zs), np.concatenate(oks))
     mdl, p, Z, ok1, ok3 = scored(F, y, 0, cut, len(F))
+    wins.append((cut, len(F)) + mdl.top3)
     del mdl
     pc = cal.predict(Z) if cal is not None else np.minimum(p, TARGET - 0.001)   # as Model.proba: never 98% uncalibrated
     seen = {pkey(f) for f in F[:cut] if pkey(f)}
@@ -316,14 +391,19 @@ def evaluate(F, y, cut):
             "all_top1": float(ok1.mean()), "all_top3": float(ok3.mean()), "threshold98": t, "coverage98": float(cov),
             "at98": {"n": int(at.sum()), "coverage": round(float(at.mean()), 4), "accuracy": round(float(ok1[at].mean()), 4) if at.any() else None,
                      "calibrated": cal is not None, "raw_coverage": round(float(raw.mean()), 4), "raw_accuracy": round(float(ok1[raw].mean()), 4) if raw.any() else None},
-            "cal": Calibrator(np.vstack(Zs[-1:] + [Z]), np.concatenate(oks[-1:] + [ok1]))}
+            "cal": Calibrator(np.vstack(Zs[-1:] + [Z]), np.concatenate(oks[-1:] + [ok1])), "wins": wins}
 
 
 def read_client(cur, firm, client):
     """Everything one client needs from the database, read before training (so no transaction stays open while it trains)."""
-    cur.execute("select model, threshold98 from ml_client_metrics where firm_id = %s and client_id = %s and status = 'ok' order by run_id desc limit 1", (firm, client))
+    cur.execute("select model, threshold98, run_id from ml_client_metrics where firm_id = %s and client_id = %s and status = 'ok' order by run_id desc limit 1", (firm, client))
     r = cur.fetchone()
-    prev, thr = (r[0], r[1]) if r else (None, None)
+    prev, thr = (r[0], r[1]) if r else (None, None)   # the last good model (a night rolled back is never it)
+    cur.execute("select count(*) from ml_client_metrics where firm_id = %s and client_id = %s and status = 'rolled_back' and run_id > %s", (firm, client, r[2] if r else 0))
+    streak = cur.fetchone()[0]
+    cur.execute("""select count(*) from ml_client_metrics where firm_id = %s and client_id = %s
+                    and exists (select 1 from jsonb_each(coalesce(model -> 'models', '{}')) e where e.key <> 'linear' and e.value ->> 'all_top1' is not null)""", (firm, client))
+    nights = cur.fetchone()[0]   # nights a challenger was really measured (served from night SERVE_AFTER + 1)
     # where last run's suggestions were used: decided by a person since (shadow mode: never auto-filled)
     cur.execute("""select count(*), count(*) filter (where t.label = p.ledger), count(*) filter (where t.label <> p.ledger),
                           count(*) filter (where p.certainty >= greatest(coalesce(%s, 2), %s)), count(*) filter (where p.certainty >= greatest(coalesce(%s, 2), %s) and t.label = p.ledger)
@@ -338,7 +418,7 @@ def read_client(cur, firm, client):
         rows += cur.fetchall()
     rows = [r for r in rows if r[1] and not SUSPENSE.search(r[1])]
     cur.execute("select item_ref, features from ml_open_bank_lines(%s, %s)", (firm, client))
-    return prev, used, rows, cur.fetchall()
+    return prev, used, rows, cur.fetchall(), streak, nights
 
 
 def learn(prev, rows, lines, version):
@@ -374,24 +454,70 @@ def run_child(fn, args, mb, seconds):
     finally:
         if p.is_alive(): p.kill()
         p.join(); rd.close()
-    if got[0] != "ok": raise MemoryError(got[1]) if got[1].startswith("MemoryError") else RuntimeError(got[1])
+    if got[0] != "ok":   # (onnxruntime says std::bad_alloc where Python says MemoryError)
+        raise MemoryError(got[1]) if got[1].startswith("MemoryError") or "bad_alloc" in got[1] else RuntimeError(got[1])
     return got[1]
 
 
+def bydate(rows):
+    return sorted(rows, key=lambda r: (str((r[0] or {}).get("date") or "")[:10] or r[3].date().isoformat(), r[3]))
+
+
+def rollback_why(prev, m, streak=0, at98=True):
+    """why tonight's model must not replace the last good one (prev: that one's model json), else None: its holdout top-1
+    more than 3 points lower, or (at98) its >= 98% bucket under 98% right where the last good one's was >= 98%. Never a
+    ROLLBACK_MAX-th night in a row (streak: nights rolled back since the last good one): then tonight's is kept."""
+    if not prev or streak >= ROLLBACK_MAX: return None
+    why = []
+    if prev.get("all_top1") is not None and m.get("all_top1") is not None and m["all_top1"] < prev["all_top1"] - ROLLBACK_TOP1 - 1e-9:
+        why.append("top-1 fell from %.1f%% to %.1f%%" % (prev["all_top1"] * 100, m["all_top1"] * 100))
+    pa, na = ((prev.get("at98") or {}).get("accuracy"), (m.get("at98") or {}).get("accuracy")) if at98 else (None, None)
+    if pa is not None and na is not None and pa >= TARGET and na < TARGET:
+        why.append("accuracy at 98%% fell from %.1f%% to %.1f%%" % (pa * 100, na * 100))
+    return "; ".join(why) or None
+
+
 def _learn(prev, rows, lines, version):
-    rows = sorted(rows, key=lambda r: (str((r[0] or {}).get("date") or "")[:10] or r[3].date().isoformat(), r[3]))
-    m = {"examples": len(rows)}
+    rows = bydate(rows)
+    m, t0 = {"examples": len(rows)}, time.time()
     rows = rows[-MAX_LINES:]   # the most recent, in date order: keeps a very large client inside its time box
     F, y = [r[0] or {} for r in rows], [r[1] for r in rows]
     if len(rows) < MIN_EXAMPLES or len(set(y)) < 2:
         return dict(m, status="skipped", error="too few examples (%d)" % len(rows) if len(rows) < MIN_EXAMPLES else "one ledger only"), [], []
     cut = int(len(rows) * 0.8)
+    big = len(rows) > SHADOW_MAX_LINES
+    if big: m["shadow"] = "skipped: %d lines, over %d (the A/B and the challengers; the linear model alone)" % (len(rows), SHADOW_MAX_LINES)
     if len(set(y[:cut])) >= 2:
+        global CLEAN, WEIGHT
+        if AB and not big:   # the same holdout without the cleaned counterparty (the model before 20-Dec-2026): the gain on real lines
+            t0, CLEAN = time.time(), False
+            try: o = evaluate(F, y, cut)
+            finally: CLEAN = True
+            ab_old = {"all_top1": o["all_top1"], "all_top3": o["all_top3"], "at98": o["at98"], "seconds": round(time.time() - t0, 1)}
+            del o
+        t0 = time.time()
         m.update(evaluate(F, y, cut))
+        if AB and not big: m["ab"] = {"old": ab_old, "new": {"all_top1": m["all_top1"], "all_top3": m["all_top3"], "at98": m["at98"], "seconds": round(time.time() - t0, 1)}}
+        if AB and not big and WEIGHT and any(f.get("_w", 1) != 1 for f in F[:cut]):   # the same holdout without the known-match weights
+            WEIGHT = False
+            try: o = evaluate(F, y, cut)
+            finally: WEIGHT = True
+            m["ab_weight"] = {"off": {"all_top1": o["all_top1"], "at98": o["at98"]}, "on": {"all_top1": m["all_top1"], "at98": m["at98"]}}
+            del o
     else:
         m["error"] = "not evaluated: one ledger only in the first 80% by date"
     m["status"] = "ok"
-    cal = m.pop("cal", None)
+    cal, wins = m.pop("cal", None), m.pop("wins", None)
+    models = {"linear": {"all_top1": m.get("all_top1"), "all_top3": m.get("all_top3"), "at98": m.get("at98"), "seconds": round(time.time() - t0, 1) if wins else None}}
+    tr = None
+    if MODELS_ON and wins and not big:   # shadow: the boosted trees, measured on the same holdout
+        t1 = time.time()
+        try:
+            tr, models["trees"] = trees_eval(F, y, wins)
+        except MemoryError:
+            models["trees"] = {"status": "shadow_skipped: memory"}
+        models["trees"]["seconds"] = round(time.time() - t1, 1)
+    del wins
     pats = patterns(F, y, [r[2] for r in rows])
     old = (prev or {}).get("patterns") or {}
     learned = list(diff(old, pats)) if prev else [("new", k, l, None, s, n) for k, (l, n, s) in pats.items()]
@@ -409,15 +535,346 @@ def _learn(prev, rows, lines, version):
     mdl.cal = cal
     if not lines:   # no open line found: score the recent examples' lines, so the run still shows what it would say
         lines, open_line = [(r[4], r[0] or {}) for r in rows[-200:]], False
-    preds = []
+    preds, tpreds = [], []
     cls = np.array(mdl.classes)
+    H = Hist(F, y) if tr else None
     for i in range(0, len(lines), CHUNK):
-        for (ref, _), p in zip(lines[i:i + CHUNK], mdl.proba([l[1] or {} for l in lines[i:i + CHUNK]])):
+        G = [l[1] or {} for l in lines[i:i + CHUNK]]
+        for (ref, _), p in zip(lines[i:i + CHUNK], mdl.proba(G)):
             o = [j for j in np.argsort(-p) if cls[j] != OTHER][:3]
             preds.append((ref, str(cls[o[0]]), float(p[o[0]]), [{"ledger": str(cls[j]), "p": round(float(p[j]), 4)} for j in o], open_line))
+        if tr:
+            P = mdl.score(G)[0]; o = np.argsort(-P, axis=1)[:, :3]
+            tpreds += [(ref,) + x + (open_line,) for (ref, _), x in zip(lines[i:i + CHUNK], tr.predict(G, cls[o], np.take_along_axis(P, o, axis=1), H))]
     m.update(predictions=len(preds), model={"version": version, "patterns": pats, "ledgers": len(mdl.classes), "unseen": unseen,
                                             "all_top1": m.get("all_top1"), "open_lines": open_line,
-                                            "at98": m.get("at98")})
+                                            "at98": m.get("at98"), "ab": m.get("ab"), "ab_weight": m.get("ab_weight"), "shadow": m.get("shadow")})
+    m["models"], m["_tpreds"] = models, tpreds
+    return m, learned, preds
+
+
+# ---------- phase 3 (20-Dec-2026, "Ok"): bad labels out, near-duplicate ledger names merged, known matches weigh more ----------
+BAD_LABEL = re.compile(r"suspen[cs]e?|\bsuspens|\bmisc\b|miscellan|unclassified|unidentified|to be identified|sundry expenses? *\(?unclear", re.I)
+LEDGER_TASKS = ("purchase_ledger", "sales_ledger", "card_ledger")   # tasks whose label is a ledger: clean_labels applies
+KNOWN_W = 2.0              # (x2: x3 measured slightly worse on made-up data) an example whose ledger a bill / invoice / TDS link or Tally's own read-back makes certain
+WEIGHT = True              # off: the known-match weights are not used (the A/B, model->'ab_weight')
+
+
+def lkey(name):
+    return re.sub(r"[^a-z0-9]", "", str(name or "").lower())
+
+
+def clean_labels(rows, ledgers=(), parking=(), links=None):
+    """a client's examples made fit to learn from: (rows, stats). Dropped: a label that is parking, not an answer
+    (BAD_LABEL's names: suspense, misc, miscellaneous, unclassified, to be identified ...; or a ledger under Suspense A/c in
+    its Tally books: parking), and an older decision on the same item (only the latest, so a correction wins). Merged: a
+    label spelt differently from a ledger in its Tally books only in case, spaces or punctuation becomes that ledger (never
+    a letter or a digit apart: Sales 28% / Sales 18%, Input SGST / Input CGST, Sohan Lal / Mohan Lal stay apart); a ledger
+    is never invented (with no books, such spellings merge into the one used most). Weighted: an example whose item
+    the bank line links to a bill, an invoice or a TDS payment, or that Tally's read-back confirmed, with that ledger
+    (links: {item_ref: (ledger, kind)}), gets KNOWN_W."""
+    st = {"dropped_bad": 0, "dropped_older": 0, "merged": 0, "weighted": 0}
+    rows = [(r[0] if r[0] is not None else {},) + tuple(r[1:]) for r in rows]
+    last = {}
+    for r in rows:
+        k = r[4]
+        if k is None or k not in last or (r[3], str(r[0] and r[0].get("date"))) >= (last[k][3], str(last[k][0] and last[k][0].get("date"))): last[k] = r
+    st["dropped_older"] = len(rows) - len(last)
+    rows = list(last.values()) if all(r[4] is not None for r in rows) else rows
+    park = {lkey(x) for x in parking}
+    led = {}
+    for l in ledgers: led.setdefault(lkey(l), l)
+    if not led:   # no books: spellings of one key merge into the one used most
+        n = Counter(r[1] for r in rows)
+        for l, _ in n.most_common(): led.setdefault(lkey(l), l)
+    out = []
+    for r in rows:
+        l = r[1]
+        if not l or BAD_LABEL.search(l) or lkey(l) in park:
+            st["dropped_bad"] += 1; continue
+        k = lkey(l)
+        to = led.get(k)
+        if to and to != l: st["merged"] += 1; r = (r[0], to) + tuple(r[2:])
+        x = links and links.get(r[4])
+        if x and lkey(x[0]) == lkey(r[1]):
+            r[0]["_w"] = KNOWN_W; st["weighted"] += 1
+            st[x[1]] = st.get(x[1], 0) + 1
+        out.append(r)
+    return out, st
+
+
+def read_links(cur, firm, client):
+    cur.execute("select item_ref, ledger, link from ml_bank_line_links(%s, %s)", (firm, client))
+    return {r[0]: (r[1], r[2]) for r in cur.fetchall()}
+
+
+# ---------- phase 2 (20-Dec-2026, "Ok build it.."): two challengers in shadow, and which model a client is served ----------
+GST = (1.18, 1.05, 1.12, 1.28)
+CHANNELS = ("", "upi", "neft", "rtgs", "imps", "ach", "card", "cash", "cheque", "interest", "charges", "transfer")
+MODELS_ON = True           # measure the trees and the meaning model every night (shadow)
+SHADOW_MAX_LINES = 15000   # a client with more lines: no A/B, no challengers tonight (the linear model alone keeps it inside its time box)
+SERVE_AFTER = 7            # nights of shadow numbers a client needs before a challenger may be served (from night 8)
+
+
+def ckey(f):
+    """the line's counterparty for the trees' history: the cleaned token, else the party key; with its direction"""
+    c = clean(f.get("narr"))[1] or pkey(f)
+    return c + "|" + (f.get("dir") or "in") if c else ""
+
+
+class Hist:
+    """what a client's lines so far say about each counterparty: [times, last ledger, last date, {ledger: times}]"""
+    def __init__(self, F, y):
+        self.d = {}
+        for f, l in zip(F, y):
+            k = ckey(f)
+            if k:
+                e = self.d.setdefault(k, [0, None, None, Counter()])
+                e[0] += 1; e[1] = l; e[2] = str(f.get("date") or "")[:10] or None; e[3][l] += 1
+
+
+def day(s):
+    try: return datetime.date.fromisoformat(str(s or "")[:10])
+    except ValueError: return None
+
+
+def tfeatures(F, tops, ps, H):
+    """one row per line and candidate ledger (the linear model's top 3): the line's amount (log, round 100 / 1000, a whole
+    number before GST at 18 / 5 / 12 / 28%), money in, day of month, weekday, channel, how often and how long ago its
+    counterparty was seen; the candidate's rank and share, its gap to the first, and whether it is the counterparty's
+    last ledger and its share of the counterparty's lines"""
+    X = []
+    for f, cs, pp in zip(F, tops, ps):
+        amt, d = abs(float(f.get("amt") or 0)), day(f.get("date"))
+        e = H.d.get(ckey(f))
+        n, last = (e[0], day(e[2])) if e else (0, None)
+        base = [math.log10(amt + 1), amt > 0 and amt % 100 == 0, amt > 0 and amt % 1000 == 0] + [amt > 0 and abs(amt / r - round(amt / r)) < 0.006 for r in GST] + \
+               [f.get("dir") == "in", d.day if d else -1, d.weekday() if d else -1, CHANNELS.index(clean(f.get("narr"))[0]), math.log1p(n), (d - last).days if d and last else -1]
+        for k, (c, p) in enumerate(zip(cs, pp)):
+            X.append(base + [k, p, pp[0] - p, bool(e) and e[1] == c, e[3][c] / n if e else 0])
+    return np.array(X, dtype=float)
+
+
+class Trees:
+    """boosted trees (sklearn's HistGradientBoostingClassifier, no new package) re-ranking the linear model's top 3 with
+    the line's tabular features (tfeatures): is this candidate the ledger? Certainty: the chosen candidate's score; >= 98%
+    only behind the same gate as the linear model's (its counterparty booked 3+ times, >= 90% to it) and at or above t,
+    fitted on lines it never trained on with the same Clopper-Pearson rule."""
+    t = np.inf
+
+    def fit(self, X, ok):
+        from sklearn.ensemble import HistGradientBoostingClassifier
+        with threadpool_limits(1):   # each OpenMP thread's malloc arena is address space the child's RLIMIT_AS counts
+            self.hgb = HistGradientBoostingClassifier(max_iter=100, learning_rate=0.1, max_leaf_nodes=15, min_samples_leaf=10, random_state=0).fit(X, ok)
+        return self
+
+    def rank(self, X, k):
+        """(order of the candidates per line, best first; the best one's score; the gate)"""
+        with threadpool_limits(1):
+            s = self.hgb.predict_proba(X)[:, 1].reshape(-1, k)
+        g = X[:, -1].reshape(-1, k); n = np.expm1(X[:, 11].reshape(-1, k))
+        o = np.argsort(-s, axis=1)
+        b = o[:, 0]; r = np.arange(len(s))
+        return o, s[r, b], (g[r, b] >= 0.9) & (n[r, b] >= 3)
+
+    def predict(self, F, tops, ps, H):
+        """[(ledger, certainty, top3)] for lines scored by the linear model (tops, ps: its top 3)"""
+        k = tops.shape[1]
+        o, s, gate = self.rank(tfeatures(F, tops, ps, H), k)
+        out = []
+        for c, oo, sc, g in zip(tops, o, s, gate):
+            p = max(sc, TARGET) if g and sc >= self.t else min(sc, TARGET - 0.001)
+            out.append((str(c[oo[0]]), float(p), [{"ledger": str(c[j]), "p": round(float(p) if i == 0 else 0.0, 4)} for i, j in enumerate(oo) if c[j] != OTHER]))
+        return out
+
+
+def trees_eval(F, y, wins):
+    """the trees on evaluate's windows: trained on the first window (its candidates scored by a linear model that never saw
+    it), t fitted on the second, measured on the holdout (the last 20%, the linear model's own); then refitted on the
+    second window and the holdout for serving. (Trees or None, metrics)"""
+    if len(wins) < 3: return None, {"status": "not evaluated: too few lines before the holdout"}
+    X, oks, ks = [], [], [w[2].shape[1] for w in wins]
+    for a, b, top, tp in wins:
+        X.append(tfeatures(F[a:b], top, tp, Hist(F[:a], y[:a])))
+        oks.append((top == np.array(y[a:b])[:, None]).ravel())
+    if oks[0].all() or not oks[0].any(): return None, {"status": "not evaluated: the first window is all right or all wrong"}
+    tr = Trees().fit(X[0], oks[0])
+    o, s, g = tr.rank(X[1], ks[1])
+    tr.t = cp_threshold(s, oks[1].reshape(-1, ks[1])[np.arange(len(o)), o[:, 0]], g)
+    o, s, g = tr.rank(X[2], ks[2])
+    okh = oks[2].reshape(-1, ks[2])
+    r = np.arange(len(o))
+    ok1, ok3 = okh[r, o[:, 0]], okh.any(axis=1)
+    at = g & (s >= tr.t)
+    met = {"status": "ok", "holdout": int(len(ok1)), "all_top1": float(ok1.mean()), "all_top3": float(ok3.mean()),
+           "at98": {"n": int(at.sum()), "coverage": round(float(at.mean()), 4), "accuracy": round(float(ok1[at].mean()), 4) if at.any() else None}}
+    t = tr.t
+    Xs, os_ = np.vstack(X[1:]), np.concatenate(oks[1:])
+    tr = Trees().fit(Xs, os_) if 0 < os_.sum() < len(os_) else tr
+    tr.t = t
+    return tr, met
+
+
+# the meaning model: an open-source multilingual sentence-embedding model (paraphrase-multilingual-MiniLM-L12-v2,
+# quantised ONNX, run here on the CPU: no outside API, nothing leaves this server), neighbours by meaning
+EMB_DIR = os.environ.get("FINCOM_ML_EMB") or "/opt/fincom-ml/model/minilm"     # model.onnx + tokenizer.json (install.sh)
+STATE_DIR = os.environ.get("FINCOM_ML_STATE") or "/var/lib/fincom-ml"            # the embeddings cache (systemd StateDirectory)
+KNN = 10
+
+
+def mtext(f):
+    """the cleaned narration the meaning model reads: the channel, the counterparty and the words left (no numbers)"""
+    ch, cp = clean(f.get("narr"))
+    return " ".join(x for x in (ch, parse(f.get("narr"))[1].replace("#", " ").strip(), cp) if x)[:200]
+
+
+class Embedder:
+    def __init__(self, d=None):
+        import onnxruntime as ort
+        from tokenizers import Tokenizer
+        d = d or EMB_DIR
+        so = ort.SessionOptions(); so.intra_op_num_threads = 2; so.inter_op_num_threads = 1; so.enable_cpu_mem_arena = False
+        self.s = ort.InferenceSession(os.path.join(d, "model.onnx"), so, providers=["CPUExecutionProvider"])
+        self.names = {i.name for i in self.s.get_inputs()}
+        self.tok = Tokenizer.from_file(os.path.join(d, "tokenizer.json"))
+        self.tok.enable_truncation(48); self.tok.enable_padding()
+
+    def __call__(self, texts):
+        out = []
+        for i in range(0, len(texts), 64):
+            e = self.tok.encode_batch(texts[i:i + 64])
+            ids, am = np.array([x.ids for x in e], dtype=np.int64), np.array([x.attention_mask for x in e], dtype=np.int64)
+            feed = {"input_ids": ids, "attention_mask": am}
+            if "token_type_ids" in self.names: feed["token_type_ids"] = np.zeros_like(ids)
+            h = self.s.run(None, feed)[0]
+            v = (h * am[..., None]).sum(1) / np.maximum(am.sum(1, keepdims=True), 1)
+            out.append((v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-9)).astype(np.float32))
+        return np.vstack(out) if out else np.zeros((0, 384), np.float32)
+
+
+def embed_all(texts, key, emb=None):
+    """each distinct text embedded once; with a cache file per client (STATE_DIR, by the text's hash) only new texts are"""
+    uniq = sorted(set(texts))
+    hs = [hashlib.sha1(t.encode()).hexdigest()[:20] for t in uniq]
+    path = os.path.join(STATE_DIR, "emb-%s.npz" % hashlib.sha1(key.encode()).hexdigest()[:20]) if key else None
+    have = {}
+    if path and os.path.exists(path):
+        try:
+            z = np.load(path)
+            have = dict(zip(z["h"].tolist(), z["v"]))
+        except Exception: have = {}
+    new = [i for i, h in enumerate(hs) if h not in have]
+    if new:
+        emb = emb or Embedder()
+        for i, v in zip(new, emb([uniq[i] for i in new])): have[hs[i]] = v.astype(np.float16)
+        if path:
+            try:
+                keep = set(hs)   # shortcut: the cache keeps only tonight's texts (a client's lines are read whole each night)
+                np.savez(path + ".tmp.npz", h=np.array([h for h in have if h in keep]), v=np.array([have[h] for h in have if h in keep]))
+                os.replace(path + ".tmp.npz", path)
+            except OSError: pass
+    at = {t: have[h] for t, h in zip(uniq, hs)}
+    return np.array([at[t] for t in texts], dtype=np.float32).reshape(len(texts), -1), len(new)
+
+
+def knn(E, y, dirs, Q, qdirs):
+    """per query: (classes in order of their vote, their shares, the gate: 3+ neighbours at >= 0.9 similarity, >= 90%
+    of the vote to the first). Votes weighted by similarity (sharp), neighbours of the same direction only."""
+    y, out = np.array(y, dtype=object), []
+    for i in range(0, len(Q), 1000):
+        S = Q[i:i + 1000] @ E.T
+        S[np.array(qdirs[i:i + 1000])[:, None] != np.array(dirs)[None, :]] = -2
+        k = min(KNN, S.shape[1])
+        nb = np.argpartition(-S, k - 1, axis=1)[:, :k]
+        for row, js in zip(S, nb):
+            sims = row[js]; ok = sims > -2
+            w = np.exp((sims[ok] - 1) * 20)
+            v = Counter()
+            for l, x in zip(y[js[ok]], w): v[l] += x
+            tot = sum(v.values()) or 1
+            ranked = v.most_common(3)
+            first = ranked[0][0] if ranked else None
+            gate = bool(ranked) and ranked[0][1] / tot >= 0.9 and int(((sims >= 0.9) & ok & (y[js] == first)).sum()) >= 3
+            out.append(([l for l, _ in ranked], [x / tot for _, x in ranked], gate))
+    return out
+
+
+def learn_meaning(rows, lines, key, emb_dir=None):
+    """the meaning model, shadow, in its own child process: (metrics, predictions). The same holdout as the linear model's
+    (the last 20% by date), t fitted on 64-80% with neighbours from before 64%; model files missing: skipped."""
+    t0 = time.time()
+    if not os.path.exists(os.path.join(emb_dir or EMB_DIR, "model.onnx")):
+        return {"status": "shadow_skipped: no model files (paste install.sh again)"}, []
+    rows = bydate(rows)[-MAX_LINES:]
+    F, y = [r[0] or {} for r in rows], [r[1] for r in rows]
+    if len(rows) < MIN_EXAMPLES or len(set(y)) < 2: return {"status": "skipped: too few examples"}, []
+    open_line = True
+    if not lines: lines, open_line = [(r[4], r[0] or {}) for r in rows[-200:]], False
+    emb = Embedder(emb_dir)
+    E, n_new = embed_all([mtext(f) for f in F], key, emb)
+    Q, _ = embed_all([mtext(l[1] or {}) for l in lines], None, emb)
+    dirs = [f.get("dir") or "in" for f in F]
+    cut = int(len(rows) * 0.8); c2 = int(cut * 0.8)
+    m = {"status": "ok", "embedded": n_new}
+    if c2 >= 10 and cut - c2 >= 10:
+        cal = knn(E[:c2], y[:c2], dirs[:c2], E[c2:cut], dirs[c2:cut])
+        s = np.array([x[1][0] if x[1] else 0 for x in cal]); okc = np.array([bool(x[0]) and x[0][0] == l for x, l in zip(cal, y[c2:cut])])
+        t = cp_threshold(s, okc, np.array([x[2] for x in cal]))
+        ho = knn(E[:cut], y[:cut], dirs[:cut], E[cut:], dirs[cut:])
+        ok1 = np.array([bool(x[0]) and x[0][0] == l for x, l in zip(ho, y[cut:])]); ok3 = np.array([l in x[0] for x, l in zip(ho, y[cut:])])
+        at = np.array([x[2] and bool(x[1]) and x[1][0] >= t for x in ho])
+        m.update(holdout=len(ho), all_top1=float(ok1.mean()), all_top3=float(ok3.mean()),
+                 at98={"n": int(at.sum()), "coverage": round(float(at.mean()), 4), "accuracy": round(float(ok1[at].mean()), 4) if at.any() else None})
+    else:
+        t = np.inf
+    preds = []
+    for (ref, _), (cs, ss, g) in zip(lines, knn(E, y, dirs, Q, [(l[1] or {}).get("dir") or "in" for l in lines])):
+        if not cs: continue
+        p = max(ss[0], TARGET) if g and ss[0] >= t else min(ss[0], TARGET - 0.001)
+        preds.append((ref, str(cs[0]), float(p), [{"ledger": str(c), "p": round(float(p) if i == 0 else min(x, TARGET - 0.001), 4)} for i, (c, x) in enumerate(zip(cs, ss))], open_line))
+    m["seconds"] = round(time.time() - t0, 1)
+    return m, preds
+
+
+def choose(models, nights):
+    """the model a client is served: the linear one for its first SERVE_AFTER nights of shadow numbers; then the one whose
+    >= 98% bucket is >= 98% right and covers the most lines (a tie: top-1), and only if it beats the linear one on BOTH
+    top-1 and accuracy at 98%; else the linear one"""
+    if nights < SERVE_AFTER: return "linear"
+    lin = models.get("linear") or {}
+    acc = lambda x: (x.get("at98") or {}).get("accuracy")
+    best = None
+    for name in ("trees", "meaning"):
+        x = models.get(name) or {}
+        if x.get("status", "ok") != "ok" or x.get("all_top1") is None or acc(x) is None or acc(x) < TARGET: continue
+        if not (x["all_top1"] > (lin.get("all_top1") or 0) and acc(x) > (acc(lin) or 0)): continue
+        k = ((x["at98"].get("coverage") or 0), x["all_top1"])
+        if best is None or k > best[0]: best = (k, name)
+    return best[1] if best else "linear"
+
+
+def finish(prev, streak, nights, m, learned, preds, tpreds=(), mm=None, mpreds=()):
+    """the night's decision for one client, after its models ran: which is served (choose), its suggestions, and the
+    rollback (rollback_why, on the served model's numbers against the last good night's served ones): rolled back, nothing
+    is written over the last good suggestions. Returns (metrics, learned, predictions)."""
+    if m.get("status") != "ok": return m, learned, preds
+    models = m.pop("models", None) or {"linear": {"all_top1": m.get("all_top1"), "at98": m.get("at98")}}
+    tpreds = m.pop("_tpreds", tpreds)
+    if mm is not None: models["meaning"] = mm
+    served = choose(models, nights) if MODELS_ON else "linear"
+    cand = {"linear": preds, "trees": list(tpreds), "meaning": list(mpreds)}
+    if not cand[served]: served = "linear"   # a challenger with nothing to say tonight is never served empty
+    preds = cand[served]
+    if served != "linear":   # never auto-filled from a challenger until its threshold is recalibrated on the refit model it serves
+        preds = [(ref, l, min(p, TASK_CAP), [dict(x, p=min(x.get("p", 0), TASK_CAP)) for x in top], op) for ref, l, p, top, op in preds]
+    sm = models.get(served) or {}
+    m.setdefault("model", {}).update(models=models, served_model=served, served={"name": served, "all_top1": sm.get("all_top1"), "at98": sm.get("at98")}, nights=nights + 1)
+    m["predictions"] = len(preds)
+    last = (prev or {}).get("served") or prev
+    why = rollback_why(last, {"all_top1": sm.get("all_top1"), "at98": sm.get("at98")}, streak) if ROLLBACK_ON else None
+    if why:   # the last good model's suggestions stay (nothing is written over them); this night's numbers are recorded
+        m["model"]["rolled_back"] = why
+        return dict(m, status="rolled_back", error="rolled back (%s model): %s" % (served, why)), [], []
     return m, learned, preds
 
 
@@ -431,6 +888,155 @@ def write(cur, run_id, firm, client, version, m, learned, preds):
     cur.execute("delete from ml_predictions where firm_id = %s and client_id = %s", (firm, client))
     cur.executemany("insert into ml_predictions (firm_id, client_id, item_ref, ledger, certainty, top3, model_version, open_line, run_id) values (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     [(firm, client, ref, l, p, Jsonb(top), version, op, run_id) for ref, l, p, top, op in preds])
+
+
+# ---------- the shared generic model (migration 257): generic words -> canonical head, 3+ clients behind each pattern ----------
+def shared_words(path=None):
+    """the shared model's allow-list (shared_words.txt beside this file, written by install.sh): generic accounting words
+    and public brands only. Missing or unreadable: empty, so the shared model learns nothing (fails closed)."""
+    try:
+        with open(path or os.path.join(os.path.dirname(os.path.abspath(__file__)), "shared_words.txt")) as fh:
+            return frozenset(w for line in fh for w in line.split("#")[0].lower().split() if re.fullmatch(r"[a-z]{2,}", w))
+    except OSError:
+        return frozenset()
+
+
+ALLOW = shared_words()
+
+
+def stoks(narr, drop=frozenset()):
+    """the generic words of a narration: parse's normalised text (numbers, references, handles and boilerplate gone),
+    words on the allow-list (ALLOW) only - anything else, a person's or a company's name above all, never gets in - minus
+    drop; and each two of them side by side"""
+    w = parse(narr)[1].split()
+    keep = [t in ALLOW and t not in drop for t in w]
+    return {t for t, k in zip(w, keep) if k} | {a + " " + b for a, b, ka, kb in zip(w, w[1:], keep, keep[1:]) if ka and kb}
+
+
+def words(s):
+    return set(re.findall(r"[a-z]+", str(s or "").lower()))
+
+
+PARTY_MODES = ("upi", "neft", "rtgs", "imps", "ach", "card", "cash", "cheque", "transfer")   # their named counterparty is a party
+
+
+def shared_client(rows, heads):
+    """one client's labelled lines as counts by (token, dir, head or None) and (token, dir, head, vtype), and its holdout
+    (the last 20% by date): their counts, and those lines as {(tokens, dir, head): n}. Before counting, client-identifying
+    words go: its own ledger names' (but the heads' generic words), the line's UPI name, and the named counterparty of a
+    UPI / NEFT / RTGS / IMPS / ACH / card / cash / cheque / transfer line (a party: a person, a vendor, a merchant);
+    numbers, amounts and handles never get this far (stoks). A label with no head counts as None: in the share's
+    denominator, never a pattern."""
+    drop = set().union(*map(words, heads)) - GENERIC if heads else set()
+    c, v, c20, hold = Counter(), Counter(), Counter(), Counter()
+    rows = bydate(rows)
+    cut = int(len(rows) * 0.8)
+    for i, r in enumerate(rows):
+        f, h = r[0] or {}, heads.get(r[1])
+        d = f.get("dir") or "in"
+        mode, party, _ = names(f.get("narr"))
+        ts = stoks(f.get("narr"), drop | (words(f.get("name")) - GENERIC) | ((set(party) - GENERIC) if mode in PARTY_MODES else set()))
+        for t in ts:
+            c[(t, d, h)] += 1
+            if i >= cut: c20[(t, d, h)] += 1
+            if h and f.get("vtype") in VTYPES: v[(t, d, h, f["vtype"])] += 1
+        if i >= cut and ts: hold[(frozenset(ts), d, h)] += 1
+    return c, v, c20, hold
+
+
+def shared_patterns(clients):
+    """{client: (counts, vtypes)} -> [(token, dir, head, clients, lines, share, vtype)], only the patterns 3+ different
+    clients support. share: lines to the head / (all lines with the token and direction + 1)."""
+    lines, nc, tot, vt = Counter(), Counter(), Counter(), Counter()
+    for c, v in clients.values():
+        for (t, d, h), n in c.items():
+            tot[(t, d)] += n
+            if h: lines[(t, d, h)] += n; nc[(t, d, h)] += 1
+        vt.update(v)
+    out = []
+    for k, n in lines.items():
+        if nc[k] >= SHARED_CLIENTS:
+            vn, vtype = max((vt[k + (x,)], x) for x in VTYPES)
+            out.append(k + (nc[k], n, round(n / (tot[k[:2]] + 1), 4), vtype if vn else None))
+    return out
+
+
+def by_token(pats):
+    by = {}
+    for t, d, h, nc, n, sh, vt in pats: by.setdefault((t, d), []).append((sh, h))
+    return by
+
+
+def shared_holdout(clients):
+    """the shared model learnt from every client's first 80% by date, scored on their last 20%: (lines, coverage, precision)
+    - of the holdout lines it suggests a head for (share >= SHARED_MIN), how many had that head (a line of no head: wrong)"""
+    by = by_token(shared_patterns({k: (c - c20, v) for k, (c, v, c20, _) in clients.items()}))
+    n = said = right = 0
+    for _, _, _, hold in clients.values():
+        for (ts, d, h), k in hold.items():
+            n += k
+            best = max((p for t in ts for p in by.get((t, d), ())), default=None)
+            if best and best[0] >= SHARED_MIN: said += k; right += k * (best[1] == h)
+    return n, (said / n if n else None), (right / said if said else None)
+
+
+def shared_predict(pats, lines, heads, used):
+    """a client's open lines -> [(ref, its own ledger, head, certainty)]: the line's best pattern (largest share), if
+    >= SHARED_MIN, mapped to the client's one ledger of that head (of several, the one it booked most; a tie or none:
+    nothing). Never a second-best head when the best has no ledger here."""
+    by = {}
+    for l, h in heads.items():
+        if h: by.setdefault(h, []).append(l)
+    own = {}
+    for h, ls in by.items():
+        ls = sorted(ls, key=lambda l: -used[l])
+        if len(ls) == 1 or used[ls[0]] > used[ls[1]]: own[h] = ls[0]
+    out = []
+    for ref, f in lines:
+        f = f or {}
+        d = f.get("dir") or "in"
+        best = max((p for t in stoks(f.get("narr")) for p in pats.get((t, d), ())), default=None)
+        if best and best[0] >= SHARED_MIN and best[1] in own:
+            out.append((ref, own[best[1]], best[1], min(best[0], TASK_CAP)))
+    return out
+
+
+def read_heads(cur, firm, client):
+    """(ledger -> head, every live ledger of its books, those under Suspense A/c)"""
+    cur.execute("select ledger, head, parking from ml_client_heads(%s, %s)", (firm, client))
+    r = cur.fetchall()
+    return {x[0]: x[1] for x in r}, [x[0] for x in r], [x[0] for x in r if x[2]]
+
+
+def shared_run(cur, run_id, version, clients, kept, dry):
+    """learn the shared patterns from every client's counts, measure them (first 80% by date -> last 20%), and unless that
+    is more than 3 points less precise than the last good shared model's (then its patterns and suggestions stay), write
+    them (all at once), then each client's suggestions; a row in ml_shared_metrics either way. Returns a report row."""
+    pats = shared_patterns({k: x[:2] for k, x in clients.items()})
+    hn, hcov, hprec = shared_holdout(clients)
+    by = by_token(pats)
+    preds = {k: shared_predict(by, lines, heads, used) for k, (heads, used, lines, _) in kept.items()}
+    cold = [k for k, x in kept.items() if str(x[3] or "").startswith("too few examples")]   # cold start: its own model has too few
+    m = {"status": "ok", "error": None, "patterns": len(pats), "clients": len(clients), "holdout": hn, "coverage": hcov, "precision": hprec,
+         "predictions": sum(map(len, preds.values())), "cold_clients": len(cold), "cold_served": sum(1 for k in cold if preds[k])}
+    if not dry:
+        cur.execute("select model, run_id from ml_shared_metrics where status = 'ok' order by run_id desc limit 1")
+        r = cur.fetchone()
+        cur.execute("select count(*) from ml_shared_metrics where status = 'rolled_back' and run_id > %s", (r[1] if r else 0,))
+        why = rollback_why(r and {"all_top1": r[0].get("precision")}, {"all_top1": hprec}, cur.fetchone()[0], at98=False)
+        if why: m.update(status="rolled_back", error="rolled back: " + why.replace("top-1", "precision"))
+        cur.execute("insert into ml_shared_metrics (run_id, status, error, patterns, clients, holdout, coverage, precision, predictions, cold_clients, cold_served, model)"
+                    " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)", (run_id, m["status"], m["error"], m["patterns"], m["clients"], hn, hcov, hprec,
+                                                                             m["predictions"], m["cold_clients"], m["cold_served"], Jsonb({"version": version, "precision": hprec, "coverage": hcov})))
+        if not why:
+            cur.execute("delete from ml_shared_patterns")
+            cur.executemany("insert into ml_shared_patterns (token, dir, head, clients, lines, share, vtype, model_version) values (%s, %s, %s, %s, %s, %s, %s, %s)",
+                            [p + (version,) for p in pats])
+            for (firm, client), ps in preds.items():
+                cur.execute("delete from ml_shared_predictions where firm_id = %s and client_id = %s", (firm, client))
+                cur.executemany("insert into ml_shared_predictions (firm_id, client_id, item_ref, ledger, head, certainty, model_version, run_id) values (%s, %s, %s, %s, %s, %s, %s, %s)",
+                                [(firm, client, ref, l, h, p, version, run_id) for ref, l, h, p in ps])
+    return dict(m, client="(shared model)", task="shared", heads=len({p[2] for p in pats}), peak_mb=round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024))
 
 
 # ---------- every other task (migration 256): one small model per task, apart from the bank's ----------
@@ -488,7 +1094,7 @@ class TaskModel:
         return P
 
 
-def learn_task(task, rows, items, version):
+def learn_task(task, rows, items, version, prev=None, streak=0):
     """One client's one task, from read_task: (metrics, predictions). Touches no database; runs in run_child."""
     if task == "schedule3":   # a ledger has no date that matters: the holdout is a fixed hashed fifth, not the newest
         rows = sorted(rows, key=lambda r: hashlib.md5(str(r[4]).encode()).hexdigest())
@@ -510,6 +1116,9 @@ def learn_task(task, rows, items, version):
             m.update(holdout=len(truth), repeat_n=int(rep.sum()), repeat_top1=float(ok1[rep].mean()) if rep.any() else None, all_top1=float(ok1.mean()), all_top3=float(ok3.mean()))
         else:
             m["error"] = "not evaluated: one label only in the first 80% by date"
+        why = rollback_why(prev, m, streak, at98=False) if ROLLBACK_ON else None   # (tasks have no 98% bucket: top-1 only)
+        if why:
+            return dict(m, status="rolled_back", error="rolled back: " + why, model={"version": version, "task": task, "all_top1": m.get("all_top1"), "rolled_back": why}), []
         mdl, preds = TaskModel().fit(F, y), []
         if items and suggest:   # only where an open source exists (draft bills, open invoices); never the examples
             P, cls = mdl.proba([f or {} for _, f in items]), np.array(mdl.classes)
@@ -533,15 +1142,17 @@ def read_task(cur, firm, client, task):
     if SUGGEST.get(task):
         cur.execute("select item_ref, features from ml_open_task_items(%s, %s, %s)", (firm, client, task))
         items = cur.fetchall()
-    cur.execute("select threshold98 from ml_task_metrics where firm_id = %s and client_id = %s and task = %s and status = 'ok' order by run_id desc limit 1", (firm, client, task))
+    cur.execute("select threshold98, model, run_id from ml_task_metrics where firm_id = %s and client_id = %s and task = %s and status = 'ok' order by run_id desc limit 1", (firm, client, task))
     r = cur.fetchone()
+    cur.execute("select count(*) from ml_task_metrics where firm_id = %s and client_id = %s and task = %s and status = 'rolled_back' and run_id > %s", (firm, client, task, r[2] if r else 0))
+    streak = cur.fetchone()[0]
     cur.execute("""select count(*), count(*) filter (where t.label = p.ledger), count(*) filter (where t.label <> p.ledger),
                           count(*) filter (where p.certainty >= coalesce(%s, 2)), count(*) filter (where p.certainty >= coalesce(%s, 2) and t.label = p.ledger)
                      from ml_task_predictions p join ml_training_rows t on t.firm_id = p.firm_id and t.client_id = p.client_id
                       and t.task = p.task and t.item_ref = p.item_ref and t.decided_at > p.created_at
                     where p.firm_id = %s and p.client_id = %s and p.task = %s""", (r and r[0], r and r[0], firm, client, task))
     used = dict(zip(["used_lines", "used_accepted", "used_changed", "used_autofill", "used_autofill_right"], cur.fetchone()))
-    return rows, items, used
+    return rows, items, used, (r[1] if r else None), streak
 
 
 def write_task(cur, run_id, firm, client, task, version, m, preds):
@@ -584,6 +1195,8 @@ def main(argv=None):
     ap.add_argument("--client-seconds", type=int, default=600, help="time box for one client")
     ap.add_argument("--client-mb", type=int, default=CLIENT_MB, help="memory one client's child process may add (MB)")
     ap.add_argument("--env", default="/etc/fincom-ml/env")
+    ap.add_argument("--no-ab", action="store_true", help="do not also score the model without the cleaned counterparty (model->'ab')")
+    ap.add_argument("--no-shadow", action="store_true", help="do not measure the trees and the meaning model (the linear model only)")
     a = ap.parse_args(argv)
     a.dry_run = a.dry_run or os.environ.get("FINCOM_ML_DRYRUN") == "1"   # install.sh: a dry run inside the real unit's sandbox
     logging.basicConfig(stream=sys.stdout, level=logging.INFO, format="%(levelname)s %(message)s")   # journald under systemd
@@ -600,9 +1213,11 @@ def main(argv=None):
     ok = failed = tfailed = examples = predictions = tasks_ok = 0
     report = []
     try:
-        global HISTORY, TASKS_ON   # migration 252 not run yet: learn from ml_training_rows alone (256 not run: the bank only)
-        cur.execute("select to_regprocedure('public.ml_tally_history_rows(uuid,text)') is not null, to_regprocedure('public.ml_task_history_rows(uuid,text,text)') is not null")
-        HISTORY, TASKS_ON = cur.fetchone()
+        global HISTORY, TASKS_ON, SHARED_ON, ROLLBACK_ON, AB, MODELS_ON   # migration 252 not run yet: learn from ml_training_rows alone (256 not run: the bank only; 257: no shared model)
+        cur.execute("select to_regprocedure('public.ml_tally_history_rows(uuid,text)') is not null, to_regprocedure('public.ml_task_history_rows(uuid,text,text)') is not null,"
+                    " to_regclass('public.ml_shared_metrics') is not null")
+        HISTORY, TASKS_ON, SHARED_ON = cur.fetchone()
+        ROLLBACK_ON, AB, MODELS_ON = SHARED_ON, not a.no_ab, not a.no_shadow   # 257 allows the status rolled_back
         # migration 262: the entries FinCom posted that a person later changed or deleted in Tally, recorded first (the ledger
         # swapped becomes a 'correct_after_post' example, so tonight's learning takes Tally's correction). Not in a dry run
         cur.execute("select to_regprocedure('public.tally_corrections_scan(integer)') is not null")
@@ -612,6 +1227,7 @@ def main(argv=None):
                 log.info("corrections after posting: %s new", found)
             except Exception as e:   # never stops the learning
                 conn.rollback(); log.error("corrections after posting: not scanned: %s", str(e)[:300])
+        sclients, skept = {}, {}   # the shared model's counts per client; per client its heads, booked ledgers, open lines, own status
         cur.execute("select firm_id, client_id from ml_training_rows where task = 'bank_ledger' group by 1, 2"
                     + (" union select firm_id, client_id from ml_tally_history_clients()" if HISTORY else "") + " order by 1, 2")
         clients = cur.fetchall()
@@ -628,15 +1244,35 @@ def main(argv=None):
             t0 = time.time()
             try:
                 signal.alarm(a.client_seconds)
-                prev, used, rows, lines = read_client(cur, firm, client)
+                prev, used, rows, lines, streak, nights = read_client(cur, firm, client)
+                heads, ledgers, parking = read_heads(cur, firm, client) if SHARED_ON else (None, (), ())
+                links = read_links(cur, firm, client) if SHARED_ON else None
                 conn.commit()                                   # reads done: no transaction stays open while it trains
+                rows, lst = clean_labels(rows, ledgers, parking, links)
                 m, learned, preds = run_child(learn, (prev, rows, lines, version), a.client_mb, a.client_seconds)
+                mm, mpreds = None, []
+                if (m.get("model") or {}).get("shadow"): log.info("client %s: %s", client, m["model"]["shadow"])
+                if MODELS_ON and m.get("status") == "ok" and not (m.get("model") or {}).get("shadow"):   # the meaning model, shadow, in its own child (its memory apart)
+                    t1 = time.time()
+                    try:
+                        mm, mpreds = run_child(learn_meaning, (rows, lines, "%s|%s" % (firm, client)), a.client_mb, a.client_seconds)
+                    except MemoryError:
+                        mm = {"status": "shadow_skipped: memory"}
+                    except Exception as e:   # never fails the client: its numbers say why
+                        mm = {"status": "failed: %s" % str(e)[:200]}
+                    mm.setdefault("seconds", round(time.time() - t1, 1))
+                m, learned, preds = finish(prev, streak, nights, m, learned, preds, mm=mm, mpreds=mpreds)
+                m.setdefault("model", {})["labels"] = lst
                 m.update(used, seconds=round(time.time() - t0, 2))
                 if not a.dry_run:
                     write(cur, run_id, firm, client, version, m, learned, preds)
                 conn.commit()
                 signal.alarm(0)
                 ok += 1; examples += m["examples"]; predictions += len(preds)
+                if heads is not None:   # the shared model's counts: this firm's, summed over its clients (never kept per client)
+                    sclients[(firm, client)] = shared_client(rows, heads)
+                    skept[(firm, client)] = ({l: h for l, h in heads.items() if h}, Counter(r[1] for r in rows if heads.get(r[1])), [(r, f) for r, f in lines],
+                                             m.get("error") if m["status"] == "skipped" else None)
                 log.info("client %s: %s%s, %d examples, top-1 %s, %d suggestions, %d learnt, peak %s MB", client, m["status"], " (%s)" % m["error"] if m.get("error") else "",
                          m["examples"], "%.2f" % m["all_top1"] if m.get("all_top1") is not None else "-", len(preds), len(learned), m.get("peak_mb"))
                 report.append(dict({k: v for k, v in m.items() if k != "model"}, client=client, task="bank_ledger", learned=len(learned)))
@@ -656,17 +1292,40 @@ def main(argv=None):
                     except Exception as e2:
                         log.error("client %s: could not record the failure: %s", client, e2)
                         close(conn); conn = connect(dsn, a.dry_run); cur = conn.cursor()
+        if SHARED_ON:   # the shared generic model, from every firm's counts; a failure here stops nothing else
+            try:
+                signal.alarm(a.client_seconds)
+                sr = shared_run(cur, run_id, version, sclients, skept, a.dry_run)
+                conn.commit(); signal.alarm(0)
+                predictions += sr["predictions"]; report.append(sr)
+                log.info("shared model: %s%s, %d patterns over %d heads from %d clients, holdout precision %s coverage %s, %d suggestions; cold start: %d of %d too-few-examples clients get suggestions; peak %s MB",
+                         sr["status"], " (%s)" % sr["error"] if sr["error"] else "", sr["patterns"], sr["heads"], sr["clients"], sr["precision"], sr["coverage"], sr["predictions"],
+                         sr["cold_served"], sr["cold_clients"], sr["peak_mb"])
+            except Exception as e:
+                signal.alarm(0); tfailed += 1
+                err = "%s: %s" % (type(e).__name__, str(e)[:300])
+                log.error("shared model failed: %s", err)
+                report.append({"client": "(shared model)", "task": "shared", "status": "failed", "error": err})
+                close(conn); conn = connect(dsn, a.dry_run); cur = conn.cursor()
+            sclients = skept = None
         if TASKS_ON:   # every other task, client by client, one task after another (peak memory: one task's child at a time)
             cur.execute("select firm_id, client_id from ml_training_rows where task = any(%s) group by 1, 2 union select firm_id, client_id from ml_tally_history_clients() order by 1, 2", (TASKS,))
             tclients = cur.fetchall(); conn.commit()
             for firm, client in tclients:
+                try:
+                    _, tled, tpark = read_heads(cur, firm, client) if SHARED_ON else (None, (), ())
+                    conn.commit()
+                except Exception:
+                    close(conn); conn = connect(dsn, a.dry_run); cur = conn.cursor(); tled, tpark = (), ()
                 for task in TASKS:
                     t0 = time.time()
                     try:
                         signal.alarm(a.client_seconds)
-                        rows, items, used = read_task(cur, firm, client, task)
+                        rows, items, used, tprev, tstreak = read_task(cur, firm, client, task)
                         conn.commit()
-                        m, preds = run_child(learn_task, (task, rows, items, version), a.client_mb, a.client_seconds)
+                        rows, tst = clean_labels(rows, tled, tpark) if task in LEDGER_TASKS else (rows, None)
+                        m, preds = run_child(learn_task, (task, rows, items, version, tprev, tstreak), a.client_mb, a.client_seconds)
+                        if tst: m.setdefault("model", {})["labels"] = tst
                         m.update(used, seconds=round(time.time() - t0, 2))
                         if not a.dry_run:
                             write_task(cur, run_id, firm, client, task, version, m, preds)

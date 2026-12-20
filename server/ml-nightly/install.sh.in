@@ -18,6 +18,34 @@ cat > "$APP/job/train.py" <<'FINCOM_TRAIN_PY'
 @@TRAIN_PY@@
 FINCOM_TRAIN_PY
 chmod 644 "$APP/job/train.py"
+cat > "$APP/job/shared_words.txt" <<'FINCOM_SHARED_WORDS'
+@@SHARED_WORDS@@
+FINCOM_SHARED_WORDS
+chmod 644 "$APP/job/shared_words.txt"
+
+# 2b. the meaning model (shadow only): onnxruntime + tokenizers into the venv (numpy kept at its version, so scikit-learn
+# is untouched), and the open-source model paraphrase-multilingual-MiniLM-L12-v2 (quantised ONNX, 118 MB, plus its
+# tokenizer, 9 MB) fetched ONCE here from the Hugging Face hub at a pinned revision and checked by sha256. At night it
+# runs on this server's CPU: nothing is sent anywhere. If any of this fails, the job still runs (the meaning model is
+# skipped, and the morning report says why).
+NP="$("$PY" -c 'import numpy; print(numpy.__version__)')"
+if "$APP/venv/bin/pip" install -q "onnxruntime==1.32.0" "tokenizers==0.21.1" "numpy==$NP"; then echo "Meaning model's packages: installed."
+else echo "Note: onnxruntime / tokenizers could not be installed; the meaning model will be skipped (the rest runs as before)."; fi
+MM="$APP/model/minilm"
+HF=https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/resolve/e8f8c211226b894fcb81acc59f3b34ba3efd5f42
+install -d -m 755 "$MM"
+fetch() {   # file, path on the hub, sha256
+  [ "$(sha256sum "$MM/$1" 2>/dev/null | cut -d' ' -f1)" = "$3" ] && return 0
+  curl -fsSL --retry 3 -o "$MM/$1.part" "$HF/$2" || return 1
+  [ "$(sha256sum "$MM/$1.part" | cut -d' ' -f1)" = "$3" ] || { echo "Note: $1 did not match its checksum; not used."; PART="$MM/$1.part"; rm -f "${PART:?}"; return 1; }
+  mv "$MM/$1.part" "$MM/$1"
+}
+if fetch tokenizer.json tokenizer.json 2c3387be76557bd40970cec13153b3bbf80407865484b209e655e5e4729076b8 \
+   && fetch model.onnx onnx/model_quint8_avx2.onnx 98a01d88b7de996cdea58c32ca71208c09968d143798814b2ea09d3439dc334f; then
+  chmod 644 "$MM"/*; echo "Meaning model's files: in place ($MM)."
+else
+  echo "Note: the meaning model's files could not be fetched; it will be skipped (the rest runs as before)."
+fi
 
 # 3. the database address: the Supabase Session pooler URI for role ml_worker, typed here, never shown or logged
 install -d -m 700 -o fincom-ml -g fincom-ml "$ETC"
@@ -62,6 +90,7 @@ ExecStart=/opt/fincom-ml/venv/bin/python /opt/fincom-ml/job/train.py
 Nice=10
 TimeoutStartSec=4h
 MemoryMax=1500M
+StateDirectory=fincom-ml
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict

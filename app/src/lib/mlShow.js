@@ -10,19 +10,23 @@
 //    or any ledger FinCom already put on the line comes first; a person's choice is never touched.
 //  - Filled in only when the client's owner turns it on (co.mlAutofill, off by default): a line >= 98% sure gets the
 //    ledger as a suggestion to check (amber), never Ready, never posted by itself (src/js/90-autopost.js stops on it).
+//  - Migration 257's shared generic model (ml_shared_predictions): a head learnt from patterns 3+ clients share, mapped by
+//    the job to THIS client's own ledger. Shown only where the client's own model shows nothing (no suggestion yet, or
+//    below the bar), as "Common pattern: <ledger> · NN%"; never filled in (capped at 97.9%), never over a rule or a person.
+//    Before 257 (no table) it is never read again for the page's life.
 //  - Why a line shows none (below the bar, a rule first, no suggestion yet, already decided) goes with the line's example
 //    (features.ml, lib/learnLoop.js), and is counted here for the Bank settings.
 /* global Cloud, CO, B, render, saveBank, exactLedger, vtypeFor, isOwnBank */
 const W = window;
 const BAR = 0.8, SURE = 0.98, PAGE = 1000, PAGES = 20, FRESH = 30 * 60000;
-const D = new Map();   // cid -> {at, busy, m: latest metrics or null, p: Map(item_ref -> {ledger, certainty, top3})}
-export const WHY = { shown: "shown", filled: "filled by FinCom", bar: "below the bar", rule: "a rule or history suggested first", none: "no suggestion yet", decided: "already decided" };
+const D = new Map();   // cid -> {at, busy, m: latest metrics or null, p: Map(item_ref -> {ledger, certainty, top3}), s: Map(item_ref -> {ledger, certainty}) (shared)}
+export const WHY = { shown: "shown", shared: "a common pattern", filled: "filled by FinCom", bar: "below the bar", rule: "a rule or history suggested first", none: "no suggestion yet", decided: "already decided" };
 
 const cloudOn = () => typeof Cloud === "object" && Cloud && typeof Cloud.api === "function" && (typeof Cloud.on !== "function" || Cloud.on()) && Cloud.st && Cloud.st.firm;
 // the query the page sends (exported: the test checks it names this firm and client)
 // (migration 256 adds a task column: a client has rows for several tasks; here only bank_ledger's. Before 256 the column
 // is not there: the read is made without it, once found missing, for the rest of the page's life)
-let noTask = false;
+let noTask = false, noShared = false;
 const taskGone = (e) => /task[^\n]*does not exist|does not exist[^\n]*task/i.test(String((e && e.message) || e || ""));
 async function read(firm, cid, what, off) {
   if (!noTask) {
@@ -31,7 +35,8 @@ async function read(firm, cid, what, off) {
   return Cloud.api(mlQuery(firm, cid, what, off, false));
 }
 export function mlQuery(firm, cid, what, off, task) {
-  const f = "firm_id=eq." + encodeURIComponent(firm) + "&client_id=eq." + encodeURIComponent(cid) + (task ? "&task=eq.bank_ledger" : "");
+  const f = "firm_id=eq." + encodeURIComponent(firm) + "&client_id=eq." + encodeURIComponent(cid) + (task && what !== "shared" ? "&task=eq.bank_ledger" : "");
+  if (what === "shared") return "ml_shared_predictions?select=item_ref,ledger,certainty&" + f + "&order=item_ref&limit=" + PAGE + "&offset=" + (off || 0);
   return what === "metrics" ? "ml_client_metrics?select=run_id,all_top1,threshold98,coverage98,holdout&" + f + "&status=eq.ok&order=run_id.desc&limit=1"
     : "ml_predictions?select=item_ref,ledger,certainty,top3&" + f + "&open_line=is.true&order=item_ref&limit=" + PAGE + "&offset=" + (off || 0);
 }
@@ -46,8 +51,8 @@ export function want(cid) {
   load(cid);
 }
 async function load(cid) {
-  const d = { at: Date.now(), busy: true, m: null, p: new Map() }, old = D.get(cid);
-  if (old) { d.m = old.m; d.p = old.p; }
+  const d = { at: Date.now(), busy: true, m: null, p: new Map(), s: new Map() }, old = D.get(cid);
+  if (old) { d.m = old.m; d.p = old.p; d.s = old.s; }
   D.set(cid, d);
   try {
     if (typeof Cloud.afterFirstPaint === "function") await Cloud.afterFirstPaint();
@@ -62,6 +67,18 @@ async function load(cid) {
       }
     }
     d.m = m; d.p = p;
+    // the shared model's (migration 257): read for every client, new ones first among them; its own failure stops nothing
+    if (!noShared) {
+      const s = new Map();
+      try {
+        for (let i = 0; i < PAGES; i++) {
+          const rows = (await Cloud.api(mlQuery(firm, cid, "shared", i * PAGE))) || [];
+          rows.forEach((x) => { if (x && x.item_ref && x.ledger) s.set(String(x.item_ref), { ledger: x.ledger, certainty: Math.min(Number(x.certainty) || 0, 0.979) }); });
+          if (rows.length < PAGE) break;
+        }
+        d.s = s;
+      } catch (e) { if (/ml_shared_predictions|does not exist|not find/i.test(String((e && e.message) || e))) noShared = true; }
+    }
   } catch (e) { d.at = Date.now() - FRESH + 5 * 60000; /* asked again in 5 minutes */ }
   d.busy = false;
   const b = typeof B === "function" ? B() : null;
@@ -71,6 +88,14 @@ async function load(cid) {
 // a line's model suggestion and why it is or is not shown: {why, show: {ledger, p, alts: [{ledger, p}]} | null}
 export function mlFor(r, b) {
   b = b || (typeof B === "function" ? B() : null);
+  const o = ownFor(r, b);
+  if (o.why !== "none" && o.why !== "bar") return o;
+  // the client's own model shows nothing here: the shared model's, mapped to this client's own ledger, if any
+  const d = b && D.get(b.cid), x = d && d.s && d.s.get(String(r.fp || r.id)), l = x && exactLedger(x.ledger);
+  if (!l || (typeof isOwnBank === "function" && isOwnBank(r, l))) return o;
+  return { why: "shared", show: { ledger: l, p: x.certainty, alts: [], shared: true } };
+}
+function ownFor(r, b) {
   if (!r || !b) return { why: "none", show: null };
   if (!["attention", "suggested", "ready"].includes(r.state) || r.userSet) return { why: "decided", show: null };
   const d = D.get(b.cid), x = d && d.p.get(String(r.fp || r.id));
@@ -88,7 +113,7 @@ export function mlFor(r, b) {
 function fillable(r, b) {
   const co = typeof CO === "function" ? CO(b.cid) : null, d = D.get(b.cid);
   if (!co || !co.mlAutofill || r.state !== "attention" || r.ledger || r.userSet || !d || !sureOk(d.m)) return null;
-  const s = mlFor(r, b).show;
+  const s = ownFor(r, b).show;   // the shared model's is never filled in
   return s && s.p >= Math.max(SURE, Number(d.m.threshold98) || 0) ? s : null;
 }
 function fill(r, s) {
@@ -116,13 +141,13 @@ export const pct = (p) => Math.round((Number(p) || 0) * 100) + "%";
 // the open lines of the statement, by why the model's suggestion is or is not shown
 export function mlStats(b) {
   b = b || (typeof B === "function" ? B() : null);
-  const out = { shown: 0, filled: 0, bar: 0, rule: 0, none: 0, decided: 0 };
+  const out = { shown: 0, shared: 0, filled: 0, bar: 0, rule: 0, none: 0, decided: 0 };
   ((b && b.rows) || []).forEach((r) => { out[mlFor(r, b).why]++; });
   return out;
 }
 export function mlClient(cid) { const d = D.get(cid); return d ? { m: d.m, n: d.p.size, busy: d.busy } : null; }
 // (tests) forget what was read
-export function mlForget() { D.clear(); noTask = false; }
+export function mlForget() { D.clear(); noTask = false; noShared = false; }
 
 // a line suggested again (src/js/22 suggestAll) that has nothing else: filled again where the owner turned it on
 function wrapSuggest() {

@@ -62,9 +62,10 @@ function Learned({ b, co }) {
   const set = (on) => { bankOptSet("mlAutofill", on); if (on) mlFillAll(B()); else mlUnfillAll(B()); render(); };
   return <div data-ml-settings="">
     <label className="chk"><input type="checkbox" data-ml-autofill="" disabled={!owner} checked={!!co.mlAutofill} onChange={(ev) => set(ev.target.checked)} /> Fill in lines FinCom has learned it is 98% sure of (shown amber, “Filled by FinCom, check”; never posted by itself){!owner && " — only the firm’s owner can change this"}</label>
-    <p className="note" data-ml-stats={JSON.stringify(st)}>{!m ? "Learned suggestions: none for this client yet (they come from the nightly learning once it has enough of your choices)."
+    <p className="note" data-ml-stats={JSON.stringify(st)}>{(!m ? "Learned suggestions: none for this client yet (they come from the nightly learning once it has enough of your choices)."
       : "Learned suggestions: right first time " + mlPct(m.all_top1) + " on past lines" + (m.threshold98 != null ? ", " + mlPct(m.coverage98) + " of lines 98% sure" : "") + ". On these lines: " + st.shown + " shown, " + st.filled + " filled in, "
-        + st.bar + " held back (below the bar), " + st.rule + " had a rule or history first, " + st.none + " with no suggestion yet."}</p></div>;
+        + st.bar + " held back (below the bar), " + st.rule + " had a rule or history first, " + st.none + " with no suggestion yet.")
+      + (st.shared ? " " + st.shared + " line" + (st.shared === 1 ? "" : "s") + " show a common pattern (learned across many businesses, never filled in)." : "")}</p></div>;
 }
 
 // the bank statement layouts the firm showed FinCom ("Show FinCom the columns", parts/bank/LayoutAsk.jsx): kept for every
