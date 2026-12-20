@@ -424,6 +424,17 @@ c = train.connect(%r, True); print(train.read_client(c.cursor(), %r, "cA")[1])
     db.sql("insert into records values ('%s', 'bank_rows', 'cNew:st1:0', 'cNew', %s::jsonb, false)" % (SF[3], q(json.dumps({"rows": nrows}))))
     hd = {x["ledger"]: x["head"] for x in db.rows("set role ml_worker; select ledger, head from ml_client_heads('%s', 'cNew')" % SF[3])}
     ok(hd == {"Axis Current": "", "ESIC Contribution": "ESI Payable", "HDFC Bank Charges": "Bank Charges", "Demo New Vendor": ""}, "ml_client_heads: a client's ledgers with their kind, by Tally group and name (%s)" % hd)
+    db.sql("insert into records values ('%s', 'bank_rows', 'cNew:st0:9', 'cNew', %s::jsonb, false)" % (SF[3], q(json.dumps({"rows": [
+        {"id": "a", "fp": "lk-1", "state": "sent", "ledger": "ESIC Contribution", "billId": "B1"}, {"id": "b", "fp": "lk-2", "state": "sent", "ledger": "HDFC Bank Charges", "postVerified": True},
+        {"id": "c", "fp": "lk-3", "state": "sent", "ledger": "Demo New Vendor", "salesIds": ["S1"]}, {"id": "d", "fp": "lk-4", "state": "sent", "ledger": "Demo New Vendor", "tdsAtPay": "120"},
+        {"id": "e", "fp": "lk-5", "state": "ready", "ledger": "Demo New Vendor", "billId": None, "tdsAtPay": 0}]}))))
+    lk = {x["item_ref"]: (x["ledger"], x["link"]) for x in db.rows("set role ml_worker; select * from ml_bank_line_links('%s', 'cNew')" % SF[3])}
+    ok(lk == {"lk-1": ("ESIC Contribution", "bill"), "lk-2": ("HDFC Bank Charges", "tally"), "lk-3": ("Demo New Vendor", "invoice"), "lk-4": ("Demo New Vendor", "tds")},
+       "257 ml_bank_line_links: lines linked to a bill, an invoice, a TDS payment, or confirmed by Tally's read-back; none without (%s)" % lk)
+    pv = db.rows("select r, has_function_privilege(r, 'public.ml_bank_line_links(uuid,text)', 'execute') x from unnest(array['anon', 'authenticated', 'ml_worker', 'service_role']) r")
+    ok([x["x"] for x in pv] == ["f", "f", "t", "t"], "   only ml_worker and service_role run it (%s)" % pv)
+    pk = db.rows("set role ml_worker; select ledger, parking from ml_client_heads('%s', 'cT') where parking" % FA)
+    ok([x["ledger"] for x in pk] == ["Unknown Receipts"], "257 ml_client_heads: the ledgers under Suspense A/c are parking (%s)" % pk)
     CH = [("ESIC Payable", "{Duties & Taxes}", "ESI Payable"), ("Employee PF", "{Duties & Taxes}", "PF Payable"), ("EPF Payable", "{Current Liabilities}", "PF Payable"),
           ("TDS 194C Payable", "{Duties & Taxes}", "TDS Payable"), ("Professional Tax", "{Duties & Taxes}", "PT Payable"), ("GST Electronic Cash Ledger", "{Duties & Taxes}", "GST Cash Ledger"),
           ("Salary Payable", "{Current Liabilities}", "Salary Payable"), ("Staff Reimbursement", "{Current Liabilities}", "Staff Reimbursement"), ("Office Rent", "{Indirect Expenses}", "Rent"),
@@ -486,6 +497,8 @@ c = train.connect(%r, True); print(train.read_client(c.cursor(), %r, "cA")[1])
     mr = {x["client_id"]: x for x in db.rows("set role ml_worker;\n" + MR[0])}
     ok(mr.get("cNew", {}).get("shared_accepted") == "1" and mr["cNew"]["shared_changed"] == "0", "morning-report.sql: common-pattern suggestions taken (1) and changed (0) (%s)" % mr.get("cNew"))
     ab = mr.get("cA", {})
+    lb = json.loads(db.one("select model->'labels' from ml_client_metrics where client_id = 'cA' and run_id = (select max(id) from ml_runs)") or "null")
+    ok(lb and set(lb) >= {"dropped_bad", "dropped_older", "merged", "weighted"}, "model->'labels': examples dropped, merged and weighted per client (%s)" % lb)
     ok(ab.get("served_model") == "linear" and "linear: top-1" in (ab.get("models") or "") and "trees: top-1" in ab["models"] and "meaning:" in ab["models"],
        "morning report: the three models side by side and the one served (%s; %s)" % (ab.get("served_model"), ab.get("models")))
     ok(ab.get("ab_old_top1_pct") not in (None, "") and ab.get("ab_new_top1_pct") not in (None, ""), "morning report: the cleaning's A/B, old and new top-1 on the same holdout (%s / %s)" % (ab.get("ab_old_top1_pct"), ab.get("ab_new_top1_pct")))

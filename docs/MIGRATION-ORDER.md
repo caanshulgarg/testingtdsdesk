@@ -1340,12 +1340,14 @@ function, policy or grant changes. The app works without it (the read is the sam
 
 ## 257: the shared generic model and automatic rollback of the nightly learning job (branch next-ml-shared, 19/20-Dec-2026)
 
-**257** (`server/tally-cloud/migration-257-ml-shared-model.sql`, md5 `b83f96533f102075fcf8705875250357`; **written, not run
+**257** (`server/tally-cloud/migration-257-ml-shared-model.sql`, md5 `b2a4a57f17da26c68c47e08a5a69de1a`; **written, not run
 yet**). Needs 249, 252 and 256 (ml_runs, ml_client_metrics, ml_task_metrics; runs after them). New: `ml_canonical_head`,
 `ml_client_heads` (ml_worker, service_role), the tables `ml_shared_patterns` (a token, direction and canonical head seen
 in 3+ different clients; no firm, client, amount, ledger or party), `ml_shared_predictions` (per client, capped at 0.979)
 and `ml_shared_metrics` (the shared model's nightly measure; ml_worker and service_role only). The status checks of
-`ml_client_metrics` and `ml_task_metrics` are widened to allow `rolled_back` (the same values plus it). One transaction,
+`ml_client_metrics` and `ml_task_metrics` are widened to allow `rolled_back` (the same values plus it). Also `ml_bank_line_links` (a client's bank lines linked
+to a bill / invoice / TDS payment or confirmed by Tally's read-back; ml_worker, service_role) and `ml_client_heads`'s
+`parking` column (ledgers under Suspense A/c). One transaction,
 lock_timeout 5 s, safe twice, SECURITY DEFINER search_path public, pg_temp; grants explicit. **Apply:** `sbq.sh
 server/tally-cloud/migration-257-ml-shared-model.sql`, then paste the new `server/ml-nightly/install.sh` on the fincom-ml
 server. The job runs as before without 257 (no shared model, no rollback). Tested: `tests/run_ml_nightly.py`,

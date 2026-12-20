@@ -23,7 +23,10 @@
 --   6. Automatic rollback (20-Dec-2026, "Ok for all 3"): ml_client_metrics.status and ml_task_metrics.status also allow
 --      'rolled_back' (a night whose model measured worse than the last good one; its suggestions were not written). The
 --      two status checks are replaced by the same list plus that value (widened only; every existing row still passes).
--- Amended 20-Dec-2026 (still not run): firms -> clients (3+ different clients), 5 and 6 added.
+--   7. ml_bank_line_links(firm, client): the bank lines whose ledger is certain (a bill / invoice / TDS link, or Tally's
+--      read-back after posting), for the job to weigh those examples more (ml_worker, service_role). ml_client_heads also
+--      says which ledgers are parking (under Suspense A/c), never learnt from.
+-- Amended 20-Dec-2026 (still not run): firms -> clients (3+ different clients), 5, 6 and 7 added.
 -- One transaction, lock_timeout 5 s. SECURITY DEFINER with search_path public, pg_temp. A table or function of the same
 -- name not made by this migration stops it: nothing is changed.
 begin;
@@ -33,7 +36,7 @@ do $guard$
 declare bad text[] := '{}'; t text; f record;
 begin
   if not exists (select 1 from pg_roles where rolname = 'ml_worker') then bad := bad || 'role ml_worker is missing (run migration 249 first)'::text; end if;
-  foreach t in array array['ml_runs','tally_books','tally_ledgers','clients'] loop
+  foreach t in array array['ml_runs','tally_books','tally_ledgers','clients','records'] loop
     if to_regclass('public.' || t) is null then bad := bad || ('table public.' || t || ' is missing'); end if;
   end loop;
   foreach t in array array['name','parent','chain','primary_group','deleted_at','merged_into'] loop
@@ -46,7 +49,7 @@ begin
       bad := bad || ('another table named ' || t || ' exists'); end if;
   end loop;
   for f in select x.proname, coalesce(obj_description(x.oid, 'pg_proc'), '') c from pg_proc x
-            where x.pronamespace = 'public'::regnamespace and x.proname in ('ml_canonical_head', 'ml_client_heads') loop
+            where x.pronamespace = 'public'::regnamespace and x.proname in ('ml_canonical_head', 'ml_client_heads', 'ml_bank_line_links') loop
     if f.c not like '%(migration 257)' then bad := bad || ('another function named ' || f.proname || ' exists'); end if;
   end loop;
   if array_length(bad, 1) > 0 then raise exception 'migration 257: %. Nothing was changed.', array_to_string(bad, '; '); end if;
@@ -79,11 +82,14 @@ returns text language sql immutable set search_path = public, pg_temp as $functi
 $function$;
 comment on function public.ml_canonical_head(text, text[]) is 'a ledger''s canonical head (its kind) by Tally''s groups and name words (migration 257)';
 
--- 2. a client's live ledgers with their head (null: none), the newest book's group where a name is in two books
+-- 2. a client's live ledgers with their head (null: none) and whether it is parking (under Suspense A/c), the newest
+-- book's group where a name is in two books
 create or replace function public.ml_client_heads(p_firm uuid, p_client text)
-returns table (ledger text, head text)
+returns table (ledger text, head text, parking boolean)
 language sql stable security definer set search_path = public, pg_temp as $function$
-  select distinct on (g.name) g.name, ml_canonical_head(g.name, array_remove(array[g.parent] || coalesce(g.chain, '{}') || array[g.primary_group], null))
+  select distinct on (g.name) g.name, ml_canonical_head(g.name, array_remove(array[g.parent] || coalesce(g.chain, '{}') || array[g.primary_group], null)),
+         coalesce(array_to_string(array_remove(array[g.parent] || coalesce(g.chain, '{}') || array[g.primary_group], null), '|'), '') ~* 'suspense'
+
     from tally_books b
     join clients c on c.id = b.client_id and c.firm_id = b.firm_id and not coalesce(c.deleted, false)
     join tally_ledgers g on g.book_id = b.book_id and g.firm_id = p_firm
@@ -91,6 +97,24 @@ language sql stable security definer set search_path = public, pg_temp as $funct
    order by g.name, b.from_date desc nulls last
 $function$;
 comment on function public.ml_client_heads(uuid, text) is 'a client''s live ledgers with their canonical head, for the nightly job (migration 257)';
+
+-- 7. known matches: a client's bank lines whose ledger is certain - linked to a bill, an invoice or a TDS payment, or
+-- confirmed by Tally's read-back after posting (records bank_rows: billId, salesIds / sal, tdsAtPay, postVerified)
+create or replace function public.ml_bank_line_links(p_firm uuid, p_client text)
+returns table (item_ref text, ledger text, link text)
+language sql stable security definer set search_path = public, pg_temp as $function$
+  select distinct on (l.ref) l.ref, l.e->>'ledger', l.k
+    from (select x.id, e, coalesce(nullif(e->>'fp', ''), e->>'id') as ref,
+                 case when coalesce(e->>'postVerified', '') = 'true' then 'tally'
+                      when coalesce(e->>'billId', '') not in ('', 'null') then 'bill'
+                      when (jsonb_typeof(e->'salesIds') = 'array' and jsonb_array_length(e->'salesIds') > 0) or jsonb_typeof(e->'sal') = 'object' then 'invoice'
+                      when (e->>'tdsAtPay') ~ '^[0-9]+(\.[0-9]+)?$' and (e->>'tdsAtPay')::numeric > 0 then 'tds' end as k
+            from records x, jsonb_array_elements(case when jsonb_typeof(x.data->'rows') = 'array' then x.data->'rows' else '[]'::jsonb end) e
+           where x.firm_id = p_firm and x.client_id = p_client and x.kind = 'bank_rows' and not coalesce(x.deleted, false)) l
+   where coalesce(l.ref, '') <> '' and l.k is not null and coalesce(l.e->>'ledger', '') <> ''
+   order by l.ref, l.id
+$function$;
+comment on function public.ml_bank_line_links(uuid, text) is 'a client''s bank lines whose ledger a link or Tally''s read-back makes certain, for the nightly job (migration 257)';
 
 -- 3. the shared model: generic patterns only, each supported by 3 or more different clients; nothing that names a firm or a client
 create table if not exists public.ml_shared_patterns (
@@ -171,13 +195,13 @@ revoke all on public.ml_shared_patterns, public.ml_shared_predictions, public.ml
 grant select on public.ml_shared_patterns, public.ml_shared_predictions to authenticated;
 grant select, insert, delete on public.ml_shared_patterns, public.ml_shared_predictions to ml_worker;
 grant select, insert on public.ml_shared_metrics to ml_worker;
-revoke all on function public.ml_canonical_head(text, text[]), public.ml_client_heads(uuid, text) from public, anon, authenticated;
-grant execute on function public.ml_client_heads(uuid, text) to ml_worker;
+revoke all on function public.ml_canonical_head(text, text[]), public.ml_client_heads(uuid, text), public.ml_bank_line_links(uuid, text) from public, anon, authenticated;
+grant execute on function public.ml_client_heads(uuid, text), public.ml_bank_line_links(uuid, text) to ml_worker;
 do $svc$
 begin
   if exists (select 1 from pg_roles where rolname = 'service_role') then
     revoke all on function public.ml_canonical_head(text, text[]) from service_role;
-    grant execute on function public.ml_client_heads(uuid, text) to service_role;
+    grant execute on function public.ml_client_heads(uuid, text), public.ml_bank_line_links(uuid, text) to service_role;
     revoke all on public.ml_shared_metrics from service_role;
     grant select on public.ml_shared_patterns, public.ml_shared_predictions, public.ml_shared_metrics to service_role;
   end if;

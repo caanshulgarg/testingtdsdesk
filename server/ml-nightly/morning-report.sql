@@ -6,6 +6,10 @@
 -- shared_changed (migration 257's shared model): its "Common pattern" suggestions people took or changed between the run
 -- before and the last one (the examples the app sends with suggested_by 'shared'; read from ml_training_rows, 246).
 -- ab_*: the same holdout scored without (old) and with (new) the cleaned counterparty (20-Dec-2026): the cleaning's gain.
+-- labels_*: examples left out before training (parking labels such as suspense / misc / to be identified, a Suspense A/c
+-- ledger, or an older decision on a line later corrected) and spellings merged into the Tally ledger; known_matches:
+-- examples a bill / invoice / TDS link or Tally's read-back confirms, weighed x2; weight_off/on: the same holdout without
+-- and with that weight.
 -- models: the three models on the same holdout (linear: the current one; trees; meaning), top-1 / at98 coverage /
 -- at98 accuracy each, and served_model: the one whose suggestions staff see (the linear one for the first 7 nights).
 -- Then (each section starts with a "-- section:" line) "rolled back": every client model, task model or the shared model
@@ -26,6 +30,11 @@ select m.firm_id, m.client_id, m.status, m.examples, m.holdout,
        round((m.model -> 'ab' -> 'new' -> 'at98' ->> 'coverage')::numeric * 100, 1) as ab_new_at98_coverage_pct,
        round((m.model -> 'ab' -> 'old' -> 'at98' ->> 'accuracy')::numeric * 100, 1) as ab_old_at98_accuracy_pct,
        round((m.model -> 'ab' -> 'new' -> 'at98' ->> 'accuracy')::numeric * 100, 1) as ab_new_at98_accuracy_pct,
+       (m.model -> 'labels' ->> 'dropped_bad')::int + (m.model -> 'labels' ->> 'dropped_older')::int as labels_dropped,
+       (m.model -> 'labels' ->> 'merged')::int as labels_merged,
+       (m.model -> 'labels' ->> 'weighted')::int as known_matches,
+       round((m.model -> 'ab_weight' -> 'off' ->> 'all_top1')::numeric * 100, 1) as weight_off_top1_pct,
+       round((m.model -> 'ab_weight' -> 'on' ->> 'all_top1')::numeric * 100, 1) as weight_on_top1_pct,
        m.model ->> 'served_model' as served_model,
        (select string_agg(format('%s: top-1 %s%%, at98 %s%% of lines, %s%% right%s', k,
                                  coalesce(round((v ->> 'all_top1')::numeric * 100, 1)::text, '-'), coalesce(round((v -> 'at98' ->> 'coverage')::numeric * 100, 1)::text, '-'),

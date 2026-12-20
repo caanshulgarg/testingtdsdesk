@@ -40,6 +40,10 @@ boosted trees re-ranking the linear model's top 3 with tabular features (Trees),
 model's neighbours (learn_meaning, its own child process; files from install.sh, embeddings cached in STATE_DIR). From a
 client's 8th night a challenger is served only if it beats the linear model on both top-1 and accuracy at 98% (choose);
 the rollback applies to whichever is served (finish). --no-ab / --no-shadow turn the extra measuring off.
+Phase 3: before training (and the shared model), clean_labels drops parking labels (suspense, misc, unclassified, to be
+identified, a Suspense A/c ledger) and older decisions on an item, merges near-duplicate spellings into the Tally ledger,
+and weighs examples a bill / invoice / TDS link or Tally's read-back confirms (ml_bank_line_links, 257) KNOWN_W times;
+model->'labels' counts them, model->'ab_weight' the same holdout without the weights.
 
   python3 train.py               the nightly run (DSN from FINCOM_ML_DSN, else the file /etc/fincom-ml/env)
   python3 train.py --dry-run     reads only and prints the metrics; writes nothing (also with FINCOM_ML_DRYRUN=1)
@@ -228,7 +232,8 @@ class Model:
         self.tf, self.tw = TfidfTransformer(sublinear_tf=True), TfidfTransformer(sublinear_tf=True)
         X = hstack([self.tf.fit_transform(self.hv.transform(tx)), self.tw.fit_transform(self.hw.transform(tx)), M]).tocsr()
         del tx, M
-        self.lr = SGDClassifier(loss="modified_huber", alpha=1e-5, max_iter=30, tol=1e-3, random_state=0).fit(X, y)
+        w = np.array([f.get("_w", 1) for f in F], dtype=float) if WEIGHT else None   # known matches (phase 3) weigh more
+        self.lr = SGDClassifier(loss="modified_huber", alpha=1e-5, max_iter=30, tol=1e-3, random_state=0).fit(X, y, sample_weight=w)
         del X
         self.classes = list(self.lr.classes_)
         self.hist, self.mem = {}, {}
@@ -497,7 +502,7 @@ def _learn(prev, rows, lines, version):
         return dict(m, status="skipped", error="too few examples (%d)" % len(rows) if len(rows) < MIN_EXAMPLES else "one ledger only"), [], []
     cut = int(len(rows) * 0.8)
     if len(set(y[:cut])) >= 2:
-        global CLEAN
+        global CLEAN, WEIGHT
         if AB:   # the same holdout without the cleaned counterparty (the model before 20-Dec-2026): the gain on real lines
             t0, CLEAN = time.time(), False
             try: o = evaluate(F, y, cut)
@@ -507,6 +512,12 @@ def _learn(prev, rows, lines, version):
         t0 = time.time()
         m.update(evaluate(F, y, cut))
         if AB: m["ab"] = {"old": ab_old, "new": {"all_top1": m["all_top1"], "all_top3": m["all_top3"], "at98": m["at98"], "seconds": round(time.time() - t0, 1)}}
+        if AB and WEIGHT and any(f.get("_w", 1) != 1 for f in F[:cut]):   # the same holdout without the known-match weights
+            WEIGHT = False
+            try: o = evaluate(F, y, cut)
+            finally: WEIGHT = True
+            m["ab_weight"] = {"off": {"all_top1": o["all_top1"], "at98": o["at98"]}, "on": {"all_top1": m["all_top1"], "at98": m["at98"]}}
+            del o
     else:
         m["error"] = "not evaluated: one ledger only in the first 80% by date"
     m["status"] = "ok"
@@ -551,9 +562,78 @@ def _learn(prev, rows, lines, version):
             tpreds += [(ref,) + x + (open_line,) for (ref, _), x in zip(lines[i:i + CHUNK], tr.predict(G, cls[o], np.take_along_axis(P, o, axis=1), H))]
     m.update(predictions=len(preds), model={"version": version, "patterns": pats, "ledgers": len(mdl.classes), "unseen": unseen,
                                             "all_top1": m.get("all_top1"), "open_lines": open_line,
-                                            "at98": m.get("at98"), "ab": m.get("ab")})
+                                            "at98": m.get("at98"), "ab": m.get("ab"), "ab_weight": m.get("ab_weight"), "labels": m.get("labels")})
     m["models"], m["_tpreds"] = models, tpreds
     return m, learned, preds
+
+
+# ---------- phase 3 (20-Dec-2026, "Ok"): bad labels out, near-duplicate ledger names merged, known matches weigh more ----------
+BAD_LABEL = re.compile(r"suspen[cs]e?|\bsuspens|\bmisc\b|miscellan|unclassified|unidentified|to be identified|sundry expenses? *\(?unclear", re.I)
+KNOWN_W = 2.0              # (x2: x3 measured slightly worse on made-up data) an example whose ledger a bill / invoice / TDS link or Tally's own read-back makes certain
+WEIGHT = True              # off: the known-match weights are not used (the A/B, model->'ab_weight')
+
+
+def lkey(name):
+    return re.sub(r"[^a-z0-9]", "", str(name or "").lower())
+
+
+def one_edit(a, b):
+    """a and b differ by at most one letter added, dropped or changed"""
+    if abs(len(a) - len(b)) > 1: return False
+    if len(a) > len(b): a, b = b, a
+    i = 0
+    while i < len(a) and a[i] == b[i]: i += 1
+    return a[i + (len(a) == len(b)):] == b[i + 1:]
+
+
+def clean_labels(rows, ledgers=(), parking=(), links=None):
+    """a client's examples made fit to learn from: (rows, stats). Dropped: a label that is parking, not an answer
+    (BAD_LABEL's names: suspense, misc, miscellaneous, unclassified, to be identified ...; or a ledger under Suspense A/c in
+    its Tally books: parking), and an older decision on the same item (only the latest, so a correction wins). Merged: a
+    label spelt differently from a ledger in its Tally books (case, spaces, punctuation; or one letter off, for names of 6+
+    letters, when exactly one ledger is that close) becomes that ledger; a ledger is never invented (with no books, only
+    spellings that differ in case, spaces or punctuation merge, into the one used most). Weighted: an example whose item
+    the bank line links to a bill, an invoice or a TDS payment, or that Tally's read-back confirmed, with that ledger
+    (links: {item_ref: (ledger, kind)}), gets KNOWN_W."""
+    st = {"dropped_bad": 0, "dropped_older": 0, "merged": 0, "weighted": 0}
+    rows = [(r[0] if r[0] is not None else {},) + tuple(r[1:]) for r in rows]
+    last = {}
+    for r in rows:
+        k = r[4]
+        if k is None or k not in last or (r[3], str(r[0] and r[0].get("date"))) >= (last[k][3], str(last[k][0] and last[k][0].get("date"))): last[k] = r
+    st["dropped_older"] = len(rows) - len(last)
+    rows = list(last.values()) if all(r[4] is not None for r in rows) else rows
+    park = {lkey(x) for x in parking}
+    led = {}
+    for l in ledgers: led.setdefault(lkey(l), l)
+    if not led:   # no books: spellings of one key merge into the one used most
+        n = Counter(r[1] for r in rows)
+        for l, _ in n.most_common(): led.setdefault(lkey(l), l)
+    near = {}
+    out = []
+    for r in rows:
+        l = r[1]
+        if not l or BAD_LABEL.search(l) or lkey(l) in park:
+            st["dropped_bad"] += 1; continue
+        k = lkey(l)
+        to = led.get(k)
+        if to is None and len(k) >= 6 and ledgers:
+            if k not in near:
+                c = [v for kk, v in led.items() if one_edit(k, kk)]
+                near[k] = c[0] if len(c) == 1 else None
+            to = near[k]
+        if to and to != l: st["merged"] += 1; r = (r[0], to) + tuple(r[2:])
+        x = links and links.get(r[4])
+        if x and lkey(x[0]) == lkey(r[1]):
+            r[0]["_w"] = KNOWN_W; st["weighted"] += 1
+            st[x[1]] = st.get(x[1], 0) + 1
+        out.append(r)
+    return out, st
+
+
+def read_links(cur, firm, client):
+    cur.execute("select item_ref, ledger, link from ml_bank_line_links(%s, %s)", (firm, client))
+    return {r[0]: (r[1], r[2]) for r in cur.fetchall()}
 
 
 # ---------- phase 2 (20-Dec-2026, "Ok build it.."): two challengers in shadow, and which model a client is served ----------
@@ -933,8 +1013,10 @@ def shared_predict(pats, lines, heads, used):
 
 
 def read_heads(cur, firm, client):
-    cur.execute("select ledger, head from ml_client_heads(%s, %s)", (firm, client))
-    return dict(cur.fetchall())
+    """(ledger -> head, every live ledger of its books, those under Suspense A/c)"""
+    cur.execute("select ledger, head, parking from ml_client_heads(%s, %s)", (firm, client))
+    r = cur.fetchall()
+    return {x[0]: x[1] for x in r}, [x[0] for x in r], [x[0] for x in r if x[2]]
 
 
 def shared_run(cur, run_id, version, clients, kept, dry):
@@ -1165,8 +1247,10 @@ def main(argv=None):
             try:
                 signal.alarm(a.client_seconds)
                 prev, used, rows, lines, streak, nights = read_client(cur, firm, client)
-                heads = read_heads(cur, firm, client) if SHARED_ON else None
+                heads, ledgers, parking = read_heads(cur, firm, client) if SHARED_ON else (None, (), ())
+                links = read_links(cur, firm, client) if SHARED_ON else None
                 conn.commit()                                   # reads done: no transaction stays open while it trains
+                rows, lst = clean_labels(rows, ledgers, parking, links)
                 m, learned, preds = run_child(learn, (prev, rows, lines, version), a.client_mb, a.client_seconds)
                 mm, mpreds = None, []
                 if MODELS_ON and m.get("status") == "ok":   # the meaning model, shadow, in its own child (its memory apart)
@@ -1179,6 +1263,7 @@ def main(argv=None):
                         mm = {"status": "failed: %s" % str(e)[:200]}
                     mm.setdefault("seconds", round(time.time() - t1, 1))
                 m, learned, preds = finish(prev, streak, nights, m, learned, preds, mm=mm, mpreds=mpreds)
+                m.setdefault("model", {})["labels"] = lst
                 m.update(used, seconds=round(time.time() - t0, 2))
                 if not a.dry_run:
                     write(cur, run_id, firm, client, version, m, learned, preds)
@@ -1228,13 +1313,20 @@ def main(argv=None):
             cur.execute("select firm_id, client_id from ml_training_rows where task = any(%s) group by 1, 2 union select firm_id, client_id from ml_tally_history_clients() order by 1, 2", (TASKS,))
             tclients = cur.fetchall(); conn.commit()
             for firm, client in tclients:
+                try:
+                    _, tled, tpark = read_heads(cur, firm, client) if SHARED_ON else (None, (), ())
+                    conn.commit()
+                except Exception:
+                    close(conn); conn = connect(dsn, a.dry_run); cur = conn.cursor(); tled, tpark = (), ()
                 for task in TASKS:
                     t0 = time.time()
                     try:
                         signal.alarm(a.client_seconds)
                         rows, items, used, tprev, tstreak = read_task(cur, firm, client, task)
                         conn.commit()
+                        rows, tst = clean_labels(rows, tled, tpark)
                         m, preds = run_child(learn_task, (task, rows, items, version, tprev, tstreak), a.client_mb, a.client_seconds)
+                        m.setdefault("model", {})["labels"] = tst
                         m.update(used, seconds=round(time.time() - t0, 2))
                         if not a.dry_run:
                             write_task(cur, run_id, firm, client, task, version, m, preds)
