@@ -1,0 +1,23 @@
+FinCom Bridge 2.5.40 - test sheet (next-batch-isolate). The owner's words of 20-Dec-2026: "1 bad entry should not hold
+complete batch" and "Speed of posting must improve..it should not hamper at all"; standing approval of 19-Dec-2026:
+"Approve migration and bridge also..dont ask it for approval". No new request, no migration. Made-up entries only on a
+test company (ZZ TEST).
+
+Fingerprint: (filled in when the setup is built)
+
+1. A bank statement of 100+ lines over more than 10 dates, one line naming a ledger Tally does not have: only that line
+   is held ("Held in Import Exceptions" / refused); every other line is In Tally. Bridge log: no "not read back (N dates
+   in the part, at most 10)".
+2. The same posting with Tally busy during the read back (open a heavy report while it posts): the log says "asked again
+   at the end of the run for n part(s): m answered"; the lines of a part answered then are In Tally / refused, never sent
+   twice (count the vouchers in Tally's Day Book).
+3. Clean posting of 500 bank lines: the log shows one "FinComCompany" before the first part only (plus the posting window
+   after), not one per part. Compare the run's seconds with 2.5.39's on the same company (stand-in figures below).
+4. Typing in Tally while a posting runs: the company check is asked before each part again (nothing else changes).
+5. Never twice: post the same 20 bills again after a run with a held entry: "already sent", no import.
+
+Stand-in Tally (speed2540_test.go, SPEED2540=1), the second run of 500 (pace learned), 2.5.39 -> 2.5.40:
+  bank lines clean:   16.7 s, 1792 entries/min, 40 requests -> 16.2 s, 1851 entries/min, 29 requests
+  bills clean:        17.1 s, 1759 entries/min, 43 requests -> 16.3 s, 1836 entries/min, 31 requests
+  bank, 4 bad lines:  17.6 s, 496 posted, 54 requests     -> 17.2 s, 496 posted, 46 requests
+  bills, 4 bad bills: 18.0 s, 496 posted, 58 requests     -> 17.6 s, 496 posted, 50 requests

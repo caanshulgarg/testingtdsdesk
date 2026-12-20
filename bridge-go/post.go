@@ -184,7 +184,24 @@ type importReq struct {
 	// 2.5.34 (re-review F3): told the entries held back (never sent) before the request goes, so a job takes them out of
 	// its in-flight ids on the disk first (a restart mid-request never takes them for sent)
 	onHold func(unsent []M)
+	// 2.5.40: the posting run's voucher counter (nil: asked before the part, as before)
+	ctr *runCounter
 }
+
+// 2.5.40 (the owner, 20-Dec-2026: "Speed of posting must improve..it should not hamper at all"): Tally's voucher counter
+// through one posting run. After a part Tally made whole (its reply's CREATED + ALTERED), the counter before the next part
+// is taken as the one before it plus what Tally made: never above Tally's own (each entry Tally makes takes a new AlterID),
+// so the read back can only count MORE entries found and so judge fewer refused (nothing is ever sent again on it). The
+// company check (FinComCompany) is asked again before a part only when this run has no such counter, the part carries an
+// entry the bridge numbers from its copy (vnNeedsCounter: Tally's own figure wanted), or a person is typing in Tally. Not known: each entry
+// goes alone (its reply names it), the check asked again after runSingles of them
+type runCounter struct {
+	alt     int64
+	known   bool
+	singles int // entries still to go alone before the check is asked again
+}
+
+const runSingles = 10
 
 // the request without the entries of these results (2.5.34: held back, never sent)
 func (r importReq) without(res []M) importReq {
@@ -244,7 +261,7 @@ func planImports(masters, vouchers []M) []importReq {
 	}
 	chunk := func(a []M, n int, isBank bool) {
 		for len(a) > 0 {
-			k := minI(n, len(a))
+			k := dateCut(a, minI(n, len(a))) // 2.5.40: a part never spans more dates than one read back takes
 			o = append(o, importReq{kind: "voucher", report: "Vouchers", bank: isBank, items: a[:k]})
 			a = a[k:]
 		}
@@ -262,6 +279,25 @@ func planImports(masters, vouchers []M) []importReq {
 	chunk(bills, postBatchBills(), false)
 	chunk(bank, postBatchBank(), true)
 	return o
+}
+
+// 2.5.40 (the owner, 20-Dec-2026: "1 bad entry should not hold complete batch"): how many of the first k entries go in
+// one part so that it carries at most readBackMaxDays dates, so a part Tally makes only partly is always read back whole
+// (planImports, postQueue.next). The read back off (readBackMaxDays < 1, tests): by count only, as before
+func dateCut(items []M, k int) int {
+	if readBackMaxDays < 1 {
+		return k
+	}
+	seen := map[string]bool{}
+	for i := 0; i < k; i++ {
+		if d := tagDate(str(items[i]["xml"]), "DATE"); d != "" && !seen[d] {
+			if len(seen) == readBackMaxDays {
+				return i
+			}
+			seen[d] = true
+		}
+	}
+	return k
 }
 
 // the caps on Tally's words (review of 2.1.8, finding 6: a request of 500 with 500 line errors must not grow
@@ -343,13 +379,21 @@ type importOutcome struct {
 	note    M       // {n, kind, seconds, created, altered, exceptions, ignored, errors, lastVchId} for the job view
 	err     error   // Tally not reached, or it did not answer (tallyNoAnswer tells which)
 	seconds float64 // how long the request took
+	// 2.5.40: entries of the part NOT sent (Tally's voucher counter not known before it): they stay first in the queue for
+	// the next part; the request carried the part's first entry alone, so its outcome names that entry
+	rest []M
+	// 2.5.40: the part's read back was not answered: asked once more at the end of the same posting run (readBackLater);
+	// nil when nothing is left to read back
+	readBackAgain func() bool
 }
 
 // one import request to Tally, and the rule on its reply (A2): CREATED + ALTERED == S, ERRORS 0, EXCEPTIONS 0 and no
 // LINEERROR -> every entry is posted (ok, byReply, verified false; vchId only when S == 1); anything else -> every entry
 // needs review with Tally's counts and words, accepted when Tally made any. Every voucher Tally accepted is recorded
 // as sent on this computer, so no later job sends it again
-func sendImport(port int, company, job string, r importReq) importOutcome {
+func sendImport(port int, company, job string, r importReq) (o importOutcome) {
+	var rest []M
+	defer func() { o.rest = rest }()
 	// 2.2.0: an import at Tally (a job's too): the recorder's uploader never starts a send meanwhile; each one ended is
 	// a new gap between imports (one group of lines may go in it while a posting is going)
 	importsInFlight.Add(1)
@@ -379,7 +423,38 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 	// part (FinComCompany, the approved company check, under the 2 s stop with the posting's priority), so an entry a
 	// person altered since the job's own check is older than the part too; no answer or no numbers: not known (the
 	// part, if Tally makes it only partly, then needs review whole); the send itself never waits on it
-	preAlt, preKnown := partCounter(port, company, r.kind)
+	var preAlt int64
+	var preKnown bool
+	switch c := r.ctr; {
+	case r.kind != "voucher":
+	case c != nil && c.singles > 0:
+		c.singles-- // 2.5.40: not known in this run: not asked again yet, the entry goes alone (below)
+	case c != nil && c.known && !vnNeedsCounter(company, r.items) && !typingInTally():
+		preAlt, preKnown = c.alt, true // 2.5.40: the run's own counter (runCounter), no request
+	default:
+		preAlt, preKnown = partCounter(port, company, r.kind)
+		if c != nil {
+			c.alt, c.known = preAlt, preKnown
+			if !preKnown {
+				c.singles = runSingles - 1
+			}
+		}
+	}
+	if c := r.ctr; c != nil && r.kind == "voucher" {
+		c.known = false // known again only from a reply Tally made whole (below)
+	}
+	// 2.5.40 (the owner, 20-Dec-2026): the counter not known, a part Tally made only partly could not be read back and
+	// every entry of it would wait for review: the part's first entry goes alone (its reply names it), the rest is not sent
+	// now (off this computer's record and its in-flight ids again) and goes in the next part
+	if r.kind == "voucher" && !preKnown && len(r.items) > 1 {
+		rest = r.items[1:]
+		acceptedForgetMany(keys[1:])
+		if r.onHold != nil {
+			r.onHold(rest)
+		}
+		r.items, keys = r.items[:1], keys[:1]
+		writeLog(fmt.Sprintf("Posting job %s: Tally's voucher counter not known before the part: 1 entry sent alone, %d go in the next part", job, len(rest)))
+	}
 	// 2.5.31 (the owner's decision of 16-Dec-2026, vchno2531.go): a voucher FinCom sent without a number goes with the
 	// next number of its type in this company (a type numbered by hand parks it in Tally's Import Exceptions otherwise)
 	given, noNumberWhy, vnMethods := map[string]vnGiven{}, map[string]string{}, map[string]string{}
@@ -497,10 +572,27 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 	}
 	// 2.5.20 P2 (the owner's decision of 23-Nov-2026): Tally made the request only partly: that part alone is read back
 	var forget []string
+	var readBackAgain func() bool
 	if r.kind == "voucher" && !trusted && !refused {
 		judge := (errs > 0 || len(lineErr) > 0) && exc == 0 && ign == 0
-		var whole bool
-		forget, whole = readBackPart(port, company, job, r, out, created+altered, judge, preAlt, preKnown)
+		var whole, unanswered bool
+		forget, whole, unanswered = readBackPart(port, company, job, r, out, created+altered, judge, preAlt, preKnown)
+		if unanswered {
+			// 2.5.40: asked once more at the end of this posting run; nothing is sent again whatever it finds
+			readBackAgain = func() bool {
+				fg, wh, un := readBackPart(port, company, job, r, out, created+altered, judge, preAlt, preKnown)
+				if un {
+					return false
+				}
+				if wh && exceptionsNamed(r.items, lineErr, created+altered, exc, errs, ign) {
+					parkMissing(r.items, out, lineErr, s, rr)
+				}
+				if len(fg) > 0 {
+					acceptedForgetMany(fg)
+				}
+				return true
+			}
+		}
 		// 2.5.32 (missing2532.go): every exception names a master Tally does not have, and the read back found exactly
 		// what Tally made: the entries not found are parked as 2.5.31's (Tally holds them in its Import Exceptions), never
 		// refused: on this computer's record, their numbers held
@@ -560,6 +652,9 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 	}
 	if r.kind == "voucher" && trusted && preKnown {
 		vnOwnPosted(company, preAlt, created+altered) // this computer's own entries since its copy's read (vchno2531.go)
+		if c := r.ctr; c != nil {
+			c.alt, c.known = preAlt+int64(created+altered), true // 2.5.40: the next part's counter, no request
+		}
 	}
 	if r.kind == "voucher" {
 		if !refused {
@@ -575,7 +670,7 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 			acceptedForgetMany(keys) // Tally made nothing of the request: not on the record, may go again
 		}
 	}
-	return importOutcome{results: out, note: note, seconds: secs, unsent: unsent}
+	return importOutcome{results: out, note: note, seconds: secs, unsent: unsent, readBackAgain: readBackAgain}
 }
 
 // 2.5.20 P2: the part's entries found by their FinCom tag: resentLook (resent2519.go, 2.5.19's look before a re-sent
@@ -663,7 +758,8 @@ var readBackMaxDays = 10
 // company check's ALTVCHID): an older entry carrying the same mark is neither posted by this request nor counted as
 // one Tally made, so it never hides an entry Tally made without its mark; that item needs review. The counter not
 // known (preKnown false): nothing is judged (every entry of the part needs review, as before)
-func readBackPart(port int, company, job string, r importReq, out []M, made int, errs bool, preAlt int64, preKnown bool) (forget []string, whole bool) {
+// 2.5.40: unanswered: only the read itself was not answered (asked again later, readBackLater)
+func readBackPart(port int, company, job string, r importReq, out []M, made int, errs bool, preAlt int64, preKnown bool) (forget []string, whole, unanswered bool) {
 	var dates []string
 	for _, it := range r.items {
 		if d := tagDate(str(it["xml"]), "DATE"); d != "" {
@@ -672,16 +768,16 @@ func readBackPart(port int, company, job string, r importReq, out []M, made int,
 	}
 	if n := len(uniqSorted(dates)); n == 0 || n > readBackMaxDays {
 		writeLog(fmt.Sprintf("Posting job %s: a reply Tally made only partly; not read back (%d dates in the part, at most %d): every entry of it needs review", job, n, readBackMaxDays))
-		return nil, false
+		return nil, false, false
 	}
 	if !preKnown {
 		writeLog(fmt.Sprintf("Posting job %s: a reply Tally made only partly; not read back (Tally's voucher counter before the request is not known): every entry of it needs review", job))
-		return nil, false
+		return nil, false, false
 	}
 	found, old := readBackTags(port, company, r.items, preAlt)
 	if found == nil {
-		writeLog(fmt.Sprintf("Posting job %s: a reply Tally made only partly; Tally did not answer the read back: every entry of it needs review", job))
-		return nil, false
+		writeLog(fmt.Sprintf("Posting job %s: a reply Tally made only partly; Tally did not answer the read back: every entry of it needs review for now (asked again at the end of the run)", job))
+		return nil, false, true
 	}
 	nf, nn := 0, 0
 	for _, it := range r.items {
@@ -699,6 +795,7 @@ func readBackPart(port int, company, job string, r importReq, out []M, made int,
 		}
 		if h, ok := found[str(it["id"])]; ok {
 			delete(b, "needsReview")
+			delete(b, "parked") // 2.5.40: found by a later read back (readBackLater): in Tally, not set aside
 			b["ok"], b["verified"], b["accepted"], b["readBack"], b["message"] = true, true, true, true, ""
 			b["guid"], b["masterId"], b["vchNumber"] = str(h["guid"]), str(h["masterId"]), str(h["number"])
 			nf++
@@ -717,7 +814,7 @@ func readBackPart(port int, company, job string, r importReq, out []M, made int,
 		writeLog(fmt.Sprintf("Posting job %s: read back: %d entr(ies) of the part carry the mark of an older entry in Tally (AlterID not above %d): not counted, they need review", job, no, preAlt))
 	}
 	writeLog(fmt.Sprintf("Posting job %s: read back by FinComTag after a reply Tally made only partly: %d found, %d not found and refused by Tally (may go again), %d not settled here (need review, unless parked below)", job, nf, nn, len(r.items)-nf-nn))
-	return forget, whole
+	return forget, whole, false
 }
 
 // Tally took the request and did not answer: the outcome of every entry is unknown. Each is recorded as sent (never
@@ -931,7 +1028,11 @@ func invokeImport(p M) (M, error) {
 		return ok
 	}
 	stopped := ""
-	for i, r := range reqs {
+	var again []func() bool // 2.5.40: parts whose read back was not answered, asked once more at the end
+	ctr := &runCounter{}
+	for i := 0; i < len(reqs); i++ {
+		r := reqs[i]
+		r.ctr = ctr
 		if stopped == "" && i > 0 && !confirm() {
 			stopped = openToPost(asked)
 		}
@@ -942,6 +1043,13 @@ func invokeImport(p M) (M, error) {
 			continue
 		}
 		o := sendImport(port, company, job, r)
+		if len(o.rest) > 0 { // 2.5.40: not sent (the counter not known): the next part
+			r = r.without(o.rest)
+			reqs = append(reqs[:i+1], append([]importReq{{kind: r.kind, report: r.report, bank: r.bank, items: o.rest}}, reqs[i+1:]...)...)
+		}
+		if o.readBackAgain != nil {
+			again = append(again, o.readBackAgain)
+		}
 		// 2.5.34 (the review of 3287e9cbf): entries held back (no read of Tally gives them a number): their own result
 		if len(o.unsent) > 0 {
 			for _, x := range o.unsent {
@@ -976,7 +1084,10 @@ func invokeImport(p M) (M, error) {
 			}
 		}
 	}
-	confirm()
+	// 2.5.40: the read backs not answered, asked once more now (only when every part went into the linked company)
+	if confirm() && stopped == "" {
+		readBackLater(job, again)
+	}
 	exactAfterReply(company, rewritten, results) // a rewritten name Tally says does not exist: the payroll list read again
 	okN := 0
 	for _, r := range results {
@@ -990,6 +1101,26 @@ func invokeImport(p M) (M, error) {
 		out[i] = r
 	}
 	return M{"ok": true, "company": company, "port": port, "results": out}, nil
+}
+
+// 2.5.40 (the owner, 20-Dec-2026: "1 bad entry should not hold complete batch"): the parts of a posting run whose read back
+// was not answered (Tally busy past the 2 s stop) are read back once more at the end of the same run, after its other
+// parts, in the posting's own turn (the caller holds postGate): at most one more read back a part (one FinComTag request
+// a date of it, at most readBackMaxDays). What it pins is changed in place in the part's results; nothing is ever sent
+// again by it. Still not answered: the entries stay for review as before (FinCom's daily look by FinCom mark)
+func readBackLater(job string, again []func() bool) {
+	if len(again) == 0 {
+		return
+	}
+	importsInFlight.Add(1)
+	defer importsInFlight.Add(-1)
+	n := 0
+	for _, f := range again {
+		if f() {
+			n++
+		}
+	}
+	writeLog(fmt.Sprintf("Posting job %s: read back asked again at the end of the run for %d part(s): %d answered", job, len(again), n))
 }
 
 // round 6: a deletion as removeTallyVoucher builds it: one VOUCHER with ACTION="Delete", identified by REMOTEID,

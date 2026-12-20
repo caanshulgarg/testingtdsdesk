@@ -360,13 +360,13 @@ func (q *postQueue) next() importReq {
 				break
 			}
 		}
-		return importReq{kind: "voucher", report: "Vouchers", items: q.bills[:k]}
+		return importReq{kind: "voucher", report: "Vouchers", items: q.bills[:dateCut(q.bills, k)]} // 2.5.40: at most readBackMaxDays dates
 	default:
 		k := q.size[true]
 		if c := q.calm[true]; c > 0 && c < k && !postQuietFn() {
 			k = c // someone at the computer: no bigger part than one by the time a voucher
 		}
-		return importReq{kind: "voucher", report: "Vouchers", bank: true, items: q.bank[:minI(k, len(q.bank))]}
+		return importReq{kind: "voucher", report: "Vouchers", bank: true, items: q.bank[:dateCut(q.bank, minI(k, len(q.bank)))]} // 2.5.40
 	}
 }
 
@@ -399,6 +399,9 @@ func (q *postQueue) done(r importReq, secs float64, err error) {
 	}
 	planned := q.size[r.bank]
 	q.sent[r.bank] = n
+	if n < planned && left > 0 {
+		q.sent[r.bank] = planned // 2.5.40: a part cut short (its dates, a payroll voucher, an entry sent alone) says nothing of Tally's pace: the next may grow from the planned size
+	}
 	if errors.As(err, &pin) {
 		q.size[r.bank] = q.paceSize(r.bank)
 		return

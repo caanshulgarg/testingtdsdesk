@@ -384,17 +384,39 @@ func fillVchNumbers(company string, items []M, preAlt int64, preKnown bool) ([]M
 	return o.items, o.given, o.why
 }
 
+// an entry of these the bridge gives a number (FinCom sent none and the entry may carry one)
+func vnNeedsNumber(items []M) bool {
+	for _, it := range items {
+		if !truthy(it["noNumber"]) && vnWants(str(it["xml"])) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// 2.5.40: an entry of these the bridge numbers from its copy (its type not numbered by Tally itself, or not known here),
+// so it wants Tally's change number read right before the part
+func vnNeedsCounter(company string, items []M) bool {
+	if !vnNeedsNumber(items) {
+		return false
+	}
+	types := readObjFile(vnTypesFile(company))
+	for _, it := range items {
+		if x := str(it["xml"]); !truthy(it["noNumber"]) && vnWants(x) != "" {
+			_, vt := voucherDateType(x)
+			if vnMethodOf(strings.TrimSpace(str(obj(types[vnTypeKey(vt)])["method"]))) != vnByTally {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // 2.5.34: fillVchNumbers with Tally's port (a type whose numbering is not known here is read again once, in the posting's
 // turn: vchno2534.go), and the numbering method seen for every voucher that wanted a number (id -> method, "" not known)
 func vnFill(port int, company string, items []M, preAlt int64, preKnown bool) vnFillOut {
 	given, why, methods, hold := map[string]vnGiven{}, map[string]string{}, map[string]string{}, map[string]bool{}
-	need := false
-	for _, it := range items {
-		if !truthy(it["noNumber"]) && vnWants(str(it["xml"])) != "" {
-			need = true
-		}
-	}
-	if !need {
+	if !vnNeedsNumber(items) {
 		return vnFillOut{items, given, why, methods, hold}
 	}
 	// before the lock (the read notes the types under it); (the review) not when this computer's copy rules numbering out

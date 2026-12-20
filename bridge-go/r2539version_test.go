@@ -12,7 +12,7 @@ import (
 var added2539 = []string{parkedID}
 
 func TestR2539Version(t *testing.T) {
-	if BridgeVersion != "2.5.39" || !newerVersion("2.5.39", "2.5.38") || newerVersion("2.5.38", "2.5.39") {
+	if BridgeVersion != "2.5.40" /* 2.5.40 (r2540version_test.go) */ || !newerVersion("2.5.39", "2.5.38") || newerVersion("2.5.38", "2.5.39") {
 		t.Fatalf("version %s", BridgeVersion)
 	}
 	if requestsBefore2536() != r2521Requests+1 || len(tallyAllowList) != r2521Requests+1+len(added2536)+len(added2539) {
@@ -25,7 +25,7 @@ func TestR2539Version(t *testing.T) {
 	}
 	al := readText("../docs/tally-allowlist.md")
 	line := group(`(?m)^(First table: .*)$`, al, 1)
-	for _, w := range []string{"allowed for 2.5.39 by the owner's decision of 2026-12-19 (read Tally's parked entries)",
+	for _, w := range []string{"as for 2.5.39 by the owner's decision of 2026-12-19 (read Tally's parked entries)", /* 2.5.40 names the line (r2540version_test.go) */
 		`"Rather than this give me something in my own client or dont give just make it live and will check there only"`,
 		"ONE new request only", "no other request or change is approved by these words"} {
 		if !strings.Contains(line, w) {

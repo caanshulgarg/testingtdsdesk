@@ -990,7 +990,9 @@ func jobWorker(dir string) {
 	nVouchers := 0
 	total := toInt(p["total"])
 	round = 0
-	partsTried := 0 // 2.5.19 (R3): the part loop's turns (the first follows the job's own look)
+	partsTried := 0         // 2.5.19 (R3): the part loop's turns (the first follows the job's own look)
+	var again []func() bool // 2.5.40: parts whose read back was not answered, asked once more at the run's end
+	ctr := &runCounter{}    // 2.5.40: Tally's voucher counter through this run (post.go)
 	for i := 0; pq.left(); {
 		K = i + pq.parts()
 		if cancelled() || stopping() {
@@ -1075,6 +1077,7 @@ func jobWorker(dir string) {
 			}
 		}
 		r := pq.next()
+		r.ctr = ctr
 		for _, it := range r.items {
 			sending[str(it["id"])] = true
 		}
@@ -1133,6 +1136,15 @@ func jobWorker(dir string) {
 				}
 			}
 			o = sendImport(port, company, jobID, r)
+			if len(o.rest) > 0 { // 2.5.40: not sent (the counter not known): first in the queue for the next part
+				r = r.without(o.rest)
+				for _, x := range o.rest {
+					delete(sending, str(x["id"]))
+				}
+			}
+			if o.readBackAgain != nil {
+				again = append(again, o.readBackAgain)
+			}
 			if o.err == nil {
 				o.results = healMissingLedgers(port, company, jobID, guid, r.without(o.unsent), o.results) // 2.5.38 (heal2538.go): in this run, once
 			}
@@ -1240,6 +1252,26 @@ func jobWorker(dir string) {
 			break
 		}
 		commitHeld(postListFn())
+	}
+	// 2.5.40: the read backs not answered, asked once more now, after the other parts, in the posting's own turn; only
+	// when every part was confirmed in the linked company (an unconfirmed part is never judged)
+	if len(again) > 0 {
+		if cancelled() || stopping() {
+			return
+		}
+		sure := true
+		for _, x := range results {
+			if x["unconfirmed"] == true {
+				sure = false
+			}
+		}
+		if sure {
+			gate := postGate(port)
+			gate.Lock()
+			readBackLater(jobID, again)
+			gate.Unlock()
+			heldDirty = true
+		}
 	}
 	if heldDirty {
 		save()

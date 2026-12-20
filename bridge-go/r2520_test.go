@@ -613,12 +613,18 @@ func TestR2520StaleCounterNotKnown(t *testing.T) {
 	if a, k := companyAlterKnown(zz); k {
 		t.Fatalf("after a check with no numbers (Tally at %d): %d taken as known", f.alter, a)
 	}
-	// and a part Tally made only partly then: every entry of it needs review (nothing judged on a stale counter)
+	// and a part then: nothing judged on a stale counter. 2.5.40 (the owner, 20-Dec-2026: "1 bad entry should not hold
+	// complete batch"): each entry goes alone, so Tally's reply names it: sk1 made, sk2 refused (may go again)
 	f.importSkip = func(x string) bool { return strings.Contains(x, "TDSDesk:sk2") }
 	p := r15Job(t, "job-r2520-stale", r15Bills("sk", today(), 2))
-	for id, r := range r15Results(p) {
-		if r["needsReview"] != true || r["accepted"] != true || acceptedInfo(id) == nil {
-			t.Fatalf("%s with the counter not known: %v", id, r)
-		}
+	rs := r15Results(p)
+	if r := rs["sk1"]; r["ok"] != true || r["needsReview"] == true || acceptedInfo("sk1") == nil {
+		t.Fatalf("sk1 sent alone with the counter not known: %v", r)
+	}
+	if r := rs["sk2"]; r["ok"] == true || r["refusedByTally"] != true || r["accepted"] == true || r["needsReview"] == true || acceptedInfo("sk2") != nil {
+		t.Fatalf("sk2 sent alone with the counter not known, refused by Tally: %v", r)
+	}
+	if sizes, _ := r15Imports(f); len(sizes) != 2 || sizes[0] != 1 || sizes[1] != 1 {
+		t.Fatalf("each entry alone with the counter not known: %v", sizes)
 	}
 }

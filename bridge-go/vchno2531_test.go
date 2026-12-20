@@ -296,15 +296,16 @@ func TestR2531PostGivesNumberAndParked(t *testing.T) {
 }
 
 // the re-review (B2): a number goes back only when Tally made nothing of the request, refused the entry, or a read back
-// ran and did not find it; a part not read back (more than readBackMaxDays dates) keeps every number held
+// ran and did not find it; a part not read back (the read back off: 2.5.40 cuts every part at readBackMaxDays dates) keeps every number held
 func TestR2531NumbersHeldWhenNotReadBack(t *testing.T) {
 	td := today()
 	f := newStandTally(t)
 	standBridge(t, f, `,"PostBatchBills":50`)
 	f.add(fyStartOf(td), "Party Q", "Q-1", "made up, read", "-1.00") // read by the copy: its change number 1
 	vnKeptAt(t, fyStartOf(td), map[string]string{"Journal": "Manual"}, f.alter)
+	noReadBack(t) // 2.5.40: a part is cut at readBackMaxDays dates (always read back); off here for a part not read back
 	var vs []any
-	for i := 0; i < readBackMaxDays+1; i++ {
+	for i := 0; i < 11; i++ {
 		d := addDays(td, -i)
 		if fyStartOf(d) != fyStartOf(td) {
 			t.Skip("too near the year's start for this made-up batch")
