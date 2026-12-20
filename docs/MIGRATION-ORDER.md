@@ -1337,3 +1337,20 @@ yet**). Needs nothing of 259. One partial index, `tally_post_register_open_firm`
 register rows (app/src/lib/notInTally.js) walks only those. Add-only, one transaction, lock_timeout 10 s, safe twice; no
 function, policy or grant changes. The app works without it (the read is the same, slower on a large register).
 **Apply:** `sbq.sh server/tally-cloud/migration-260-notin-index.sql`. Tested: `tests/run_migration260.py` (the plan uses it).
+
+## 262: entries FinCom posted, later changed or deleted in Tally (branch next-accuracy-checks, 20-Dec-2026)
+
+**262** (`server/tally-cloud/migration-262-post-corrections.sql`, md5 `0224b205d2a11a6fffb43c8171dbb79f`; **written, not run yet**). 261 left for a
+bridge branch. Needs 246 (ml_examples) and 249 (ml_worker); nothing of 252-260. One new table `tally_post_corrections`
+(a posted entry's later change by its AlterID, or its deletion: kinds deleted / date / party / type / amount / ledger /
+gst / tds, when, the lines before and after, who suggested what was posted: model / rule / history / staff / unknown),
+three new functions: `tally_corrections_scan(days)` (the nightly job runs it before training: the register's in_tally
+entries of the last 30 days against FinCom's copy of Tally, tally_vouchers by fincom_id and tally_voucher_versions; a single
+ledger swapped on an entry with a labelled example becomes an ml_examples row 'correct_after_post'),
+`tally_corrections_report(days)` (server/ml-nightly/morning-report.sql: per client, posted, corrected, the rate, by kind
+and by who) and its helper `tally_corr_lines`. ml_examples' event check, ml_training_rows and the policy
+ml_examples_worker take the one more event (246's / 249's lists, nothing else). Add-only, one transaction, lock_timeout
+10 s, safe twice, SECURITY DEFINER search_path public, pg_temp; grants explicit (the table: members read their firm's rows;
+the functions: ml_worker and service_role). No Tally request. **Apply:** 1. review; 2. `sbq.sh
+server/tally-cloud/migration-262-post-corrections.sql`; 3. paste server/ml-nightly/install.sh again on the fincom-ml server
+(train.py calls the scan). Tested: `tests/run_migration262.py`.
