@@ -58,6 +58,12 @@ select m.firm_id, m.client_id, m.status, m.examples, m.holdout,
                       where t.firm_id = m.firm_id and t.client_id = m.client_id and t.task = 'bank_ledger' and t.suggested_by = 'shared'
                         and t.decided_at <= last.started_at and t.decided_at > coalesce(before.at, '-infinity')) s on true
  order by m.firm_id, m.client_id;
+commit;
+
+-- The next two sections need migration 257 (skipped, nothing printed, until it is run).
+select to_regclass('public.ml_shared_metrics') is not null as has_257 \gset
+\if :has_257
+begin transaction read only;
 -- section: rolled back
 with last as (select id from public.ml_runs where finished_at is not null order by id desc limit 1)
 select 'client' as model, m.firm_id::text as firm_id, m.client_id, 'bank_ledger' as task, m.error as why from public.ml_client_metrics m join last on m.run_id = last.id where m.status = 'rolled_back'
@@ -72,6 +78,7 @@ select s.status, s.error, s.patterns, s.clients, s.holdout, round(s.coverage::nu
        s.predictions, s.cold_clients, s.cold_served
   from public.ml_shared_metrics s join last on s.run_id = last.id;
 commit;
+\endif
 
 -- Corrections after posting (migration 262): per client, the last 7 days: entries FinCom put in Tally, how many a person
 -- later changed or deleted in Tally (FinCom's copy of the Day Book, read by the bridge's ordinary reads; the nightly scan

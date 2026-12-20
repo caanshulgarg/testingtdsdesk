@@ -55,6 +55,14 @@ ok(m["model"]["served_model"] == "linear" and p[0][1] == "Linear Ledger", "   a 
 m, _, _ = train.finish(None, 0, 0, base(), [], [], mm={"status": "shadow_skipped: memory"})
 ok(m["model"]["models"]["meaning"]["status"] == "shadow_skipped: memory" and m["model"]["served_model"] == "linear", "   the meaning model skipped for memory: recorded so, the linear one served")
 
+# 3b. a client too large for the extra measuring: the linear model alone, said so
+train.SHADOW_MAX_LINES, train.AB = 40, True
+rr = [({"narr": "UPI/P%d/%d" % (i % 4, i), "amt": 100, "dir": "out", "key": "upi:p%d" % (i % 4), "date": "2026-01-%02d" % (1 + i % 28)}, "L%d" % (i % 4), "confirm", None, i) for i in range(60)]
+m, _, p = train.learn(None, rr, [], "v")
+ok(m["status"] == "ok" and "ab" not in m and set(m["models"]) == {"linear"} and m["model"]["shadow"].startswith("skipped: 60 lines") and p,
+   "a client over SHADOW_MAX_LINES: no A/B, no challengers, the linear model alone (%s)" % m["model"]["shadow"])
+train.SHADOW_MAX_LINES = 15000
+
 # 4. the meaning model: missing files, and the memory limit (the child's MemoryError, never raising the limit)
 import ml_realistic as R
 rows = R.client(*R.CLIENTS[3][1:])

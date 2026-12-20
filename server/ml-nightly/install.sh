@@ -514,7 +514,7 @@ def _learn(prev, rows, lines, version):
             del o
         t0 = time.time()
         m.update(evaluate(F, y, cut))
-        if AB: m["ab"] = {"old": ab_old, "new": {"all_top1": m["all_top1"], "all_top3": m["all_top3"], "at98": m["at98"], "seconds": round(time.time() - t0, 1)}}
+        if AB and not big: m["ab"] = {"old": ab_old, "new": {"all_top1": m["all_top1"], "all_top3": m["all_top3"], "at98": m["at98"], "seconds": round(time.time() - t0, 1)}}
         if AB and not big and WEIGHT and any(f.get("_w", 1) != 1 for f in F[:cut]):   # the same holdout without the known-match weights
             WEIGHT = False
             try: o = evaluate(F, y, cut)
