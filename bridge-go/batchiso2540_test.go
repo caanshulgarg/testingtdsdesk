@@ -66,7 +66,9 @@ func b2540TagBusy(f *standTally, n int) func() int {
 
 func b2540Skip(f *standTally, id string) {
 	f.mu.Lock()
-	f.importSkip = func(x string) bool { return strings.Contains(x, "TDSDesk:"+id+"<") || strings.Contains(x, "TDSDesk:"+id+" ") }
+	f.importSkip = func(x string) bool {
+		return strings.Contains(x, "TDSDesk:"+id+"<") || strings.Contains(x, "TDSDesk:"+id+" ")
+	}
 	f.mu.Unlock()
 }
 
