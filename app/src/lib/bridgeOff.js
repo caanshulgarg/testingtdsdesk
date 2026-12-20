@@ -86,7 +86,8 @@ const preSendRun = async (payload, co, refused) => { try { return await (await i
 // next-zero-exceptions: then every other reason Tally sets an entry aside (lib/zeroExcGlue.js, loaded on the first posting)
 const zeroRun = async (payload, co, refused, viaCloud) => { try { return await (await import("./zeroExcGlue.js")).run(payload, co, refused, viaCloud); } catch (e) { return payload; } };
 // next-accuracy-checks: then the accuracy checks (GST rate and heads, TDS, a bill again; lib/accCheckGlue.js)
-const accRun = async (payload, co, refused) => { try { return await (await import("./accCheckGlue.js")).run(payload, co, refused); } catch (e) { return payload; } };
+// (failing open: the posting goes as it was, and the console says the check was skipped)
+const accRun = async (payload, co, refused) => { try { return await (await import("./accCheckGlue.js")).run(payload, co, refused); } catch (e) { try { console.warn("FinCom: the check before posting was skipped:", e); } catch (x) { /* */ } return payload; } };
 if (typeof globalThis === "object") Object.assign(globalThis, { FCAccCheck: accRun, FCZeroExc: zeroRun, FCPreSend: preSendRun, FCOffAsk: offAsk, FCBridgeOff: bridgeOffFor, FCTallyLacks: { ledgersLacking, groupGuess, lacksAsk, lacksWords } });
 
 // ---------- Home: postings waiting for Tally for more than an hour

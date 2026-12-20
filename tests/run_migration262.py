@@ -33,8 +33,14 @@ try:
         entry_id text, kind text, company text, book_id uuid, state text not null, master_id text, vch_type text, vch_no text, vch_date date, amount numeric,
         job_id uuid, settled_at timestamptz, changed_at timestamptz not null default now(), closed_at timestamptz);
       create table tally_voucher_versions (book_id uuid not null, firm_id uuid not null, tally_guid text not null, alter_id bigint not null, payload jsonb not null,
-        seen_at timestamptz not null default now(), lines jsonb, primary key (book_id, tally_guid, alter_id));""")
+        seen_at timestamptz not null default now(), lines jsonb, primary key (book_id, tally_guid, alter_id));
+      create table tally_post_register_history (id bigint generated always as identity primary key, register_id bigint, firm_id uuid not null, fincom_id text not null,
+        at timestamptz not null default now(), source text, from_state text, to_state text not null);""")
     for m in (M246, M249): db.sql(open(m).read())
+    # 262's view is 246's with the one more event, nothing else (fails if either file's text drifts)
+    import re as _re
+    vt = lambda f: _re.sub(r"\s+", " ", _re.search(r"create or replace view public\.ml_training_rows[\s\S]*?;", open(f).read()).group(0))
+    ok(vt(M262).replace(",'correct_after_post'", "") == vt(M246), "262's ml_training_rows is 246's text with 'correct_after_post' added, nothing else")
     src = db.one("select md5(prosrc) from pg_proc where proname = 'ml_examples_add'")
     db.sql(open(M262).read()); db.sql(open(M262).read())
     ok(True, "262 twice (idempotent)")
@@ -104,11 +110,42 @@ try:
     ok(ra == ["f1", "f2", "f3", "f4"] and rb == ["fb1"], "RLS: each firm's member reads its own firm's rows only (%s / %s)" % (ra, rb))
     mr = db._psql(["-f", os.path.join(HERE, "..", "server", "ml-nightly", "morning-report.sql")])
     ok("corrected" in mr and "66.7" in mr and "cT" in mr, "the morning report's section: corrections after posting (%s)" % mr.strip().splitlines()[-3:])
+    # B4: the labels: a bank voucher's counter (party) ledger swapped is the bank line's label; a bill's label is its
+    # purchase / expense ledger, never the party, a bank, a tax or round-off ledger; FinCom's own re-post is no correction
+    db.sql("""insert into tally_ledgers (book_id, firm_id, name, parent, chain) values ('%(b)s', '%(f)s', 'HDFC Demo Bank', 'Bank Accounts', '{Bank Accounts,Current Assets}'),
+      ('%(b)s', '%(f)s', 'Demo Supplier', 'Sundry Creditors', '{Sundry Creditors,Current Liabilities}'), ('%(b)s', '%(f)s', 'Other Supplier', 'Sundry Creditors', '{Sundry Creditors,Current Liabilities}'),
+      ('%(b)s', '%(f)s', 'Round Off', 'Indirect Expenses', '{Indirect Expenses}')""" % {"b": TA, "f": FA})
+    post(FA, TA, "f8", "line-8", "bank", 640, "2 days", [{"alter": 90, "seen": "2 days", "party": "Old Vendor", "lines": [["HDFC Demo Bank", 640], ["Old Vendor", -640]]},
+                                                          {"alter": 91, "seen": "1 day", "party": "New Vendor", "lines": [["HDFC Demo Bank", 640], ["New Vendor", -640]]}], day="2026-12-14")
+    post(FA, TA, "f9", "bill-9", "bill", 1180, "2 days", [{"alter": 100, "seen": "2 days", "party": "Demo Supplier", "lines": [["Demo Supplier", 1180], ["Purchase", -1000], ["Input IGST", -180]]},
+                                                          {"alter": 101, "seen": "1 day", "party": "Demo Supplier", "lines": [["Demo Supplier", 1180], ["Freight Inward", -1000], ["Input CGST", -90], ["Input SGST", -90]]}])
+    post(FA, TA, "f10", "bill-10", "bill", 500, "2 days", [{"alter": 110, "seen": "2 days", "party": "Demo Supplier", "lines": [["Demo Supplier", 500], ["Purchase", -500]]},
+                                                           {"alter": 111, "seen": "1 day", "party": "Other Supplier", "lines": [["Other Supplier", 500], ["Purchase", -500]]}])
+    post(FA, TA, "f11", "bill-11", "bill", 500, "2 days", [{"alter": 120, "seen": "2 days", "party": "Demo Supplier", "lines": [["Demo Supplier", 500], ["Purchase", -500]]},
+                                                           {"alter": 121, "seen": "1 day - 5 minutes", "party": "Demo Supplier", "lines": [["Demo Supplier", 500], ["Office Rent", -500]]}])
+    db.sql("insert into tally_post_register_history (firm_id, fincom_id, at, source, from_state, to_state) values ('%s', 'f11', now() - interval '1 day', 'queue', 'in_tally', 'sent')" % FA)
+    db.sql("""insert into ml_examples (firm_id, client_id, task, item_ref, event, label, suggested_by, features, is_human, decided_at) values
+      ('%(f)s', 'cT', 'bank_ledger', 'fp-line-8', 'confirm', 'Old Vendor', 'rule', '{"narr": "IMPS demo", "amt": 640, "dir": "out", "date": "2026-12-14"}', true, now() - interval '2 days 1 hour'),
+      ('%(f)s', 'cT', 'purchase_ledger', 'bill-9', 'confirm', 'Purchase', 'history', '{"vendor": "demo"}', true, now() - interval '2 days 1 hour'),
+      ('%(f)s', 'cT', 'purchase_ledger', 'bill-10', 'confirm', 'Purchase', 'history', '{"vendor": "demo"}', true, now() - interval '2 days 1 hour'),
+      ('%(f)s', 'cT', 'gst_rate', 'bill-9', 'confirm', '18', 'model', '{}', true, now() - interval '1 hour')""" % {"f": FA})
+    n2 = W("select tally_corrections_scan(30) n")[0]["n"]
+    r2 = {r["fincom_id"]: r for r in db.rows("select fincom_id, kinds, label_old, label_new, task, ml_example is not null fed from tally_post_corrections where fincom_id in ('f8', 'f9', 'f10', 'f11')")}
+    ok(n2 == "3" and sorted(r2) == ["f10", "f8", "f9"], "three more; FinCom's own re-post (sent again, altered within 30 minutes of it) is no correction (%s %s)" % (n2, sorted(r2)))
+    ok(r2.get("f8", {}).get("label_old") == "Old Vendor" and r2["f8"]["label_new"] == "New Vendor" and r2["f8"]["fed"] == "t" and r2["f8"]["task"] == "bank_ledger",
+       "a bank voucher's counter (party) ledger swapped: the bank line's label, fed (%s)" % r2.get("f8"))
+    ok(r2.get("f9", {}).get("label_old") == "Purchase" and r2["f9"]["label_new"] == "Freight Inward" and r2["f9"]["fed"] == "t" and r2["f9"]["task"] == "purchase_ledger",
+       "a bill's expense ledger swapped (and its GST heads): purchase_ledger label, the bill's ledger task only, never gst_rate (%s)" % r2.get("f9"))
+    ok(r2.get("f10", {}).get("label_new") == "" and r2["f10"]["fed"] == "f", "a bill's party swapped: no purchase_ledger label (%s)" % r2.get("f10"))
     try: db.sql("insert into ml_examples (firm_id, client_id, task, item_ref, event) values ('%s', 'cT', 'bank_ledger', 'x', 'made_up')" % FA); ok(False, "unknown event refused")
     except RuntimeError: ok(True, "an unknown event still refused")
     db.sql("drop function public.tally_corrections_report(integer); create function public.tally_corrections_report(p_days integer) returns table (firm_id uuid) language sql as $$ select null::uuid $$; comment on function public.tally_corrections_report(integer) is 'someone else'")
     try: db.sql(open(M262).read()); ok(False, "another function stops 262")
     except RuntimeError as e: ok("migration 262" in str(e) and "Nothing was changed" in str(e), "another function of its names stops 262, nothing changed")
+    db.sql("drop function public.tally_corrections_report(integer)")
+    db.sql("create or replace view public.ml_training_rows with (security_invoker = true) as select distinct on (e.firm_id, e.client_id, e.task, e.item_ref) e.* from public.ml_examples e where e.is_human and e.superseded_by is null and e.event in ('confirm','correct') order by e.firm_id, e.client_id, e.task, e.item_ref, e.decided_at desc, e.id desc")
+    try: db.sql(open(M262).read()); ok(False, "a changed ml_training_rows stops 262")
+    except RuntimeError as e: ok("ml_training_rows is not migration 246" in str(e), "ml_training_rows changed by another migration: 262 stops, nothing changed")
 finally:
     db.stop()
 print("\n%s: %d failed" % ("FAIL" if fails else "PASS", len(fails))); sys.exit(1 if fails else 0)

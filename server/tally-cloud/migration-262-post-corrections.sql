@@ -27,7 +27,7 @@ set local lock_timeout = '10s';
 do $guard$
 declare bad text[] := '{}'; t text; p record;
 begin
-  foreach t in array array['tally_post_register','tally_vouchers','tally_voucher_versions','tally_lines','ml_examples','ml_training_rows'] loop
+  foreach t in array array['tally_post_register','tally_post_register_history','tally_ledgers','tally_vouchers','tally_voucher_versions','tally_lines','ml_examples','ml_training_rows'] loop
     if to_regclass('public.' || t) is null then bad := bad || ('public.' || t || ' is missing'); end if;
   end loop;
   if not exists (select 1 from pg_roles where rolname = 'ml_worker') then bad := bad || 'role ml_worker is missing (run migration 249 first)'::text; end if;
@@ -42,8 +42,21 @@ begin
             where x.pronamespace = 'public'::regnamespace and x.proname in ('tally_corrections_scan', 'tally_corrections_report', 'tally_corr_lines') loop
     if p.c not like '%(migration 262)' then bad := bad || ('another function named ' || p.proname || ' exists'); end if;
   end loop;
-  if to_regclass('public.ml_training_rows') is not null and pg_get_viewdef('public.ml_training_rows'::regclass) not like '%tally_history%' then
-    bad := bad || 'ml_training_rows is not migration 246''s'::text; end if;
+  -- ml_training_rows is replaced below only when it is exactly 246's (or 262's own): its text is compared with the two made
+  -- here as temporary views. Migration 257 (next-ml-shared) does not touch it; if a later migration does and runs first,
+  -- this stops with nothing changed, and 262's view text below must be written again from that one (plus the one event).
+  -- tests/run_migration262.py fails if 262's text is not 246's with 'correct_after_post' added.
+  if to_regclass('public.ml_training_rows') is not null then
+    execute $v$create temp view v262_a with (security_invoker = true) as select distinct on (e.firm_id, e.client_id, e.task, e.item_ref) e.* from public.ml_examples e
+      where e.is_human and e.superseded_by is null and e.event in ('confirm','correct','posted','found_in_tally','tally_history') and coalesce(e.label, '') <> '' and not e.is_suspense
+      order by e.firm_id, e.client_id, e.task, e.item_ref, e.decided_at desc, e.id desc$v$;
+    execute $v$create temp view v262_b with (security_invoker = true) as select distinct on (e.firm_id, e.client_id, e.task, e.item_ref) e.* from public.ml_examples e
+      where e.is_human and e.superseded_by is null and e.event in ('confirm','correct','posted','found_in_tally','tally_history','correct_after_post') and coalesce(e.label, '') <> '' and not e.is_suspense
+      order by e.firm_id, e.client_id, e.task, e.item_ref, e.decided_at desc, e.id desc$v$;
+    if pg_get_viewdef('public.ml_training_rows'::regclass) not in (pg_get_viewdef('pg_temp.v262_a'::regclass), pg_get_viewdef('pg_temp.v262_b'::regclass)) then
+      bad := bad || 'ml_training_rows is not migration 246''s (another migration changed it: write 262''s view again from that one)'::text; end if;
+    drop view pg_temp.v262_a; drop view pg_temp.v262_b;
+  end if;
   if array_length(bad, 1) > 0 then raise exception 'migration 262: %. Nothing was changed.', array_to_string(bad, '; '); end if;
 end $guard$;
 
@@ -123,6 +136,7 @@ returns integer language plpgsql security definer set search_path = public, pg_t
 declare
   c record; b record; l record; ex record; n integer := 0; d integer := greatest(1, least(coalesce(p_days, 30), 400));
   kinds text[]; bl jsonb; ll jsonb; gone boolean; k text; olds text[]; news text[]; who text; at timestamptz; nid bigint; cnt integer; item text;
+  posted timestamptz; got integer; ledger_tasks constant text[] := array['bank_ledger', 'card_ledger', 'purchase_ledger', 'sales_ledger'];
   gst constant text := '(^|[^a-z])(i|c|s|ut)gst([^a-z]|$)|integrated tax|central tax|state tax|(^|[^a-z])cess([^a-z]|$)';
   tds constant text := '(^|[^a-z])tds([^a-z]|$)';
 begin
@@ -135,12 +149,17 @@ begin
        and coalesce(r.settled_at, r.changed_at) >= now() - make_interval(days => d)
   loop
     gone := c.deleted_at is not null;
-    -- as FinCom posted it: the latest version read within 30 minutes of the register settling it (FinCom's own resends
-    -- included), else the first version read. shortcut: a person who altered it within those 30 minutes is not seen
+    -- FinCom's own last sending of the entry (an entry edited in FinCom and posted again alters it in Tally: never a
+    -- correction made in Tally): the later of the register's settling and its last queued / sent / in Tally step
+    select greatest(c.posted_at, max(h.at)) into posted from tally_post_register_history h
+     where h.firm_id = c.firm_id and h.fincom_id = c.fincom_id and h.to_state in ('queued', 'sent', 'in_tally');
+    posted := coalesce(posted, c.posted_at);
+    -- as FinCom posted it: the latest version read within 30 minutes of that (FinCom's own resends included), else the
+    -- first version read. shortcut: a person who altered it within those 30 minutes is not seen
     select x.alter_id, x.payload, x.lines, x.seen_at into b from tally_voucher_versions x
      where x.book_id = c.book_id and x.tally_guid = c.guid
-     order by (x.seen_at <= c.posted_at + interval '30 minutes') desc,
-              case when x.seen_at <= c.posted_at + interval '30 minutes' then x.alter_id end desc nulls last, x.alter_id asc
+     order by (x.seen_at <= posted + interval '30 minutes') desc,
+              case when x.seen_at <= posted + interval '30 minutes' then x.alter_id end desc nulls last, x.alter_id asc
      limit 1;
     if not found then continue; end if;
     select x.alter_id, x.payload, x.lines, x.seen_at into l from tally_voucher_versions x
@@ -165,7 +184,11 @@ begin
           elsif bl ? k and ll ? k then kinds := kinds || 'amount'::text;
           else
             kinds := kinds || 'ledger'::text;
-            if lower(k) <> lower(coalesce(l.payload->>'party', '')) and lower(k) <> lower(coalesce(b.payload->>'party', '')) then
+            -- the ledger swapped, never a bank, cash, tax or round-off ledger (a bank voucher's party is its counter ledger: kept)
+            if not exists (select 1 from tally_ledgers g where g.book_id = c.book_id and g.name = k
+                             and (g.parent in ('Bank Accounts', 'Bank OD A/c', 'Bank OCC A/c', 'Cash-in-Hand', 'Duties & Taxes')
+                                  or coalesce(g.chain, '{}') && array['Bank Accounts', 'Bank OD A/c', 'Bank OCC A/c', 'Cash-in-Hand', 'Duties & Taxes']))
+               and lower(k) !~ '(^|[^a-z])(round(ing)?[ -]?off|rounding)([^a-z]|$)' then
               if bl ? k then olds := olds || k; else news := news || k; end if;
             end if;
           end if;
@@ -181,7 +204,7 @@ begin
     ex := null; item := null;
     select e.task, e.item_ref, e.suggested_by, e.features into ex from ml_examples e
      where e.firm_id = c.firm_id and e.client_id = c.client_id and e.superseded_by is null and e.event <> 'correct_after_post'
-       and e.item_ref in (c.entry_id, 'sales:' || c.entry_id) order by e.decided_at desc, e.id desc limit 1;
+       and e.task = any (ledger_tasks) and e.item_ref in (c.entry_id, 'sales:' || c.entry_id) order by e.decided_at desc, e.id desc limit 1;
     if ex.task is null and c.amount is not null then
       select count(distinct e.item_ref), min(e.item_ref) into cnt, item from ml_examples e
        where e.firm_id = c.firm_id and e.client_id = c.client_id and e.task in ('bank_ledger', 'card_ledger') and e.superseded_by is null
@@ -196,8 +219,15 @@ begin
                 when ex.suggested_by = 'rule' then 'rule' when ex.suggested_by in ('history', 'pattern', 'firm', 'bill', 'sales', 'ledger') then 'history' else 'unknown' end;
     at := case when gone then c.deleted_at else l.seen_at end;
     nid := null;
+    -- a bill's or invoice's label is its purchase / sales / expense ledger: the party (Sundry Creditors / Debtors) is not
+    if ex.task in ('purchase_ledger', 'sales_ledger') then
+      select coalesce(array_agg(x), '{}') into olds from unnest(olds) x where lower(x) <> lower(coalesce(b.payload->>'party', '')) and not exists (select 1 from tally_ledgers g
+        where g.book_id = c.book_id and g.name = x and (g.parent in ('Sundry Creditors', 'Sundry Debtors') or coalesce(g.chain, '{}') && array['Sundry Creditors', 'Sundry Debtors']));
+      select coalesce(array_agg(x), '{}') into news from unnest(news) x where lower(x) <> lower(coalesce(l.payload->>'party', '')) and not exists (select 1 from tally_ledgers g
+        where g.book_id = c.book_id and g.name = x and (g.parent in ('Sundry Creditors', 'Sundry Debtors') or coalesce(g.chain, '{}') && array['Sundry Creditors', 'Sundry Debtors']));
+    end if;
     -- a single ledger swapped on an entry of a ledger task: Tally's correction is the answer the night learns from
-    if not gone and cardinality(olds) = 1 and cardinality(news) = 1 and ex.task in ('bank_ledger', 'card_ledger', 'purchase_ledger', 'sales_ledger') then
+    if not gone and cardinality(olds) = 1 and cardinality(news) = 1 and ex.task = any (ledger_tasks) then
       insert into ml_examples (firm_id, client_id, task, item_ref, event, is_suspense, eid, label, suggested, suggested_by, features, is_human, decided_at)
       values (c.firm_id, c.client_id, ex.task, ex.item_ref, 'correct_after_post', news[1] ~* 'suspen', 'cap:' || c.book_id || ':' || c.guid || ':' || l.alter_id,
               left(news[1], 300), left(olds[1], 300), left(coalesce(ex.suggested_by, 'none'), 60), coalesce(ex.features, '{}'::jsonb), true, coalesce(at, now()))
@@ -205,10 +235,11 @@ begin
     end if;
     insert into tally_post_corrections (firm_id, client_id, fincom_id, entry_id, kind, book_id, guid, alter_from, alter_to, deleted, kinds, posted_at, changed_at,
                                         before_lines, after_lines, suggested_by, task, item_ref, label_old, label_new, ml_example)
-    values (c.firm_id, c.client_id, c.fincom_id, c.entry_id, c.kind, c.book_id, c.guid, b.alter_id, greatest(l.alter_id, c.alter_id), gone, kinds, c.posted_at, at,
+    values (c.firm_id, c.client_id, c.fincom_id, c.entry_id, c.kind, c.book_id, c.guid, b.alter_id, greatest(l.alter_id, c.alter_id), gone, kinds, posted, at,
             bl, ll, who, ex.task, ex.item_ref, case when cardinality(olds) = 1 then olds[1] end, case when cardinality(news) = 1 then news[1] end, nid)
     on conflict (book_id, guid, alter_to, deleted) do nothing;
-    n := n + 1;
+    get diagnostics got = row_count;
+    n := n + got;
   end loop;
   return n;
 end $function$;

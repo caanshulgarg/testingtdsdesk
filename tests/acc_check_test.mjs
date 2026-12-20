@@ -13,58 +13,72 @@ const vch = (o) => '<VOUCHER VCHTYPE="' + (o.type || "Purchase") + '" ACTION="Cr
 const CLIENT = "07AAACM1234A1Z5";       // Delhi (made up)
 const sub = (r, id) => r.holds.filter((h) => h.id === id).map((h) => h.sub).concat(r.warns.filter((w) => w.id === id).map((w) => "w:" + w.sub));
 
-console.log("a. GST rate");
+console.log("a. GST rate (B2: 1, 6 and 7.5 are rates)");
 let r = A.check([{ id: "a1", xml: vch({ id: "a1", party: "Demo Supplier", gstin: "07AAAAA1111A1Z1", lines: [["Demo Supplier", 1170], ["Purchase", -1000], ["Input CGST", -85], ["Input SGST", -85]] }) }],
   { clientGstin: CLIENT, entryOf: () => ({ items: [{ hsn: "8471", rate: 17 }] }) });
 ok(sub(r, "a1").includes("acc_gst_rate") && /17%/.test(r.holds[0].words), "an item at 17% (no GST rate): held (" + r.holds.map((h) => h.words) + ")");
 r = A.check([{ id: "a2", xml: vch({ id: "a2", party: "Demo Supplier", gstin: "07AAAAA1111A1Z1", lines: [["Demo Supplier", 1120], ["Purchase", -1000], ["Input CGST", -60], ["Input SGST", -60]] }) }],
   { clientGstin: CLIENT, entryOf: () => ({ items: [{ hsn: "84713010", rate: 12 }] }), hsnRate: new Map([["8471", { rate: 18, n: 9 }]]) });
 ok(!r.holds.length && sub(r, "a2").includes("w:acc_gst_rate_usual"), "12% where the client's books have the HSN at 18%: a warning, not a hold");
-ok(A.GST_RATES.join() === "0,0.1,0.25,1.5,3,5,12,18,28,40", "the legal set");
+ok([1, 6, 7.5, 0.1].every((x) => A.GST_RATES.includes(x)) && !A.GST_RATES.includes(17), "1%, 6%, 7.5% are GST rates; 17% is not");
+r = A.check([{ id: "a3", xml: vch({ id: "a3", party: "Demo Supplier", gstin: "07AAAAA1111A1Z1", lines: [["Demo Supplier", 1060], ["Purchase", -1000], ["Input CGST", -30], ["Input SGST", -30]] }) }], { clientGstin: CLIENT, entryOf: () => ({ items: [{ hsn: "9963", rate: 6 }, { hsn: "9954", rate: 1 }] }) });
+ok(!r.holds.length, "items at 6% and 1%: not held");
 
-console.log("b. IGST or CGST + SGST");
+console.log("b. IGST or CGST + SGST (B1: a purchase only warns, a sale holds only when FinCom knows it all; no fix)");
 r = A.check([{ id: "b1", xml: vch({ id: "b1", party: "Demo Mumbai Supplier", gstin: "27AAAAA2222A1Z2", lines: [["Demo Mumbai Supplier", 1180], ["Purchase", -1000], ["Input CGST", -90], ["Input SGST", -90]] }) },
-  { id: "b2", xml: vch({ id: "b2", party: "Demo Delhi Supplier", gstin: "07AAAAA3333A1Z3", lines: [["Demo Delhi Supplier", 1180], ["Purchase", -1000], ["Input IGST", -180]] }) },
+  { id: "b2", xml: vch({ id: "b2", party: "Demo Delhi Hotel", gstin: "07AAAAA3333A1Z3", lines: [["Demo Delhi Hotel", 1180], ["Hotel Stay", -1000], ["Input IGST", -180]] }) },
   { id: "b3", xml: vch({ id: "b3", party: "Demo Delhi Supplier", gstin: "07AAAAA3333A1Z3", lines: [["Demo Delhi Supplier", 1180], ["Purchase", -1000], ["Input CGST", -90], ["Input SGST", -90]] }) },
-  { id: "b4", xml: vch({ id: "b4", type: "Sales", party: "Demo SEZ Buyer", gstin: "07AAAAA4444A1Z4", reg: "SEZ", lines: [["Demo SEZ Buyer", -1180], ["Sales", 1000], ["Output CGST", 90], ["Output SGST", 90]] }) },
+  { id: "b4", xml: vch({ id: "b4", type: "Sales", party: "Demo SEZ Buyer", gstin: "07AAAAA4444A1Z4", reg: "SEZ", pos: "Delhi", lines: [["Demo SEZ Buyer", -1180], ["Sales", 1000], ["Output IGST", 180]] }) },
   { id: "b5", xml: vch({ id: "b5", type: "Sales", party: "Demo Overseas Buyer", pos: "Other Countries", lines: [["Demo Overseas Buyer", -1180], ["Sales", 1000], ["Output IGST", 180]] }) },
-  { id: "b6", xml: vch({ id: "b6", type: "Sales", party: "Demo Buyer", gstin: "07AAAAA5555A1Z5", pos: "Haryana", lines: [["Demo Buyer", -1180], ["Sales", 1000], ["Output IGST", 180]] }) }],
-  { clientGstin: CLIENT, taxLedgers: { igst: "Input IGST", cgst: "Input CGST", sgst: "Input SGST" } });
-ok(sub(r, "b1").join() === "acc_gst_type" && r.holds.find((h) => h.id === "b1").fix, "Maharashtra supplier, Delhi client, CGST + SGST: held, with the fix");
-ok(sub(r, "b2").join() === "acc_gst_type", "Delhi supplier, Delhi client, IGST: held");
+  { id: "b6", xml: vch({ id: "b6", type: "Sales", party: "Demo Buyer", gstin: "07AAAAA5555A1Z5", pos: "Haryana", lines: [["Demo Buyer", -1180], ["Sales", 1000], ["Output IGST", 180]] }) },
+  { id: "b7", xml: vch({ id: "b7", type: "Sales", party: "Demo Local Buyer", gstin: "07AAAAA5555A1Z5", reg: "Regular", pos: "Delhi", lines: [["Demo Local Buyer", -1180], ["Sales", 1000], ["Output IGST", 180]] }) },
+  { id: "b8", xml: vch({ id: "b8", type: "Sales", party: "Demo Unknown Buyer", gstin: "07AAAAA5555A1Z5", pos: "Delhi", lines: [["Demo Unknown Buyer", -1180], ["Sales", 1000], ["Output IGST", 180]] }) },
+  { id: "b9", xml: vch({ id: "b9", type: "Sales", party: "Demo SEZ Buyer", gstin: "07AAAAA4444A1Z4", reg: "SEZ", lines: [["Demo SEZ Buyer", -1180], ["Sales", 1000], ["Output CGST", 90], ["Output SGST", 90]] }) }],
+  { clientGstin: CLIENT });
+ok(sub(r, "b1").join() === "w:acc_gst_type" && sub(r, "b2").join() === "w:acc_gst_type", "a purchase whose heads disagree with the GSTINs (another state's supplier, a hotel's IGST): a warning only");
+ok(!r.holds.some((h) => h.fix) && !("swapHeads" in A), "no one-click fix of the heads, anywhere");
 ok(!sub(r, "b3").length, "Delhi to Delhi with CGST + SGST: nothing");
-ok(sub(r, "b4").join() === "acc_gst_type" && /SEZ/.test(r.holds.find((h) => h.id === "b4").words), "a sale to an SEZ with CGST + SGST: held (IGST)");
-ok(!sub(r, "b5").length && !sub(r, "b6").length, "export with IGST; a sale with place of supply in another state with IGST: nothing");
-const fx = r.holds.find((h) => h.id === "b2").fix, x2 = A.swapHeads(vch({ id: "b2", party: "Demo Delhi Supplier", gstin: "07AAAAA3333A1Z3", lines: [["Demo Delhi Supplier", 1180.01], ["Purchase", -1000], ["Input IGST", -180.01]] }), fx, { igst: "Input IGST", cgst: "Input CGST", sgst: "Input SGST" });
-const v2 = Z.readVoucher(x2);
-ok(v2.lines.map((l) => l.name + ":" + l.amt).join() === "Demo Delhi Supplier:118001,Purchase:-100000,Input CGST:-9000,Input SGST:-9001" && v2.lines.reduce((a, l) => a + l.amt, 0) === 0, "the fix: IGST split to CGST + SGST, the paisa on SGST, adds up (" + v2.lines.map((l) => l.name + ":" + l.amt) + ")");
-ok(A.check([{ id: "b2", xml: x2 }], { clientGstin: CLIENT }).holds.length === 0, "   and the mended entry passes");
-
-console.log("c. TDS");
+ok(!sub(r, "b4").length && !sub(r, "b5").length && !sub(r, "b6").length, "IGST to an SEZ buyer in the client's state, an export, a sale to another state: nothing");
+ok(sub(r, "b7").join() === "acc_gst_type", "IGST to a Regular buyer, place of supply the client's own state: held");
+ok(sub(r, "b8").join() === "w:acc_gst_type", "the same with the buyer's registration type not known: a warning (it may be an SEZ)");
+ok(sub(r, "b9").join() === "w:acc_gst_type", "CGST + SGST to an SEZ buyer: a warning");
+console.log("c. TDS (B3: never re-judged where FinCom worked it out; the rate only warns)");
 const rule = (s) => ({ "194C": { rateInd: 1, rateOth: 2, single: 30000, limit: 100000 }, "194J": { rateInd: 2, rateOth: 2, single: 0, limit: 50000 } })[s] || null;
 const tdsV = (id, tds, led) => ({ id, xml: vch({ id, type: "Journal", party: "Demo Contractor", lines: [["Demo Contractor", 100000 - tds], ["Contract Charges", -100000], [led || "TDS 194C Payable", tds]] }) });
-r = A.check([tdsV("c1", 1000), tdsV("c2", 2000), tdsV("c3", 2000, "TDS 194J Payable")], { rule, entryOf: (id) => ({ panKind: "oth", natureSection: id === "c3" ? "194C" : "" }) });
-ok(sub(r, "c1").join() === "acc_tds_rate", "194C at 1% for a company (2%): held (" + (r.holds[0] || {}).words + ")");
+r = A.check([tdsV("c1", 1000), tdsV("c2", 2000), tdsV("c3", 2000, "TDS u/s 194 J")], { rule, entryOf: (id) => ({ panKind: "oth", natureSection: id === "c3" ? "194C" : "" }) });
+ok(sub(r, "c1").join() === "w:acc_tds_rate" && !r.holds.some((h) => h.id === "c1"), "194C at 1% for a company (2%): a warning, never a hold (labour only, certificates)");
 ok(!sub(r, "c2").length, "194C at 2% for a company: nothing");
-ok(sub(r, "c3").join() === "acc_tds_section", "the TDS ledger's 194J for a payment set as 194C: held");
+ok(sub(r, "c3").join() === "acc_tds_section", "the TDS ledger 'TDS u/s 194 J' for a payment set as 194C: held (the house parser reads 194 J)");
+ok(["TDS 194C Payable", "TDS u/s 194 J", "194-IA", "TDS on Rent 94I", "TDS Payable"].map(A.ledSection).join() === "194C,194J,194IA,194I,", "the house section parser (LedCheck.section)");
+r = A.check([tdsV("c3b", 2000, "TDS Payable Misc")], { rule, secOf: () => "194J", entryOf: () => ({ panKind: "oth", natureSection: "194C" }) });
+ok(sub(r, "c3b").join() === "acc_tds_section", "   the page's own parser (Ledgers.secOf: Tally's nature of payment) is asked first");
 r = A.check([tdsV("c4", 1000)], { rule, entryOf: () => ({ panKind: "" }) });
 ok(!r.holds.length && !r.warns.length, "no PAN: no 206AA higher-rate check (the owner, 20-Dec-2026)");
-r = A.check([tdsV("c5", 1000)], { rule, entryOf: () => ({ panKind: "ind", tdsByFinCom: true }) });
-ok(!r.holds.length, "TDS FinCom worked out on the bill (limits, certificates): not checked again");
+r = A.check([tdsV("c5", 1000, "TDS 194J Payable")], { rule, entryOf: () => ({ panKind: "oth", natureSection: "194C", tdsByFinCom: true }) });
+ok(!r.holds.length && !r.warns.length, "TDS FinCom worked out on the bill: no section or rate check at all");
+r = A.check([tdsV("c5b", 1000)], { rule, entryOf: () => ({ panKind: "oth", hasLdc: true }) });
+ok(!r.warns.some((w) => w.sub === "acc_tds_rate"), "a lower-deduction certificate FinCom knows: no rate warning");
+r = A.check([{ id: "c5c", xml: vch({ id: "c5c", type: "Purchase", party: "Demo Contractor", gstin: "07AAAAA1111A1Z1", lines: [["Demo Contractor", 117000], ["Contract Charges", -100000], ["Input CGST", -9000], ["Input SGST", -9000], ["TDS 194C Payable", 1000]] }) }], { clientGstin: CLIENT, rule, entryOf: () => ({ panKind: "ind" }) });
+ok(!r.warns.some((w) => w.sub === "acc_tds_rate"), "the rate on the value before GST (1% of ₹1,000.00 with ₹180 GST: right)");
 r = A.check([{ id: "c6", xml: vch({ id: "c6", type: "Journal", party: "Demo Contractor", lines: [["Demo Contractor", 9900], ["Contract Charges", -10000], ["TDS 194C Payable", 100]] }) }], { rule, entryOf: () => ({ panKind: "ind" }), yearPaid: () => 20000 });
 ok(sub(r, "c6").join() === "w:acc_tds_threshold", "₹10,000 to a contractor paid ₹200 this year: under 194C's limits, a warning");
 r = A.check([{ id: "c7", xml: vch({ id: "c7", type: "Journal", party: "Demo Landlord", lines: [["Demo Landlord", 90000], ["Office Rent", -100000], ["TDS 194C Payable", 10000]] }) }], { rule, entryOf: () => ({ panKind: "ind" }) });
 ok(sub(r, "c7").includes("w:acc_tds_nature"), "Office Rent with 194C: a warning (reads like 194I)");
 
 console.log("d. a supplier's bill again in the year");
-const bill = (id, ref, date) => ({ id, xml: vch({ id, party: "Demo Supplier", gstin: "07AAAAA1111A1Z1", ref, date, lines: [["Demo Supplier", 1180], ["Purchase", -1000], ["Input CGST", -90], ["Input SGST", -90]] }) });
-const seen = new Map([["07AAAAA1111A1Z1|2026-27|INV77", { words: "in Tally (Purchase 12 01-06-2026)", tag: "old1" }]]);
-r = A.check([bill("d1", "INV/0077", "20261110"), bill("d2", "inv-77", "20270415"), bill("d3", "A-1", "20261110"), bill("d4", "a1", "20261111")], { clientGstin: CLIENT, billsSeen: seen });
-ok(sub(r, "d1").join() === "acc_dup_bill" && /in Tally/.test(r.holds[0].words), "INV/0077 against Tally's INV77 of the same year: held");
+const bill = (id, ref, date, type) => ({ id, xml: vch({ id, type, party: "Demo Supplier", gstin: "07AAAAA1111A1Z1", ref, date, lines: [["Demo Supplier", 1180], ["Purchase", -1000], ["Input CGST", -90], ["Input SGST", -90]] }) });
+const seen = new Map([["07AAAAA1111A1Z1|2026-27|INV/77", { words: "in Tally (Purchase 12 01-06-2026)", tag: "old1" }]]);
+r = A.check([bill("d1", "inv / 77", "20261110"), bill("d2", "INV/77", "20270415"), bill("d3", "A-1", "20261110"), bill("d4", "a-1", "20261111"), bill("d6", "INV-77", "20261110"), bill("d7", "INV77", "20261110")], { clientGstin: CLIENT, billsSeen: seen });
+ok(sub(r, "d1").join() === "acc_dup_bill" && /in Tally/.test(r.holds[0].words), "'inv / 77' against Tally's INV/77 of the same year (case and spaces only): held");
 ok(!sub(r, "d2").length, "the same number next year: nothing");
 ok(!sub(r, "d3").length && sub(r, "d4").join() === "acc_dup_bill", "twice in one posting: the second held");
-r = A.check([Object.assign(bill("d5", "INV77", "20261110"), {})], { clientGstin: CLIENT, billsSeen: new Map([["07AAAAA1111A1Z1|2026-27|INV77", { words: "x", tag: "d5" }]]) });
+ok(!sub(r, "d6").length && !sub(r, "d7").length, "INV-77 and INV77 are not INV/77 (separators kept)");
+r = A.check([bill("d5", "INV/77", "20261110")], { clientGstin: CLIENT, billsSeen: new Map([["07AAAAA1111A1Z1|2026-27|INV/77", { words: "x", tag: "d5" }]]) });
 ok(!r.holds.length, "Tally's copy of this very entry (FinCom's tag): not a duplicate");
+r = A.check([bill("d8", "INV/77", "20261110", "Debit Note")], { clientGstin: CLIENT, billsSeen: seen });
+ok(!r.holds.length, "a debit note carrying the bill's number: not a duplicate");
+r = A.check([bill("d9", "INV/77", "20261110")], { clientGstin: CLIENT, billsSeen: seen, entryOf: () => ({ notDuplicate: true }) });
+ok(!r.holds.length, "a bill marked 'not a duplicate' in FinCom: not held");
 
 console.log("speed");
 const many = []; for (let i = 0; i < 1000; i++) many.push(bill("s" + i, "S" + i, "20261110"));

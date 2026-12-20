@@ -96,7 +96,7 @@ ok(!check(fresh({prevState: "ignored"}), prec).ok, "a line a person set aside an
 ok(!check(fresh({balOk: false}), prec).ok && !check(fresh({repaired: true}), prec).ok, "a misread line (running balance, ≈ amount from the balance change) waits");
 ok(!check(fresh({source: "claude"}), prec).ok, "an AI suggestion waits");
 m = check(fresh({}), prec, {}, {closedWhy: () => ["GSTR-3B for Sep-2026 was filed on 20-Oct-2026"]});
-ok(!m.ok && /closed or filed period/.test(m.why), "a closed or filed period waits (" + m.why + ")");
+ok(!m.ok && /closed period/.test(m.why), "a closed period waits (" + m.why + ")");
 m = check(fresh({}), prec, {}, {dupOf: () => "the same amount, date and party is already in Tally"});
 ok(!m.ok && /possible duplicate/.test(m.why), "a possible duplicate waits");
 m = check(fresh({}), prec, {}, {postWhy: () => "the Tally company to post to is not confirmed"});
@@ -158,7 +158,7 @@ j3.approvedAt = "2026-10-04T16:00:00Z"; j4.approvedAt = "2026-10-04T15:00:00Z";
 m = bcheck(J({invoiceNo: "4100", invoiceDate: "2026-10-05", total: 17500, taxable: 17500}, "Legal and Professional Fee"), [j3, j4], {billsNoGstin: true});
 ok(m.ok && m.rule === "P2" && m.conf === "Medium", "P2 by PAN with two agreeing bills posts when ticked (" + m.why + ")");
 m = bcheck(J({invoiceNo: "3829", invoiceDate: "2023-10-02"}, "Legal and Professional Fee"), [j3, j4], {billsNoGstin: true}, {closedWhy: (d) => d < "2026-04-01" ? ["the books are closed up to 31-Mar-2026"] : []});
-ok(!m.ok && /closed or filed period/.test(m.why), "Jitin 3829 dated 02-Oct-2023: closed period (" + m.why + ")");
+ok(!m.ok && /closed period/.test(m.why), "Jitin 3829 dated 02-Oct-2023: closed period (" + m.why + ")");
 // the same file read twice: Jitin 4861 / 5000 (0898890b…p1), Prince 0679 / 0691 (84deb15…, p1 / p2)
 const pr1 = approved({x: {vendorName: "PRINCE COMPUTER", vendorGstin: "07DZBPK1760G1ZJ", invoiceNo: "PC/26-27/0691", total: 1298}}); pr1.fileHash = "84deb1521abcc0cdc78dp1"; pr1.partyLedger = "Prince Computers";
 const pr2 = bill({x: {vendorName: "PRINCE COMPUTER", vendorGstin: "07DZBPK1760G1ZJ", invoiceNo: "PC/26-27/0679", total: 1298, invoiceDate: "2026-09-21"}}); pr2.fileHash = "84deb1521abcc0cdc78dp2"; pr2.partyLedger = "Prince Computers";

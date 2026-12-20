@@ -14,10 +14,13 @@ const ClosedP = {
     return out;
   },
   // what a date runs into: books closed, a GST return filed for its month, a TDS return filed for its quarter (only for entries with TDS)
-  why(co, b, d, hasTds){
+  // booksOnly: the books closed (Settings › Closed periods) alone: a posting and auto-posting ask nothing of a filed return
+  // (the owner, 20-Dec-2026: "entries dated in a period whose return is filed..it should go"); the screens' tags still say it
+  why(co, b, d, hasTds, booksOnly){
     const c = this.cfg(co), out = [];
     if (!/^\d{8}$/.test(String(d || ""))) return out;
     if (c.to && d <= FC.d8(c.to)) out.push("the books are closed up to " + FC.when(FC.d8(c.to)));
+    if (booksOnly) return out;
     if (c.gst && b){
       const ym = d.slice(0, 6), seen = new Set();
       Object.entries(b.gstFiled || {}).forEach(([reg, recs]) => {
@@ -42,18 +45,19 @@ const ClosedP = {
     this._b = {cid: co.id, at: Date.now(), b};
     return b;
   },
-  // before anything is posted to Tally: warn, and let the user go ahead or hold these entries back
+  // before anything is posted to Tally: entries dated where the books are closed (an owner's own lock): warn, and let the user
+  // go ahead or hold them back. A filed GST or TDS return is not asked about (the owner, 20-Dec-2026)
   async gate(payload, co0){
     const list = [].concat(payload.vouchers || []);
     if (!list.length) return [];
     const co = co0 || Object.values(S.companies || {}).find(c => c.tallyName && c.tallyName === payload.company) || CO();
-    if (!co) return [];
-    const b = await this.booksOf(co), hits = [];
+    if (!co || !this.cfg(co).to) return [];
+    const b = null, hits = [];
     list.forEach(it => {
       const x = String(it.xml || ""), d = (x.match(/^\s*<VOUCHER\b[\s\S]*?<DATE>(\d{8})<\/DATE>/) || [])[1];
       if (!d) return;
       const tds = /<LEDGERNAME>[^<]*\b(TDS|TCS)\b[^<]*<\/LEDGERNAME>/i.test(x);
-      const w = this.why(co, b, d, tds);
+      const w = this.why(co, b, d, tds, true);
       if (w.length) hits.push({id: it.id, d, w, no: (x.match(/<VOUCHERNUMBER>([^<]*)<\/VOUCHERNUMBER>/) || [])[1] || "", type: (x.match(/VCHTYPE="([^"]*)"/) || [])[1] || ""});
     });
     if (!hits.length) return [];
