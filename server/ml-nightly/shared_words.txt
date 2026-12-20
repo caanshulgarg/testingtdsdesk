@@ -1,0 +1,30 @@
+# The shared (cross-client) model's allow-list: ONLY these words may become a shared pattern (one word, or two of them
+# side by side). Generic accounting / expense vocabulary and well-known public brands only. NEVER a person's or a
+# company's name, a client's word, a place or a number. One word per line (lower case, letters only); "#" starts a note.
+# Reviewed by the owner; a word added here reaches the shared model on the next night's run.
+
+# taxes, duties, statutory
+gst igst cgst sgst utgst cess tds tcs tax taxes income advance self assessment challan cpin itns
+esic esi pf epf epfo provident fund professional pt lwf labour welfare duty customs excise penalty late fee fees
+payment refund return
+
+# payroll
+salary salaries wages wage bonus incentive reimbursement stipend gratuity allowance
+
+# premises and utilities
+rent deposit lease maintenance electricity electric power water telephone phone mobile internet broadband
+cleaning housekeeping security
+
+# bank, finance
+bank charges charge commission interest emi loan repayment overdraft dividend insurance premium sms alert annual
+debit card credit cheque book fixed term recurring sweep
+
+# operations
+fuel petrol diesel courier freight transport cartage carriage travel travelling conveyance hotel food meals
+repairs repair stationery printing postage software subscription license licence hosting domain cloud
+advertisement advertising marketing audit legal consultancy consultant professional donation charity
+office supplies purchase sales goods material packing hire rental
+
+# well-known public brands (merchants, utilities, telecom); never a client's own party
+swiggy zomato amazon flipkart uber ola rapido irctc makemytrip goibibo airtel jio vodafone bsnl tatasky
+dunzo bigbasket blinkit zepto dmart google microsoft adobe zoho tally aws

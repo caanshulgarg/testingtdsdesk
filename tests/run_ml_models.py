@@ -44,6 +44,11 @@ ok(train.choose({"linear": {"all_top1": 0.8, "at98": {"coverage": 0, "accuracy":
 base = lambda: {"status": "ok", "all_top1": 0.85, "at98": L["at98"], "model": {}, "models": {"linear": dict(L), "trees": dict(T)}, "_tpreds": [("r1", "Trees Ledger", 0.9, [], True)]}
 m, _, p = train.finish(None, 0, 7, base(), [], [("r1", "Linear Ledger", 0.9, [], True)])
 ok(m["model"]["served_model"] == "trees" and p[0][1] == "Trees Ledger" and m["model"]["nights"] == 8, "finish: night 8, trees served: its suggestions are written")
+b = base(); b["_tpreds"] = [("r1", "Trees Ledger", 0.995, [{"ledger": "Trees Ledger", "p": 0.995}], True)]
+m, _, p = train.finish(None, 0, 7, b, [], [("r1", "Linear Ledger", 0.99, [], True)])
+ok(p[0][2] <= 0.979 and p[0][3][0]["p"] <= 0.979, "   a served challenger's suggestions are capped at 97.9%%: never auto-filled (%s)" % (p,))
+m, _, p = train.finish(None, 0, 3, base(), [], [("r1", "Linear Ledger", 0.99, [], True)])
+ok(p[0][2] == 0.99, "   the linear model's own (served) are not capped")
 b = base(); b["_tpreds"] = []
 m, _, p = train.finish(None, 0, 7, b, [], [("r1", "Linear Ledger", 0.9, [], True)])
 ok(m["model"]["served_model"] == "linear" and p[0][1] == "Linear Ledger", "   a challenger with no suggestion tonight: the linear one's")

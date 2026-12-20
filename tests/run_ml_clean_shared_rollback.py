@@ -102,7 +102,19 @@ allc = set()
 for x in C.values():
     allc |= {w for (t, _, _) in x[0] for w in t.split()}
 ok(not (allc & (client_words - train.GENERIC)), "shared: no party name (NEFT / UPI counterparty) or client ledger word is ever counted (%s)" % sorted(allc & client_words))
-ok(all(re.fullmatch(r"[a-z]{3,}( [a-z]{3,})?", p[0]) and len(p) == 7 for p in pats), "shared: a pattern is letters, a direction, a head and counts only")
+ok(all(re.fullmatch(r"[a-z]{2,}( [a-z]{2,})?", p[0]) and set(p[0].split()) <= train.ALLOW and len(p) == 7 for p in pats), "shared: a pattern is allow-list words, a direction, a head and counts only")
+# the reviewer's narrations: no name ever becomes a token, while the generic word still does
+for n in ["SALARY ANSHUL GARG", "To Rent Mehta Properties", "INB/GUPTA AND SONS/RENT", "NEFT-HDFC0001234-RAJESH KUMAR-SHARMA TRADERS-RENT NOV-N123456789",
+          "UPI/RAMESH/412345678901/SALARY/ramesh@okaxis", "IMPS/P2A/412345678901/PRIYA NAIR/HDFC/RENT DEC"]:
+    t = train.stoks(n)
+    ok(all(set(x.split()) <= train.ALLOW for x in t) and not ({"anshul", "garg", "mehta", "properties", "gupta", "sons", "rajesh", "kumar", "sharma", "traders", "ramesh", "priya", "nair"} & {w for x in t for w in x.split()}),
+       "shared tokens of %r: allow-list words only, no name (%s)" % (n, sorted(t)))
+ok("anshul" not in train.ALLOW and "garg" not in train.ALLOW and {"rent", "salary", "gst", "esic", "swiggy"} <= train.ALLOW and len(train.ALLOW) > 100,
+   "shared_words.txt: %d generic words and public brands, no person's name" % len(train.ALLOW))
+ok(train.shared_words("/nonexistent") == frozenset(), "   no allow-list file: nothing (the shared model learns nothing)")
+names_c = {("f", "c%d" % i): train.shared_client([row("SALARY ANSHUL GARG %d" % j, "Salary Payable", j) for j in range(5)], {"Salary Payable": "Salary Payable"}) for i in range(3)}
+np_ = train.shared_patterns({k: x[:2] for k, x in names_c.items()})
+ok({p[0] for p in np_} == {"salary"} and np_[0][3] == 3, "   one name in 3 clients never passes; the list word 'salary' does, with 3 clients (%s)" % np_)
 ok(("rent", "out", "Rent") in tk, "   while the generic word of a UPI rent line (RENT -> Rent) is kept")
 n, cov, prec = train.shared_holdout(C)
 ok(n > 0 and cov is not None and prec == 1.0, "shared: holdout (first 80%% by date -> last 20%%): %d lines, coverage %.2f, precision %.2f" % (n, cov or 0, prec or 0))

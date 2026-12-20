@@ -14,8 +14,9 @@
 --   3. ml_shared_patterns: the shared model. A generic narration token (or two), a direction and a head; how many
 --      different clients support it (never under 3, a check: the owner's rule of 20-Dec-2026), lines, share, the usual
 --      voucher type. NO firm or client column, no amounts, no ledger or party names (the head is one of the fixed list;
---      the job drops a payee's name words before counting), the token letters only (a check: never a number). Read by
---      any signed-in user; written by ml_worker only.
+--      the job drops a payee's name words before counting), the token letters only (a check: never a number); the job
+--      takes tokens ONLY from its reviewed allow-list of generic words (server/ml-nightly/shared_words.txt). Read and
+--      written by ml_worker (and service_role) only: no signed-in user reads it.
 --   4. ml_shared_predictions: per client and open bank line, the shared model's head mapped to the client's own ledger
 --      (certainty capped at 0.979: never auto-filled). RLS as 249's ml_predictions: a firm reads its own rows only.
 --   5. ml_shared_metrics: one row a night for the shared model (its holdout precision and coverage, patterns, clients,
@@ -118,7 +119,7 @@ comment on function public.ml_bank_line_links(uuid, text) is 'a client''s bank l
 
 -- 3. the shared model: generic patterns only, each supported by 3 or more different clients; nothing that names a firm or a client
 create table if not exists public.ml_shared_patterns (
-  token         text not null check (token ~ '^[a-z]{3,}( [a-z]{3,})?$'),   -- letters only: never a number, amount or account
+  token         text not null check (token ~ '^[a-z]{2,}( [a-z]{2,})?$'),   -- letters only (the job's allow-list words): never a number, amount or account
   dir           text not null check (dir in ('in', 'out')),
   head          text not null check (head in ('Electricity','Telephone/Internet','Fuel','Software Expenses','Bank Charges','Interest Received','Fixed Deposit',
                                               'ESI Payable','PF Payable','TDS Payable','GST Cash Ledger','PT Payable','Salary Payable','Staff Reimbursement','Rent')),
@@ -177,9 +178,8 @@ alter table public.ml_shared_predictions enable row level security;
 do $pol$
 declare t text;
 begin
-  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'ml_shared_patterns' and policyname = 'ml_shared_patterns_read') then
-    create policy ml_shared_patterns_read on public.ml_shared_patterns for select to authenticated using (true);
-  end if;
+  -- (no read policy for signed-in users on ml_shared_patterns: the app reads ml_shared_predictions, its own firm's rows)
+  drop policy if exists ml_shared_patterns_read on public.ml_shared_patterns;
   if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'ml_shared_predictions' and policyname = 'ml_shared_predictions_read') then
     create policy ml_shared_predictions_read on public.ml_shared_predictions for select to authenticated using (firm_id = (select public.my_firm()));
   end if;
@@ -192,7 +192,7 @@ end $pol$;
 
 -- grants: explicit; readers select, the worker writes; the helper for nobody (the definer function calls it as owner)
 revoke all on public.ml_shared_patterns, public.ml_shared_predictions, public.ml_shared_metrics from public, anon, authenticated;
-grant select on public.ml_shared_patterns, public.ml_shared_predictions to authenticated;
+grant select on public.ml_shared_predictions to authenticated;
 grant select, insert, delete on public.ml_shared_patterns, public.ml_shared_predictions to ml_worker;
 grant select, insert on public.ml_shared_metrics to ml_worker;
 revoke all on function public.ml_canonical_head(text, text[]), public.ml_client_heads(uuid, text), public.ml_bank_line_links(uuid, text) from public, anon, authenticated;

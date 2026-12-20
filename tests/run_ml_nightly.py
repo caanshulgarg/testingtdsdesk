@@ -388,8 +388,8 @@ c = train.connect(%r, True); print(train.read_client(c.cursor(), %r, "cA")[1])
     pv = db.rows("""select r, has_function_privilege(r, 'public.ml_client_heads(uuid,text)', 'execute') h, has_function_privilege(r, 'public.ml_canonical_head(text,text[])', 'execute') c,
                     has_table_privilege(r, 'public.ml_shared_patterns', 'select') s, has_table_privilege(r, 'public.ml_shared_patterns', 'insert') i, has_table_privilege(r, 'public.ml_shared_predictions', 'insert') pi
                     from unnest(array['anon', 'authenticated', 'ml_worker', 'service_role']) r""")
-    ok([x["h"] + x["c"] + x["s"] + x["i"] + x["pi"] for x in pv] == ["fffff", "fftff", "tfttt", "tfttt"],
-       "257 under Supabase's default privileges: readers select only, ml_worker writes, only it and service_role map ledgers (%s)" % pv)
+    ok([x["h"] + x["c"] + x["s"] + x["i"] + x["pi"] for x in pv] == ["fffff", "fffff", "tfttt", "tfttt"],
+       "257 under Supabase's default privileges: no signed-in user reads the shared patterns; ml_worker writes, only it and service_role map ledgers (%s)" % pv)
     SF = ["5a000000-0000-0000-0000-00000000000%d" % i for i in range(1, 5)]
     SB = ["5b000000-0000-0000-0000-00000000000%d" % i for i in range(1, 5)]
     US4 = "5c000000-0000-0000-0000-000000000004"
@@ -482,8 +482,10 @@ c = train.connect(%r, True); print(train.read_client(c.cursor(), %r, "cA")[1])
     ok(db.one("select count(*) from ml_shared_predictions p join ml_client_heads(p.firm_id, p.client_id) m on m.ledger = p.ledger and m.head = p.head") == db.one("select count(*) from ml_shared_predictions"),
        "   every shared suggestion is a ledger of the client's own books, of the head predicted")
     seen = lambda uid, t: db.one("set role authenticated; select count(*) from %s" % t, uid)
-    ok(seen(US4, "ml_shared_predictions") == str(len(sp)) and seen(UA, "ml_shared_predictions") == db.one("select count(*) from ml_shared_predictions where firm_id = '%s'" % FA)
-       and seen(UA, "ml_shared_patterns") == str(len(pt)), "RLS: each firm reads its own shared suggestions only; the patterns (no firm in them) every signed-in user")
+    ok(seen(US4, "ml_shared_predictions") == str(len(sp)) and seen(UA, "ml_shared_predictions") == db.one("select count(*) from ml_shared_predictions where firm_id = '%s'" % FA),
+       "RLS: each firm reads its own shared suggestions only")
+    try: seen(UA, "ml_shared_patterns"); ok(False, "a signed-in user reads the shared patterns")
+    except Exception as e: ok("permission denied" in str(e), "   and no signed-in user reads the shared patterns (ml_worker and service_role only)")
     sm = [int(x) for x in re.findall(r"shared model: .* peak (\d+) MB", r.stdout)]
     ok(sm and sm[0] < 1500, "the shared model's pass stays inside the unit's 1500 MB (peak %s MB)" % sm)
     ok(db.one("select count(*) from ml_predictions where client_id = 'cNew'") == "0" and db.rows("select item_ref, ledger from ml_predictions where client_id = 'cA' order by 1") == bank_before,

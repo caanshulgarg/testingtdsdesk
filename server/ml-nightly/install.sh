@@ -418,8 +418,9 @@ def read_client(cur, firm, client):
     prev, thr = (r[0], r[1]) if r else (None, None)   # the last good model (a night rolled back is never it)
     cur.execute("select count(*) from ml_client_metrics where firm_id = %s and client_id = %s and status = 'rolled_back' and run_id > %s", (firm, client, r[2] if r else 0))
     streak = cur.fetchone()[0]
-    cur.execute("select count(*) from ml_client_metrics where firm_id = %s and client_id = %s and model ? 'models'", (firm, client))
-    nights = cur.fetchone()[0]   # nights the challengers were measured (served from night SERVE_AFTER + 1)
+    cur.execute("""select count(*) from ml_client_metrics where firm_id = %s and client_id = %s
+                    and exists (select 1 from jsonb_each(coalesce(model -> 'models', '{}')) e where e.key <> 'linear' and e.value ->> 'all_top1' is not null)""", (firm, client))
+    nights = cur.fetchone()[0]   # nights a challenger was really measured (served from night SERVE_AFTER + 1)
     # where last run's suggestions were used: decided by a person since (shadow mode: never auto-filled)
     cur.execute("""select count(*), count(*) filter (where t.label = p.ledger), count(*) filter (where t.label <> p.ledger),
                           count(*) filter (where p.certainty >= greatest(coalesce(%s, 2), %s)), count(*) filter (where p.certainty >= greatest(coalesce(%s, 2), %s) and t.label = p.ledger)
@@ -501,9 +502,11 @@ def _learn(prev, rows, lines, version):
     if len(rows) < MIN_EXAMPLES or len(set(y)) < 2:
         return dict(m, status="skipped", error="too few examples (%d)" % len(rows) if len(rows) < MIN_EXAMPLES else "one ledger only"), [], []
     cut = int(len(rows) * 0.8)
+    big = len(rows) > SHADOW_MAX_LINES
+    if big: m["shadow"] = "skipped: %d lines, over %d (the A/B and the challengers; the linear model alone)" % (len(rows), SHADOW_MAX_LINES)
     if len(set(y[:cut])) >= 2:
         global CLEAN, WEIGHT
-        if AB:   # the same holdout without the cleaned counterparty (the model before 20-Dec-2026): the gain on real lines
+        if AB and not big:   # the same holdout without the cleaned counterparty (the model before 20-Dec-2026): the gain on real lines
             t0, CLEAN = time.time(), False
             try: o = evaluate(F, y, cut)
             finally: CLEAN = True
@@ -512,7 +515,7 @@ def _learn(prev, rows, lines, version):
         t0 = time.time()
         m.update(evaluate(F, y, cut))
         if AB: m["ab"] = {"old": ab_old, "new": {"all_top1": m["all_top1"], "all_top3": m["all_top3"], "at98": m["at98"], "seconds": round(time.time() - t0, 1)}}
-        if AB and WEIGHT and any(f.get("_w", 1) != 1 for f in F[:cut]):   # the same holdout without the known-match weights
+        if AB and not big and WEIGHT and any(f.get("_w", 1) != 1 for f in F[:cut]):   # the same holdout without the known-match weights
             WEIGHT = False
             try: o = evaluate(F, y, cut)
             finally: WEIGHT = True
@@ -524,7 +527,7 @@ def _learn(prev, rows, lines, version):
     cal, wins = m.pop("cal", None), m.pop("wins", None)
     models = {"linear": {"all_top1": m.get("all_top1"), "all_top3": m.get("all_top3"), "at98": m.get("at98"), "seconds": round(time.time() - t0, 1) if wins else None}}
     tr = None
-    if MODELS_ON and wins:   # shadow: the boosted trees, measured on the same holdout
+    if MODELS_ON and wins and not big:   # shadow: the boosted trees, measured on the same holdout
         t1 = time.time()
         try:
             tr, models["trees"] = trees_eval(F, y, wins)
@@ -562,13 +565,14 @@ def _learn(prev, rows, lines, version):
             tpreds += [(ref,) + x + (open_line,) for (ref, _), x in zip(lines[i:i + CHUNK], tr.predict(G, cls[o], np.take_along_axis(P, o, axis=1), H))]
     m.update(predictions=len(preds), model={"version": version, "patterns": pats, "ledgers": len(mdl.classes), "unseen": unseen,
                                             "all_top1": m.get("all_top1"), "open_lines": open_line,
-                                            "at98": m.get("at98"), "ab": m.get("ab"), "ab_weight": m.get("ab_weight"), "labels": m.get("labels")})
+                                            "at98": m.get("at98"), "ab": m.get("ab"), "ab_weight": m.get("ab_weight"), "shadow": m.get("shadow")})
     m["models"], m["_tpreds"] = models, tpreds
     return m, learned, preds
 
 
 # ---------- phase 3 (20-Dec-2026, "Ok"): bad labels out, near-duplicate ledger names merged, known matches weigh more ----------
 BAD_LABEL = re.compile(r"suspen[cs]e?|\bsuspens|\bmisc\b|miscellan|unclassified|unidentified|to be identified|sundry expenses? *\(?unclear", re.I)
+LEDGER_TASKS = ("purchase_ledger", "sales_ledger", "card_ledger")   # tasks whose label is a ledger: clean_labels applies
 KNOWN_W = 2.0              # (x2: x3 measured slightly worse on made-up data) an example whose ledger a bill / invoice / TDS link or Tally's own read-back makes certain
 WEIGHT = True              # off: the known-match weights are not used (the A/B, model->'ab_weight')
 
@@ -577,22 +581,13 @@ def lkey(name):
     return re.sub(r"[^a-z0-9]", "", str(name or "").lower())
 
 
-def one_edit(a, b):
-    """a and b differ by at most one letter added, dropped or changed"""
-    if abs(len(a) - len(b)) > 1: return False
-    if len(a) > len(b): a, b = b, a
-    i = 0
-    while i < len(a) and a[i] == b[i]: i += 1
-    return a[i + (len(a) == len(b)):] == b[i + 1:]
-
-
 def clean_labels(rows, ledgers=(), parking=(), links=None):
     """a client's examples made fit to learn from: (rows, stats). Dropped: a label that is parking, not an answer
     (BAD_LABEL's names: suspense, misc, miscellaneous, unclassified, to be identified ...; or a ledger under Suspense A/c in
     its Tally books: parking), and an older decision on the same item (only the latest, so a correction wins). Merged: a
-    label spelt differently from a ledger in its Tally books (case, spaces, punctuation; or one letter off, for names of 6+
-    letters, when exactly one ledger is that close) becomes that ledger; a ledger is never invented (with no books, only
-    spellings that differ in case, spaces or punctuation merge, into the one used most). Weighted: an example whose item
+    label spelt differently from a ledger in its Tally books only in case, spaces or punctuation becomes that ledger (never
+    a letter or a digit apart: Sales 28% / Sales 18%, Input SGST / Input CGST, Sohan Lal / Mohan Lal stay apart); a ledger
+    is never invented (with no books, such spellings merge into the one used most). Weighted: an example whose item
     the bank line links to a bill, an invoice or a TDS payment, or that Tally's read-back confirmed, with that ledger
     (links: {item_ref: (ledger, kind)}), gets KNOWN_W."""
     st = {"dropped_bad": 0, "dropped_older": 0, "merged": 0, "weighted": 0}
@@ -609,7 +604,6 @@ def clean_labels(rows, ledgers=(), parking=(), links=None):
     if not led:   # no books: spellings of one key merge into the one used most
         n = Counter(r[1] for r in rows)
         for l, _ in n.most_common(): led.setdefault(lkey(l), l)
-    near = {}
     out = []
     for r in rows:
         l = r[1]
@@ -617,11 +611,6 @@ def clean_labels(rows, ledgers=(), parking=(), links=None):
             st["dropped_bad"] += 1; continue
         k = lkey(l)
         to = led.get(k)
-        if to is None and len(k) >= 6 and ledgers:
-            if k not in near:
-                c = [v for kk, v in led.items() if one_edit(k, kk)]
-                near[k] = c[0] if len(c) == 1 else None
-            to = near[k]
         if to and to != l: st["merged"] += 1; r = (r[0], to) + tuple(r[2:])
         x = links and links.get(r[4])
         if x and lkey(x[0]) == lkey(r[1]):
@@ -640,6 +629,7 @@ def read_links(cur, firm, client):
 GST = (1.18, 1.05, 1.12, 1.28)
 CHANNELS = ("", "upi", "neft", "rtgs", "imps", "ach", "card", "cash", "cheque", "interest", "charges", "transfer")
 MODELS_ON = True           # measure the trees and the meaning model every night (shadow)
+SHADOW_MAX_LINES = 15000   # a client with more lines: no A/B, no challengers tonight (the linear model alone keeps it inside its time box)
 SERVE_AFTER = 7            # nights of shadow numbers a client needs before a challenger may be served (from night 8)
 
 
@@ -892,6 +882,8 @@ def finish(prev, streak, nights, m, learned, preds, tpreds=(), mm=None, mpreds=(
     cand = {"linear": preds, "trees": list(tpreds), "meaning": list(mpreds)}
     if not cand[served]: served = "linear"   # a challenger with nothing to say tonight is never served empty
     preds = cand[served]
+    if served != "linear":   # never auto-filled from a challenger until its threshold is recalibrated on the refit model it serves
+        preds = [(ref, l, min(p, TASK_CAP), [dict(x, p=min(x.get("p", 0), TASK_CAP)) for x in top], op) for ref, l, p, top, op in preds]
     sm = models.get(served) or {}
     m.setdefault("model", {}).update(models=models, served_model=served, served={"name": served, "all_top1": sm.get("all_top1"), "at98": sm.get("at98")}, nights=nights + 1)
     m["predictions"] = len(preds)
@@ -916,11 +908,25 @@ def write(cur, run_id, firm, client, version, m, learned, preds):
 
 
 # ---------- the shared generic model (migration 257): generic words -> canonical head, 3+ clients behind each pattern ----------
+def shared_words(path=None):
+    """the shared model's allow-list (shared_words.txt beside this file, written by install.sh): generic accounting words
+    and public brands only. Missing or unreadable: empty, so the shared model learns nothing (fails closed)."""
+    try:
+        with open(path or os.path.join(os.path.dirname(os.path.abspath(__file__)), "shared_words.txt")) as fh:
+            return frozenset(w for line in fh for w in line.split("#")[0].lower().split() if re.fullmatch(r"[a-z]{2,}", w))
+    except OSError:
+        return frozenset()
+
+
+ALLOW = shared_words()
+
+
 def stoks(narr, drop=frozenset()):
-    """the generic words of a narration: parse's normalised text (numbers, references, handles and boilerplate gone), words
-    of 3+ letters only, minus drop; and each two of them side by side"""
+    """the generic words of a narration: parse's normalised text (numbers, references, handles and boilerplate gone),
+    words on the allow-list (ALLOW) only - anything else, a person's or a company's name above all, never gets in - minus
+    drop; and each two of them side by side"""
     w = parse(narr)[1].split()
-    keep = [bool(re.fullmatch(r"[a-z]{3,}", t)) and t not in drop for t in w]
+    keep = [t in ALLOW and t not in drop for t in w]
     return {t for t, k in zip(w, keep) if k} | {a + " " + b for a, b, ka, kb in zip(w, w[1:], keep, keep[1:]) if ka and kb}
 
 
@@ -1253,7 +1259,8 @@ def main(argv=None):
                 rows, lst = clean_labels(rows, ledgers, parking, links)
                 m, learned, preds = run_child(learn, (prev, rows, lines, version), a.client_mb, a.client_seconds)
                 mm, mpreds = None, []
-                if MODELS_ON and m.get("status") == "ok":   # the meaning model, shadow, in its own child (its memory apart)
+                if (m.get("model") or {}).get("shadow"): log.info("client %s: %s", client, m["model"]["shadow"])
+                if MODELS_ON and m.get("status") == "ok" and not (m.get("model") or {}).get("shadow"):   # the meaning model, shadow, in its own child (its memory apart)
                     t1 = time.time()
                     try:
                         mm, mpreds = run_child(learn_meaning, (rows, lines, "%s|%s" % (firm, client)), a.client_mb, a.client_seconds)
@@ -1324,9 +1331,9 @@ def main(argv=None):
                         signal.alarm(a.client_seconds)
                         rows, items, used, tprev, tstreak = read_task(cur, firm, client, task)
                         conn.commit()
-                        rows, tst = clean_labels(rows, tled, tpark)
+                        rows, tst = clean_labels(rows, tled, tpark) if task in LEDGER_TASKS else (rows, None)
                         m, preds = run_child(learn_task, (task, rows, items, version, tprev, tstreak), a.client_mb, a.client_seconds)
-                        m.setdefault("model", {})["labels"] = tst
+                        if tst: m.setdefault("model", {})["labels"] = tst
                         m.update(used, seconds=round(time.time() - t0, 2))
                         if not a.dry_run:
                             write_task(cur, run_id, firm, client, task, version, m, preds)
@@ -1378,6 +1385,39 @@ if __name__ == "__main__":
     sys.exit(main())
 FINCOM_TRAIN_PY
 chmod 644 "$APP/job/train.py"
+cat > "$APP/job/shared_words.txt" <<'FINCOM_SHARED_WORDS'
+# The shared (cross-client) model's allow-list: ONLY these words may become a shared pattern (one word, or two of them
+# side by side). Generic accounting / expense vocabulary and well-known public brands only. NEVER a person's or a
+# company's name, a client's word, a place or a number. One word per line (lower case, letters only); "#" starts a note.
+# Reviewed by the owner; a word added here reaches the shared model on the next night's run.
+
+# taxes, duties, statutory
+gst igst cgst sgst utgst cess tds tcs tax taxes income advance self assessment challan cpin itns
+esic esi pf epf epfo provident fund professional pt lwf labour welfare duty customs excise penalty late fee fees
+payment refund return
+
+# payroll
+salary salaries wages wage bonus incentive reimbursement stipend gratuity allowance
+
+# premises and utilities
+rent deposit lease maintenance electricity electric power water telephone phone mobile internet broadband
+cleaning housekeeping security
+
+# bank, finance
+bank charges charge commission interest emi loan repayment overdraft dividend insurance premium sms alert annual
+debit card credit cheque book fixed term recurring sweep
+
+# operations
+fuel petrol diesel courier freight transport cartage carriage travel travelling conveyance hotel food meals
+repairs repair stationery printing postage software subscription license licence hosting domain cloud
+advertisement advertising marketing audit legal consultancy consultant professional donation charity
+office supplies purchase sales goods material packing hire rental
+
+# well-known public brands (merchants, utilities, telecom); never a client's own party
+swiggy zomato amazon flipkart uber ola rapido irctc makemytrip goibibo airtel jio vodafone bsnl tatasky
+dunzo bigbasket blinkit zepto dmart google microsoft adobe zoho tally aws
+FINCOM_SHARED_WORDS
+chmod 644 "$APP/job/shared_words.txt"
 
 # 2b. the meaning model (shadow only): onnxruntime + tokenizers into the venv (numpy kept at its version, so scikit-learn
 # is untouched), and the open-source model paraphrase-multilingual-MiniLM-L12-v2 (quantised ONNX, 118 MB, plus its

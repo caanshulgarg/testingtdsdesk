@@ -21,14 +21,16 @@ rows, st = train.clean_labels([row("p1", "Unknown Receipts"), row("p2", "Office 
 ok([r[1] for r in rows] == ["Office Rent"] and st["dropped_bad"] == 1, "a ledger under Suspense A/c in the books (any name) is dropped")
 rows, st = train.clean_labels([row("x", "Office Rent", 0), row("x", "Staff Welfare", 5), row("y", "Bank Charges", 1)])
 ok(sorted((r[4], r[1]) for r in rows) == [("x", "Staff Welfare"), ("y", "Bank Charges")] and st["dropped_older"] == 1, "a line confirmed, then corrected: only the correction is learnt")
-TALLY = ["Office Rent", "Office Expenses", "Printing And Stationery", "Bank Charges", "Staff Welfare", "Staff Welfares Fund"]
+TALLY = ["Office Rent", "Office Expenses", "Printing And Stationery", "Bank Charges", "Staff Welfare", "Sales 28%", "Sales 18%", "Mohan Lal", "Input CGST 9%"]
 rows, st = train.clean_labels([row("1", "office rent."), row("2", "Office  Rent"), row("3", "Ofice Rent"), row("4", "Printing and stationery"), row("5", "Staf Welfare"),
                                row("6", "Courier Charges"), row("7", "Bank Charges")], TALLY)
 got = {r[4]: r[1] for r in rows}
-ok(got == {"1": "Office Rent", "2": "Office Rent", "3": "Office Rent", "4": "Printing And Stationery", "5": "Staff Welfare", "6": "Courier Charges", "7": "Bank Charges"} and st["merged"] == 5,
-   "merged into the Tally ledger: case, spaces, punctuation, one letter off; a label not in the books kept as it is (never invented) (%s)" % got)
-rows, _ = train.clean_labels([row("1", "Rent A")], ["Rent B", "Rent C"])
-ok(rows[0][1] == "Rent A", "   a short name one letter from two ledgers: left alone")
+ok(got == {"1": "Office Rent", "2": "Office Rent", "3": "Ofice Rent", "4": "Printing And Stationery", "5": "Staf Welfare", "6": "Courier Charges", "7": "Bank Charges"} and st["merged"] == 3,
+   "merged into the Tally ledger only by case, spaces, punctuation; a letter apart is never merged; a label not in the books kept (never invented) (%s)" % got)
+rows, st = train.clean_labels([row("1", "Sales 18%"), row("2", "Sohan Lal"), row("3", "Input SGST 9%"), row("4", "sales 28 %")], TALLY)
+got = {r[4]: r[1] for r in rows}
+ok(got == {"1": "Sales 18%", "2": "Sohan Lal", "3": "Input SGST 9%", "4": "Sales 28%"} and st["merged"] == 1,
+   "   Sales 28%%/18%%, Sohan/Mohan Lal, Input SGST/CGST 9%%: never merged (%s)" % got)
 rows, st = train.clean_labels([row("1", "Office Rent"), row("2", "office rent"), row("3", "Office Rent"), row("4", "Ofice Rent")])
 ok([r[1] for r in rows] == ["Office Rent", "Office Rent", "Office Rent", "Ofice Rent"] and st["merged"] == 1, "no books: only case / space / punctuation spellings merge, into the one used most; a typo is not guessed")
 rows, st = train.clean_labels([row("a", "Office Rent"), row("b", "Bank Charges"), row("c", "Staff Welfare")], TALLY,

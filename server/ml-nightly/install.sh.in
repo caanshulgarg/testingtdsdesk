@@ -18,6 +18,10 @@ cat > "$APP/job/train.py" <<'FINCOM_TRAIN_PY'
 @@TRAIN_PY@@
 FINCOM_TRAIN_PY
 chmod 644 "$APP/job/train.py"
+cat > "$APP/job/shared_words.txt" <<'FINCOM_SHARED_WORDS'
+@@SHARED_WORDS@@
+FINCOM_SHARED_WORDS
+chmod 644 "$APP/job/shared_words.txt"
 
 # 2b. the meaning model (shadow only): onnxruntime + tokenizers into the venv (numpy kept at its version, so scikit-learn
 # is untouched), and the open-source model paraphrase-multilingual-MiniLM-L12-v2 (quantised ONNX, 118 MB, plus its
