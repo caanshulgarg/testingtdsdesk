@@ -68,8 +68,8 @@ export function ProblemTable({ id, items, closed, bulk, tick, help, top, foot, e
       <input type="search" className="pt-q" placeholder="Search: party, number, amount, problem" aria-label="Search these entries" value={q} onChange={(ev) => setQ(ev.target.value)} data-pt-search="" {...(searchAttrs || {})} />
       {(bulk || []).filter((b) => b && (b.any || can.length)).map((b, i) => {
         const on = picked.length ? picked : b.any ? list : [];
-        return <button type="button" key={i} className={"btn small" + (b.danger ? " danger" : "")} disabled={!on.length} {...(typeof b.attr === "function" ? b.attr(picked.length) : b.attr || {})}
-          onClick={() => { Promise.resolve(b.run(on, list.filter((it) => !shown.includes(it) && on.includes(it)).length)).finally(() => setSel(new Set())); }}>{b.label(picked.length, on.length)}</button>;
+        return <button type="button" key={i} className={"btn small" + (b.danger ? " danger" : "")} disabled={!on.length || (!!b.off && b.off(on))} {...(typeof b.attr === "function" ? b.attr(picked.length, on) : b.attr || {})}
+          onClick={() => { Promise.resolve(b.run(on, list.filter((it) => !shown.includes(it) && on.includes(it)).length)).finally(() => setSel(new Set())); }}>{b.label(picked.length, on.length, on)}</button>;
       })}
     </div>}
     {list.length ? <div className="pt-wrap"><table className="data lt nocards pt-table" data-pt-table="">

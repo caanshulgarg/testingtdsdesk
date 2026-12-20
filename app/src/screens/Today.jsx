@@ -49,6 +49,19 @@ function Metric({ label, n, warn, onClick, tone, Icon }) {
     {Icon && <i className="dtile-chip" aria-hidden="true"><Icon width={16} height={16} strokeWidth={2} /></i>}</button>;
 }
 
+// (next-fix-popup, "No entry should remain silent") every client's entries not in Tally yet, with Fix now (lib/notInTally.js,
+// fetched by the bell)
+function NotInTally() {
+  const gs = typeof window.fcNotInTallyGroups === "function" ? window.fcNotInTallyGroups() : [];
+  if (!gs.length) return null;
+  const n = gs.reduce((a, x) => a + x.n, 0), name = (cid) => ((S.companies || {})[cid] || {}).name || "A client";
+  return <div className="note" data-home-notin={n} role="status" style={{ margin: "0 0 12px", padding: "10px 12px", border: "1px solid var(--border)", borderRadius: "var(--radius-panel, 10px)", background: "var(--surface, #fff)" }}>
+    <b>{n === 1 ? "1 entry" : n + " entries"} not in Tally yet</b>
+    <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{gs.map((x) => <li key={x.cid} data-home-notin-client={x.cid} style={{ margin: "2px 0" }}>
+      {name(x.cid)}: {x.n} — {x.reasons.map(([k, m]) => (window.fcSubWords ? window.fcSubWords(k) : k) + " " + m).join(", ")}{" "}
+      <button type="button" className="linkbtn" data-home-notin-fix={x.cid} onClick={() => window.fcNotInTallyGo(x.cid, x.page)}>Fix now</button></li>)}</ul>
+  </div>;
+}
 export default function Today() {
   const cos = sortedCompanies();
   const rows = cos.map((c) => {
@@ -82,6 +95,7 @@ export default function Today() {
         <button className="btn small" onClick={() => doAct("addCo")}>Add client</button>
       </div>
       {newLook() && <Suspense fallback={null}><HomeNeeds /></Suspense>}
+      <NotInTally />
       <div className="metrics">
         <Metric label="To read" n={inboxTotal()} onClick={() => navHome("inbox")} tone="violet" Icon={Inbox} />
         <Metric label="To review" n={sum("review")} onClick={go("review", "drafts", "review")} tone="amber" Icon={ReceiptText} />

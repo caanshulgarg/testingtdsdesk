@@ -9,7 +9,11 @@
 // the fix by the reason's sub code (server/_shared/postreasons.js)
 const KIND = {
   missing_ledger: "ledger",
+  // (next-fix-popup) FinCom held them before sending: a ledger chosen for the line fixes them
+  ambiguous_ledger: "ledger", suspense_unclear: "ledger", ledger_not_created: "ledger",
   exception_no_reason: "bridge", voucher_no_missing: "bridge",
+  // (next-accuracy-checks) held by the check before posting: put right in the entry (or posted anyway by an owner)
+  acc_check: "entry",
   company_not_open: "open", tally_closed: "open", bridge_off: "open", posting_off: "open", still_waiting: "open", company_not_linked: "open",
   duplicate_guard: "check", not_finished: "check", no_answer: "check", partial_batch: "check", ignored: "check", being_checked: "check", stopped_part_way: "check",
 };
@@ -77,3 +81,29 @@ export function tallySteps(group, chosen) {
   if (k === "bridge") return EXC_PATH + ", type a voucher number in each entry and accept it; or delete them there and press Check Tally, then Post now (FinCom Bridge 2.5.34 or later numbers them).";
   return "";
 }
+
+// ---- the pop-up after a posting (next-fix-popup, 20-Dec-2026; the owner: "open a pop up window after posting bank, journal,
+// sales or purchase page.. 500 .. only 4 could not post then there would be a pop up window opens with the reason of failure
+// and offer to solve it there and post then and there..filters and multi select"; "Dint go through should be the last
+// resort"). run: {at (ms, when the posting started), jobs: Set of the postings it made}
+const ms = (v) => Date.parse(String(v || "")) || 0;
+// shortcut: by the postings made since the press, else queued within 2 minutes of it (the cloud's clock); a second
+// posting started in another tab of the same client in that window counts as this one's
+export const inRun = (g, run) => !!g && !!run && ((!!g.job_id && run.jobs && run.jobs.has(String(g.job_id))) || ms(g.queued_at) >= run.at - 120000);
+// the register's rows of the run, and whether every one has its answer (none queued or with the bridge)
+export const runRows = (regs, run) => (regs || []).filter((g) => inRun(g, run));
+export const runSettled = (rows) => rows.every((g) => !["queued", "sent"].includes(g.state));
+// the entries of the run that did not go through (NotThrough's rows)
+export const runFailed = (items, run) => (items || []).filter((it) => it && it.p && inRun(it.p.reg, run));
+// open now: once, with failures, when every answer is in or 5 minutes after the posting ended (the rest join as they come)
+export const popDue = (run, failed, settled, now = Date.now()) => !!run && !run.shown && !!run.end && failed > 0 && (settled || now - run.end >= 300000);
+// a ledger chosen for many: "change" (a bank line here the panel may re-ledger), "open" (the entry is opened: a bill, invoice,
+// TDS or split, a line on its way, a sale, bill or journal, or the missing ledger is not the line's own), "" (no ledger problem)
+export function bulkLedger(it, r, live) {
+  if (!it || !it.p || fixKind(it.p.sub) !== "ledger") return "";
+  if (it.kind !== "bank" || !r || lineEdit(r, live)) return "open";
+  if (it.p.sub === "missing_ledger" && fold(r.ledger) !== fold(it.p.name)) return "open";
+  return "change";
+}
+// the register read again while a run's answers come: every 30 s, every 60 s once it ended 10 minutes ago
+export const readEvery = (sinceEnd) => (sinceEnd > 600000 ? 60000 : 30000);

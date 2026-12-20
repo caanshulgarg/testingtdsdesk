@@ -47,9 +47,9 @@ const devs = [{ id: "dev-a", name: "PC-SECRET · SECRET\\asha", info: { beat: { 
 const jobs = [{ id: "j1", company: "Contour Demo Pvt Ltd", status: "waiting", n: 3, done: 0, taken_by: "go-a", device_id: "dev-a", created_at: "2026-12-16T05:00:00Z", updated_at: iso(NOW - 3 * H), items: [{ id: "x", state: "waiting" }], results: [] }];
 globalThis.PcName = { label: (id) => (id === "dev-a" ? "Computer K7R" : "") };
 let t = L.waitLine(reg("queued", "", { job_id: "j1" }), "c1", null, NOW, jobs, devs);
-ok(/^Waiting: Computer K7R is off since 16-Dec — posts by itself when it is back with Tally and Contour Demo Pvt Ltd open\.$/.test(t), "off: " + t);
+ok(/^Waiting: FinCom Bridge on Computer K7R is off since \d+:\d\d [AP]M on 16-Dec — posts by itself when it is back with Tally and Contour Demo Pvt Ltd open\.$/.test(t), "off: " + t);
 t = L.waitLine(reg("queued", "", { job_id: "jx" }), "c1", null, NOW, jobs, devs);
-ok(/^Waiting for Tally since 16-Dec — posts by itself when Tally and Contour Demo Pvt Ltd are open on a computer of the firm with FinCom Bridge\.$/.test(t), "no posting known: " + t);
+ok(/^Waiting for Tally since \d+:\d\d [AP]M on 16-Dec — posts by itself when Tally and Contour Demo Pvt Ltd are open on a computer of the firm with FinCom Bridge\.$/.test(t), "no posting known: " + t);
 t = L.waitLine(reg("refused", "Not posted yet: Tally is closed on the computer", { job_id: "j1", queued_at: "2026-12-16T05:00:00Z" }), "c1", null, NOW, jobs, devs);
 ok(/^Not posted on 16-Dec: Tally was closed on Computer K7R\. It stays here; Post sends it when Tally and Contour Demo Pvt Ltd are open\.$/.test(t), "refused for a wait: " + t);
 ok(!/SECRET|asha|PC-/.test(t) && L.waitLine(reg("refused", "Voucher No. is missing"), "c1", null, NOW, jobs, devs) === "", "never a Windows name; no line for a problem");

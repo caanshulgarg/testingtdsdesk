@@ -58,5 +58,35 @@ ok(/create ledger “Demo Suspens”/.test(F.tallySteps(gs[0], "")) && /Creating
 ok([F.tallySteps(gs[0], ""), F.tallySteps(gs[0], "Suspense A/c"), F.tallySteps({ kind: "bridge" })].every((t) => /In Tally press Alt\+O \(Import\) › Exceptions/.test(t) && !/Display More Reports|Gateway of Tally/.test(t)), "Tally's path: Alt+O (Import) › Exceptions, everywhere");
 ok(/change ledger “Demo Suspens” to “Suspense A\/c”/.test(F.tallySteps(gs[0], "Suspense A/c")), "another ledger chosen: change it there, accept");
 ok(!/\\|[A-Z]:\\|PC-/.test(F.tallySteps(gs[0], "")), "no computer names");
+console.log("6. the run after a press: its rows, its failures, when the pop-up opens");
+{
+  const AT = Date.parse("2026-12-20T05:00:00Z"), run = { at: AT, jobs: new Set(["jr"]), end: AT + 60000, shown: false };
+  const g = (state, more) => Object.assign({ fincom_id: "f" + Math.random(), state, job_id: "old", queued_at: "2026-12-19T05:00:00Z" }, more || {});
+  const regs = [g("in_tally", { job_id: "jr" }), g("refused", { job_id: "jr" }), g("needs_review", { queued_at: "2026-12-20T05:00:30Z" }), g("refused"), g("queued", { queued_at: "2026-12-20T04:59:00Z" })];
+  const rows = F.runRows(regs, run);
+  ok(rows.length === 4 && !rows.includes(regs[3]), "the run's rows: its postings, or queued since the press (2 minutes of the cloud's clock); an older refusal is not");
+  ok(!F.runSettled(rows) && F.runSettled(rows.filter((x) => x.state !== "queued")), "settled only when none is queued or with the bridge");
+  const items = regs.map((r) => ({ p: { reg: r } }));
+  ok(F.runFailed(items, run).length === 4 && F.runFailed(items, run).every((it) => rows.includes(it.p.reg)), "the failures shown: only the run's");
+  ok(!F.popDue(run, 0, true, AT + 61000), "no failures: no pop-up");
+  ok(F.popDue(run, 2, true, AT + 61000), "answers in, 2 failed: open");
+  ok(!F.popDue(run, 2, false, AT + 120000) && F.popDue(run, 2, false, AT + 60000 + 300000), "answers still coming: open 5 minutes after the end with those so far");
+  ok(!F.popDue(Object.assign({}, run, { shown: true }), 2, true, AT + 61000) && !F.popDue(Object.assign({}, run, { end: 0 }), 2, true, AT), "once a run; never while it runs");
+}
+
+console.log("7. a ledger chosen for many");
+{
+  const live = () => false, I = (sub, kind, name) => ({ kind, p: { sub, name } });
+  ok(F.bulkLedger(I("missing_ledger", "bank", "Demo Rent"), { state: "ready", ledger: "demo  rent" }, live) === "change", "a bank line naming the missing ledger: changed");
+  ok(F.bulkLedger(I("missing_ledger", "bank", "Demo Rent"), { state: "ready", ledger: "Office Rent", tdsLedger: "Demo Rent" }, live) === "open", "the missing ledger is not the line's own (its TDS): opened");
+  ok(F.bulkLedger(I("missing_ledger", "bank", "Demo Rent"), { state: "ready", ledger: "Demo Rent", tdsAtPay: 100 }, live) === "open", "a line with TDS at payment: opened");
+  ok(F.bulkLedger(I("missing_ledger", "bank", "Demo Rent"), { state: "sent", ledger: "Demo Rent" }, live) === "open", "a sent line: never changed");
+  ok(F.bulkLedger(I("ambiguous_ledger", "bank", ""), { state: "ready", ledger: "Sundry Receipts" }, live) === "change", "two ledgers alike: the line takes the one chosen");
+  ok(F.bulkLedger(I("missing_ledger", "sale", "Demo Rent"), null, live) === "open" && F.bulkLedger(I("missing_ledger", "bill", "X"), null, live) === "open", "a sale, a bill: opened (its own edit keeps its links)");
+  ok(F.bulkLedger(I("gst_details", "bank", ""), { state: "ready" }, live) === "", "not a ledger problem: nothing");
+  ok(F.postStep({ kind: "bank", p: { sub: "ambiguous_ledger", reg: { state: "refused", job_id: "j" } } }, null, false) === "fix" && F.postStep({ kind: "bank", p: { sub: "ambiguous_ledger", reg: { state: "refused", job_id: "j" } } }, null, true) === "post", "two ledgers alike, refused: posted once a ledger is chosen");
+}
+console.log("8. the run's register read: every 30 s, every 60 s after 10 minutes");
+ok(F.readEvery(0) === 30000 && F.readEvery(599000) === 30000 && F.readEvery(601000) === 60000, "30 s, then 60 s");
 console.log(fails ? fails + " FAILED" : "all ok");
 process.exit(fails ? 1 : 0);

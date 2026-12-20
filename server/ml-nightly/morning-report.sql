@@ -22,3 +22,14 @@ select m.firm_id, m.client_id, m.status, m.examples, m.holdout,
   from public.ml_client_metrics m join last on m.run_id = last.id
  order by m.firm_id, m.client_id;
 commit;
+
+-- Corrections after posting (migration 262): per client, the last 7 days: entries FinCom put in Tally, how many a person
+-- later changed or deleted in Tally (FinCom's copy of the Day Book, read by the bridge's ordinary reads; the nightly scan
+-- records them), the rate (corrected / posted), by kind (deleted, date, party, type, amount, ledger, gst, tds) and by who
+-- suggested what was posted (model, rule, history, staff, unknown). Skipped (nothing printed) until 262 is run.
+select to_regprocedure('public.tally_corrections_report(integer)') is not null as has_262 \gset
+\if :has_262
+begin transaction read only;
+select firm_id, client_id, posted, corrected, rate_pct, by_kind, by_who from public.tally_corrections_report(7);
+commit;
+\endif

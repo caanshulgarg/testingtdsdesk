@@ -81,8 +81,12 @@ export function waitLine(g, cid, co, now = Date.now(), jobs, devs) {
   const w = waitingOn(g, now, jobs, devs), day = dayWords(w.since);
   const both = "Tally and " + company + " are open";
   if (g.state === "queued" || g.state === "sent") {
-    if (w.why === "off" && w.pc) return "Waiting: " + w.pc + " is off" + (day ? " since " + day : "") + " — posts by itself when it is back with " + both.replace(/ are open$/, " open") + ".";
-    return "Waiting for Tally" + (w.pc ? " on " + w.pc : "") + (day ? " since " + day : "") + " — posts by itself when " + both + (w.pc ? "" : " on a computer of the firm with FinCom Bridge") + ".";
+    // (next-fix-popup, "No entry should remain silent") the time of day, and why it waits when FinCom knows it
+    const at = w.since ? clockWords(w.since, now).replace(/ today$/, "") : day, since = at ? " since " + at : "";
+    if (w.why === "off" && w.pc) return "Waiting: FinCom Bridge on " + w.pc + " is off" + since + " — posts by itself when it is back with " + both.replace(/ are open$/, " open") + ".";
+    const why = WAIT_SHORT[p.sub] || (g.state === "sent" && w.since && now - w.since > 3600000 ? "Tally has not answered" : "");
+    if (why) return "Waiting for Tally: " + why + (w.pc ? " on " + w.pc : "") + since + " — posts by itself when " + both + (w.pc ? "" : " on a computer of the firm with FinCom Bridge") + ".";
+    return "Waiting for Tally" + (w.pc ? " on " + w.pc : "") + since + " — posts by itself when " + both + (w.pc ? "" : " on a computer of the firm with FinCom Bridge") + ".";
   }
   // refused or in review for a reason that is a wait (the bridge off, Tally or the company closed): sent again by Post
   const why = WAIT_SHORT[p.sub] || "Tally could not be reached";

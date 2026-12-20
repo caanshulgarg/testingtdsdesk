@@ -603,6 +603,15 @@ def main(argv=None):
         global HISTORY, TASKS_ON   # migration 252 not run yet: learn from ml_training_rows alone (256 not run: the bank only)
         cur.execute("select to_regprocedure('public.ml_tally_history_rows(uuid,text)') is not null, to_regprocedure('public.ml_task_history_rows(uuid,text,text)') is not null")
         HISTORY, TASKS_ON = cur.fetchone()
+        # migration 262: the entries FinCom posted that a person later changed or deleted in Tally, recorded first (the ledger
+        # swapped becomes a 'correct_after_post' example, so tonight's learning takes Tally's correction). Not in a dry run
+        cur.execute("select to_regprocedure('public.tally_corrections_scan(integer)') is not null")
+        if cur.fetchone()[0] and not a.dry_run:
+            try:
+                cur.execute("select tally_corrections_scan(30)"); found = cur.fetchone()[0]; conn.commit()
+                log.info("corrections after posting: %s new", found)
+            except Exception as e:   # never stops the learning
+                conn.rollback(); log.error("corrections after posting: not scanned: %s", str(e)[:300])
         cur.execute("select firm_id, client_id from ml_training_rows where task = 'bank_ledger' group by 1, 2"
                     + (" union select firm_id, client_id from ml_tally_history_clients()" if HISTORY else "") + " order by 1, 2")
         clients = cur.fetchall()

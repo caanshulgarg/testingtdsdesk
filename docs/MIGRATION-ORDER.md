@@ -1328,3 +1328,29 @@ DEFINER search_path public, pg_temp; grants explicit (the table: authenticated r
 writes; the functions: service_role only). Shown and logged only: nothing is sent, resent or settled by it; 258's
 rules unchanged. **Apply, in this order:** 1. review; 2. `sbq.sh server/tally-cloud/migration-259-parked-list.sql`;
 3. deploy tally-ingest; 4. release FinCom Bridge 2.5.39 (after 2.5.38). Tested: `tests/run_migration259.py`.
+
+## 260: an index for the firm-wide notice of entries not in Tally yet (branch next-fix-popup, 20-Dec-2026)
+
+**260** (`server/tally-cloud/migration-260-notin-index.sql`, md5 `4d87e6b7d26bf37519f307c7c5df16ba`; **written, not run
+yet**). Needs nothing of 259. One partial index, `tally_post_register_open_firm` on `tally_post_register (firm_id)` where
+`closed_at is null and state in ('queued','sent','refused','needs_review')`: the bell's and Home's read of the firm's open
+register rows (app/src/lib/notInTally.js) walks only those. Add-only, one transaction, lock_timeout 10 s, safe twice; no
+function, policy or grant changes. The app works without it (the read is the same, slower on a large register).
+**Apply:** `sbq.sh server/tally-cloud/migration-260-notin-index.sql`. Tested: `tests/run_migration260.py` (the plan uses it).
+
+## 262: entries FinCom posted, later changed or deleted in Tally (branch next-accuracy-checks, 20-Dec-2026)
+
+**262** (`server/tally-cloud/migration-262-post-corrections.sql`, md5 `cdc1da157cafa05c627beffe60bcccc1`; **written, not run yet**). 261 left for a
+bridge branch. Needs 246 (ml_examples) and 249 (ml_worker); nothing of 252-260. One new table `tally_post_corrections`
+(a posted entry's later change by its AlterID, or its deletion: kinds deleted / date / party / type / amount / ledger /
+gst / tds, when, the lines before and after, who suggested what was posted: model / rule / history / staff / unknown),
+three new functions: `tally_corrections_scan(days)` (the nightly job runs it before training: the register's in_tally
+entries of the last 30 days against FinCom's copy of Tally, tally_vouchers by fincom_id and tally_voucher_versions; a single
+ledger swapped on an entry with a labelled example becomes an ml_examples row 'correct_after_post'),
+`tally_corrections_report(days)` (server/ml-nightly/morning-report.sql: per client, posted, corrected, the rate, by kind
+and by who) and its helper `tally_corr_lines`. ml_examples' event check, ml_training_rows and the policy
+ml_examples_worker take the one more event (246's / 249's lists, nothing else). The label fed: a bank voucher's counter (party) ledger; a bill's or invoice's purchase / sales / expense ledger only (never the party, a bank, cash, tax or round-off ledger); an entry FinCom itself sent again (the register's history) is no correction. ml_training_rows is replaced only when it is exactly 246's text (checked against temporary views; 257 does not touch it): otherwise 262 stops with nothing changed. Add-only, one transaction, lock_timeout
+10 s, safe twice, SECURITY DEFINER search_path public, pg_temp; grants explicit (the table: members read their firm's rows;
+the functions: ml_worker and service_role). No Tally request. **Apply:** 1. review; 2. `sbq.sh
+server/tally-cloud/migration-262-post-corrections.sql`; 3. paste server/ml-nightly/install.sh again on the fincom-ml server
+(train.py calls the scan). Tested: `tests/run_migration262.py`.
