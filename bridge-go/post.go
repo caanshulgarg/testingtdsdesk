@@ -422,6 +422,7 @@ func sendImport(port int, company, job string, r importReq) importOutcome {
 	}
 	t0 := time.Now()
 	sentAt := t0.Format(time.RFC3339)
+	tagDayForget(port, company) // 2.5.38: the day's look by FinCom mark is not the truth after an import (heal2538.go)
 	raw, err := invokeTally(fin, port, r.envelope(company), importTimeoutSec(len(r.items)))
 	secs := round3(time.Since(t0).Seconds())
 	if err != nil {
@@ -963,7 +964,7 @@ func invokeImport(p M) (M, error) {
 			res = unknownResults(port, company, job, r, o.err, o.seconds)
 			writeLog(fmt.Sprintf("  request %d of %d (%d %s): no answer in %.1f s; outcome unknown, recorded as sent, not sent again", i+1, len(reqs), len(r.items), r.kind, o.seconds))
 		default:
-			res = o.results
+			res = healMissingLedgers(port, company, job, guid, r, o.results) // 2.5.38 (heal2538.go): Tally's exact ledger name, once, in this run
 			writeLog(fmt.Sprintf("  request %d of %d: %d %s in %.1f s (created %d, altered %d, exceptions %d, ignored %d, last Tally id %s)", i+1, len(reqs), len(r.items), r.kind, o.seconds,
 				toInt(o.note["created"]), toInt(o.note["altered"]), toInt(o.note["exceptions"]), toInt(o.note["ignored"]), or(str(o.note["lastVchId"]), "none")))
 		}

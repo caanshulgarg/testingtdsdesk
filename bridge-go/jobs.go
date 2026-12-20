@@ -1133,6 +1133,9 @@ func jobWorker(dir string) {
 				}
 			}
 			o = sendImport(port, company, jobID, r)
+			if o.err == nil {
+				o.results = healMissingLedgers(port, company, jobID, guid, r.without(o.unsent), o.results) // 2.5.38 (heal2538.go): in this run, once
+			}
 			r.onHold = nil
 			gate.Unlock()
 		}

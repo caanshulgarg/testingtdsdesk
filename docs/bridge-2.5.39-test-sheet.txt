@@ -1,0 +1,22 @@
+FinCom Bridge 2.5.39 - test sheet (next-parked-read). Not released: 2.5.38 goes out first. The owner's words of
+19-Dec-2026: "Rather than this give me something in my own client or dont give just make it live and will check there
+only" - so the first real run is on his own client, read only (FinComParked asks Tally for a list; it deletes, alters and
+sends nothing). Made-up companies and entries only where a test company is used (ZZ TEST).
+
+Fingerprint: (filled in when the setup is built)
+
+Before: migration 259 run (server/tally-cloud/migration-259-parked-list.sql), then tally-ingest deployed, then 2.5.39.
+
+1. A company with entries held with an exceptions reply (the posting page shows "Held in Import Exceptions"): the next
+   daily catch-up after the heartbeat names it (parkedAsk). Bridge log: "Parked entries of <company>: n in Tally's Import
+   Exceptions (form f)" or "Tally can't list parked entries here (...)". Record which form answered (0 or 1), its time,
+   and whether the rows carry the TDSDesk: mark (NARRATION) and the error type (ERRORTYPE).
+2. Didn't go through: each held entry shows "Seen parked in Tally's Import Exceptions on <date>: <Tally's error type>" or
+   "Not in Tally's parked list on <date>." (India date). Compare 3 of each with Alt+O (Import) > Exceptions in Tally.
+3. The Fix and post card of those entries shows the same line, counted ("2 entries: ...").
+4. A Tally where no form answers (or TallyPrime before 3.0): the line "This Tally can't show FinCom its parked entries;
+   check Alt+O (Import) > Exceptions." and the bridge does not ask that company again for 7 days (parked.json restUntil).
+5. Once a day: Update now and a second daily catch-up the same day send no FinComParked. None while typing in Tally, none
+   while a posting runs. Each ask stopped at 2 s (a stop: "tried tomorrow, nothing sent"; two in a row: 7 days' rest).
+6. Nothing changes because of the list: no entry is sent again, settled or closed by it (migration 258's rules as they
+   were); tally_parked_lists.held_n / seen_n log the counts.

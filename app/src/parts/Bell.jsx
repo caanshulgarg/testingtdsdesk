@@ -56,8 +56,12 @@ function Item({ x }) {
   </li>;
 }
 
+// (next-fix-popup) the firm's entries not in Tally yet: its own chunk, fetched once signed in (lib/notInTally.js)
+let niAsk = 0;
+const niLoad = () => { if (!niAsk && typeof TCloud === "object" && TCloud.on && TCloud.on()) { niAsk = 1; import("../lib/notInTally.js").then(() => render(), () => { niAsk = 0; }); } };
 export default function Bell() {
   const panel = useRef(null), btn = useRef(null);
+  niLoad();
   // Esc, a click outside and (a phone) Back close the alerts (app/src/parts/dismiss.js); the bell itself toggles them
   useDismiss(!!S.alertsOpen, panel, () => { S.alertsOpen = false; render(); }, { also: () => [btn.current].concat(Array.from(document.querySelectorAll("[data-alerts-undo]"))) });
   if (typeof AlertHub !== "object") return null;
@@ -69,7 +73,7 @@ export default function Bell() {
   return <span className="bell-wrap">
     <button ref={btn} className={"bell" + (worst ? " al-" + worst : "")} data-bell="" aria-haspopup="dialog" aria-expanded={!!S.alertsOpen}
       title={n ? n + (n === 1 ? " alert" : " alerts") : "No alerts"} aria-label={n ? n + (n === 1 ? " alert" : " alerts") : "No alerts"}
-      onClick={() => { S.alertsOpen = !S.alertsOpen; if (S.alertsOpen) { AlertHub.refresh(); refreshMeetings(); } render(); }}>
+      onClick={() => { S.alertsOpen = !S.alertsOpen; if (S.alertsOpen) { AlertHub.refresh(); refreshMeetings(); if (typeof window.fcNotInTallyLoad === "function") window.fcNotInTallyLoad(true); } render(); }}>
       <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1Z" /></svg>
       {n > 0 && <span className="bell-n" data-bell-count="">{n}</span>}
     </button>

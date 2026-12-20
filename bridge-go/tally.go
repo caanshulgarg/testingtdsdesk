@@ -473,6 +473,13 @@ func datedRefused(tc *TC, x string) error {
 			return nil
 		}
 		return errStockPosRefused
+	case parkedID:
+		// 2.5.39 (the owner's words of 19-Dec-2026, read Tally's parked entries): exactly the form being asked now, as built,
+		// under the 2 s stop; refused otherwise whoever asks (parked2539.go)
+		if parkedAsking(tc, x) {
+			return nil
+		}
+		return errParkedRefused
 	case stockID:
 		// 2.5.2 (the owner's decision of 30-Oct-2026, a person's click only; stock.go): exactly the click's request, as built,
 		// while it is in flight, whatever ReadDays says; refused otherwise whoever asks

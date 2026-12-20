@@ -148,6 +148,7 @@ func checkReadsOnly(t *testing.T, f *standTally) {
 	for _, id := range f.ids() {
 		switch id {
 		case "FinComCompany", "TDSDeskCompanies", "TDSDeskCompanyInfo", "FinComFree", cnReportID, vchByNumberID, vchObjectID:
+		case tagCheckID: // 2.5.38: its FinCom mark on its date, when the one-voucher reads leave it open (heal2538.go)
 		default:
 			t.Fatalf("the check sent %s (only one voucher may be read): %v", id, f.ids())
 		}
@@ -237,7 +238,8 @@ func TestSettleCheckNoNumber(t *testing.T) {
 	c.checks = []M{ck2}
 	c.mu.Unlock()
 	cloudPostTake()
-	if r := lastReport(t, c); str(r["result"]) != "notseen" || !strings.Contains(str(r["words"]), "FinCom cannot see other dates") {
+	// 2.5.38: what the one-voucher reads leave open is settled by its FinCom mark on its date (heal2538.go)
+	if r := lastReport(t, c); str(r["result"]) != "notseen" || !strings.HasPrefix(str(r["words"]), tagAbsentWords) {
 		t.Fatalf("Tally's id names nothing: %v", r)
 	}
 	// neither a number nor Tally's id
@@ -246,7 +248,7 @@ func TestSettleCheckNoNumber(t *testing.T) {
 	c.mu.Unlock()
 	n := len(f.ids())
 	cloudPostTake()
-	if r := lastReport(t, c); str(r["result"]) != "unable" || !strings.Contains(str(r["words"]), "FinCom cannot check this entry by itself") {
+	if r := lastReport(t, c); str(r["result"]) != "notseen" || !strings.HasPrefix(str(r["words"]), tagAbsentWords) { // 2.5.38: by its FinCom mark
 		t.Fatalf("no number, no id: %v", r)
 	}
 	for _, id := range f.ids()[n:] {
@@ -260,7 +262,7 @@ func TestSettleCheckNoNumber(t *testing.T) {
 	c.mu.Unlock()
 	n = len(f.ids())
 	cloudPostTake()
-	if r := lastReport(t, c); str(r["result"]) != "unable" || !strings.Contains(str(r["words"]), "starting point") {
+	if r := lastReport(t, c); str(r["result"]) != "notseen" || !strings.HasPrefix(str(r["words"]), tagAbsentWords) { // 2.5.38: by its FinCom mark, any date
 		t.Fatalf("before the starting point: %v", r)
 	}
 	if f.n("Import") != 0 || f.n(vchByNumberID) != 0 {
@@ -297,7 +299,7 @@ func TestSettleCheckNotFoundSentOnce(t *testing.T) {
 	c.checks = []M{checkFor("9", "job-k2-000001", "k2", zz, x)}
 	c.mu.Unlock()
 	cloudPostTake()
-	if r := lastReport(t, c); str(r["result"]) != "notseen" || str(r["company"]) != zz || !strings.Contains(str(r["words"]), "FinCom cannot see other dates") || f.n("Import") != 1 {
+	if r := lastReport(t, c); str(r["result"]) != "notseen" || str(r["company"]) != zz || !strings.HasPrefix(str(r["words"]), tagAbsentWords) || f.n("Import") != 1 { // 2.5.38: proven by its FinCom mark
 		t.Fatalf("the report: %v (%d imports)", r, f.n("Import"))
 	}
 	// a member looked in Tally and confirmed "not there" (tally_post_check_confirm): the cloud hands the posting back,
@@ -399,7 +401,7 @@ func TestSettleCheckSilentWaits(t *testing.T) {
 	c.mu.Unlock()
 	cloudPostTake()
 	// (the owner's rule: Tally answered, nothing that day: notseen, never released by the report)
-	if r := lastReport(t, c); str(r["result"]) != "notseen" || toInt(r["check"]) != 11 || !strings.Contains(str(r["words"]), "FinCom cannot see other dates") {
+	if r := lastReport(t, c); str(r["result"]) != "notseen" || toInt(r["check"]) != 11 || !strings.HasPrefix(str(r["words"]), tagAbsentWords) { // 2.5.38
 		t.Fatalf("asked again: %v", r)
 	}
 	if f.n(vchByNumberID) < 2 {

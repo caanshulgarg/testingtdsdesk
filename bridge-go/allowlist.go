@@ -260,6 +260,7 @@ func allowListSamples() map[string]string {
 		ledIdsID:             ledgerIdsRequest(c, 0, 0),
 		stockID:              stockRequest(c, a, z),                        // 2.5.2 (stock.go)
 		stockPosID:           stockPosRequestBuilt(c, z, 0, stockPosChunk), // 2.5.36 (stockpos2536.go)
+		parkedID:             parkedRequest(c, 0),                          // 2.5.39 (parked2539.go)
 		vchBatchID:           voucherBatchRangeRequest(c, a, 1, 100),
 		"TDSDeskLedgers":     ledgersFullRequest(c, 0, 2000),
 		"TDSDeskGroups":      groupsFullRequest(c),

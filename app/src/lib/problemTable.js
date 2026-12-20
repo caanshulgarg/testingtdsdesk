@@ -19,7 +19,11 @@ export const MAIN = {
   duplicate: { words: "Duplicate of an entry already in Tally", short: "Duplicate", tone: "warn" },
   refused: { words: "Refused by Tally", short: "Refused", tone: "bad" },
   exception: { words: "Held in Tally's Import Exceptions", short: "Held", tone: "warn" },
-  stuck: { words: "Stuck", short: "Stuck", tone: "" }
+  stuck: { words: "Stuck", short: "Stuck", tone: "" },
+  // (next-fix-popup) only in the pop-up after a posting: an entry of the run sent again from it (not a problem; not counted)
+  sent: { words: "Sent to Tally from here", short: "Sent", tone: "ok" },
+  closed: { words: "Closed or deleted from FinCom's list by an owner", short: "Closed", tone: "" },
+  ready: { words: "Back in Ready to post", short: "Ready", tone: "" }
 };
 export const MAIN_ORDER = ["duplicate", "refused", "exception", "stuck"];
 

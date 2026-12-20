@@ -15,6 +15,7 @@
 //   words:  the sub-reason in plain words; fix: what FinCom does or did by itself, then what the person does
 //   action: one click for the person, when there is one: create_ledger | create_employee | open_company | resend |
 //           retake | accept_in_tally | edit_entry | install_bridge | send_anyway
+// ctx.entry (next-post-autoheal): read for one entry (the app's entryReason), so a batch's words are not pinned on it.
 // x: a result of the bridge or the cloud ({message, reason, lineError, state, exceptions, created, ...}), a register row
 // ({tally_words, state}) or the text alone. ctx (optional): {inCopy(name), names: the entry's ledgers, deletedInTally,
 // numberMethod, dupNumber}: they refine the words (and ledger_in_other_copy / partial_batch / duplicate_number), never
@@ -45,18 +46,34 @@ const MASTER_KINDS = [["missing_ledger", "Ledger", "ledger"], ["missing_cost_cen
   ["missing_stock_item", "Stock Item", "stock item"], ["missing_godown", "Godown", "godown"], ["missing_voucher_type", "Voucher Type", "voucher type"], ["missing_unit", "Unit", "\\bunit"],
   ["missing_employee", "Employee", "employee"], ["missing_pay_head", "Pay Head", "pay head"], ["missing_group", "Group", "\\bgroup"]];
 const NAME_RE = "\\s*['\"‘“]([^\\r\\n]+?)['\"’”]\\s*does\\s*not\\s*exist";
-// a master Tally named: missing for real, or (FinCom's copy has it) the posting landed in a copy of the company that lacks
-// it, or (the entry does not name it) a batch-mate of the one that does
+// a master Tally named (next-post-autoheal: every word proven by Tally's reply or by FinCom's own data, never guessed):
+//   the entry does not name it (its ledgers known) and Tally made part of the batch: a batch-mate of the one that does;
+//   read for one entry (ctx.entry, the app) whose ledgers are not known, Tally having made part of the batch: which entry
+//   named it is not known (partial_batch; the register's code from the words alone stays the master's);
+//   another copy of the company ONLY when FinCom saw a second data folder (ctx.place === "copy", migration 248's
+//   tally_post_place); FinCom's own list has it: said as that, and the bridge (2.5.38) re-reads Tally's exact name
 function masterPick(kind) {
   return (m, x, c) => {
     const name = m[m.length - 1].trim(), sub = kind[0], label = kind[1];
-    const part = reasonText(x).match(/created\s+(\d+)\s+of\s+(\d+)/i);
-    if (c && Array.isArray(c.names) && c.names.length && !c.names.some((n) => fold(n) === fold(name)) && part && Number(part[1]) > 0) return { sub: "partial_batch", main: "exception",
-      words: "Tally made " + part[1] + " of the " + part[2] + " entries sent together; it set aside the ones naming " + label.toLowerCase() + " " + q(name) + ", which this entry does not use. This entry was most likely made.",
-      fix: "FinCom looks for it in Tally's books (by its FinCom tag) and marks it In Tally when found; if it is not there, Send again.", action: "retake" };
-    if (sub === "missing_ledger" && c && typeof c.inCopy === "function" && c.inCopy(name)) return { sub: "ledger_in_other_copy", main: "exception",
-      words: "Tally said ledger " + q(name) + " does not exist, but FinCom's copy of this company has it (with entries). The Tally window that took the posting holds another copy of the company (opened from a different data folder) that lacks it.",
+    const part = reasonText(x).match(/created\s+(\d+)\s+of\s+(\d+)/i), many = part && Number(part[2]) > 1, made = part && Number(part[1]) > 0;
+    const known = c && Array.isArray(c.names) && c.names.length;
+    // (the review, B2) the FinCom Bridge 2.5.38 said Tally KEPT this entry in its Import Exceptions: never sent again by FinCom
+    if (/Tally kept this entry in Import Exceptions/.test(reasonText(x))) return { sub, main: "exception", name,
+      words: "Tally does not have " + label.toLowerCase() + " " + q(name) + " by that name, so it kept this entry in its Import Exceptions.",
+      fix: "Open Import Exceptions in Tally, check the " + label.toLowerCase() + ", then accept it there. FinCom will not send it again (it is marked In Tally once FinCom finds it there).", action: "" };
+    if (known && !c.names.some((n) => fold(n) === fold(name)) && made) return { sub: "partial_batch", main: "exception",
+      words: "Tally made " + part[1] + " of the " + part[2] + " entries sent together; it set aside the ones naming " + label.toLowerCase() + " " + q(name) + ", which this entry does not use.",
+      fix: "FinCom looks for it in Tally's books (by its FinCom tag) and marks it In Tally when found; if it is not there, it is sent again once by itself.", action: "retake" };
+    if (!known && many && made && c && c.entry) return { sub: "partial_batch", main: "exception",
+      words: "Tally made " + part[1] + " of the " + part[2] + " entries sent together and set aside the one naming " + label.toLowerCase() + " " + q(name) + "; its reply does not say which entry that was.",
+      fix: "FinCom looks for each entry in Tally's books by its FinCom tag (once a day, never more): found ones are marked In Tally, the one not found is sent again once by itself.", action: "retake" };
+    const have = c && typeof c.inCopy === "function" && c.inCopy(name);
+    if (sub === "missing_ledger" && have && c.place === "copy") return { sub: "ledger_in_other_copy", main: "exception",
+      words: "Tally said ledger " + q(name) + " does not exist, and the posting computer opened the company from another data folder (a separate copy) that lacks it; FinCom's copy of this company has it.",
       fix: "Close the other copy and open the company from its usual data folder on the posting computer, then Send again (FinCom checks Tally's books first, so nothing is doubled).", action: "open_company" };
+    if (sub === "missing_ledger" && have) return { sub, main: "exception", name,
+      words: "Tally said ledger " + q(name) + " does not exist, though FinCom's list of this company's ledgers has it.",
+      fix: "FinCom Bridge 2.5.38 reads Tally's exact name for it again and sends the entry once more by itself (a ledger Tally no longer has is created first when the client allows it). With an older bridge: update it, then Check Tally and send again.", action: "retake" };
     const centre = sub === "missing_cost_centre";
     return { sub, main: "exception", name,
       words: "Tally does not have " + label.toLowerCase() + " " + q(name) + ", so it set the entry aside.",

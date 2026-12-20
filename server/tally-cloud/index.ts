@@ -261,6 +261,7 @@ import { gateTrack, checkWindow, busyWhy, peerNear } from "./updategate.js";   /
 import { updateNowAnswer } from "./updatenow.js";   // bridge 2.5.31: Update now for the company pressed
 import { periodPace, speedOf, speedBooks, olderNextMax, fastOn } from "./periodpace.js";   // next-fast-entries: 30 days an answer by day to a bridge reading windows
 import { stockPosPart } from "./stockpos.js";   // FinCom Bridge 2.5.36 (migration 254): the stock positions
+import { parkedPart } from "../_shared/parkedlist.js";   // FinCom Bridge 2.5.39 (migration 259): Tally's parked entries
 import { renameRefused } from "./renamerefusal.js";   // FINCOM-CLOUD-STAGING-7: a rename the guard refuses is an answer, not a fault (left out of Sentry)
 import { storeFailReport } from "./recorderfail.js";   // migration 225: a recorder line the database could not store goes to Sentry (codes only)
 import { cleanFastMeasure, fastMeasurePass } from "./fastmeasure.js";   // next-fast-measure (migration 148): the fast-read measurement
@@ -5717,6 +5718,42 @@ async function stockPosOnFor(device: string) {
   if (error) { stockPosMissing = Date.now(); return false; }
   return !!data;
 }
+// FinCom Bridge 2.5.39 (migration 259): the companies this computer has open whose books hold entries Tally set aside with
+// an exceptions reply and have no list of Tally's parked entries today (nor a "can't list" within 7 days): the heartbeat
+// names them (parkedAsk); the bridge reads Tally's list at most once a company a day. Asked of the database at most every
+// 30 minutes a computer; a cloud without 259 answers nothing, and does not ask again for 10 minutes. Never fails the beat
+let parkedMissing = 0;
+const parkedMemo = new Map<string, { t: number; names: string[] }>();
+async function parkedAskFor(firm: string, dev: any, body: any): Promise<string[]> {
+  try {
+    if (Date.now() - parkedMissing < 600000) return [];
+    const k = firm + "|" + String(dev?.id || ""), m = parkedMemo.get(k);
+    if (m && Date.now() - m.t < 1800000) return m.names;
+    const byBook = new Map<string, string>();
+    for (const c of (Array.isArray(body?.companies) ? body.companies : []).slice(0, 50) as any[]) {
+      const name = typeof c?.name === "string" ? c.name.trim().slice(0, 200) : "";
+      if (!name || c?.open !== true) continue;
+      let book: string | null = null;
+      try { book = await bookForBeat(firm, name); } catch { book = null; }
+      if (book && !byBook.has(book)) byBook.set(book, name);
+    }
+    let names: string[] = [];
+    if (byBook.size) {
+      const { data, error } = await db.rpc("tally_parked_wanted", { p_firm: firm, p_books: [...byBook.keys()] });
+      if (error) {
+        if (missingFn(String(error.message || ""))) { parkedMissing = Date.now(); return []; }
+        throw new Error(error.message);
+      }
+      names = (Array.isArray(data) ? data : []).map((b: unknown) => byBook.get(String(b)) || "").filter(Boolean);
+    }
+    if (parkedMemo.size > 5000) parkedMemo.clear();
+    parkedMemo.set(k, { t: Date.now(), names });
+    return names;
+  } catch (e) {
+    fail("parked_ask", e); console.log("tally-ingest beat: parked entries' ask not worked out:", String((e as Error)?.message || e).slice(0, 200));
+    return [];
+  }
+}
 // the bridge's answer to a click (kind "stock"): checked, then kept against that click (tally_stock_answer)
 async function stockAnswer(firm: string, book: string, body: any) {
   const from = stockD8(body.from), to = stockD8(body.to), at = typeof body.at === "string" ? body.at.slice(0, 40) : "";
@@ -6330,6 +6367,7 @@ Deno.serve(sentry.wrap(async (req) => {
         // without the column answers false
         const trialTools = (dev as any).trial_tools === true;
         const stockPos = await stockPosOnFor(String(dev.id));   // 2.5.36 (migration 254): off unless switched on for this computer
+        const parkedAsk = await parkedAskFor(firm, dev, b);   // 2.5.39 (migration 259): Tally's parked entries, once a company a day
         // round 20 (migration 47): where this computer's changes come from (the owner's tally_device_recorder_source): addon,
         // alterid or both; left out when the cloud has no column (the bridge keeps its own default)
         const rs = (dev as any).recorder_source, recorderSource = rs === "addon" || rs === "alterid" || rs === "both" ? rs : null;
@@ -6402,7 +6440,7 @@ Deno.serve(sentry.wrap(async (req) => {
           auto.full.splice(0, auto.full.length, ...keepFull);
         }
         if (auto.full.length) { const at = new Date().toISOString(); for (const c of auto.full) ledgers[c] = at; console.log("tally-ingest beat: the full ledger list asked", dev.id, JSON.stringify(auto.full)); }
-        return reply(200, { ok: true, updateNow: updateNowSaid, posts: posts || 0, wake, opened, ledgers, ...(Object.keys(stock).length ? { stock } : {}), activityAt, settings, trialTools, ...(stockPos ? { stockPos: true } : {}), ...(recorderSource ? { recorderSource } : {}), ...(Object.keys(recorder).length ? { recorder } : {}), ...(heldLines ? { heldLines } : {}), ...(refetchAll ? { refetch: refetchAll } : {}), ...(ledgersWanted ? { ledgersWanted } : {}), ...(periodDays ? { periodDays } : {}), ...(booksFrom ? { booksFrom } : {}), periodFetch, periodNight: periodNight || (pace.catchUp && !!periodDays?.length), ...(co ? { notMain: true, changesOnly: true, error: CHANGES_ONLY } : may ? {} : { notMain: true }), ...ctl.out });
+        return reply(200, { ok: true, updateNow: updateNowSaid, posts: posts || 0, wake, opened, ledgers, ...(Object.keys(stock).length ? { stock } : {}), activityAt, settings, trialTools, ...(stockPos ? { stockPos: true } : {}), ...(parkedAsk.length ? { parkedAsk } : {}), ...(recorderSource ? { recorderSource } : {}), ...(Object.keys(recorder).length ? { recorder } : {}), ...(heldLines ? { heldLines } : {}), ...(refetchAll ? { refetch: refetchAll } : {}), ...(ledgersWanted ? { ledgersWanted } : {}), ...(periodDays ? { periodDays } : {}), ...(booksFrom ? { booksFrom } : {}), periodFetch, periodNight: periodNight || (pace.catchUp && !!periodDays?.length), ...(co ? { notMain: true, changesOnly: true, error: CHANGES_ONLY } : may ? {} : { notMain: true }), ...ctl.out });
       }
       case "make_main": return await makeMain(dev, bridgeOf(dev, body, false).id);
       case "posts_take": {
@@ -7294,6 +7332,29 @@ Deno.serve(sentry.wrap(async (req) => {
         // next-book-start: after the entries are stored, the day just sent counted when they were taken
         await bookStartFromState(book, { day: stored.status === 200 ? String(body.day || "") : "" });
         return stored;
+      }
+      case "parked_list": {
+        // FinCom Bridge 2.5.39 (migration 259): Tally's parked entries of one company (its marks and error types only), or
+        // "Tally can't list parked entries here"; from the computer that named the company in its own heartbeat, its GUID
+        // the book's. Kept and logged; nothing is sent, resent or settled by it
+        if (!periodAllowed(String(dev.id))) return reply(429, { ok: false, error: "This computer has sent too many calls in the last minute; try again in a minute." });
+        const book = await bookFor(firm, String(body.company || ""));
+        if (!book) return reply(409, { ok: false, notLinked: true, error: "This Tally company is not linked to a FinCom client yet." });
+        { const elsewhere = await otherPlace(firm, book, dev, body); if (elsewhere) return reply(409, elsewhere); }
+        if (!(await deviceNamed(dev, book, String(body.company || "")))) return reply(403, { ok: false, notMine: true, error: "This computer has not named this Tally company in its own heartbeat; FinCom answers it only for its own companies." });
+        const recorded = await bookGuidOf(book), sent = typeof body.company_guid === "string" ? body.company_guid.trim() : "";
+        if (recorded && sent.toLowerCase() !== recorded.toLowerCase()) return reply(409, { ok: false, otherGuid: true, error: "This Tally company's GUID is not the one FinCom keeps for this client's books." });
+        const pk = parkedPart(body);
+        if (!pk) return reply(400, { ok: false, error: "Not a list of Tally's parked entries FinCom takes." });
+        const { data, error } = await db.rpc("tally_parked_put", { p_firm: firm, p_book: book, p_day: pk.day, p_ok: pk.ok, p_why: pk.why, p_form: pk.form, p_items: pk.rows, p_more: pk.more, p_read_at: pk.readAt, p_unmarked: pk.unmarked });
+        if (error) {
+          if (missingFn(String(error.message || ""))) return reply(409, { ok: false, notSetUp: true, error: "Keeping Tally's parked entries is not set up in FinCom's cloud yet." });
+          throw new Error(error.message);
+        }
+        if (!data || data.ok !== true) return reply(409, { ok: false, error: String(data?.error || "not taken") });
+        parkedMemo.delete(firm + "|" + String(dev.id));   // (the independent review) this computer's ask only, worked out again at its next beat
+        console.log("tally-ingest parked_list:", JSON.stringify({ book, ok: pk.ok, kept: data.kept, unmarked: pk.unmarked, held: data.held, seen: data.seen }));
+        return reply(200, { ok: true, kept: data.kept, held: data.held, seen: data.seen });
       }
       case "stock_positions": {
         // FinCom Bridge 2.5.36 (migration 254): a part of a day's stock positions, from the computer that named the company

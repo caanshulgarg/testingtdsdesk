@@ -47,9 +47,9 @@ const devs = [{ id: "dev-a", name: "PC-SECRET · SECRET\\asha", info: { beat: { 
 const jobs = [{ id: "j1", company: "Contour Demo Pvt Ltd", status: "waiting", n: 3, done: 0, taken_by: "go-a", device_id: "dev-a", created_at: "2026-12-16T05:00:00Z", updated_at: iso(NOW - 3 * H), items: [{ id: "x", state: "waiting" }], results: [] }];
 globalThis.PcName = { label: (id) => (id === "dev-a" ? "Computer K7R" : "") };
 let t = L.waitLine(reg("queued", "", { job_id: "j1" }), "c1", null, NOW, jobs, devs);
-ok(/^Waiting: Computer K7R is off since 16-Dec — posts by itself when it is back with Tally and Contour Demo Pvt Ltd open\.$/.test(t), "off: " + t);
+ok(/^Waiting: FinCom Bridge on Computer K7R is off since \d+:\d\d [AP]M on 16-Dec — posts by itself when it is back with Tally and Contour Demo Pvt Ltd open\.$/.test(t), "off: " + t);
 t = L.waitLine(reg("queued", "", { job_id: "jx" }), "c1", null, NOW, jobs, devs);
-ok(/^Waiting for Tally since 16-Dec — posts by itself when Tally and Contour Demo Pvt Ltd are open on a computer of the firm with FinCom Bridge\.$/.test(t), "no posting known: " + t);
+ok(/^Waiting for Tally since \d+:\d\d [AP]M on 16-Dec — posts by itself when Tally and Contour Demo Pvt Ltd are open on a computer of the firm with FinCom Bridge\.$/.test(t), "no posting known: " + t);
 t = L.waitLine(reg("refused", "Not posted yet: Tally is closed on the computer", { job_id: "j1", queued_at: "2026-12-16T05:00:00Z" }), "c1", null, NOW, jobs, devs);
 ok(/^Not posted on 16-Dec: Tally was closed on Computer K7R\. It stays here; Post sends it when Tally and Contour Demo Pvt Ltd are open\.$/.test(t), "refused for a wait: " + t);
 ok(!/SECRET|asha|PC-/.test(t) && L.waitLine(reg("refused", "Voucher No. is missing"), "c1", null, NOW, jobs, devs) === "", "never a Windows name; no line for a problem");
@@ -59,6 +59,38 @@ const many = [...Array(1000)].map((_, i) => reg(i % 3 ? "refused" : "queued", i 
 let t0 = performance.now(); many.forEach((g) => L.tabOf(g, "c1")); const first = performance.now() - t0;
 t0 = performance.now(); many.forEach((g) => L.tabOf(g, "c1")); const again = performance.now() - t0;
 ok(first < 200 && again < 20, "1,000 records: " + first.toFixed(1) + " ms the first time, " + again.toFixed(1) + " ms again (kept)");
+
+console.log("6. when a held entry posts once fixed (next-held-eta): the next check in India time");
+{
+  const M = 60000, hj = [{ id: "j2", company: "Contour Demo Pvt Ltd", status: "done", taken_by: "go-a", device_id: "dev-a" }], on = [{ id: "dev-a", info: { beat: { every: 30 }, bridges: { "go-a": { at: iso(NOW - M) } } } }];
+  const E = (g, rk, ck, d) => L.heldEta(g, P(g), rk, ck, NOW, hj, d || on);
+  const rv = reg("needs_review", "No word from the FinCom Bridge on this posting for 2 hours", { job_id: "j2" }), rx = reg("needs_review", "Tally's reply: created 0 of 1, exceptions 1: Ledger 'Demo Travel' does not exist!", { job_id: "j2" });
+  const open = (t) => ({ state: "open", next_at: iso(t) });
+  t = E(rv, open(NOW + 90 * M));
+  ok(t === "Next check in Tally: about 3:00 PM today — if it’s fixed in Tally by then, it posts then. Or press Check Tally and send again to do it now.", "open: next recheck + 2 h for the cloud's read: " + t);
+  ok(/about 3:10 PM today/.test(E(rv, open(NOW + 91 * M))), "rounded up to 10 minutes");
+  ok(/about 2:30 AM tomorrow/.test(E(rv, open(NOW + 90 * M), { checked_at: iso(NOW - 10 * 3600000) })), "Tally looked 10 hours ago: not before 23 hours after that look (+2 h): tomorrow");
+  ok(/about 1:30 PM today/.test(E(rv, open(NOW - 5 * 3600000))), "a recheck due already: 2 hours from now");
+  ok(/about 3:00 PM on 21-Dec/.test(E(rv, open(NOW + 3 * 24 * 3600000 + 90 * M))), "a later day: by its date");
+  t = E(rv, open(NOW + 90 * M), null, devs);
+  ok(t === "Next check: when FinCom Bridge on Computer K7R is back online." && !/SECRET|asha|PC-/.test(t), "the bridge off: by its FinCom label, never a Windows name: " + t);
+  t = E(rv, { state: "person", words: "Found 2 vouchers like it in Contour Demo Pvt Ltd (12, 14): a person picks the one it is (Mark posted). It is never sent again by itself" });
+  ok(t === "Found 2 vouchers like it in Contour Demo Pvt Ltd (12, 14): a person picks the one it is (Mark posted). It is never sent again by itself.", "left to a person, words say Mark posted: no time, nothing appended: " + t);
+  t = E(rv, { state: "person", words: "Its date or amount could not be read from the posting, so FinCom cannot prove it is not in Contour Demo Pvt Ltd: a person must look in Tally" });
+  ok(/Tally\. Once that is done, it posts within a few minutes of Check Tally and send again\.$/.test(t) && !/\d:\d\d/.test(t), "left to a person: the person's words, then the sentence: " + t);
+  const NEXT = "Next check in Tally: about 3:00 PM today — if it’s fixed in Tally by then, it posts then. Or press Check Tally and send again to do it now.";
+  t = E(rx, open(NOW + 90 * M));
+  ok(t === NEXT, "missing ledger (exceptions 1 in the reply, not kept): the next check, not Import Exceptions: " + t);
+  const rb = reg("needs_review", "Tally's reply: created 3 of 4, exceptions 1: Ledger 'Somebody Else' does not exist!", { job_id: "j2" });
+  ok(P(rb).sub === "partial_batch" && E(rb, open(NOW + 90 * M)) === NEXT, "part of a batch not made: the next check");
+  const kept = "Tally kept this entry in Import Exceptions: open Import Exceptions in Tally, check the ledger, then accept it there. FinCom will not send it again";
+  t = E(rx, { state: "open", next_at: iso(NOW + 90 * M), words: kept });
+  ok(t === "Posts when it is accepted in Tally’s Import Exceptions; FinCom sees it at the next check, about 3:00 PM today.", "kept in Import Exceptions (258's words): " + t);
+  t = E(rb, { state: "person", words: kept });
+  ok(t === "Posts when it is accepted in Tally’s Import Exceptions; FinCom sees it at its next read of Tally.", "kept, left to a person: no time: " + t);
+  ok(E(rx, null) === "", "no recheck: no line");
+  ok(E(rv, null) === "" && L.heldEta(reg("refused", "Voucher No. is missing"), P(reg("refused", "Voucher No. is missing")), open(NOW), NOW) === "", "no recheck, or not held: no line");
+}
 
 console.log(fails ? "FAILED " + fails + " of " + n : "all " + n + " passed");
 process.exit(fails ? 1 : 0);

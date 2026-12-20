@@ -143,7 +143,7 @@ export function lookupTags(o = {}) {
 const FRESH_LONG_KINDS = new Set([
   "beat", "hello", "period_heads", "period_day_stop", "period_entries", "lease_take", "lease_release", "fast_measure", "stock",
   "companies", "groups", "ledgers", "ledger_list", "ledger_changes", "days", "state", "own_key", "make_main", "posts_take",
-  "posts_update", "post_check", "recorder_lines", "renumber_list", "tieout_groups", "read_guard", "selfcheck", "employees", "stock_positions",
+  "posts_update", "post_check", "recorder_lines", "renumber_list", "tieout_groups", "read_guard", "selfcheck", "employees", "stock_positions", "parked_list",
   "support",
 ]);
 const PLAN_POST_OK = Object.freeze({ budgetMs: 900, tryMs: 800, awaitWarm: false });

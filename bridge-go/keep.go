@@ -1594,6 +1594,9 @@ func keepWorker(r runReq) {
 				if k.caughtUp && (r.day || r.kind == "now") {
 					k.stockPositions(o.name, o.port, r.kind == "now") // 2.5.36: the stock positions, once a day and on Update now
 				}
+				if k.caughtUp && (r.day || r.kind == "now") {
+					k.parkedList(o.name, o.port) // 2.5.39: Tally's parked entries, a company the cloud names, once a day
+				}
 				if k.caughtUp {
 					upToDate[o.name] = true
 				}

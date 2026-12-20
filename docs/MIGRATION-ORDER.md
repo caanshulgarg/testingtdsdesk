@@ -1294,3 +1294,46 @@ closed tab; the night);
 `night_findings.kind` (incl. `setoff_exclude`), `night_entries.source` and `night_entries.state` checks widened by name (only if 206's). No row changed; nothing of 206 or 207 replaced. One transaction, lock_timeout 10 s, safe twice; it stops,
 naming them, on any of its names already used by something else. **Apply:** 1. `sbq.sh server/assistant-night/migration-208-daily-phase2.sql`;
 2. deploy assistant-night again; 3. `sbq.sh server/assistant-night/migration-208-cron.sql`. Tested: `tests/run_migration208.py`.
+
+## 258: an entry that needs review is settled by its FinCom mark, Tally asked once a day at most (not run yet; branch next-post-autoheal, 19-Dec-2026)
+
+**258** (`server/tally-cloud/migration-258-post-autoheal.sql`, md5 in the branch's report; **written, not run yet**). Runs
+after 251 (its guard checks that `tally_post_recheck_step` is 251's text, md5 of prosrc e186dead248edec7962a5c4c74d2ec24,
+as staging runs it on 19-Dec-2026). 257 is next-ml-shared's. One function replaced (251's text, each change marked "258"),
+one added; add-only, one transaction, lock_timeout 10 s, safe twice; service_role only. With FinCom Bridge 2.5.38 (its
+check looks for an entry by its FinCom mark on its date, any financial year):
+- found by its mark: In Tally. Not found since it needed review: released and sent again once by its posting (the bridge
+  looks once more before it goes) ONLY when nothing of Tally's says it made, kept or may have taken the entry (a send
+  Tally did not answer counts as taken: a person checks the Day Book) and FinCom's read is complete since the posting; Tally kept it in Import
+  Exceptions: a person accepts it there (plain words), never sent; Tally said it made it: never sent, a person once
+  FinCom's read of that date is complete with no voucher like it; seen in Tally once and deleted since: a person;
+- Tally is asked at most once a day for an entry (was: 2, 10, 30 minutes, then hourly), the cloud reads the answers every
+  2 hours; left to a person after 30 days of daily looks, in words (was: a day);
+- `tally_post_recheck_reopen(false)` gives the counts by reason (read only); `tally_post_recheck_reopen(true)`, run once
+  after the bridge is out, opens the rechecks a day's limit left to a person and enrolls the rest, each with 30 days from now.
+**Apply, in this order:** 1. review; 2. release FinCom Bridge 2.5.38 (full release check); 3. `sbq.sh
+server/tally-cloud/migration-258-post-autoheal.sql`; 4. `select tally_post_recheck_reopen(true)` (service role). Tested:
+`tests/run_migration258.py` (RED_WITHOUT_258=1 fails).
+
+## 259: Tally's parked entries, shown beside each held entry (not run yet; branch next-parked-read, 19-Dec-2026)
+
+**259** (`server/tally-cloud/migration-259-parked-list.sql`, md5 in the branch's report; **written, not run yet**). Needs
+nothing of 258 (runs after it by number). One new table `tally_parked_lists` (a book and day: Tally's parked entries as
+FinCom Bridge 2.5.39 read them, entries with a FinCom mark only (others a count, `unmarked`), Tally's error types, the
+bridge's own `read_at` (and `received_at`), or "can't list here"; held_n / seen_n log the
+match by FinCom mark; 90 days kept a book), two new functions: `tally_parked_put` (tally-ingest's kind parked_list) and
+`tally_parked_wanted` (the books whose held entries carry Tally's exception words and have no list today nor a "can't
+list" within 7 days: the heartbeat's parkedAsk). Add-only, one transaction, lock_timeout 10 s, safe twice, SECURITY
+DEFINER search_path public, pg_temp; grants explicit (the table: authenticated reads its firm's rows, service_role
+writes; the functions: service_role only). Shown and logged only: nothing is sent, resent or settled by it; 258's
+rules unchanged. **Apply, in this order:** 1. review; 2. `sbq.sh server/tally-cloud/migration-259-parked-list.sql`;
+3. deploy tally-ingest; 4. release FinCom Bridge 2.5.39 (after 2.5.38). Tested: `tests/run_migration259.py`.
+
+## 260: an index for the firm-wide notice of entries not in Tally yet (branch next-fix-popup, 20-Dec-2026)
+
+**260** (`server/tally-cloud/migration-260-notin-index.sql`, md5 `4d87e6b7d26bf37519f307c7c5df16ba`; **written, not run
+yet**). Needs nothing of 259. One partial index, `tally_post_register_open_firm` on `tally_post_register (firm_id)` where
+`closed_at is null and state in ('queued','sent','refused','needs_review')`: the bell's and Home's read of the firm's open
+register rows (app/src/lib/notInTally.js) walks only those. Add-only, one transaction, lock_timeout 10 s, safe twice; no
+function, policy or grant changes. The app works without it (the read is the same, slower on a large register).
+**Apply:** `sbq.sh server/tally-cloud/migration-260-notin-index.sql`. Tested: `tests/run_migration260.py` (the plan uses it).
