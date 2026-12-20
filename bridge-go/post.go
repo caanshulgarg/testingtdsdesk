@@ -385,6 +385,9 @@ type importOutcome struct {
 	// 2.5.40: the part's read back was not answered: asked once more at the end of the same posting run (readBackLater);
 	// nil when nothing is left to read back
 	readBackAgain func() bool
+	// 2.5.40 (independent review, item 4): sent without the run's counter (one entry alone): a job waits on Tally after
+	// singlesLost of these in a row went unanswered
+	alone bool
 }
 
 // one import request to Tally, and the rule on its reply (A2): CREATED + ALTERED == S, ERRORS 0, EXCEPTIONS 0 and no
@@ -393,7 +396,8 @@ type importOutcome struct {
 // as sent on this computer, so no later job sends it again
 func sendImport(port int, company, job string, r importReq) (o importOutcome) {
 	var rest []M
-	defer func() { o.rest = rest }()
+	alone := false
+	defer func() { o.rest, o.alone = rest, alone }()
 	// 2.2.0: an import at Tally (a job's too): the recorder's uploader never starts a send meanwhile; each one ended is
 	// a new gap between imports (one group of lines may go in it while a posting is going)
 	importsInFlight.Add(1)
@@ -442,6 +446,7 @@ func sendImport(port int, company, job string, r importReq) (o importOutcome) {
 	}
 	if c := r.ctr; c != nil && r.kind == "voucher" {
 		c.known = false // known again only from a reply Tally made whole (below)
+		alone = !preKnown
 	}
 	// 2.5.40 (the owner, 20-Dec-2026): the counter not known, a part Tally made only partly could not be read back and
 	// every entry of it would wait for review: the part's first entry goes alone (its reply names it), the rest is not sent

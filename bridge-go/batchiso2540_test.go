@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // the distinct dates of one import request's body
@@ -292,5 +293,64 @@ func TestR2540ImportPathReadBackAgain(t *testing.T) {
 	}
 	if asked() != 2 {
 		t.Fatalf("FinComTag asked %d times", asked())
+	}
+}
+
+// independent review, item 4: entries sent alone (no counter) that Tally takes and never answers are never sent one after
+// another: after the first lost one the bridge holds Tally as busy and sends nothing until it answers (tally.go), and the
+// job loop waits on Tally after singlesLost in a row besides; each entry sent at most once
+func TestR2540LostSinglesNotSentOneAfterAnother(t *testing.T) {
+	f := newStandTally(t)
+	f.add(today(), fgParty, "X-1", "x", "1.00")
+	standBridge(t, f, `,"PostPaceOff":true,"PostTimeoutSec":1,"PostTimeoutBaseSec":1,"PostWaitMs":500`)
+	if _, err := companyCheck(fin, zz, f.port); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.cnMode = "none"
+	f.behave = silentFor(isID("Import"), nil)
+	f.mu.Unlock()
+	if _, err := newPostJob(M{"jobId": "job-r2540-lost", "company": zz, "guid": "co-guid-1", "vouchers": r15Bills("ls", today(), 4)}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(6 * time.Second)
+	if n := f.n("Import"); n != 1 {
+		t.Fatalf("%d entries sent alone into a Tally that answered none (want 1, then a wait on Tally)", n)
+	}
+	if _, err := cancelJob("job-r2540-lost", "test"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 100 && jobAlive("job-r2540-lost"); i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if singlesLost != 3 {
+		t.Fatal("singlesLost")
+	}
+}
+
+// independent review, item 3: the bridge stopping at the run's end (before the read back asked again): the last part's
+// settled results are written first, none left in flight
+func TestR2540StopAtRunEndSaves(t *testing.T) {
+	f := newStandTally(t)
+	standBridge(t, f, `,"PostPaceOff":true,"PostBatchBills":3`)
+	b2540Skip(f, "st2")
+	_ = b2540TagBusy(f, -1)
+	old := runEndStopFn
+	runEndStopFn = func() bool { return true }
+	t.Cleanup(func() { runEndStopFn = old })
+	if _, err := newPostJob(M{"jobId": "job-r2540-stop", "company": zz, "guid": "co-guid-1", "vouchers": r15Bills("st", today(), 3)}); err != nil {
+		t.Fatal(err)
+	}
+	dir, _ := jobDir("job-r2540-stop")
+	deadline := time.Now().Add(20 * time.Second)
+	for jobAlive("job-r2540-stop") || readProgress(dir) == nil {
+		if time.Now().After(deadline) {
+			t.Fatal("the job did not end")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	p := readProgress(dir)
+	if len(arr(p["inflight"])) != 0 || len(r15Results(p)) != 3 {
+		t.Fatalf("stopped at the run's end: inflight %v, %d results", p["inflight"], len(r15Results(p)))
 	}
 }

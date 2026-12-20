@@ -15,6 +15,12 @@ Fingerprint: (filled in when the setup is built)
    after), not one per part. Compare the run's seconds with 2.5.39's on the same company (stand-in figures below).
 4. Typing in Tally while a posting runs: the company check is asked before each part again (nothing else changes).
 5. Never twice: post the same 20 bills again after a run with a held entry: "already sent", no import.
+6. Live check of the run's counter (independent review, item 5): the bridge assumes every entry Tally CREATES or ALTERS
+   by an import takes a new AlterID. On ZZ TEST post 3 bills, note the company check's ALTVCHID before (log "Posting:
+   ..." / FinComCompany answer) and after: it must have risen by at least 3. Then post one bill FinCom sends as an Alter
+   of an existing voucher (ALTERED 1): ALTVCHID rises by at least 1. If it ever rises by less, stop and report.
+7. A Tally that takes an entry sent alone and does not answer: nothing more is sent until it answers its small check;
+   after 3 such in a row the posting waits on Tally ("entries sent alone in a row with no answer ... waiting for Tally").
 
 Stand-in Tally (speed2540_test.go, SPEED2540=1), the second run of 500 (pace learned), 2.5.39 -> 2.5.40:
   bank lines clean:   16.7 s, 1792 entries/min, 40 requests -> 16.2 s, 1851 entries/min, 29 requests

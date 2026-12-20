@@ -27,6 +27,11 @@ Never resent: a read back that cannot prove an entry absent leaves it on this co
 2.5.38 rules are unchanged. The later read back only ever turns an entry In Tally (found) or refused (proven absent
 with Tally's error, all made entries accounted for), exactly as the first one would have.
 
+After the independent review (items 3 and 4): the bridge stopping at a run's end writes the last part's settled
+results before it returns (jobs.go, runEndStopFn); entries sent alone without a counter that Tally takes and never
+answers: after 3 in a row the job waits on Tally as for a Tally not reached (jobs.go, singlesLost), on top of the busy
+hold that already stops sending after the first lost request.
+
 ## Speed
 
 - The company check (FinComCompany) is no longer asked before every part. Through a run the counter is the one before

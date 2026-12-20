@@ -993,6 +993,7 @@ func jobWorker(dir string) {
 	partsTried := 0         // 2.5.19 (R3): the part loop's turns (the first follows the job's own look)
 	var again []func() bool // 2.5.40: parts whose read back was not answered, asked once more at the run's end
 	ctr := &runCounter{}    // 2.5.40: Tally's voucher counter through this run (post.go)
+	lost, lostRound := 0, 0 // 2.5.40 (independent review, item 4): entries sent alone in a row with no answer
 	for i := 0; pq.left(); {
 		K = i + pq.parts()
 		if cancelled() || stopping() {
@@ -1239,6 +1240,23 @@ func jobWorker(dir string) {
 		p["message"] = sendingLine(minI(len(results)+1, total), total)
 		save() // the cloud hears every request as it is answered (posts_update with seq)
 		i++
+		// 2.5.40 (independent review, item 4): Tally took singlesLost entries sent alone in a row and answered none: the run
+		// waits on Tally as for a Tally not reached, so a Tally gone quiet is never sent one entry after another
+		if o.alone && tallyNoAnswer(o.err) {
+			lost++
+		} else if o.err == nil {
+			lost, lostRound = 0, 0
+		}
+		if lost >= singlesLost {
+			lost = 0
+			writeLog(fmt.Sprintf("Posting job %s: %d entries sent alone in a row with no answer from Tally; waiting for Tally", jobID, singlesLost))
+			setStatus("waiting", waitingLine(asked, o.err))
+			if !pause(waitPause(lostRound)) {
+				cancelled()
+				return
+			}
+			lostRound++
+		}
 	}
 	// linkguid.go: the last part confirmed by one more look at Tally's list (a busy Tally asked again a few times; no
 	// fresh answer: the part is unconfirmed, never sent again)
@@ -1256,7 +1274,13 @@ func jobWorker(dir string) {
 	// 2.5.40: the read backs not answered, asked once more now, after the other parts, in the posting's own turn; only
 	// when every part was confirmed in the linked company (an unconfirmed part is never judged)
 	if len(again) > 0 {
-		if cancelled() || stopping() {
+		if cancelled() {
+			return // finish saved the results
+		}
+		if runEndStopFn() {
+			if heldDirty {
+				save() // (independent review, item 3) the last part's settled results written before the bridge stops
+			}
 			return
 		}
 		sure := true
@@ -1317,6 +1341,12 @@ func jobWorker(dir string) {
 		finish("done", postedLine(okN, total, reviewN, unknownN))
 	}
 }
+
+// 2.5.40: entries sent alone (no counter) in a row with no answer before a job waits on Tally
+const singlesLost = 3
+
+// 2.5.40: the bridge stopping, as the run's end sees it (the tests' hook)
+var runEndStopFn = stopping
 
 // the lease on the company (FinCom's cloud): taken or renewed; while another bridge holds it the posting waits.
 // false: the job is to stop (cancelled, or the bridge stops)
