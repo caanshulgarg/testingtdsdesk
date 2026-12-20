@@ -265,7 +265,8 @@ func TestPostNoReadBackRequests(t *testing.T) {
 	onlyPostingRequests(t, f, 0)
 	// 2.2.0 (plan round 20, b.4): the company check once before the job, and once after its last import (the posting
 	// window's a1). 2.5.20 final review of ee9ab40d3: and once right before each part of vouchers (Tally's counter for
-	// the read back), nowhere else between the imports
+	// the read back), nowhere else between the imports. 2.5.40: right before the run's first part of vouchers only, the
+	// later clean parts on the run's counter (partChecksOnly)
 	ids := f.ids()
 	if n := partChecksOnly(t, f); f.n("FinComCompany") != 2+n || ids[len(ids)-1] != "FinComCompany" {
 		t.Fatalf("the company check went %d times (want once before the job, once before each of its %d parts of vouchers and once after it): %v", f.n("FinComCompany"), n, ids)
@@ -983,7 +984,8 @@ func TestImportNotReachedForgetsNotes(t *testing.T) {
 }
 
 // 2.5.20 final review of ee9ab40d3: every import of vouchers comes right after its own company check (FinComCompany),
-// and no other company check falls between the job's first and last import; the number of voucher imports
+// and no other company check falls between the job's first and last import. 2.5.40: the run's first import of vouchers
+// does; a later one may (runCounter). The number of voucher imports with their own check
 func partChecksOnly(t *testing.T, f *standTally) int {
 	t.Helper()
 	f.mu.Lock()
@@ -998,14 +1000,20 @@ func partChecksOnly(t *testing.T, f *standTally) int {
 			last = i
 		}
 	}
-	n, own := 0, map[int]bool{}
+	// 2.5.40 (post.go runCounter): the run's first part of vouchers has its company check right before it; a later part
+	// may have one (after a part Tally did not make whole, a part numbered from the copy, typing) or go on the run's counter
+	n, own, firstV := 0, map[int]bool{}, true
 	for i := first; i >= 0 && i <= last; i++ {
 		if ids[i] == "Import" && strings.Contains(bodies[i], "<VOUCHER") {
-			n++
-			if i == 0 || ids[i-1] != "FinComCompany" {
-				t.Fatalf("an import of vouchers without its company check right before it: %v", ids[first:last+1])
+			had := i > 0 && ids[i-1] == "FinComCompany"
+			if firstV && !had {
+				t.Fatalf("the run's first import of vouchers without its company check right before it: %v", ids[first:last+1])
 			}
-			own[i-1] = true
+			firstV = false
+			if had {
+				n++
+				own[i-1] = true
+			}
 		}
 	}
 	for i := first; i >= 0 && i <= last; i++ {
