@@ -43,7 +43,9 @@ export const SUB = {
   posting_off: "Posting switched off", still_waiting: "No computer had Tally open", not_sent_yet: "Not sent yet", being_sent: "Being sent",
   // FinCom's own, from its read of Tally (migration 247) and its copy of the client's Tally
   possible: "Possible duplicate", twin_gone: "Twin deleted in Tally — not in Tally", readdressed: "Possible duplicate (bank changed)", other_ledger: "Possible duplicate (other bank ledger)", deleted: "Deleted in Tally after posting", stale: "A later part of this month is in Tally",
-  by_hand: "Possible duplicate (entered by hand)", many: "Several alike in Tally", made: "Tally most likely made it"
+  by_hand: "Possible duplicate (entered by hand)", many: "Several alike in Tally", made: "Tally most likely made it",
+  // (next-accuracy-checks) held by the check before posting (lib/accCheck.js)
+  acc_check: "Check before posting"
 };
 export const subWords = (code, fallback) => SUB[code] || String(fallback || code || "").replace(/_/g, " ");
 

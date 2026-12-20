@@ -1352,3 +1352,20 @@ lock_timeout 5 s, safe twice, SECURITY DEFINER search_path public, pg_temp; gran
 server/tally-cloud/migration-257-ml-shared-model.sql`, then paste the new `server/ml-nightly/install.sh` on the fincom-ml
 server. The job runs as before without 257 (no shared model, no rollback). Tested: `tests/run_ml_nightly.py`,
 `tests/run_ml_clean_shared_rollback.py`.
+
+## 262: entries FinCom posted, later changed or deleted in Tally (branch next-accuracy-checks, 20-Dec-2026)
+
+**262** (`server/tally-cloud/migration-262-post-corrections.sql`, md5 `cdc1da157cafa05c627beffe60bcccc1`; **written, not run yet**). 261 left for a
+bridge branch. Needs 246 (ml_examples) and 249 (ml_worker); nothing of 252-260. One new table `tally_post_corrections`
+(a posted entry's later change by its AlterID, or its deletion: kinds deleted / date / party / type / amount / ledger /
+gst / tds, when, the lines before and after, who suggested what was posted: model / rule / history / staff / unknown),
+three new functions: `tally_corrections_scan(days)` (the nightly job runs it before training: the register's in_tally
+entries of the last 30 days against FinCom's copy of Tally, tally_vouchers by fincom_id and tally_voucher_versions; a single
+ledger swapped on an entry with a labelled example becomes an ml_examples row 'correct_after_post'),
+`tally_corrections_report(days)` (server/ml-nightly/morning-report.sql: per client, posted, corrected, the rate, by kind
+and by who) and its helper `tally_corr_lines`. ml_examples' event check, ml_training_rows and the policy
+ml_examples_worker take the one more event (246's / 249's lists, nothing else). The label fed: a bank voucher's counter (party) ledger; a bill's or invoice's purchase / sales / expense ledger only (never the party, a bank, cash, tax or round-off ledger); an entry FinCom itself sent again (the register's history) is no correction. ml_training_rows is replaced only when it is exactly 246's text (checked against temporary views; 257 does not touch it): otherwise 262 stops with nothing changed. Add-only, one transaction, lock_timeout
+10 s, safe twice, SECURITY DEFINER search_path public, pg_temp; grants explicit (the table: members read their firm's rows;
+the functions: ml_worker and service_role). No Tally request. **Apply:** 1. review; 2. `sbq.sh
+server/tally-cloud/migration-262-post-corrections.sql`; 3. paste server/ml-nightly/install.sh again on the fincom-ml server
+(train.py calls the scan). Tested: `tests/run_migration262.py`.

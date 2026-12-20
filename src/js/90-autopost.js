@@ -246,7 +246,7 @@ const AutoPost = {
     }
     if (a > cfg.perEntry) stop("over the " + money0(cfg.perEntry).replace(/\.00$/, "") + " limit");
     if (conf === "Medium" && cfg.bankAmounts !== "within") stop("the amount differs from earlier approvals (only the same amount posts by itself)");
-    if (env.closedWhy){ const w = env.closedWhy(r.date, num(r.tdsAtPay) > 0); if (w && w.length) stop("closed or filed period: " + w[0]); }
+    if (env.closedWhy){ const w = env.closedWhy(r.date, num(r.tdsAtPay) > 0); if (w && w.length) stop("closed period: " + w[0]); }
     if (env.dupOf){ const d = env.dupOf(r); if (d) stop("possible duplicate: " + d); }
     if (env.postWhy){ const w = env.postWhy(); if (w) stop(w); }
     Object.assign(out, {ledger, vtype, rule, conf, prec, label: (r.dec && (r.dec.name || r.dec.upi)) || key.replace(/^\w+:/, "")});
@@ -302,7 +302,7 @@ const AutoPost = {
     const near = all.find(o => o.id !== e.id && ["approved", "draft"].includes(o.status) && key && this.supplierKey(o.x || {}, env) === key && Math.abs(num((o.x || {}).total) - num(x.total)) < 1
       && Math.abs((Date.parse((o.x || {}).invoiceDate) - Date.parse(x.invoiceDate)) / 86400000) <= 45 && this.hsnSet(o.x) === this.hsnSet(x) && (o.status === "approved" || String(o.createdAt || "") < String(e.createdAt || "")));
     if (dup || sameFile || near) stop("possible duplicate (" + (dup ? dup.msg || "same bill" : sameFile ? "same file as " + ((sameFile.x || {}).invoiceNo || sameFile.fileName) : "same supplier and amount as " + ((near.x || {}).invoiceNo || "") + " within 45 days") + ")");
-    if (env.closedWhy){ const w = env.closedWhy(x.invoiceDate, true); if (w && w.length) stop("closed or filed period: " + w[0]); }
+    if (env.closedWhy){ const w = env.closedWhy(x.invoiceDate, true); if (w && w.length) stop("closed period: " + w[0]); }
     // the bill worked out afresh, as approving it would: TDS recomputed (yearly limit, the year's total so far, 206AB)
     const c = env.compute ? env.compute(e) : null;
     if (c && (c.missing || []).length) stop("something is missing: " + c.missing.join(", "));
@@ -368,7 +368,8 @@ const AutoPost = {
       exactLedger: n => { if (typeof exactLedger !== "function") return n; const i = typeof ledgerInfo === "function" ? ledgerInfo(n) : null; return i && i.pending ? null : exactLedger(n); },
       ledgerInfo: n => typeof ledgerInfo === "function" ? ledgerInfo(n) : null,
       isFixed: n => { const i = typeof ledgerInfo === "function" ? ledgerInfo(n) : null; return !!(i && /fixed assets/i.test(String(i.group || i.parent || ""))); },
-      closedWhy: (d, tds) => typeof ClosedP === "object" && d ? ClosedP.why(co, books, String(d).replace(/-/g, ""), tds) : [],
+      // (the owner, 20-Dec-2026) a filed GST or TDS return no longer stops it: the books closed in FinCom alone
+      closedWhy: (d, tds) => typeof ClosedP === "object" && d ? ClosedP.why(co, books, String(d).replace(/-/g, ""), tds, true) : [],
       pausedAt: k => pauses[k] || null,
       compute: e => { try { return compute(e, cid); } catch (x){ return null; } },
       findDuplicate: e => { try { const d = findDuplicate(e, cid); return d && d.strong ? d : null; } catch (x){ return null; } },

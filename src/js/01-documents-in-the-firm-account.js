@@ -1129,8 +1129,9 @@ function compute(e, cid){
     if (rule.nonResident && party && party.trc && party.dtaaRate !== undefined && party.dtaaRate !== "" && num(party.dtaaRate) < normalRate){
       normalRate = num(party.dtaaRate); rateNote = "Treaty (DTAA) rate, tax residency certificate on file";
     }
-    if (!panOk || inoperative){ rate = noPanRate(rule, normalRate); rateNote = inoperative ? "PAN inoperative: higher rate" : "No PAN: higher rate"; }
-    else { rate = normalRate; if (!rateNote) rateNote = rule.rateInd !== rule.rateOth ? (indHuf ? "Individual / HUF rate" : "Rate for others") : "Standard rate"; }
+    // (the owner, 20-Dec-2026: "Dont use higher rate of pan check") no PAN, or one marked inoperative: the section's own rate,
+    // never the higher 206AA rate, and no note of it here (the TDS return's checks, src/js/18 / 06 / 86, still say it)
+    rate = normalRate; if (!rateNote) rateNote = rule.rateInd !== rule.rateOth ? (indHuf ? "Individual / HUF rate" : "Rate for others") : "Standard rate";
     // a lower deduction certificate (old section 197) for this deductee, payment type and date; it needs a valid PAN
     cert = panOk && !inoperative ? ldcFor(party, rule.id, x.invoiceDate) : null;
     if (cert){
@@ -1229,8 +1230,9 @@ function compute(e, cid){
   if (skip) flags.push({lvl:"info", t:"TDS of " + money(tdsWould) + " applies but is not booked in this entry: " + skipText(skip) + ". The party is credited with the full amount."});
 
   try { itemChecks(e.x).forEach(c => flags.push({lvl: c.lvl === "warn" ? "" : "info", t: c.text})); } catch (err){}
-  if (rule.basis !== "never" && !panOk) flags.push({lvl:"hi", t:"No valid PAN or GSTIN found, so the higher rate of " + rate + "% is used. Get the deductee's PAN."});
-  if (rule.basis !== "never" && inoperative) flags.push({lvl:"hi", t:"The deductee's PAN is marked inoperative (not linked with Aadhaar), so the higher rate of " + rate + "% is used. Clear the mark under Deductees once the PAN is operative again."});
+  // (the owner, 20-Dec-2026) the section's normal rate without a PAN: said so, and what the return will show
+  if (rule.basis !== "never" && !panOk) flags.push({lvl:"hi", t:"No valid PAN: the section's normal rate is used; the TDS return will show this as a short deduction under 206AA. Get the deductee's PAN."});
+  if (rule.basis !== "never" && inoperative) flags.push({lvl:"hi", t:"PAN inoperative (not linked with Aadhaar): the section's normal rate is used; the TDS return will show this as a short deduction under 206AA. Clear the mark under Deductees once the PAN is operative again."});
   const g = String(x.vendorGstin || "").toUpperCase(), pp = String(x.vendorPan || "").toUpperCase();
   if (g && !gstinValid(g)) flags.push({lvl:"hi", t:"The supplier GSTIN " + g + " fails its check digit, so at least one character is wrong. Compare it with the bill."});
   if (x.buyerGstin && !gstinValid(x.buyerGstin)) flags.push({lvl:"", t:"The billed-to GSTIN " + x.buyerGstin + " fails its check digit. Compare it with the bill."});

@@ -12,6 +12,8 @@ const KIND = {
   // (next-fix-popup) FinCom held them before sending: a ledger chosen for the line fixes them
   ambiguous_ledger: "ledger", suspense_unclear: "ledger", ledger_not_created: "ledger",
   exception_no_reason: "bridge", voucher_no_missing: "bridge",
+  // (next-accuracy-checks) held by the check before posting: put right in the entry (or posted anyway by an owner)
+  acc_check: "entry",
   company_not_open: "open", tally_closed: "open", bridge_off: "open", posting_off: "open", still_waiting: "open", company_not_linked: "open",
   duplicate_guard: "check", not_finished: "check", no_answer: "check", partial_batch: "check", ignored: "check", being_checked: "check", stopped_part_way: "check",
 };

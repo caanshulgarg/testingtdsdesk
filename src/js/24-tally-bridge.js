@@ -325,6 +325,8 @@ const Bridge = {
     // (next-no-exceptions) each master an entry names, in FinCom's copy: Tally's exact name, a missing ledger created first
     if (!viaZoho && typeof FCPreSend == "function") payload = await FCPreSend(payload, coP, refused);
     if (!viaZoho && typeof FCZeroExc == "function") payload = await FCZeroExc(payload, coP, refused, viaCloud);
+    // (next-accuracy-checks) GST rate and heads, TDS, a supplier's bill again: held ones asked once (app/src/lib/accCheck.js)
+    if (!viaZoho && typeof FCAccCheck == "function") payload = await FCAccCheck(payload, coP, refused);
     if (!payload.masters.length && !payload.vouchers.length) return {ok: true, company: payload.company, results: refused};
     // review of 02-Oct-2026 (B9): a ledger Tally already has is never sent as a master; a new one is asked about first,
     // and nothing is sent until it is confirmed

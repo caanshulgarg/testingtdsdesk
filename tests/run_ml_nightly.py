@@ -281,7 +281,7 @@ print(json.dumps({k: (lambda m: [m["holdout"], m["all_top1"], m["all_top3"], m["
     at = json.loads(db.one("select model->'at98' from ml_client_metrics where run_id = %s and client_id = 'cA'" % run5) or "null") or {}
     ok(set(at) >= {"n", "coverage", "accuracy", "calibrated"} and at["calibrated"], "ml_client_metrics.model holds at98: the last 20%%'s coverage and accuracy at a calibrated 98%% (%s)" % at)
     MR = open(os.path.join(ROOT, "server", "ml-nightly", "morning-report.sql")).read().split("\n-- section:")
-    MR = MR[:1] + [x.split("\n", 1)[1] for x in MR[1:]]
+    MR = MR[:1] + [x.split("\n", 1)[1].split("\ncommit;")[0] for x in MR[1:]]
     mr = db.rows("set role ml_worker;\n" + MR[0])
     ok(len(mr) == len(mt) and {"top1_pct", "at98_coverage_pct", "at98_accuracy_pct", "open_at98", "why_not_auto"} <= set(mr[0]) and not any("NEFT" in json.dumps(x) or "UPI/" in json.dumps(x) for x in mr),
        "morning-report.sql (read-only, as ml_worker): a row per client of the last run, with why not auto-filled, and no narration (%s)" % (mr[:1],))
@@ -495,7 +495,7 @@ c = train.connect(%r, True); print(train.read_client(c.cursor(), %r, "cA")[1])
     db.sql("update ml_examples set suggested = 'ESIC Contribution', suggested_by = 'shared', decided_at = now() where item_ref = 'new-0'")
     job()
     MR = open(os.path.join(ROOT, "server", "ml-nightly", "morning-report.sql")).read().split("\n-- section:")
-    MR = MR[:1] + [x.split("\n", 1)[1] for x in MR[1:]]
+    MR = MR[:1] + [x.split("\n", 1)[1].split("\ncommit;")[0] for x in MR[1:]]
     mr = {x["client_id"]: x for x in db.rows("set role ml_worker;\n" + MR[0])}
     ok(mr.get("cNew", {}).get("shared_accepted") == "1" and mr["cNew"]["shared_changed"] == "0", "morning-report.sql: common-pattern suggestions taken (1) and changed (0) (%s)" % mr.get("cNew"))
     ab = mr.get("cA", {})
