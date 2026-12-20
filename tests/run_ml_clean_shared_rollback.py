@@ -121,13 +121,17 @@ ok(R(g, {"all_top1": 0.9, "at98": {"accuracy": None}}) is None, "   nothing at 9
 ok(R(None, {"all_top1": 0.1}) is None and R({}, {"all_top1": 0.1}) is None, "   no last good model (first night): kept")
 ok(R(g, {"all_top1": 0.5}, streak=train.ROLLBACK_MAX) is None and R(g, {"all_top1": 0.5}, streak=train.ROLLBACK_MAX - 1), "   never more than %d nights in a row" % train.ROLLBACK_MAX)
 ok(R(g, {"all_top1": 0.9, "at98": {"accuracy": 0.5}}, at98=False) is None, "   tasks and the shared model: top-1 (precision) only")
-# the decision inside a client's learn: a rolled-back night writes no suggestions
+# the decision after a client's models ran (finish): a rolled-back night writes no suggestions
 train.ROLLBACK_ON = True
 rr = [({"narr": "UPI/P%d/%d" % (i % 4, i), "amt": 100, "dir": "out", "key": "upi:p%d" % (i % 4), "date": "2026-01-%02d" % (1 + i % 28)}, "L%d" % (i % 4), "confirm", None, i) for i in range(60)]
-m, learned, preds = train.learn({"all_top1": 1.5}, rr, [("x", {"narr": "UPI/P1/9", "dir": "out"})], "v")
-ok(m["status"] == "rolled_back" and m["error"].startswith("rolled back: top-1 fell") and preds == [] and learned == [], "learn: a worse night is 'rolled_back', with no suggestions to write (%s)" % m.get("error"))
-m, _, preds = train.learn({"all_top1": 1.5}, rr, [("x", {"narr": "UPI/P1/9", "dir": "out"})], "v", streak=3)
+run = lambda streak=0: train.finish({"all_top1": 1.5}, streak, 0, *train.learn({"all_top1": 1.5}, rr, [("x", {"narr": "UPI/P1/9", "dir": "out"})], "v"))
+m, learned, preds = run()
+ok(m["status"] == "rolled_back" and "top-1 fell" in m["error"] and preds == [] and learned == [], "finish: a worse night is 'rolled_back', with no suggestions to write (%s)" % m.get("error"))
+m, _, preds = run(streak=3)
 ok(m["status"] == "ok" and preds, "   the 4th night in a row: tonight's model is kept")
 ok("ab" in m and set(m["ab"]) == {"old", "new"} and m["model"]["ab"] == m["ab"], "learn: the A/B (without and with the cleaned token, same holdout) is in model->'ab'")
+ok(m["model"]["served_model"] == "linear" and set(m["model"]["models"]) >= {"linear", "trees"}, "finish: the models measured side by side, the linear one served (%s)" % sorted(m["model"]["models"]))
+m, _, _ = train.finish({"all_top1": 0.5, "served": {"all_top1": 1.5}}, 0, 0, *train.learn(None, rr, [], "v"))
+ok(m["status"] == "rolled_back", "   rollback compares the served model's numbers with the last good night's served ones")
 
 print("\nall passed" if not fails else "\nFAILED: %d" % len(fails)); raise SystemExit(1 if fails else 0)

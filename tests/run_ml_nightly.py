@@ -40,7 +40,7 @@ def seed(rows):
                     for f, c, i, e, l, s, ft, d in rows)
     db.sql("insert into ml_examples (firm_id, client_id, task, item_ref, event, label, is_suspense, features, decided_at) values " + vals)
 def job(*args):
-    env = dict(os.environ, FINCOM_ML_DSN="postgresql://ml_worker:demo@127.0.0.1:%d/postgres" % db.port)
+    env = dict(os.environ, FINCOM_ML_STATE=os.environ.get("FINCOM_ML_STATE") or "/nonexistent-state", FINCOM_ML_DSN="postgresql://ml_worker:demo@127.0.0.1:%d/postgres" % db.port)
     return subprocess.run([os.environ.get("FINCOM_ML_PY") or sys.executable, JOB] + list(args), capture_output=True, text=True, env=env, timeout=600)
 try:
     db.sql("""insert into firms values ('%s', 'Demo A'), ('%s', 'Demo B');
@@ -306,9 +306,9 @@ print(m["status"], m.get("error"), m["peak_mb"], m.get("all_top1"))
     mem = subprocess.run([os.environ.get("FINCOM_ML_PY") or sys.executable, "-c", """
 import sys; sys.path.insert(0, %r); import train
 real = train.learn
-def learn(prev, rows, lines, version, streak=0):
+def learn(prev, rows, lines, version):
     if any(str(r[4]).startswith("mem-") for r in rows): raise MemoryError("demo: out of memory")
-    return real(prev, rows, lines, version, streak)
+    return real(prev, rows, lines, version)
 train.learn = learn
 sys.exit(train.main([]))
 """ % os.path.dirname(JOB)], capture_output=True, text=True, timeout=900, env=dict(os.environ, FINCOM_ML_DSN="postgresql://ml_worker:demo@127.0.0.1:%d/postgres" % db.port))
@@ -486,6 +486,8 @@ c = train.connect(%r, True); print(train.read_client(c.cursor(), %r, "cA")[1])
     mr = {x["client_id"]: x for x in db.rows("set role ml_worker;\n" + MR[0])}
     ok(mr.get("cNew", {}).get("shared_accepted") == "1" and mr["cNew"]["shared_changed"] == "0", "morning-report.sql: common-pattern suggestions taken (1) and changed (0) (%s)" % mr.get("cNew"))
     ab = mr.get("cA", {})
+    ok(ab.get("served_model") == "linear" and "linear: top-1" in (ab.get("models") or "") and "trees: top-1" in ab["models"] and "meaning:" in ab["models"],
+       "morning report: the three models side by side and the one served (%s; %s)" % (ab.get("served_model"), ab.get("models")))
     ok(ab.get("ab_old_top1_pct") not in (None, "") and ab.get("ab_new_top1_pct") not in (None, ""), "morning report: the cleaning's A/B, old and new top-1 on the same holdout (%s / %s)" % (ab.get("ab_old_top1_pct"), ab.get("ab_new_top1_pct")))
     sh = db.rows("set role ml_worker;\nbegin read only;\n" + MR[2])
     ok(len(sh) == 1 and sh[0]["status"] == "ok" and sh[0]["cold_clients"] != "" and sh[0]["precision_pct"] != "",
@@ -495,7 +497,7 @@ c = train.connect(%r, True); print(train.read_client(c.cursor(), %r, "cA")[1])
     # automatic rollback: client A's last good model said 100% top-1, so tonight's (lower by more than 3 points) is rolled back
     pred_before = db.rows("select item_ref, ledger, run_id from ml_predictions where client_id = 'cA' order by 1")
     lastok = db.one("select max(run_id) from ml_client_metrics where client_id = 'cA' and status = 'ok'")
-    db.sql("update ml_client_metrics set model = jsonb_set(model, '{all_top1}', '1.0') where client_id = 'cA' and run_id = %s" % lastok)
+    db.sql("update ml_client_metrics set model = jsonb_set(jsonb_set(model, '{all_top1}', '1.0'), '{served,all_top1}', '1.0') where client_id = 'cA' and run_id = %s" % lastok)
     for night in range(4):
         job()
         rb = db.rows("select status, error from ml_client_metrics where client_id = 'cA' and run_id = (select max(id) from ml_runs)")[0]

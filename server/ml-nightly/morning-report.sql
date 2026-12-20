@@ -6,6 +6,8 @@
 -- shared_changed (migration 257's shared model): its "Common pattern" suggestions people took or changed between the run
 -- before and the last one (the examples the app sends with suggested_by 'shared'; read from ml_training_rows, 246).
 -- ab_*: the same holdout scored without (old) and with (new) the cleaned counterparty (20-Dec-2026): the cleaning's gain.
+-- models: the three models on the same holdout (linear: the current one; trees; meaning), top-1 / at98 coverage /
+-- at98 accuracy each, and served_model: the one whose suggestions staff see (the linear one for the first 7 nights).
 -- Then (each section starts with a "-- section:" line) "rolled back": every client model, task model or the shared model
 -- the last run measured worse than the last good one, with why (its suggestions were not written: the last good one's
 -- stay); and "shared model": its holdout precision and coverage, and the cold-start clients it served.
@@ -24,6 +26,12 @@ select m.firm_id, m.client_id, m.status, m.examples, m.holdout,
        round((m.model -> 'ab' -> 'new' -> 'at98' ->> 'coverage')::numeric * 100, 1) as ab_new_at98_coverage_pct,
        round((m.model -> 'ab' -> 'old' -> 'at98' ->> 'accuracy')::numeric * 100, 1) as ab_old_at98_accuracy_pct,
        round((m.model -> 'ab' -> 'new' -> 'at98' ->> 'accuracy')::numeric * 100, 1) as ab_new_at98_accuracy_pct,
+       m.model ->> 'served_model' as served_model,
+       (select string_agg(format('%s: top-1 %s%%, at98 %s%% of lines, %s%% right%s', k,
+                                 coalesce(round((v ->> 'all_top1')::numeric * 100, 1)::text, '-'), coalesce(round((v -> 'at98' ->> 'coverage')::numeric * 100, 1)::text, '-'),
+                                 coalesce(round((v -> 'at98' ->> 'accuracy')::numeric * 100, 1)::text, '-'),
+                                 case when coalesce(v ->> 'status', 'ok') <> 'ok' then ' (' || (v ->> 'status') || ')' else '' end), ' | ' order by array_position(array['linear', 'trees', 'meaning'], k))
+          from jsonb_each(coalesce(m.model -> 'models', '{}')) e(k, v)) as models,
        m.predictions,
        (select count(*) from public.ml_predictions p
          where p.firm_id = m.firm_id and p.client_id = m.client_id and p.run_id = m.run_id and p.open_line and p.certainty >= 0.98) as open_at98,
