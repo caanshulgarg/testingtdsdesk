@@ -11,12 +11,19 @@
 --      (a ledger with no head is left out of the shared model entirely).
 --   2. ml_client_heads(firm, client): each live ledger of the client's Tally books with its head (null: none). The job
 --      maps a client's labels to heads with it, and a predicted head back to THAT client's own ledger.
---   3. ml_shared_patterns: the shared model. A generic narration token (or two), a direction and a head; how many firms
---      support it (never under 3, a check), lines, share, the usual voucher type. NO firm or client column, no amounts,
---      no ledger names (the head is one of the fixed list), the token letters only (a check: never a number). Read by
+--   3. ml_shared_patterns: the shared model. A generic narration token (or two), a direction and a head; how many
+--      different clients support it (never under 3, a check: the owner's rule of 20-Dec-2026), lines, share, the usual
+--      voucher type. NO firm or client column, no amounts, no ledger or party names (the head is one of the fixed list;
+--      the job drops a payee's name words before counting), the token letters only (a check: never a number). Read by
 --      any signed-in user; written by ml_worker only.
 --   4. ml_shared_predictions: per client and open bank line, the shared model's head mapped to the client's own ledger
 --      (certainty capped at 0.979: never auto-filled). RLS as 249's ml_predictions: a firm reads its own rows only.
+--   5. ml_shared_metrics: one row a night for the shared model (its holdout precision and coverage, patterns, clients,
+--      cold-start clients served, status ok / rolled_back / failed). ml_worker and service_role only (no firm in it).
+--   6. Automatic rollback (20-Dec-2026, "Ok for all 3"): ml_client_metrics.status and ml_task_metrics.status also allow
+--      'rolled_back' (a night whose model measured worse than the last good one; its suggestions were not written). The
+--      two status checks are replaced by the same list plus that value (widened only; every existing row still passes).
+-- Amended 20-Dec-2026 (still not run): firms -> clients (3+ different clients), 5 and 6 added.
 -- One transaction, lock_timeout 5 s. SECURITY DEFINER with search_path public, pg_temp. A table or function of the same
 -- name not made by this migration stops it: nothing is changed.
 begin;
@@ -34,7 +41,7 @@ begin
       bad := bad || ('column tally_ledgers.' || t || ' is missing'); end if;
   end loop;
   if to_regprocedure('public.my_firm()') is null then bad := bad || 'function my_firm is missing'::text; end if;
-  foreach t in array array['ml_shared_patterns', 'ml_shared_predictions'] loop
+  foreach t in array array['ml_shared_patterns', 'ml_shared_predictions', 'ml_shared_metrics'] loop
     if to_regclass('public.' || t) is not null and coalesce(obj_description(('public.' || t)::regclass, 'pg_class'), '') not like '%(migration 257)' then
       bad := bad || ('another table named ' || t || ' exists'); end if;
   end loop;
@@ -85,21 +92,21 @@ language sql stable security definer set search_path = public, pg_temp as $funct
 $function$;
 comment on function public.ml_client_heads(uuid, text) is 'a client''s live ledgers with their canonical head, for the nightly job (migration 257)';
 
--- 3. the shared model: generic patterns only, each supported by 3 or more firms; nothing that names a firm or a client
+-- 3. the shared model: generic patterns only, each supported by 3 or more different clients; nothing that names a firm or a client
 create table if not exists public.ml_shared_patterns (
   token         text not null check (token ~ '^[a-z]{3,}( [a-z]{3,})?$'),   -- letters only: never a number, amount or account
   dir           text not null check (dir in ('in', 'out')),
   head          text not null check (head in ('Electricity','Telephone/Internet','Fuel','Software Expenses','Bank Charges','Interest Received','Fixed Deposit',
                                               'ESI Payable','PF Payable','TDS Payable','GST Cash Ledger','PT Payable','Salary Payable','Staff Reimbursement','Rent')),
-  firms         integer not null check (firms >= 3),                         -- k-anonymity by firm
-  lines         integer not null check (lines >= firms),
+  clients       integer not null check (clients >= 3),                       -- seen in 3+ different clients (the owner's rule)
+  lines         integer not null check (lines >= clients),
   share         real not null check (share between 0 and 1),                 -- of all lines with this token and direction
   vtype         text check (vtype in ('Receipt', 'Payment', 'Contra')),
   model_version text not null,
   created_at    timestamptz not null default now(),
   primary key (token, dir, head)
 );
-comment on table public.ml_shared_patterns is 'the shared generic model: token -> canonical head, each supported by 3+ firms, no firm or client data (migration 257)';
+comment on table public.ml_shared_patterns is 'the shared generic model: token -> canonical head, each supported by 3+ clients, no firm or client data (migration 257)';
 create table if not exists public.ml_shared_predictions (
   firm_id       uuid not null,
   client_id     text not null,
@@ -113,7 +120,35 @@ create table if not exists public.ml_shared_predictions (
   primary key (firm_id, client_id, item_ref)
 );
 comment on table public.ml_shared_predictions is 'the shared model''s suggestions per client and open bank line (migration 257)';
+create table if not exists public.ml_shared_metrics (
+  run_id        bigint primary key references public.ml_runs(id) on delete cascade,
+  status        text not null check (status in ('ok', 'rolled_back', 'failed')),
+  error         text,
+  patterns      integer not null default 0,
+  clients       integer not null default 0,
+  holdout       integer not null default 0,                                  -- every client's last 20% by date
+  coverage      real,                                                        -- of those, the share it suggested a head for
+  precision     real,                                                        -- of those suggested, the share right
+  predictions   integer not null default 0,
+  cold_clients  integer not null default 0,                                  -- clients whose own model had too few examples
+  cold_served   integer not null default 0,                                  -- of them, with a shared suggestion
+  model         jsonb not null default '{}',
+  created_at    timestamptz not null default now()
+);
+comment on table public.ml_shared_metrics is 'the shared model''s nightly measure and status (migration 257)';
+-- 6. 'rolled_back' allowed (widened: the same values plus it)
+do $chk$
+declare t text;
+begin
+  foreach t in array array['ml_client_metrics', 'ml_task_metrics'] loop
+    if to_regclass('public.' || t) is not null then
+      execute format('alter table public.%I drop constraint if exists %I', t, t || '_status_check');
+      execute format('alter table public.%I add constraint %I check (status in (''ok'', ''skipped'', ''failed'', ''rolled_back''))', t, t || '_status_check');
+    end if;
+  end loop;
+end $chk$;
 alter table public.ml_shared_patterns enable row level security;
+alter table public.ml_shared_metrics enable row level security;
 alter table public.ml_shared_predictions enable row level security;
 do $pol$
 declare t text;
@@ -124,7 +159,7 @@ begin
   if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'ml_shared_predictions' and policyname = 'ml_shared_predictions_read') then
     create policy ml_shared_predictions_read on public.ml_shared_predictions for select to authenticated using (firm_id = (select public.my_firm()));
   end if;
-  foreach t in array array['ml_shared_patterns', 'ml_shared_predictions'] loop
+  foreach t in array array['ml_shared_patterns', 'ml_shared_predictions', 'ml_shared_metrics'] loop
     if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = t and policyname = t || '_worker') then
       execute format('create policy %I on public.%I for all to ml_worker using (true) with check (true)', t || '_worker', t);
     end if;
@@ -132,9 +167,10 @@ begin
 end $pol$;
 
 -- grants: explicit; readers select, the worker writes; the helper for nobody (the definer function calls it as owner)
-revoke all on public.ml_shared_patterns, public.ml_shared_predictions from public, anon, authenticated;
+revoke all on public.ml_shared_patterns, public.ml_shared_predictions, public.ml_shared_metrics from public, anon, authenticated;
 grant select on public.ml_shared_patterns, public.ml_shared_predictions to authenticated;
 grant select, insert, delete on public.ml_shared_patterns, public.ml_shared_predictions to ml_worker;
+grant select, insert on public.ml_shared_metrics to ml_worker;
 revoke all on function public.ml_canonical_head(text, text[]), public.ml_client_heads(uuid, text) from public, anon, authenticated;
 grant execute on function public.ml_client_heads(uuid, text) to ml_worker;
 do $svc$
@@ -142,7 +178,8 @@ begin
   if exists (select 1 from pg_roles where rolname = 'service_role') then
     revoke all on function public.ml_canonical_head(text, text[]) from service_role;
     grant execute on function public.ml_client_heads(uuid, text) to service_role;
-    grant select on public.ml_shared_patterns, public.ml_shared_predictions to service_role;
+    revoke all on public.ml_shared_metrics from service_role;
+    grant select on public.ml_shared_patterns, public.ml_shared_predictions, public.ml_shared_metrics to service_role;
   end if;
 end $svc$;
 

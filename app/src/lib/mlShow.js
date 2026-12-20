@@ -10,7 +10,7 @@
 //    or any ledger FinCom already put on the line comes first; a person's choice is never touched.
 //  - Filled in only when the client's owner turns it on (co.mlAutofill, off by default): a line >= 98% sure gets the
 //    ledger as a suggestion to check (amber), never Ready, never posted by itself (src/js/90-autopost.js stops on it).
-//  - Migration 257's shared generic model (ml_shared_predictions): a head learnt from patterns 3+ firms share, mapped by
+//  - Migration 257's shared generic model (ml_shared_predictions): a head learnt from patterns 3+ clients share, mapped by
 //    the job to THIS client's own ledger. Shown only where the client's own model shows nothing (no suggestion yet, or
 //    below the bar), as "Common pattern: <ledger> · NN%"; never filled in (capped at 97.9%), never over a rule or a person.
 //    Before 257 (no table) it is never read again for the page's life.

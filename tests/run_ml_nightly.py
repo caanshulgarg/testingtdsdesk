@@ -179,7 +179,7 @@ assert train.parse("NEFT-HDFC0001234-ABC TRADERS PVT LTD-INV 2231-N123456789")[:
 assert train.parse("CHQ PAID-MICR CTS-MUMBAI-UNITED PACKAGING")[2] == "united packaging" and train.parse("BY CLG 663080 SBI")[2] == ""
 assert train.parse("ACH D- TP ACH TATA POWER-123456789")[:3] == ("ach", "d tata power #", "tata power")
 assert train.parse("RENT FOR NOV RAMESH")[1] == train.parse("RENT FOR DEC RAMESH")[1] == "rent # ramesh"
-Z = np.zeros((200, 24)); Z[:, 4], Z[:, 5], Z[:, 7] = 1, 1, np.log1p(5)          # a party booked 5 times to its top ledger, 200 right
+Z = np.zeros((200, 29)); Z[:, 4], Z[:, 5], Z[:, 7] = 1, 1, np.log1p(5)          # a party booked 5 times to its top ledger, 200 right
 c = train.Calibrator(Z, np.ones(200, bool)); assert (c.predict(Z) >= .98).all()
 Z[:, 5] = .5; assert (c.predict(Z) < .98).all()                                 # booked two ways: never 98%
 assert (train.Calibrator(Z[:60], np.ones(60, bool)).predict(Z[:60]) < .98).all() # 60 right in a row is too few for 98%
@@ -280,7 +280,9 @@ print(json.dumps({k: (lambda m: [m["holdout"], m["all_top1"], m["all_top3"], m["
        "   a client with no Tally book learns from ml_training_rows as before")
     at = json.loads(db.one("select model->'at98' from ml_client_metrics where run_id = %s and client_id = 'cA'" % run5) or "null") or {}
     ok(set(at) >= {"n", "coverage", "accuracy", "calibrated"} and at["calibrated"], "ml_client_metrics.model holds at98: the last 20%%'s coverage and accuracy at a calibrated 98%% (%s)" % at)
-    mr = db.rows("set role ml_worker;\n" + open(os.path.join(ROOT, "server", "ml-nightly", "morning-report.sql")).read())
+    MR = open(os.path.join(ROOT, "server", "ml-nightly", "morning-report.sql")).read().split("\n-- section:")
+    MR = MR[:1] + [x.split("\n", 1)[1] for x in MR[1:]]
+    mr = db.rows("set role ml_worker;\n" + MR[0])
     ok(len(mr) == len(mt) and {"top1_pct", "at98_coverage_pct", "at98_accuracy_pct", "open_at98", "why_not_auto"} <= set(mr[0]) and not any("NEFT" in json.dumps(x) or "UPI/" in json.dumps(x) for x in mr),
        "morning-report.sql (read-only, as ml_worker): a row per client of the last run, with why not auto-filled, and no narration (%s)" % (mr[:1],))
 
@@ -304,9 +306,9 @@ print(m["status"], m.get("error"), m["peak_mb"], m.get("all_top1"))
     mem = subprocess.run([os.environ.get("FINCOM_ML_PY") or sys.executable, "-c", """
 import sys; sys.path.insert(0, %r); import train
 real = train.learn
-def learn(prev, rows, lines, version):
+def learn(prev, rows, lines, version, streak=0):
     if any(str(r[4]).startswith("mem-") for r in rows): raise MemoryError("demo: out of memory")
-    return real(prev, rows, lines, version)
+    return real(prev, rows, lines, version, streak)
 train.learn = learn
 sys.exit(train.main([]))
 """ % os.path.dirname(JOB)], capture_output=True, text=True, timeout=900, env=dict(os.environ, FINCOM_ML_DSN="postgresql://ml_worker:demo@127.0.0.1:%d/postgres" % db.port))
@@ -437,12 +439,12 @@ c = train.connect(%r, True); print(train.read_client(c.cursor(), %r, "cA")[1])
        "257: the dry run reports the shared model and writes nothing %s" % r.stderr[-300:])
     r = job()
     ok(r.returncode == 0 and "shared model:" in r.stdout, "the nightly run with the shared model %s" % (r.stderr[-300:] or r.stdout[-300:]))
-    pt = db.rows("select token, dir, head, firms, lines, share, vtype from ml_shared_patterns order by token, dir, head")
+    pt = db.rows("select token, dir, head, clients, lines, share, vtype from ml_shared_patterns order by token, dir, head")
     tk = {(x["token"], x["dir"], x["head"]): x for x in pt}
-    ok(int(tk.get(("esic", "out", "ESI Payable"), {}).get("firms") or 0) >= 3 and ("esic challan", "out", "ESI Payable") in tk and ("charges", "out", "Bank Charges") in tk
+    ok(int(tk.get(("esic", "out", "ESI Payable"), {}).get("clients") or 0) >= 3 and ("esic challan", "out", "ESI Payable") in tk and ("charges", "out", "Bank Charges") in tk
        and ("interest", "in", "Interest Received") in tk and tk[("esic", "out", "ESI Payable")]["vtype"] == "Payment" and tk[("interest", "in", "Interest Received")]["vtype"] == "Receipt",
-       "patterns 3+ firms support are learnt (ESIC -> ESI Payable, charges -> Bank Charges, interest -> Interest Received; with their voucher type)")
-    ok(not any(t[0] in ("zoomcar", "zoomcar trip", "demolandlord") or t[2] == "Fuel" for t in tk), "a pattern of 1 or 2 firms is not (ZOOMCAR fuel in two, a landlord in one)")
+       "patterns 3+ clients support are learnt (ESIC -> ESI Payable, charges -> Bank Charges, interest -> Interest Received; with their voucher type)")
+    ok(not any(t[0] in ("zoomcar", "zoomcar trip", "demolandlord") or t[2] == "Fuel" for t in tk), "a pattern of 1 or 2 clients is not (ZOOMCAR fuel in two, a landlord in one)")
     cols = [x["column_name"] for x in db.rows("select column_name from information_schema.columns where table_schema = 'public' and table_name = 'ml_shared_patterns'")]
     lw = set()
     for x in db.rows("select name from tally_ledgers"): lw |= set(re.findall(r"[a-z]+", x["name"].lower()))
@@ -450,16 +452,16 @@ c = train.connect(%r, True); print(train.read_client(c.cursor(), %r, "cA")[1])
     spec = importlib.util.spec_from_file_location("trainmod", JOB); TR = importlib.util.module_from_spec(spec); spec.loader.exec_module(TR)
     bad = [x["token"] for x in pt if re.search(r"\d", x["token"]) or set(x["token"].split()) & (lw - TR.GENERIC)]
     ok(pt and not any(re.search(r"^(firm|client)_|ledger|amt|amount|party|item", c) for c in cols) and not bad and "rameshwar" not in " ".join(tk and [t[0] for t in tk]),
-       "no client data in the shared table: no firm or client id, ledger, amount or party column (a count of firms only); no number; no word of any client's own ledger names but the heads' generic ones (%s; %s)" % (cols, bad))
+       "no client data in the shared table: no firm or client id, ledger, amount or party column (a count of clients only); no number; no word of any client's own ledger names but the heads' generic ones (%s; %s)" % (cols, bad))
     # every pattern traced back, independently of the job: the firms whose own books hold a line of that direction, booked to a
     # ledger of that head, whose narration has the token's words, side by side
-    tr = db.rows("""select p.token, p.dir, p.head, p.firms, (select count(distinct c.firm_id) from (select distinct b.firm_id, b.client_id from tally_books b) c,
+    tr = db.rows("""select p.token, p.dir, p.head, p.clients, (select count(distinct (c.firm_id, c.client_id)) from (select distinct b.firm_id, b.client_id from tally_books b) c,
                       lateral ml_tally_history_rows(c.firm_id, c.client_id) h join lateral ml_client_heads(c.firm_id, c.client_id) m on m.ledger = h.label
                      where m.head = p.head and h.features->>'dir' = p.dir and lower(h.features->>'narr') ~ ('\\m' || p.token || '\\M')) as traced from ml_shared_patterns p""")
-    ok(tr and all(int(x["traced"]) >= 3 and int(x["firms"]) >= 3 for x in tr), "no pattern can be traced to a firm: each of the %d has 3+ firms behind it, recounted from the books (%s)"
+    ok(tr and all(int(x["traced"]) >= 3 and int(x["clients"]) >= 3 for x in tr), "no pattern can be traced to a client: each of the %d has 3+ clients behind it, recounted from the books (%s)"
        % (len(tr), [x for x in tr if int(x["traced"]) < 3][:3]))
-    try: db.sql("insert into ml_shared_patterns (token, dir, head, firms, lines, share, model_version) values ('esic', 'in', 'ESI Payable', 2, 5, 0.5, 'v')"); ok(False, "2 firms refused")
-    except Exception as e: ok("check" in str(e), "the table itself refuses a pattern of fewer than 3 firms, or a token with a number")
+    try: db.sql("insert into ml_shared_patterns (token, dir, head, clients, lines, share, model_version) values ('esic', 'in', 'ESI Payable', 2, 5, 0.5, 'v')"); ok(False, "2 clients refused")
+    except Exception as e: ok("check" in str(e), "the table itself refuses a pattern of fewer than 3 clients, or a token with a number")
     sp = {x["item_ref"]: x for x in db.rows("select item_ref, ledger, head, certainty from ml_shared_predictions where client_id = 'cNew' and firm_id = '%s'" % SF[3])}
     ok(db.one("select status from ml_client_metrics where client_id = 'cNew' order by run_id desc limit 1") == "skipped"
        and {k: (v["ledger"], v["head"]) for k, v in sp.items() if k in ("new-0", "new-1")} == {"new-0": ("ESIC Contribution", "ESI Payable"), "new-1": ("HDFC Bank Charges", "Bank Charges")}
@@ -479,8 +481,34 @@ c = train.connect(%r, True); print(train.read_client(c.cursor(), %r, "cA")[1])
     seed([(SF[3], "cNew", "new-0", "confirm", "ESIC Contribution", False, {"narr": "ESIC CHALLAN 99887766", "dir": "out"}, "2026-12-11")])
     db.sql("update ml_examples set suggested = 'ESIC Contribution', suggested_by = 'shared', decided_at = now() where item_ref = 'new-0'")
     job()
-    mr = {x["client_id"]: x for x in db.rows("set role ml_worker;\n" + open(os.path.join(ROOT, "server", "ml-nightly", "morning-report.sql")).read())}
+    MR = open(os.path.join(ROOT, "server", "ml-nightly", "morning-report.sql")).read().split("\n-- section:")
+    MR = MR[:1] + [x.split("\n", 1)[1] for x in MR[1:]]
+    mr = {x["client_id"]: x for x in db.rows("set role ml_worker;\n" + MR[0])}
     ok(mr.get("cNew", {}).get("shared_accepted") == "1" and mr["cNew"]["shared_changed"] == "0", "morning-report.sql: common-pattern suggestions taken (1) and changed (0) (%s)" % mr.get("cNew"))
+    ab = mr.get("cA", {})
+    ok(ab.get("ab_old_top1_pct") not in (None, "") and ab.get("ab_new_top1_pct") not in (None, ""), "morning report: the cleaning's A/B, old and new top-1 on the same holdout (%s / %s)" % (ab.get("ab_old_top1_pct"), ab.get("ab_new_top1_pct")))
+    sh = db.rows("set role ml_worker;\nbegin read only;\n" + MR[2])
+    ok(len(sh) == 1 and sh[0]["status"] == "ok" and sh[0]["cold_clients"] != "" and sh[0]["precision_pct"] != "",
+       "morning report, shared model: holdout precision %s%%, coverage %s%%, cold start %s of %s too-few-examples clients served" % tuple(sh[0][k] for k in ("precision_pct", "coverage_pct", "cold_served", "cold_clients")) if sh else sh)
+    ok(sh and int(sh[0]["cold_served"]) >= 1, "   the new client with no history (too few examples) is among those served")
+
+    # automatic rollback: client A's last good model said 100% top-1, so tonight's (lower by more than 3 points) is rolled back
+    pred_before = db.rows("select item_ref, ledger, run_id from ml_predictions where client_id = 'cA' order by 1")
+    lastok = db.one("select max(run_id) from ml_client_metrics where client_id = 'cA' and status = 'ok'")
+    db.sql("update ml_client_metrics set model = jsonb_set(model, '{all_top1}', '1.0') where client_id = 'cA' and run_id = %s" % lastok)
+    for night in range(4):
+        job()
+        rb = db.rows("select status, error from ml_client_metrics where client_id = 'cA' and run_id = (select max(id) from ml_runs)")[0]
+        if night < 3:
+            ok(rb["status"] == "rolled_back" and "top-1 fell from 100.0%" in rb["error"] and db.rows("select item_ref, ledger, run_id from ml_predictions where client_id = 'cA' order by 1") == pred_before,
+               "rollback night %d: 'rolled_back' with the reason (%s); the last good model's suggestions stay untouched" % (night + 1, rb["error"]))
+        else:
+            ok(rb["status"] == "ok" and db.rows("select item_ref, ledger, run_id from ml_predictions where client_id = 'cA' order by 1") != pred_before,
+               "   never a 4th night in a row: then tonight's model is kept (%s)" % rb)
+    db.sql("update ml_client_metrics set status = 'rolled_back', error = 'rolled back: demo' where client_id = 'cA' and run_id = (select max(id) from ml_runs)")
+    db.sql("update ml_task_metrics set status = 'rolled_back', error = 'rolled back: demo task' where run_id = (select max(id) from ml_runs) and client_id = 'cT'")
+    rs = db.rows("set role ml_worker;\nbegin read only;\n" + MR[1])
+    ok(any(x["model"] == "client" and x["client_id"] == "cA" for x in rs) and any(x["model"] == "task" for x in rs), "morning report, rolled back: client and task models with why (%s)" % rs[:3])
 
     # install.sh carries train.py unchanged
     b = subprocess.run([sys.executable, os.path.join(ROOT, "server", "ml-nightly", "build_install.py"), "--check"], capture_output=True, text=True)
