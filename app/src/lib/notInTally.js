@@ -43,10 +43,12 @@ export function groupsOf(rows, now = Date.now()) {
 export const reasonWords = (rs) => rs.map(([k, n]) => subWords(k) + " " + n).join(", ");
 
 // ---- the firm's rows, read at most every 5 minutes (when the bell or Home is drawn)
-const NI = { rows: null, at: 0, busy: false };
+const NI = { rows: null, at: 0, fat: 0, busy: false };
 export function load(force) {
   if (NI.busy || typeof TCloud !== "object" || !TCloud.on || !TCloud.on()) return;
-  if (!force && Date.now() - NI.at < 300000) return;
+  // (a forced read, the bell opened: at most once in 30 s)
+  if (force ? Date.now() - NI.fat < 30000 : Date.now() - NI.at < 300000) return;
+  if (force) NI.fat = Date.now();
   NI.busy = true;
   TCloud.restAll("tally_post_register?select=client_id,fincom_id,entry_id,kind,state,sub_code,tally_words,queued_at,sent_at,changed_at,closed_at&closed_at=is.null&state=in.(queued,sent,refused,needs_review)")
     .then((rows) => { NI.rows = [].concat(rows || []); if (typeof render === "function") render(); })

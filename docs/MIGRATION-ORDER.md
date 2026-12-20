@@ -1328,3 +1328,12 @@ DEFINER search_path public, pg_temp; grants explicit (the table: authenticated r
 writes; the functions: service_role only). Shown and logged only: nothing is sent, resent or settled by it; 258's
 rules unchanged. **Apply, in this order:** 1. review; 2. `sbq.sh server/tally-cloud/migration-259-parked-list.sql`;
 3. deploy tally-ingest; 4. release FinCom Bridge 2.5.39 (after 2.5.38). Tested: `tests/run_migration259.py`.
+
+## 260: an index for the firm-wide notice of entries not in Tally yet (branch next-fix-popup, 20-Dec-2026)
+
+**260** (`server/tally-cloud/migration-260-notin-index.sql`, md5 `4d87e6b7d26bf37519f307c7c5df16ba`; **written, not run
+yet**). Needs nothing of 259. One partial index, `tally_post_register_open_firm` on `tally_post_register (firm_id)` where
+`closed_at is null and state in ('queued','sent','refused','needs_review')`: the bell's and Home's read of the firm's open
+register rows (app/src/lib/notInTally.js) walks only those. Add-only, one transaction, lock_timeout 10 s, safe twice; no
+function, policy or grant changes. The app works without it (the read is the same, slower on a large register).
+**Apply:** `sbq.sh server/tally-cloud/migration-260-notin-index.sql`. Tested: `tests/run_migration260.py` (the plan uses it).

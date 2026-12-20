@@ -15,7 +15,7 @@ import { parkedLine, parkedSummary, entryMovedAt } from "../../../server/_shared
 import { PostDup, regTwins, shortFix, subWords } from "../lib/problemTable.js";
 import { ProblemTable } from "./ProblemTable.jsx";
 import { goTallyPage } from "./HomeLink.jsx";
-import { postStep, tallySteps, lineEdit, fold as fpFold, fixKind, runRows, runSettled, runFailed, popDue, bulkLedger, EXC_PATH } from "../lib/fixPost.js";
+import { postStep, tallySteps, lineEdit, fold as fpFold, fixKind, runRows, runSettled, runFailed, popDue, bulkLedger, readEvery, EXC_PATH } from "../lib/fixPost.js";
 import { useRef, useState } from "react";
 import { useDismiss } from "./dismiss.js";
 import { createPortal } from "react-dom";
@@ -553,6 +553,9 @@ const redoneOf = (it) => (hasS() && S.notThrough && S.notThrough.redone && S.not
 // the ledger's fix is done: for a fresh post (refused), this entry's line now names another ledger or the ledger is in (or
 // going into) Tally; for a send again of the posting as it was (held), Tally itself has that very ledger
 function ledgerFixed(it) {
+  // two ledgers alike, suspense unclear, ledger not created: fixed only by a ledger chosen for it here (a name alike in
+  // FinCom's copy says nothing of which ledger the entry means)
+  if (it.p.sub !== "missing_ledger") return !!redoneOf(it);
   const name = it.p.name || "", have = name && fn("exactLedger") ? exactLedger(name) : "", info = have && fn("ledgerInfo") ? ledgerInfo(name) : null;
   return it.p.reg.state === "refused" ? !!(redoneOf(it) || have) : !!have && !(info && info.pending);
 }
@@ -644,25 +647,31 @@ async function bulkCreate(list) {
 }
 // Check Tally / Post now for the selected: each by its own step (lib/fixPost.js postStep); the rest said
 function splitSel(list) {
-  const post = [], confirm = [], check = [], not = [];
+  const post = [], confirm = [], check = [], fix = [], not = [];
   list.forEach((it) => {
     const st = maybeIn(it) ? "" : stepOf(it);
     if (st === "post" && ["bank", "sale", "bill"].includes(it.kind)) post.push(it);
     else if (st === "confirm") confirm.push(it);
-    else if (st === "check" || (st === "fix" && it.p.reg.state === "needs_review")) check.push(it);
+    else if (st === "check") check.push(it);
+    // the ledger still missing: fixed first (one held may also be fixed in Tally, then checked there)
+    else if (st === "fix") { fix.push(it); if (it.p.reg.state === "needs_review") check.push(it); }
     else not.push(it);
   });
-  return { post, confirm, check, not };
+  return { post, confirm, check, fix, not };
 }
+const its = (sel) => (sel || []).map((x) => x.it || x);
+export const postN = (sel) => { const x = splitSel(its(sel)); return x.post.length + x.confirm.length; };
+export const checkN = (sel) => splitSel(its(sel)).check.length;
 async function bulkPost(list) {
   const x = splitSel(list);
-  if (!x.post.length && !x.confirm.length) { toast("None of the selected can be posted yet: " + (x.check.length ? "check Tally for " + x.check.length + " first" : "fix them first") + "."); return; }
-  if (x.check.length || x.not.length) toast((x.check.length + x.not.length) + " of the selected wait: " + (x.check.length ? x.check.length + " to check in Tally first" : "") + (x.check.length && x.not.length ? ", " : "") + (x.not.length ? x.not.length + " to fix first" : "") + ".");
+  const wait = [x.check.filter((it) => !x.fix.includes(it)).length && x.check.filter((it) => !x.fix.includes(it)).length + " to check in Tally first", x.fix.length && x.fix.length + " to fix the ledger first", x.not.length && x.not.length + " to fix on their own rows (or already sent)"].filter(Boolean);
+  if (!x.post.length && !x.confirm.length) { toast("None of the selected can be posted yet: " + (wait.join(", ") || "nothing to post") + "."); return; }
+  if (wait.length) toast("Posting " + (x.post.length + x.confirm.length) + "; the rest wait: " + wait.join(", ") + ".");
   await postMany(x.post, x.confirm);
 }
 async function bulkCheck(list) {
   const x = splitSel(list);
-  if (!x.check.length) { toast("None of the selected needs a check in Tally" + (x.post.length ? ": Post now sends " + x.post.length + "." : ".")); return; }
+  if (!x.check.length) { toast("None of the selected needs a check in Tally" + (x.post.length ? ": Post now sends " + x.post.length + "." : x.fix.length ? ": fix the ledger first." : ".")); return; }
   await checkMany(x.check, x.check.some((it) => it.p.reg.state === "needs_review"));
 }
 
@@ -700,7 +709,8 @@ function popWatch() {
   if (!r.end) r.end = now;
   if (now - r.end > 3 * 3600000) { POP.run = null; return; }
   ((typeof CloudJobs === "object" && CloudJobs.list) || []).forEach((j) => { if (j && j.client_id === r.cid && msOf(j.created_at) >= r.at - 60000) r.jobs.add(String(j.id)); });
-  if (now - (r.read || 0) > 30000 && typeof PostReg === "object") { r.read = now; PostReg.load(r.cid, true).then(() => render(), () => {}); }
+  // (the register read again every 30 s while the answers come; every 60 s once the run ended 10 minutes ago)
+  if (now - (r.read || 0) > readEvery(now - r.end) && typeof PostReg === "object") { r.read = now; PostReg.load(r.cid, true).then(() => render(), () => {}); }
   const st = typeof PostReg === "object" && PostReg.by ? PostReg.by[r.cid] : null;
   if (!st || !st.rows) return;
   const rows = runRows(st.rows, r), done = rows.length > 0 && runSettled(rows), failed = runFailed(ntList(r.page, r.cid).rows, r);
@@ -711,10 +721,15 @@ function popWatch() {
 }
 if (typeof window === "object" && !G.__fcPopWatch) G.__fcPopWatch = setInterval(() => { try { popWatch(); } catch (e) { /* the next tick */ } }, 2000);
 
+// an entry of the run no longer among the problems: sent (or in Tally) from here, or closed / deleted by an owner, or
+// back in Ready to post (released): each said as it is
 const sentRow = (it) => {
-  const st = typeof PostReg === "object" && PostReg.by ? PostReg.by[S.coId] : null, g = (st && st.rows && st.rows.find((x) => x.fincom_id === it.p.reg.fincom_id)) || it.p.reg, inT = g.state === "in_tally";
+  const st = typeof PostReg === "object" && PostReg.by ? PostReg.by[S.coId] : null, g = (st && st.rows && st.rows.find((x) => x.fincom_id === it.p.reg.fincom_id)) || it.p.reg;
+  const del = !!g.closed_at && /^Deleted from FinCom/.test(String(g.closed_note || "")), how = g.closed_at ? (del ? ["closed", "Deleted from FinCom's list", "Nothing goes to Tally; Reopen is under Didn't go through › Closed."] : ["closed", "Closed as " + (g.closed_as || "a duplicate"), String(g.closed_note || "Closed by an owner.")])
+    : g.state === "in_tally" ? ["sent", "In Tally", "Tally has it now."] : g.state === "queued" || g.state === "sent" ? ["sent", "Sent to Tally", "Sent; Tally's answer shows here and on the page."]
+    : ["ready", "Back in Ready to post", "It goes with the page's next Post to Tally."];
   return { key: it.key, it, date: it.date, vtype: it.vt || (g && g.vch_type) || "", party: it.who || it.party, narr: it.narr || "", no: it.no || "", amount: it.amount, dr: it.kind === "bank" ? !!it.dr : null,
-    main: "sent", subWords: inT ? "In Tally" : "Sent to Tally", todo: inT ? "Tally has it now." : "Sent; Tally's answer shows here and on the page.", tick: false, rowAttrs: { "data-fp-sent": it.id }, primary: null, menu: [] };
+    main: how[0], subWords: how[1], todo: how[2], tick: false, rowAttrs: { [how[0] === "sent" ? "data-fp-sent" : "data-fp-gone"]: it.id }, primary: null, menu: [] };
 };
 function FixPopup({ page }) {
   const [sub, setSub] = useState("");
@@ -758,8 +773,9 @@ function FixPopup({ page }) {
   const bulk = [
     anyLedger && { label: (n) => "Choose ledger (" + n + ")", attr: (n) => ({ "data-fp-bulk-ledger": n }), run: (sel) => bulkLedgerPick(sel.map((x) => x.it)) },
     shown.some((it) => it.p.sub === "missing_ledger") && { label: () => "Create the ledger", attr: () => ({ "data-fp-bulk-create": "" }), run: (sel) => bulkCreate(sel.map((x) => x.it)) },
-    { label: (n) => "Check Tally (" + n + ")", attr: (n) => ({ "data-fp-bulk-check": n }), run: once((sel) => bulkCheck(sel.map((x) => x.it))) },
-    { label: (n) => "Post now (" + n + ")", attr: (n) => ({ "data-fp-bulk-post": n }), run: once((sel) => bulkPost(sel.map((x) => x.it))) }];
+    // (counts: only the selected rows each would act on; none: off)
+    { label: (n, m, on) => "Check Tally (" + checkN(on) + ")", off: (on) => !checkN(on), attr: (n, on) => ({ "data-fp-bulk-check": checkN(on || []) }), run: once((sel) => bulkCheck(sel.map((x) => x.it))) },
+    { label: (n, m, on) => "Post now (" + postN(on) + ")", off: (on) => !postN(on), attr: (n, on) => ({ "data-fp-bulk-post": postN(on || []) }), run: once((sel) => bulkPost(sel.map((x) => x.it))) }];
   const title = cur.length ? (o.run ? cur.length + " of " + (o.run.total || cur.length) : cur.length) + (cur.length === 1 ? " entry" : "") + " didn’t go into Tally" : "Nothing left to fix";
   const top = <>
     <div className="pt-sum" role="group" aria-label="Filter by sub problem" data-fp-subs="">

@@ -86,5 +86,7 @@ console.log("7. a ledger chosen for many");
   ok(F.bulkLedger(I("gst_details", "bank", ""), { state: "ready" }, live) === "", "not a ledger problem: nothing");
   ok(F.postStep({ kind: "bank", p: { sub: "ambiguous_ledger", reg: { state: "refused", job_id: "j" } } }, null, false) === "fix" && F.postStep({ kind: "bank", p: { sub: "ambiguous_ledger", reg: { state: "refused", job_id: "j" } } }, null, true) === "post", "two ledgers alike, refused: posted once a ledger is chosen");
 }
+console.log("8. the run's register read: every 30 s, every 60 s after 10 minutes");
+ok(F.readEvery(0) === 30000 && F.readEvery(599000) === 30000 && F.readEvery(601000) === 60000, "30 s, then 60 s");
 console.log(fails ? fails + " FAILED" : "all ok");
 process.exit(fails ? 1 : 0);

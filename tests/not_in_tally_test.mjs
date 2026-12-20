@@ -48,5 +48,20 @@ ok(gs.length === 2 && gs[0].cid === "c1" && gs[0].n === 3 && gs[0].reasons[0][0]
 ok(gs[1].pages.some(([p]) => p === "payroll") && gs[1].pages.some(([p]) => p === "bills"), "the other: a bill (Purchase) and a payroll voucher (Payroll)");
 ok(/Ledger missing in Tally 2/.test(NI.reasonWords(gs[0].reasons)), "the reasons in plain words (" + NI.reasonWords(gs[0].reasons) + ")");
 ok(!/PC-|\\\\/.test(NI.reasonWords(gs[0].reasons)), "no computer names");
+console.log("5. the bell's forced read: at most once in 30 s");
+{
+  let n = 0; globalThis.TCloud = { on: () => true, restAll: async () => { n++; return []; } };
+  NI.load(true); await new Promise((r) => setTimeout(r, 10)); NI.load(true); await new Promise((r) => setTimeout(r, 10)); NI.load(true); await new Promise((r) => setTimeout(r, 10));
+  ok(n === 1, "three bell openings in a row: one read (" + n + ")");
+}
+console.log("6. the waiting line names the computer by its FinCom label only");
+{
+  globalThis.PcName = { label: (id) => (id === "dev-a" ? "Computer K7R" : "a computer") };
+  const job = { id: "jw", status: "waiting", taken_by: "go-a", device_id: "dev-a", created_at: iso(NOW - 3 * H), updated_at: iso(NOW - 3 * H), first_taken_at: iso(NOW - 3 * H), items: [], entry_ids: ["x"] };
+  const dev = { id: "dev-a", name: "PC-SECRETNAME · SECRET\\asha", last_seen: iso(NOW - 3 * H), info: { computer: "PC-SECRETNAME", beat: { at: iso(NOW - 3 * H), every: 30, tally: false }, bridges: { "go-a": { computer: "PC-SECRETNAME", user: "SECRET\\asha", at: iso(NOW - 3 * H), every: 30 } } } };
+  const g = reg("queued", null, "", 3 * H, { job_id: "jw" });
+  const t = NT.waitLine(g, "c1", { postTo: "Demo Co" }, NOW, [job], [dev]);
+  ok(/Computer K7R/.test(t) && !/SECRET|asha|PC-/.test(t), "the line: " + t);
+}
 console.log(fails ? fails + " FAILED" : "all ok");
 process.exit(fails ? 1 : 0);

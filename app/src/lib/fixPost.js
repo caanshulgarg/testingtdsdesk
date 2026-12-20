@@ -103,3 +103,5 @@ export function bulkLedger(it, r, live) {
   if (it.p.sub === "missing_ledger" && fold(r.ledger) !== fold(it.p.name)) return "open";
   return "change";
 }
+// the register read again while a run's answers come: every 30 s, every 60 s once it ended 10 minutes ago
+export const readEvery = (sinceEnd) => (sinceEnd > 600000 ? 60000 : 30000);

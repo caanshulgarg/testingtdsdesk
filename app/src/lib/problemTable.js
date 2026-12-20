@@ -21,7 +21,9 @@ export const MAIN = {
   exception: { words: "Held in Tally's Import Exceptions", short: "Held", tone: "warn" },
   stuck: { words: "Stuck", short: "Stuck", tone: "" },
   // (next-fix-popup) only in the pop-up after a posting: an entry of the run sent again from it (not a problem; not counted)
-  sent: { words: "Sent to Tally from here", short: "Sent", tone: "ok" }
+  sent: { words: "Sent to Tally from here", short: "Sent", tone: "ok" },
+  closed: { words: "Closed or deleted from FinCom's list by an owner", short: "Closed", tone: "" },
+  ready: { words: "Back in Ready to post", short: "Ready", tone: "" }
 };
 export const MAIN_ORDER = ["duplicate", "refused", "exception", "stuck"];
 
