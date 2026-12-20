@@ -161,14 +161,16 @@ with sync_playwright() as p:
     ctx, pg, cid = boot(br, 2 if SHOTS else 1)
     E = pg.evaluate
     pg.evaluate("() => { S.tab = 'bank'; S.bank.filter = 'ready'; render(); }"); pg.wait_for_timeout(900)
-    ok(len(E("window.__regAsked")) >= 1 and all("client_id=eq." in u and "closed_at" in u for u in E("window.__regAsked")), "one read of the register for the client, with sub_code and closed_at (%d reads)" % len(E("window.__regAsked")))
+    # (next-fix-popup) besides the firm-wide notice's one read (every client: entries not in Tally yet, lib/notInTally.js)
+    own = [u for u in E("window.__regAsked") if not u.startswith("tally_post_register?select=client_id,fincom_id,entry_id,kind,state,sub_code,tally_words,")]
+    ok(len(own) >= 1 and all("client_id=eq." in u and "closed_at" in u for u in own), "one read of the register for the client, with sub_code and closed_at (%d reads)" % len(own))
     tabs = E("Object.fromEntries(S.bank.rows.map(r => [r.id, bankTabOf(r)]))")
     ok(count(pg) == 6, "the tab's count: 6 (refused, held, stuck, a batch held, two set aside) (%s; %s)" % (count(pg), tabs))
     ready = E("tabCounts(bankRangeRows()).ready")
     ok(tabs["s1-3"] == "ready" and tabs["s1-6"] == "ready" and tabs["s1-5"] == "closed" and all(tabs["s1-%d" % i] == "gone" for i in (0, 1, 2, 4, 7, 8)) and ready == 5,
        "Ready to post keeps the waits (Tally closed, queued) and not the 6 nor the closed one (ready %d)" % ready)
     lines = E("Array.from(document.querySelectorAll('#app [data-nt-wait]')).map(x => x.innerText)")
-    ok(len(lines) == 2 and any(l.startswith("Waiting: Computer K7R is off since 16-Dec") for l in lines) and any(l.startswith("Not posted on 16-Dec: Tally was closed on Computer K7R") for l in lines) and not any(re.search("SECRET|asha|PC-", l) for l in lines),
+    ok(len(lines) == 2 and any(re.match(r"Waiting: FinCom Bridge on Computer K7R is off since \d+:\d\d [AP]M on 16-Dec", l) for l in lines) and any(l.startswith("Not posted on 16-Dec: Tally was closed on Computer K7R") for l in lines) and not any(re.search("SECRET|asha|PC-", l) for l in lines),
        "the two waits' grey lines, by the FinCom label (%s)" % lines)
     shot(pg, "bank-ready-waiting-line.png")
     # (review 8) Post leaves the lines under the tab and the closed one out, quietly; their own Send again lets one through

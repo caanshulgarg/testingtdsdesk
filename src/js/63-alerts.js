@@ -293,6 +293,8 @@ const AlertHub = {
     if (st.state === "fail") out.push({key: "app:selftest", fp: stFp, sev: "warn", text: "Bill reading has a problem on this computer.", fix: "See the self-test in Settings.",
       details: st.fails.map(k => (k === "pdf" ? "PDF reading: " : "Photo OCR: ") + st.r[k].msg).join(" "), act: {label: "Self-test", run: () => doAct("goSelfTest")}, selfClear: true});
     const rank = {bad: 0, warn: 1, info: 2};
+    // (next-fix-popup, "No entry should remain silent") every entry not in Tally yet, by client (app/src/lib/notInTally.js)
+    if (typeof window.fcNotInTally === "function"){ try { out.push(...window.fcNotInTally()); } catch (e){ /* the next drawing */ } }
     return out.sort((x, y) => rank[x.sev] - rank[y.sev] || String(y.at || "").localeCompare(String(x.at || "")));
   },
   // the client's own alerts first (its Books page), then the rest

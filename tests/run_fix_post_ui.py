@@ -150,6 +150,31 @@ with sync_playwright() as p:
     ok(pg.locator(POP).count() == 1 and "pb1" in r and "jv-demo-1" in r, "a run with a bill and a journal refused: the pop-up with both (%s)" % r)
     ctx.close()
 
+    print("No entry silent: the bell and Home, for the whole firm")
+    ctx, pg = boot(br)
+    # an entry queued 3 hours ago with no answer, and a held one of a statement not open (no page shows them now)
+    pg.evaluate("""async () => { const R = window.__reg, t = (m) => new Date(Date.now() - m * 60000).toISOString();
+      R.push(Object.assign({}, R[0], {fincom_id: 'old-q', entry_id: 'old-q', state: 'queued', tally_words: '', sub_code: null, queued_at: t(180), sent_at: null, changed_at: t(180)}));
+      R.push(Object.assign({}, R[0], {fincom_id: 'other-stmt', entry_id: 'other-stmt', state: 'needs_review', tally_words: "Tally's reply: created 0 of 1, exceptions 1: Ledger 'Demo Z' does not exist!", sub_code: 'missing_ledger'}));
+      R.forEach(g => { g.client_id = S.coId; });
+      for (let i = 0; i < 60 && typeof window.fcNotInTally !== 'function'; i++) await new Promise(r => setTimeout(r, 100));
+      window.fcNotInTallyLoad(true); await new Promise(r => setTimeout(r, 300)); render(); }""")
+    pg.wait_for_timeout(1500)
+    want = pg.evaluate("() => window.__reg.filter(g => !g.closed_at && (['refused', 'needs_review'].includes(g.state) || (['queued', 'sent'].includes(g.state) && Date.now() - Date.parse(g.sent_at || g.queued_at) > 3600000))).length")
+    n = pg.evaluate("() => (window.fcNotInTallyGroups() || []).reduce((a, x) => a + x.n, 0)")
+    ok(n == want and n > 0, "the firm-wide count: every entry not in Tally yet, waiting over an hour included (%d of %d)" % (n, want))
+    pg.click("[data-bell]"); pg.wait_for_timeout(500)
+    item = pg.locator("[data-alerts-panel] [data-alert-key^='notin:']")
+    ok(item.count() == 1 and "not in Tally yet" in item.inner_text() and "Ledger missing in Tally" in item.inner_text() and "Not sent yet" in item.inner_text() and "Contour Demo" in item.inner_text(), "the bell: one line a client, by reason (%s)" % (item.inner_text().replace("\n", " ") if item.count() else ""))
+    ok(not re.search(r"PC-SECRET|SECRET\\\\|asha", item.inner_text() if item.count() else ""), "no computer names in the bell")
+    pg.evaluate("() => { S.tab = 'sales'; render(); }"); pg.wait_for_timeout(300)
+    pg.click("[data-alerts-panel] [data-alert-key^='notin:'] [data-alert-act]"); pg.wait_for_timeout(2500)
+    ok(pg.evaluate("() => S.tab === 'bank'") and pg.locator(POP).count() == 1, "Fix now: the client's Bank page, its pop-up with everything open")
+    pg.click(POP + " [data-fp-close]"); pg.wait_for_timeout(300)
+    pg.evaluate("() => navHome('today')"); pg.wait_for_timeout(1200)
+    ok(pg.locator("#app [data-home-notin]").count() == 1 and "not in Tally yet" in pg.inner_text("#app [data-home-notin]"), "Home: N entries not in Tally yet, by client, with Fix now")
+    ctx.close()
+
     ok(not errors, "no page errors %s" % errors[:2])
     br.close()
 print("FAILED: %d" % len(fails) if fails else "all passed")

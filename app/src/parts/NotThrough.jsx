@@ -671,6 +671,11 @@ async function bulkCheck(list) {
 const POP = { run: null, open: null, redone: {}, needOpen: new Set(), last: null };
 const msOf = (v) => Date.parse(String(v || "")) || 0;
 const onPage = (o) => hasS() && S.coId === o.cid && S.view === o.view && S.tab === o.tab;
+// Fix now from the bell or Home (lib/notInTally.js goFix): this page's pop-up with everything open, once it shows
+function fixAsked(page) {
+  const a = G.__fpAsk;
+  if (a && a.page === page && hasS() && a.cid === S.coId) { G.__fpAsk = null; if (Date.now() - a.at < 60000) setTimeout(() => fixPopOpen(page), 0); }
+}
 export function fixPopOpen(page, run) {
   POP.open = { page, cid: S.coId, view: S.view, tab: S.tab, run: run || null, seen: new Map(), closed: false };
   render();
@@ -814,6 +819,7 @@ export function NotThroughTab({ page, className, nClass }) {
   // (next-fix-popup) the posting page that shows: a posting started here opens its pop-up here (no switch of tab: the pop-up
   // is the first place, Didn't go through the last)
   if (hasS()) POP.last = { page, cid: S.coId, at: Date.now() };
+  fixAsked(page);
   // (as Errors: shown only while it has entries or is open; the row of states stays one row on the usual day)
   if (!n && !on) return <FixPopup page={page} />;
   return <><FixPopup page={page} /><button type="button" role="tab" aria-selected={on} className={className + (on ? " nt-on" : "")} data-state="notthrough" data-nt-tab={page}
@@ -826,8 +832,10 @@ const WAIT_STYLE = { display: "block", color: "var(--muted, #6b7280)", fontSize:
 // a page with no row of states (Payroll): the two tabs of its own, shown only when something did not go through (or is open)
 export function NotThroughBlock({ page }) {
   const l = ntList(page), on = ntOn(page);
-  if (!on && !l.rows.length && !l.closed.length) return null;
+  fixAsked(page);
+  if (!on && !l.rows.length && !l.closed.length) return <FixPopup page={page} />;
   return <div className="nt-block" data-nt-block={page} style={{ minWidth: 0, maxWidth: "100%" }}>
+    <FixPopup page={page} />
     <div className="nt-tabs" role="tablist" style={{ display: "flex", gap: 6, margin: "0 0 8px" }}>
       <button type="button" role="tab" aria-selected={!on} className={"btn small" + (on ? "" : " primary")} data-nt-back="" onClick={() => { ntClose(); render(); }}>{page === "payroll" ? "This month" : "Ready to post"}</button>
       <button type="button" role="tab" aria-selected={on} className={"btn small" + (on ? " primary" : "")} data-nt-tab={page} onClick={() => ntOpen(page)}>Didn’t go through <span className={"sbar-n" + (l.rows.length ? " attn" : "")} data-nt-count="">{l.rows.length}</span></button>
