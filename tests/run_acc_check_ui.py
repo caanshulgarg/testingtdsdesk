@@ -116,8 +116,9 @@ with sync_playwright() as p:
     ok(len(E("() => window.__gh")) == 1, "   and Cancel holds it")
     ok(E("async () => (await window.loadAutoPost()).env(CO().id).closedWhy('2026-11-10', true).length") == 1, "   auto-posting still stops in books closed in FinCom")
     tds = E("""() => { const cid = CO().id; S.data[cid].entries.eP = {id: 'eP', status: 'draft', natureId: 'contractor', x: {vendorName: 'Demo No Pan Contractor', vendorPan: '', vendorGstin: '',
-        taxable: 50000, total: 50000, invoiceDate: '2026-11-10', items: []}}; const c = compute(S.data[cid].entries.eP, cid); return {rate: c.rate, tds: c.tds, note: c.rateNote}; }""")
-    ok(tds["rate"] == 2 and abs(tds["tds"] - 1000) < 0.01 and "PAN" not in (tds["note"] or ""), "a 194C bill with no PAN: 2%% (₹1,000.00 on ₹50,000), never 20%%; no no-PAN note (%s)" % tds)
+        taxable: 50000, total: 50000, invoiceDate: '2026-11-10', items: []}}; const c = compute(S.data[cid].entries.eP, cid); return {rate: c.rate, tds: c.tds, note: c.rateNote, flags: (c.flags || []).map((f) => f.t).join(' | ')}; }""")
+    ok(tds["rate"] == 2 and abs(tds["tds"] - 1000) < 0.01 and "PAN" not in (tds["note"] or ""), "a 194C bill with no PAN: 2%% (₹1,000.00 on ₹50,000), never 20%% (%s)" % tds)
+    ok("No valid PAN: the section's normal rate is used; the TDS return will show this as a short deduction under 206AA." in tds["flags"] and "higher rate" not in tds["flags"], "   its flag says so, never 'the higher rate' (%s)" % tds["flags"][:200])
     br.close()
 print("\n%d failed, %d page errors" % (len(fails), len(errors)))
 for e in errors[:5]: print("  page error:", e[:300])

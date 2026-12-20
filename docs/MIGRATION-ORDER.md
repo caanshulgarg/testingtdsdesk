@@ -1340,7 +1340,7 @@ function, policy or grant changes. The app works without it (the read is the sam
 
 ## 262: entries FinCom posted, later changed or deleted in Tally (branch next-accuracy-checks, 20-Dec-2026)
 
-**262** (`server/tally-cloud/migration-262-post-corrections.sql`, md5 `13c6a5175fb18df309c2befb45a1e9e3`; **written, not run yet**). 261 left for a
+**262** (`server/tally-cloud/migration-262-post-corrections.sql`, md5 `cdc1da157cafa05c627beffe60bcccc1`; **written, not run yet**). 261 left for a
 bridge branch. Needs 246 (ml_examples) and 249 (ml_worker); nothing of 252-260. One new table `tally_post_corrections`
 (a posted entry's later change by its AlterID, or its deletion: kinds deleted / date / party / type / amount / ledger /
 gst / tds, when, the lines before and after, who suggested what was posted: model / rule / history / staff / unknown),

@@ -141,7 +141,7 @@ declare
   tds constant text := '(^|[^a-z])tds([^a-z]|$)';
 begin
   for c in
-    select r.firm_id, r.client_id, r.fincom_id, r.entry_id, r.kind, r.book_id, r.amount, coalesce(r.settled_at, r.changed_at) as posted_at,
+    select r.id, r.firm_id, r.client_id, r.fincom_id, r.entry_id, r.kind, r.book_id, r.amount, coalesce(r.settled_at, r.changed_at) as posted_at,
            v.guid, coalesce(v.alter_id, 0) as alter_id, v.deleted_at, v.day, v.party
       from tally_post_register r
       join tally_vouchers v on v.book_id = r.book_id and v.fincom_id = r.fincom_id and v.firm_id = r.firm_id
@@ -151,8 +151,9 @@ begin
     gone := c.deleted_at is not null;
     -- FinCom's own last sending of the entry (an entry edited in FinCom and posted again alters it in Tally: never a
     -- correction made in Tally): the later of the register's settling and its last queued / sent / in Tally step
+    -- (by the history's own index, register_id: migration 111)
     select greatest(c.posted_at, max(h.at)) into posted from tally_post_register_history h
-     where h.firm_id = c.firm_id and h.fincom_id = c.fincom_id and h.to_state in ('queued', 'sent', 'in_tally');
+     where h.register_id = c.id and h.to_state in ('queued', 'sent', 'in_tally');
     posted := coalesce(posted, c.posted_at);
     -- as FinCom posted it: the latest version read within 30 minutes of that (FinCom's own resends included), else the
     -- first version read. shortcut: a person who altered it within those 30 minutes is not seen

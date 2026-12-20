@@ -35,7 +35,8 @@ try:
       create table tally_voucher_versions (book_id uuid not null, firm_id uuid not null, tally_guid text not null, alter_id bigint not null, payload jsonb not null,
         seen_at timestamptz not null default now(), lines jsonb, primary key (book_id, tally_guid, alter_id));
       create table tally_post_register_history (id bigint generated always as identity primary key, register_id bigint, firm_id uuid not null, fincom_id text not null,
-        at timestamptz not null default now(), source text, from_state text, to_state text not null);""")
+        at timestamptz not null default now(), source text, from_state text, to_state text not null);
+      create index tally_post_register_history_reg on tally_post_register_history (register_id, id);""")
     for m in (M246, M249): db.sql(open(m).read())
     # 262's view is 246's with the one more event, nothing else (fails if either file's text drifts)
     import re as _re
@@ -123,7 +124,9 @@ try:
                                                            {"alter": 111, "seen": "1 day", "party": "Other Supplier", "lines": [["Other Supplier", 500], ["Purchase", -500]]}])
     post(FA, TA, "f11", "bill-11", "bill", 500, "2 days", [{"alter": 120, "seen": "2 days", "party": "Demo Supplier", "lines": [["Demo Supplier", 500], ["Purchase", -500]]},
                                                            {"alter": 121, "seen": "1 day - 5 minutes", "party": "Demo Supplier", "lines": [["Demo Supplier", 500], ["Office Rent", -500]]}])
-    db.sql("insert into tally_post_register_history (firm_id, fincom_id, at, source, from_state, to_state) values ('%s', 'f11', now() - interval '1 day', 'queue', 'in_tally', 'sent')" % FA)
+    db.sql("insert into tally_post_register_history (register_id, firm_id, fincom_id, at, source, from_state, to_state) select id, firm_id, fincom_id, now() - interval '1 day', 'queue', 'in_tally', 'sent' from tally_post_register where fincom_id = 'f11'")
+    pl = db._psql(["-c", "set enable_seqscan = off; explain select max(h.at) from tally_post_register_history h where h.register_id = 5 and h.to_state in ('queued', 'sent', 'in_tally')"])
+    ok("tally_post_register_history_reg" in pl and "register_id = c.id" in open(M262).read() and "h.fincom_id = c.fincom_id" not in open(M262).read(), "the scan finds FinCom's re-sends by the history's index (register_id), never a scan of the history (%s)" % pl.strip().splitlines()[0])
     db.sql("""insert into ml_examples (firm_id, client_id, task, item_ref, event, label, suggested_by, features, is_human, decided_at) values
       ('%(f)s', 'cT', 'bank_ledger', 'fp-line-8', 'confirm', 'Old Vendor', 'rule', '{"narr": "IMPS demo", "amt": 640, "dir": "out", "date": "2026-12-14"}', true, now() - interval '2 days 1 hour'),
       ('%(f)s', 'cT', 'purchase_ledger', 'bill-9', 'confirm', 'Purchase', 'history', '{"vendor": "demo"}', true, now() - interval '2 days 1 hour'),
