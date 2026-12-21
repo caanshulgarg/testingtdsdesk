@@ -4,9 +4,10 @@
 //    "All good" only for what was checked and is fine; the count of what needs you leaves the not-checked out.
 // 1b. partial books (the first week read after a link): TDS and Suspense "not checked yet", 2B only for the months the books
 //    hold, never "All good" on part of the year; TDS "short" per e.short; the GST tile "N due this week"; Counting tiles.
-// 2. healthRun / healthNow: what decides "not checked yet" (no GSTIN, no filing known, no 2B, no statement, no books, no
+// 2. healthSteps: what decides "not checked yet" (no GSTIN, no filing known, no 2B, no statement, no books, no
 //    balances, part of the year), from the existing calculations (stand-ins here: DueList, ITCF, GST2B, tabCounts,
-//    TDSWatch.yearSteps, Audit); worked out once a version of the books: 100 drawings run each calculation once.
+//    TDSWatch.yearSteps, Audit); books ending before this year: TDS and Suspense not checked. (Once a version, one memo
+//    a run, a large book in short steps: tests/run_health_ui.py, in the browser with FinCom's own code.)
 // 3. startOf (Getting started): ticks, the current step and its button, "After step n", "Done · m:ss" from sign-up, shown
 //    only for a new firm signed in, hidden by its owner or once all 4 are done. Made-up data only.
 import path from "path"; import { fileURLToPath } from "url";
@@ -84,12 +85,15 @@ ok(!C({ from: "20260401", to: "20261221", fyStart: "20260401", bookFrom: "202604
 ok(C({ from: "20260401", to: "20261221", fyStart: "20260401", pct: 62 }).partial, "cover: the cloud still reading (62%) -> partial");
 ok(!C({ from: "20260920", to: "20261221", fyStart: "20260401", bookFrom: "20260915", pct: null }).partial, "cover: a company that started in September, read from its start -> whole");
 ok(!C({ from: "20260420", to: "20261221", fyStart: "20260401", pct: null }).partial, "cover: a quiet first fortnight -> whole (a month's grace)");
+ok(!C({ from: "20260401", to: "20261221", fyStart: "20260401", pct: 100 }).partial && C({ from: "20260401", to: "20261221", fyStart: "20260401", pct: 99 }).partial, "cover: pctOf 100 (fully read) whole; 99 still reading");
+ok(C({ from: "20250401", to: "20260331", fyStart: "20260401" }).old && !C({ from: "20260401", to: "20261221", fyStart: "20260401" }).old, "cover: books ending before this FY -> old");
 ok(C({}).partial && H.coverWords(C({ from: "20261214", to: "20261221" })) === "14-Dec-2026 to 21-Dec-2026", "cover: no entries -> partial; the words");
 
-console.log("== 2. healthRun / healthNow (stand-ins for FinCom's own calculations)");
+console.log("== 2. healthSteps (stand-ins for FinCom's own calculations)");
 const co = { id: "c1", name: "Demo Traders", gstin: "07AABCD1234E1Z2" };
 const WHOLE = { from: "20260401", to: "20261221", partial: false }, WEEK = { from: "20261214", to: "20261221", partial: true };
 const N = {};
+const run = (...a) => { const it = H.healthSteps(...a); let r; while (!(r = it.next()).done); return r.value; };
 const count = (k, fn) => (...a) => { N[k] = (N[k] || 0) + 1; return fn(...a); };
 const setup = (b, more) => {
   globalThis.S = { books: Object.assign({ cid: "c1", vouchers: [{ date: "20261201" }] }, b), bank: null, companies: { c1: co } };
@@ -105,7 +109,7 @@ const setup = (b, more) => {
   Object.assign(globalThis, more || {});
 };
 setup({});
-let f = await H.healthRun(co, S.books, WHOLE);
+let f = run(co, S.books, WHOLE);
 ok(f.gst.missing === "portal", "GST: no portal and no return on record -> not checked (portal)");
 ok(f.itc.missing === "2b", "2B: none brought in -> not checked (2b)");
 ok(f.tds.parties === 2 && f.tds.amount === 310000 && f.tds.short === 1, "TDS: the year in steps, TDSWatch.missed's rule (over, due >= 1); short counted");
@@ -114,44 +118,35 @@ ok(H.bankFact(co).wait === true, "bank: not read yet -> being counted (no figure
 setup({ portalFiled: { "07|r1|202610": { dof: "11-11-2026" } } }, { GST2B: { all2b: () => [{ ym: "202611" }] } });
 S.bank = { cid: "c1", loading: false, stmts: [{ id: "s1" }], cur: "s1", rowsOf: "s1", rows: [] };
 globalThis.Audit.balances = () => ({ ok: true, at: () => ({ "Suspense A/c": -86500, Cash: 10 }) }); globalThis.Audit.suspense = (bal) => Object.entries(bal).filter(([l]) => /SUSPENSE/i.test(l));
-f = await H.healthRun(co, S.books, WHOLE);
+f = run(co, S.books, WHOLE);
 ok(f.gst.items && f.gst.items.length === 1 && f.gst.items[0].what === "GSTR-3B", "GST: a return on record -> the due list's GST returns not filed (optional and TDS left out)");
 ok(f.itc.n === 3 && f.itc.amount === 180 && f.itc.span === "202610 to 202612" && f.itc.ref.ym === "202612" && f.itc.rest === 0, "2B, books whole: open 'in 2B, not in books' lines (fixed, matched, decided left out)");
 ok(H.bankFact(co).notPosted === 5 && H.bankFact(co).ready === 2 && H.bankFact(co).name === "HDFC", "bank: To review + Ready to post of the latest statement");
 ok(f.suspense.amount === 86500 && f.suspense.ledgers === 1, "Suspense: the Audit's rule on Tally's balances");
-f = await H.healthRun(co, S.books, WEEK);
+f = run(co, S.books, WEEK);
 ok(f.itc.n === 1 && f.itc.amount === 30 && f.itc.rest === 2 && f.itc.restSpan === "202610 to 202611", "2B, the last week read: only Dec counted, Oct-Nov not checked");
 ok(f.suspense.missing === "partial" && /14-Dec-2026 to 21-Dec-2026/.test(f.suspense.why), "Suspense, part of the year: not checked (" + f.suspense.why + ")");
 ok(f.tds.parties === 2 && /14-Dec-2026/.test(f.tds.part), "TDS found on the week: shown with the period read");
 setup({ portalFiled: { "07|r1|202610": {} } }, { TDSWatch: { yearSteps: function* () { return []; } } });
-f = await H.healthRun(co, S.books, WEEK);
+f = run(co, S.books, WEEK);
 ok(f.tds.missing === "partial", "TDS, the week read and nothing found: not checked (never 'None')");
 setup({ gstVault: [{ reg: "07", per: "202610" }] }, { GSTAPI: { live: () => ({}) } });
-ok((await H.healthRun(co, S.books, WHOLE)).gst.items.length === 1, "GST: the portal connected counts as known");
+ok((run(co, S.books, WHOLE)).gst.items.length === 1, "GST: the portal connected counts as known");
 setup({ noGst: true, vouchers: [] });
 S.bank = { cid: "c1", loading: false, stmts: [], rows: [] };
-f = await H.healthRun(co, S.books, WHOLE);
+f = run(co, S.books, WHOLE);
 ok(f.gst.missing === "gstin" && f.itc.missing === "gstin" && H.bankFact(co).missing === "statement" && f.tds.missing === "books", "no GSTIN, no statement, no books: each not checked");
 S.bank.failed = "offline";
 ok(H.bankFact(co).go[0] === "retry-bank", "bank read failed: Try again");
 setup({}, { DueList: { keyOf: () => "1", forClient: () => { throw new Error("boom"); } } });
 S.books.gstFiled = { "07": { "202610": { r1: "2026-11-11" } } };
-ok((await H.healthRun(co, S.books, WHOLE)).gst.missing === "error", "a calculation that throws: 'could not be worked out', never a zero");
-// healthNow: once a version, never per drawing
-setup({ portalFiled: { "07|r1|202610": {} } }, { GST2B: { all2b: () => [{ ym: "202611" }] } }); H.healthForget();
-Object.keys(N).forEach((k) => { N[k] = 0; });
-let draws = 0; const draw = () => { draws++; };
-let got = null; for (let i = 0; i < 50; i++) got = H.healthNow(co, S.books, WHOLE, draw);
-ok(got === null, "first drawings: null (Counting…) while worked out behind the page");
-await new Promise((r) => setTimeout(r, 30));
-for (let i = 0; i < 50; i++) got = H.healthNow(co, S.books, WHOLE, draw);
-ok(got && got.gst.items.length === 1 && N.due === 1 && N.itc === 1 && N.tds === 1 && draws === 1, "100 drawings: each calculation ran ONCE, one drawing told (" + JSON.stringify(N) + ", draws " + draws + ")");
-S.books.vouchers.push({ date: "20261220" });
-H.healthNow(co, S.books, WHOLE, draw); await new Promise((r) => setTimeout(r, 30));
-ok(N.due === 2 && N.tds === 2, "a new version of the books (an entry added): worked out again, once");
-const b0 = S.books; S.books = Object.assign({}, b0, { cid: "c1" });
-H.healthNow(co, b0, WHOLE, draw); await new Promise((r) => setTimeout(r, 30));
-ok(N.due === 2, "the books changed under a run (another client opened): its answer dropped");
+ok((run(co, S.books, WHOLE)).gst.missing === "error", "a calculation that throws: 'could not be worked out', never a zero");
+// books that end before this year (last year's only): TDS and Suspense not checked, never "None"
+setup({ portalFiled: { "07|r1|202610": {} } }, { TDSWatch: { yearSteps: function* () { return []; } } });
+const OLD = H.coverOf({ from: "20250401", to: "20260331", fyStart: "20260401", pct: 100 });
+f = run(co, S.books, OLD);
+ok(OLD.old && !OLD.partial && f.tds.missing === "partial" && /end on 31-Mar-2026, before this year/.test(f.tds.why) && f.suspense.missing === "partial", "books of last year only: TDS and Suspense not checked (" + f.tds.why + ")");
+ok(!H.healthOf(f).good.some((w) => /TDS|Suspense/.test(w)), "   and never All good for them");
 globalThis.S = { books: null };
 
 console.log("== 3. startOf (Getting started)");

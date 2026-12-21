@@ -2,9 +2,11 @@
 // shows and where each figure comes from: lib/health.js. Opened by itself once the last 7 days of a newly linked company
 // are in (AutoLink.jsx, the window event fincom:first-week), and from "See the health check" (the link page, Getting
 // started, the client's Overview). Opening it tells time-to-first-value (ttfv.mark('health_opened'), migration 264).
-// The figures are worked out once for each version of the books, behind the page (healthNow): "Counting…" meanwhile.
+// The figures are worked out once for each version of the books, behind the page in steps with one memo for the whole run
+// (lib/behind.jsx, as MIS and the Audit run): "Counting…" meanwhile; a failure says so, with Try again.
 import { useEffect } from "react";
-import { healthOf, healthNow, bankFact, healthGo, healthBank, coverOf, coverWords } from "../lib/health.js";
+import { healthOf, healthSteps, healthSig, bankFact, healthGo, healthBank, coverOf, coverWords } from "../lib/health.js";
+import { behind } from "../lib/behind.jsx";
 import { ttfv } from "../lib/ttfv.js";
 import { seenKey } from "../lib/gettingStarted.js";
 import { bookSum, pctOf } from "./TallyFetch.jsx";
@@ -29,6 +31,9 @@ export function coverHere(co, b) {
   return coverOf({ from: sp.from, to: sp.to, fyStart: today ? Audit.fyStart(today) : "", bookFrom: d8(bk && bk.from) || d8((b.meta || {}).from), pct });
 }
 
+const TRY = { n: 0 };      // Try again after a failure: a new run (the failure is kept for its version otherwise)
+const WAIT = { gst: { wait: true }, itc: { wait: true }, tds: { wait: true }, suspense: { wait: true } };
+
 export default function Health() {
   const co = CO();
   useEffect(() => {
@@ -44,10 +49,16 @@ export default function Health() {
     <p className="bk-alert bad" role="alert" data-hc-failed="">{"The books of " + co.name + " could not be opened on this page: " + sb.openFailed + ". "}
       <button type="button" className="linkbtn" data-hc-retry="" onClick={() => { S.books = null; openBooks(co.id); }}>Try again</button></p></section>;
   if (!b) return <PageSkeleton what={co.name + "’s health check"} />;
-  const cover = coverHere(co, b), facts = healthNow(co, b, cover, () => render());
-  const h = healthOf(Object.assign(facts ? Object.assign({}, facts) : { gst: { wait: true }, itc: { wait: true }, tds: { wait: true }, suspense: { wait: true } }, { bank: bankFact(co) }));
+  const cover = coverHere(co, b);
+  let facts = null, err = "";
+  try { const r = behind("health", () => healthSig(co, b, cover).concat(TRY.n), () => healthSteps(co, b, cover)); facts = r.v || null; }
+  catch (e) { err = String((e && e.message) || e); }
+  if (err) return <section className="hc" data-health={co.id}>
+    <p className="bk-alert bad" role="alert" data-hc-failed="">{"The health check of " + co.name + " could not be worked out just now. "}
+      <button type="button" className="linkbtn" data-hc-retry="" onClick={() => { TRY.n++; render(); }}>Try again</button></p></section>;
+  const h = healthOf(Object.assign({}, facts || WAIT, { bank: bankFact(co) }));
   const fy = typeof fyOf === "function" ? fyOf(null) : "";
-  const sub = [co.gstin && "GSTIN " + co.gstin, fy && "FY " + fy, cover.from && "Books from " + coverWords(cover) + (cover.partial ? " (the year is still being read)" : "")].filter(Boolean).join(" · ");
+  const sub = [co.gstin && "GSTIN " + co.gstin, fy && "FY " + fy, cover.from && "Books from " + coverWords(cover) + (cover.old ? " (before this year)" : cover.partial ? " (the year is still being read)" : "")].filter(Boolean).join(" · ");
   return <section className="hc" data-health={co.id} data-hc-partial={cover.partial ? "1" : "0"} aria-labelledby="hc-h">
     <header className="hc-head">
       <div className="hc-head-t">

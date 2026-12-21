@@ -12,8 +12,8 @@
 //                   finding); no books: "not checked yet"
 //   Suspense        Audit.balances (src/js/06: Tally's balances read, or the masters' openings) and the Audit's own Suspense
 //                   rule (Audit.suspense); balances not read: "not checked yet"
-// healthOf(facts) lays them out (pure: tests/health_test.mjs); healthNow works them out for the open client, once a version
-// of its books, behind the page (healthRun: a task a source); bankFact is the latest statement's counts.
+// healthOf(facts) lays them out (pure: tests/health_test.mjs); healthSteps works them out for the open client, in steps,
+// once a version of its books, behind the page (parts/Health.jsx, lib/behind.jsx); bankFact is the latest statement's counts.
 const INR0 = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
 export const rupees = (v) => "₹" + INR0.format(Math.round(Math.abs(Number(v) || 0)));
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -33,7 +33,7 @@ export const NOT_CHECKED = {
 const TITLE = { gst: "GST returns", itc: "Input credit in 2B, not in books", bank: "Bank lines not posted", tds: "TDS to check", suspense: "Suspense" };
 const ORDER = ["gst", "itc", "bank", "tds", "suspense"];
 
-// facts: {gst, itc, bank, tds, suspense}, each {missing: why} | {wait: true} | its figures (healthRun below).
+// facts: {gst, itc, bank, tds, suspense}, each {missing: why} | {wait: true} | its figures (healthSteps below).
 // -> {rows: what needs you, most urgent first (the not-checked ones last), tiles, good: "All good" lines, need: the count}
 export function healthOf(facts) {
   const f = facts || {}, rows = [], good = [], tiles = [];
@@ -105,16 +105,17 @@ export function healthOf(facts) {
 // x: {from, to: the first and last entry (yyyymmdd), fyStart (yyyymmdd), bookFrom (yyyymmdd or ""), pct (0-100 or null)}
 export function coverOf(x) {
   const o = x || {}, from = String(o.from || ""), to = String(o.to || "");
-  if (!from || !to) return { from: "", to: "", partial: true };
+  if (!from || !to) return { from: "", to: "", partial: true, old: false };
   const want = [String(o.fyStart || ""), String(o.bookFrom || "")].sort().pop(), t = (d) => Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8));
   const late = !!want && t(from) - t(want) > 31 * 864e5;
-  return { from, to, partial: (o.pct != null && Number(o.pct) < 100) || late };
+  // old: the books read end before this financial year (last year's books only): nothing of this year to check
+  // (pct: TallyFetch's pctOf, whole numbers, 100 only once the year is read: under 99.5 is still reading)
+  return { from, to, partial: (o.pct != null && Number(o.pct) < 99.5) || late, old: !!o.fyStart && to < String(o.fyStart) };
 }
 const fmt8 = (d) => { const s = String(d || ""); return s.length >= 8 ? Number(s.slice(6, 8)) + "-" + MON[Number(s.slice(4, 6)) - 1] + "-" + s.slice(0, 4) : ""; };
 export const coverWords = (c) => (c && c.from ? fmt8(c.from) + " to " + fmt8(c.to) : "");
 
-// ---------- the facts of the open client, worked out once for each version of its books (healthNow)
-const tick = () => new Promise((ok) => setTimeout(ok, 0));
+// ---------- the facts of the open client, worked out once for each version of its books (healthSteps)
 const failed = () => ({ missing: "error", why: "Could not be worked out just now." });
 const tryOr = (fn) => { try { return fn(); } catch (e) { return failed(); } };
 // a filing FinCom knows of for the GSTIN: the portal connected, or any return on record (the portal's status, a PDF, a date typed)
@@ -135,24 +136,28 @@ export function bankFact(co) {
     return { notPosted: c.review + c.ready, ready: c.ready, name: st && st.bank ? String(st.bank) : "" };
   });
 }
-// the books' version: what the due list keys on (entries, filings, settings), the 2B months, the credit decisions
-export function healthKey(co, b) {
+// the books' version for the kept answer (parts/Health.jsx: lib/behind.jsx keeps it per books object while this list is
+// the same): what the due list keys on (entries, filings, settings), the 2B months, the credit decisions, what is read
+export function healthSig(co, b, cover) {
   const sig = typeof ITCDec === "object" && ITCDec.sig ? ITCDec.sig(b) : "";
   return [co.id, typeof DueList === "object" && DueList.keyOf ? DueList.keyOf(b) : (b.vouchers || []).length, Object.keys(b.twoBs || {}).join(","),
-    typeof fpHash === "function" ? fpHash(sig) : sig.length, typeof ITCF === "object" ? 1 : 0].join("|");
+    typeof fpHash === "function" ? fpHash(sig) : sig.length, typeof ITCF === "object" ? 1 : 0, cover.from, cover.to, cover.partial, cover.old];
 }
-// each source a task of its own (TDS's year in steps of 2,500 entries, as the Audit works it): the page is never held
-export async function healthRun(co, b, cover, live = () => true) {
+// the facts, in steps (a generator: lib/behind.jsx runs it about 12 ms a task with one memo for the whole run, as the Audit
+// runs its checks, so TDSWatch's ledger rules and TDS's rows are worked out once a run, not once an entry); each source
+// a step of its own, TDS's year in its own steps of 2,500 entries
+export function* healthSteps(co, b, cover) {
   const gstins = tryOr(() => GSTR.gstins(b)), list = Array.isArray(gstins) ? gstins : [], f = {};
-  try { if (DueList.warm) await DueList.warm(b); } catch (e) { /* the list works it out itself */ }
-  if (!live()) return null;
+  // the year these figures need: the books read must reach it (old: they end before this FY) and cover it (partial)
+  const notYear = cover.old ? "The books read end on " + fmt8(cover.to) + ", before this year: read this year from Tally to check it."
+    : cover.partial ? "Only " + coverWords(cover) + " is read from Tally so far: " : "";
   f.gst = tryOr(() => {
     if (!list.length) return { missing: "gstin" };
     if (!list.some((x) => filedKnown(b, x))) return { missing: "portal" };
     const items = DueList.forClient(co, b).filter((x) => x.kind === "gst" && !x.optional && x.status !== "filed" && list.some((y) => filedKnown(b, y) && y === x.gstin));
     return { items: items.map((x) => ({ what: x.what, per: x.per, due: x.due, status: x.status, late: x.late, left: x.left, ref: x })) };
   });
-  await tick(); if (!live()) return null;
+  yield;
   f.itc = tryOr(() => {
     if (!list.length) return { missing: "gstin" };
     const regs = Array.from(new Set(list.map((x) => x.slice(0, 2)))).filter((r) => GST2B.all2b(r).length);
@@ -170,21 +175,22 @@ export async function healthRun(co, b, cover, live = () => true) {
     const span = (l) => { l = l.filter(Boolean).sort(); return l.length ? (l[0] === l[l.length - 1] ? GSTR.label(l[0]) : GSTR.label(l[0]) + " to " + GSTR.label(l[l.length - 1])) : ""; };
     return { n, amount, ref, span: span(ms), rest: rest.length, restSpan: span(rest) };
   });
-  await tick(); if (!live()) return null;
+  yield;
   if (!(b.vouchers || []).length) f.tds = { missing: "books" };
+  else if (cover.old) f.tds = { missing: "partial", why: notYear };
   else {
     try {
-      const fy = fyOf(null), it = TDSWatch.yearSteps(fy);
-      let r; for (;;) { r = it.next(); if (r.done) break; await tick(); if (!live()) return null; }
-      const m = (r.value || []).filter((x) => x.over && x.due >= 1);      // TDSWatch.missed's own rule, on the year worked out in steps
-      f.tds = cover.partial && !m.length ? { missing: "partial", why: "Only " + coverWords(cover) + " is read from Tally so far: the TDS limits need the whole year." }
+      const fy = fyOf(null), list2 = yield* TDSWatch.yearSteps(fy);
+      const m = (list2 || []).filter((x) => x.over && x.due >= 1);      // TDSWatch.missed's own rule, on the year worked out in steps
+      f.tds = cover.partial && !m.length ? { missing: "partial", why: notYear + "the TDS limits need the whole year." }
         : { parties: m.length, short: m.filter((x) => x.short).length, amount: m.reduce((a, x) => a + (Number(x.uncovered) || 0), 0), fy, part: cover.partial ? coverWords(cover) : "" };
     } catch (e) { f.tds = failed(); }
   }
-  await tick(); if (!live()) return null;
+  yield;
   f.suspense = tryOr(() => {
     // a balance worked out from part of the year's entries is no balance: not checked until the year is read
-    if (cover.partial) return { missing: "partial", why: "Only " + coverWords(cover) + " is read from Tally so far: the balances need the whole year." };
+    if (cover.old) return { missing: "partial", why: notYear };
+    if (cover.partial) return { missing: "partial", why: notYear + "the balances need the whole year." };
     const to = Audit.today(), bal = Audit.balances(Audit.fyStart(to), to);
     if (!bal.ok) return { missing: "balances" };
     const sus = Audit.suspense(bal.at(to));
@@ -192,19 +198,6 @@ export async function healthRun(co, b, cover, live = () => true) {
   });
   return f;
 }
-// the facts for the page: worked out once a version (behind the page; null meanwhile), never again on a drawing
-const RUN = { key: "", b: null, facts: null, busy: "" };
-export function healthNow(co, b, cover, draw = () => {}) {
-  const key = healthKey(co, b) + "|" + [cover.from, cover.to, cover.partial].join(",");
-  if (RUN.b === b && RUN.key === key) return RUN.facts;
-  if (RUN.busy !== key) {
-    RUN.busy = key;
-    const live = () => RUN.busy === key && typeof S === "object" && S.books === b;
-    healthRun(co, b, cover, live).then((f) => { if (f && live()) { Object.assign(RUN, { key, b, facts: f, busy: "" }); draw(); } }, () => { if (RUN.busy === key) RUN.busy = ""; });
-  }
-  return RUN.b === b && RUN.facts && RUN.key.split("|")[0] === co.id ? RUN.facts : null;   // (the last version's while the new one is worked out)
-}
-export const healthForget = () => Object.assign(RUN, { key: "", b: null, facts: null, busy: "" });
 
 // one press to the screen that fixes a row
 export function healthGo(go) {

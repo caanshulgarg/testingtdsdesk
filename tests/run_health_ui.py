@@ -105,6 +105,23 @@ def main():
         E(SV.SETUP, [[SV.dev(opened=(DEMO,))], cos("DT"), {}, {}]); E(STUB, mine)
         E("(c) => openCompany(c)", dt); pg.wait_for_timeout(1500)
         E("() => { S.tab = 'health'; render(); }"); pg.wait_for_timeout(2500)     # (the page's file)
+
+        print("== 0. a large made-up book: FinCom's own TDS check, behind the page in short steps")
+        E("""(cid) => { const co = S.companies[cid], V = [], pad = (n) => String(n).padStart(2, '0');
+          for (let i = 0; i < 20000; i++) { const m = 4 + (i % 9), d = 1 + (i % 28), sup = 'SUPPLIER ' + (i % 150), led = (i % 3 ? 'MISC EXP ' : 'CONTRACT LABOUR ') + (i % 150), a = 1000 + (i % 97) * 50;
+            V.push({id: 'v' + i, date: '2026' + pad(m) + pad(d), type: 'Purchase', no: 'P' + i, party: sup, ent: [{l: sup, a: a}, {l: led, a: -a}]}); }
+          S.books = {cid, vouchers: V, meta: {gstins: [co.gstin]}, portalFiled: {}, twoBs: {}};
+          window.__byl = 0; const orig = TDSWatch.byLedger; if (!orig.__counted) { TDSWatch.byLedger = function () { window.__byl++; return orig.apply(this, arguments); }; TDSWatch.byLedger.__counted = true; }
+          window.__long = []; try { const o = new PerformanceObserver((l) => l.getEntries().forEach((e) => window.__long.push(Math.round(e.duration)))); o.observe({type: 'longtask'}); window.__obs = o; } catch (e) {}
+          window.__t0 = performance.now(); S.tab = 'dash'; render(); S.tab = 'health'; render(); }""", dt)
+        for _ in range(120):
+            pg.wait_for_timeout(250)
+            if E("() => !!document.querySelector('[data-hc-tile=\"tds\"]') && !document.querySelector('[data-hc-tile=\"tds\"] .fig-wait')"): break
+        took = E("() => Math.round(performance.now() - window.__t0)"); longs = E("() => window.__long.slice()"); byl = E("() => window.__byl")
+        print("  (20,000 entries, 300 ledgers: worked out in %d ms; long tasks over 50 ms: %s)" % (took, longs))
+        ok(byl == 1, "0. TDSWatch's ledger rules (byLedger) built once for the run, not once an entry (%d)" % byl)
+        ok(txt('[data-hc-tile="tds"]').startswith("TDS to check") and "Counting" not in txt('[data-hc-tile="tds"]'), "0. the TDS figure came (%s)" % txt('[data-hc-tile="tds"]'))
+        ok(not [x for x in longs if x > 120], "0. no task held the page over 120 ms while it was worked out (%s)" % longs)
         E(FIGS, [dt, True, True, False]); E("() => { window.__calls = []; S.tab = 'dash'; render(); }"); pg.wait_for_timeout(300)
         E("() => { S.tab = 'health'; render(); }"); pg.wait_for_timeout(1500)
         ok(pg.locator("[data-health]").count() == 1 and "#/c/" in E("() => location.hash") and E("() => location.hash").endswith("/health"), "1. #/c/<client>/health (%s)" % E("() => location.hash"))
@@ -149,6 +166,11 @@ def main():
         ok(pg.locator("[data-hc-good]").count() == 0 and txt('[data-hc-tile="itc"]') == "Input credit in 2B, not in books Not checked yet", "2b. no All good, no ₹0 (%s)" % txt('[data-hc-tile="itc"]'))
         E("(c) => { S.bank = {cid: c, loading: true, failed: 'the browser storage did not answer', stmts: [], rows: []}; render(); }", dt); pg.wait_for_timeout(500)
         ok("could not be read" in txt('[data-hc-row="bank-unchecked"]') and txt('[data-hc-go="bank-unchecked"]') == "Try again", "2b. a statement that failed to read: Try again, not Counting forever (%s)" % txt('[data-hc-row="bank-unchecked"]'))
+
+        E("() => { window.__keyOf = DueList.keyOf; DueList.keyOf = () => { throw new Error('made-up failure'); }; render(); }"); pg.wait_for_timeout(600)
+        ok("could not be worked out just now" in txt("[data-hc-failed]") and pg.locator("[data-hc-retry]").count() == 1, "2b. the run failed: plain words and Try again, not Checking forever (%s)" % txt("[data-hc-failed]"))
+        E("() => { DueList.keyOf = window.__keyOf; }"); pg.click("[data-hc-retry]"); pg.wait_for_timeout(1500)
+        ok(pg.locator("[data-hc-failed]").count() == 0 and pg.locator("[data-hc-row]").count() > 0, "2b. Try again: the health check again")
 
         print("== 3. how it opens")
         E("() => { S.tab = 'dash'; render(); }"); pg.wait_for_timeout(1200)
