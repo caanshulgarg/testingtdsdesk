@@ -3,7 +3,7 @@ nothing in a browser: its file (the Capacitor plugins) is never fetched, no clas
 and a click on the camera's input are as before, and Settings > Firm account has no app-lock box. Then the same page with
 a stand-in window.Capacitor (isNativePlatform: true) does fetch it and marks the page. Made-up data only.
 Run on the React build (app/dist-test, or TDSDESK_SITE)."""
-import os, sys, glob, threading, functools, http.server
+import os, re, sys, glob, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.sync_api import sync_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -44,7 +44,41 @@ with sync_playwright() as p:
         else:
             ok(fetched, "inside the app (stand-in Capacitor): the native file is fetched")
             ok(pg.evaluate("() => document.documentElement.classList.contains('is-native')"), "inside the app: the page is marked is-native")
+            # a download (the page's own way: a link with download, appended and clicked) goes to the phone's file store and
+            # share sheet (here Capacitor's web stand-ins: Filesystem in IndexedDB, Share through navigator.share)
+            pg.evaluate("""() => { window.__shared = []; navigator.share = (o) => { window.__shared.push(o); return Promise.resolve(); };
+              const u = URL.createObjectURL(new Blob(['made-up report'], {type: 'text/csv'})), a = document.createElement('a');
+              a.href = u; a.download = 'P&L 2025-26/made:up.csv'; document.body.appendChild(a); a.click(); a.remove(); }""")
+            pg.wait_for_timeout(2500)
+            sv = pg.evaluate("() => window.__fincomSaved || null")
+            ok(sv is not None and sv["name"] == "P&L 2025-26_made_up.csv", "a download is written to the phone's files under a safe name (%s)" % sv)
+            ok(pg.evaluate("() => window.__shared.length") == 1, "and handed to the share sheet")
         pg.close()
+    # the lock on and the app's native part not loading: the app stays covered (fails closed), with words to reopen it
+    pg = br.new_page(viewport={"width": 390, "height": 844})
+    pg.add_init_script("window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android', Plugins: {} }; try { localStorage.setItem('fincom:applock', '1'); } catch (e) {}")
+    pg.route(re.compile(r".*/assets/%s$" % re.escape(native[0])), lambda r: r.abort())
+    pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(3000)
+    ok(pg.locator('[data-native-cover="lock"]').count() == 1 and "could not start" in pg.inner_text('[data-native-cover="lock"]'), "lock on, native part not loaded: FinCom stays locked")
+    pg.close()
+    # Settings > Firm account > Delete my account (web and app): a request to FinCom support after a confirm, nothing deleted
+    pg = br.new_page(viewport={"width": 390, "height": 844}); errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(2500); pg.evaluate(WAIT); pg.wait_for_timeout(800)
+    pg.evaluate("""() => { Cloud.on = () => true; Cloud.st.email = 'owner@example.invalid'; window.__rpc = [];
+      Cloud.rpc = async (n, a) => { window.__rpc.push([n, a]); return {id: 't-1'}; }; Cloud.st.firm = 'f-1'; S.account = {me: {role: 'owner'}, firm: {}, people: []}; goSettings('account'); }""")
+    pg.wait_for_timeout(1500)
+    if not pg.locator("[data-del-acct]").count(): pg.evaluate("() => { goSettings('account'); }"); pg.wait_for_timeout(1500)
+    ok(pg.locator("[data-del-acct]").count() == 1, "Settings > Firm account: Delete my account")
+    if pg.locator("[data-del-acct]").count():
+        pg.evaluate("() => document.querySelector('[data-del-acct]').click()"); pg.wait_for_timeout(400)
+        pg.click('#confirmBox [data-cbx="no"]'); pg.wait_for_timeout(300)
+        ok(pg.evaluate("() => window.__rpc.filter(x => x[0] === 'support_new').length") == 0, "Cancel: nothing sent")
+        pg.evaluate("() => document.querySelector('[data-del-acct]').click()"); pg.wait_for_timeout(400); pg.fill("#delAcctNote", "firm data too"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(800)
+        r = pg.evaluate("() => window.__rpc.filter(x => x[0] === 'support_new')")
+        ok(len(r) == 1 and r[0][0] == "support_new" and r[0][1]["p_context"]["kind"] == "account_deletion" and "firm data too" in r[0][1]["p_body"], "confirmed: one deletion request to support (%s)" % r)
+        ok(pg.locator("[data-del-acct-sent]").count() == 1, "the page says the request is sent and when it is done")
+    ok(not errs, "no page errors %s" % errs[:2])
     br.close()
 srv.shutdown()
 print("all passed" if not fails else "%d failed" % len(fails)); sys.exit(1 if fails else 0)

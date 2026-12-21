@@ -5,6 +5,7 @@
 // cloudSync, cloudPassword, addPerson, backupNow…), which read the boxes by their id or data-cloud as before, and
 // acctPerson, acctBackup, acctDropOff, cloudAuto, signOutAll, docsKeep, docYearsSet (src/js/27, 19, 43).
 import { AppLockBox } from "../native.jsx";
+import { useState } from "react";
 import "../../../src/js/99-screen-parts.js";
 import Msg from "../parts/Msg.jsx";
 
@@ -53,6 +54,30 @@ export function PlanCredit() {
 }
 
 // Sign-in and the firm account: sign in here, or who is signed in, syncing, the password, two-step sign-in, signing out
+// "Delete my account" (next-mobile; Apple's rule 5.1.1(v): an app where people make an account lets them ask to delete it
+// from inside). It sends a request to FinCom support (support_new, server/support), which FinCom's people act on in the
+// console within 30 days; nothing is deleted here, nor by itself
+function DeleteAccount() {
+  const [sent, setSent] = useState(false);
+  const ask = async () => {
+    const r = await askConfirm({ title: "Delete my account?", ok: "Send the request", danger: true,
+      body: "<p>FinCom will delete your sign-in and your personal details within 30 days, and email you when it is done.</p>" +
+        "<p>If you are the firm's owner, say below whether the firm's data (clients, bills, statements) should go too. Records the law asks us to keep are kept until their time is over, and we tell you which.</p>" +
+        '<label class="f" style="margin-top:8px"><span>Anything to add (optional)</span><input type="text" id="delAcctNote" maxlength="300"></label>',
+      read: () => (document.getElementById("delAcctNote") || {}).value || "" });
+    if (!r) return;
+    try {
+      await Cloud.rpc("support_new", { p_subject: "Delete my account", p_module: "Account", p_category: "request", p_priority: "high",
+        p_body: "Please delete my FinCom account (" + (Cloud.st.email || "") + ")." + (r.data ? "\n\n" + r.data : ""), p_context: { kind: "account_deletion", email: Cloud.st.email || "" }, p_files: [] });
+      setSent(true); toast("Request sent. FinCom will delete your account within 30 days and email you.");
+    } catch (e) { toast("The request could not be sent: " + e.message + " Please try again, or write to support."); }
+  };
+  return <><H3 top={14}>Delete my account</H3>
+    {sent ? <p className="note" data-del-acct-sent="">Your request is sent. FinCom will delete your account within 30 days and email you when it is done.</p>
+      : <><p className="note" style={{ margin: "0 0 6px" }}>Ask FinCom to delete your account and your personal details.</p>
+        <button type="button" className="btn small" data-del-acct="" onClick={ask}>Delete my account</button></>}</>;
+}
+
 export function FirmAccount() {
   const c = Cloud.cfg(), st = Cloud.st, form = S.cloudForm || {};
   if (!Cloud.on()) return <div className="pane"><h2>Firm account (shared data)</h2>
@@ -78,6 +103,7 @@ export function FirmAccount() {
     <div className="row" style={{ marginTop: 8 }}><Act act="cloudPassword">Change password</Act></div>
     <H3 top={14}>Two-step sign-in (optional)</H3><p className="note" style={{ margin: "0 0 6px" }}>{aal2 ? <><span className="tag ok">On</span> This sign-in used a code from your authenticator app.</> : mi.enrolled ? "On for this account." : <>Off. For extra safety you can add a code from an authenticator app on your phone. <button className="btn small" onClick={() => mfaAction("mfaOptIn")}>Turn it on</button></>}</p>
     <AppLockBox />
+    <DeleteAccount />
     {S.lastSignIn && <p className="note" style={{ margin: "0 0 6px" }}>{"Your last sign-in: " + fmtDateTime(S.lastSignIn.at) + ", " + S.lastSignIn.device + "."}</p>}
     {/* the people table with its actions (New password, Reset two-step, Switch off) is drawn below by PeopleEtc; this plain list only stands in until that loads */}
     {!S.account && (st.members || []).length > 0 && <><H3 top={14}>People in the firm</H3><table className="data" data-statement=""><thead><tr><th>Name</th><th>Email</th><th>Role</th></tr></thead><tbody>

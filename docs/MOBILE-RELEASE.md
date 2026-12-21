@@ -14,7 +14,10 @@ The app is published **in your company's name**. That is the main path below.
 - One app, **FinCom**, for iPhone and Android. Clients, staff and owners each see their own screens, as on the website.
 - Take a photo of a bill, or pick a PDF / bank statement, and it uploads.
 - Android: **Share → FinCom** from WhatsApp, Gallery or Files sends a photo or PDF into FinCom.
+- A bar at the bottom: **Today · Upload · Reports · Ask FinCom · More**. Ask FinCom shows only where the firm has the assistant switched on.
+- Excel and PDF downloads (reports, MIS pack, Tally files) open the phone's **Save or share** sheet: Files / Drive, WhatsApp, email.
 - Optional lock: fingerprint, Face ID or phone PIN (Settings → Firm account).
+- **Delete my account** (Settings → Firm account): sends a deletion request to FinCom support. Apple requires this.
 - "You're offline" screen. Work done offline is sent when the internet is back.
 - For now the app uses the **testing (staging) database**. One switch changes it to live later.
 
@@ -145,9 +148,10 @@ Do this after the app exists in Play Console (D2).
    - **Financial info**: Other financial info (bills, bank statements, amounts).
    - **User content**: Photos or videos; Other user content (documents).
    - For each: **Linked to the user: Yes**. **Used for tracking: No**. Purpose: **App functionality**.
-8. **App Review Information**: a **demo login** (email + password) with made-up data — we will create it. Notes: "FinCom is for businesses and their accountants. Sign in with the demo account. Tap Purchase → Take photo to upload a bill."
-9. **Export compliance**: already answered in the app (standard HTTPS only).
-10. Choose the build → **Add for Review** → **Submit**. Review is often 1–3 days (check).
+8. **Account deletion** (Apple asks): in the app, Settings → Firm account → **Delete my account**. It sends a request to the support desk (Console → support tickets, subject "Delete my account"). **You must act on each one within 30 days** and email the person. Nothing is deleted automatically.
+9. **App Review Information**: a **demo login** (email + password) with made-up data — we will create it. Notes: "FinCom is for businesses and their accountants. Sign in with the demo account. Tap Upload → Take photo to upload a bill. Settings → Firm account → Delete my account sends a deletion request."
+10. **Export compliance**: already answered in the app (standard HTTPS only).
+11. Choose the build → **Add for Review** → **Submit**. Review is often 1–3 days (check).
 
 ---
 
@@ -189,8 +193,7 @@ Do this after the app exists in Play Console (D2).
 
 - iPhone **Share to FinCom** needs an extra part of the app (a "share extension"); planned later. On iPhone, use Take photo or Upload bills.
 - **Sign in with Google** is hidden inside the app (Google does not allow it in app windows). Email + password works.
-- **Push reminders** are wired but off until the Apple push key and the Firebase file (google-services.json) are added in Codemagic.
-- Downloads of Excel/PDF files from inside the app may not save on Android yet; please tell us which ones you need on the phone.
+- **Push reminders** are wired but off until the Apple push key and the Firebase file (google-services.json) are added in Codemagic. Until then Apple may email a warning after an upload: **"Missing Push Notification Entitlement"**. It is only a warning; ignore it. We switch push on (with that entitlement) when you are ready.
 
 ## Your next steps, in order
 
@@ -199,4 +202,4 @@ Do this after the app exists in Play Console (D2).
 3. Meanwhile: **Codemagic** sign-up and repository (B1).
 4. After Apple says welcome: Apple key in Codemagic (B2), create the app (C1–C3), run **ios-release**.
 5. After Google approves: Android key (B3), create the app (D1), run **android-release**, upload by hand once (D2), then B4.
-6. Tell us; we send screenshots, texts, privacy page and demo login. You submit (C10, D6).
+6. Tell us; we send screenshots, texts, privacy page and demo login. You submit (C11, D6).

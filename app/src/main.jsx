@@ -31,7 +31,7 @@ import { watchFresh } from "./fresh.js";
 import { preloadScreens, lineSlow } from "./screens/lazy.js";
 import "./nav.js";
 // the phone app's native part (Capacitor), fetched only inside the app (native.jsx)
-import "./native.jsx";
+import { isNative } from "./native.jsx";
 // every tab row keeps its tab over a Refresh (…?t= in the address; parts/tabKeep.js)
 import "./parts/tabKeep.js";
 // calls (stage 1, 23-Oct-2026): the way in only; the call screen is its own file, fetched when a call is opened
@@ -147,7 +147,8 @@ function Root() {
 
 function registerWorker() {
   try {
-    if (!("serviceWorker" in navigator) || location.protocol === "file:") return;
+    // the phone app carries its own files (native.jsx): no worker there
+    if (!("serviceWorker" in navigator) || location.protocol === "file:" || isNative()) return;
     const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
     let asked = null; try { asked = localStorage.getItem("fincom.sw"); } catch (e) { /* storage blocked */ }
     if (asked === "off" || (local && asked !== "on")) return;

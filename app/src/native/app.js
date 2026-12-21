@@ -10,38 +10,24 @@
 //   back       Android's back button: closes a pop-up, then goes back, then leaves the app
 //   links      a link to another site opens in the phone's browser
 //   offline    "You're offline": changes made meanwhile are sent by the page's own sync when the line is back (54-live-sync)
+//   downloads  an Excel, PDF or Tally file the page saves (a link with download) goes to the phone's share sheet: Save to
+//              Files / Drive, WhatsApp, email (a web view cannot save a blob: link)
 //   push       ready, but off until the build has the keys (FINCOM_PUSH=1, vite.config.js)
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { App } from "@capacitor/app";
 import { Camera } from "@capacitor/camera";
 import { Browser } from "@capacitor/browser";
+import { Filesystem, Directory } from "@capacitor/filesystem";
+import { Share } from "@capacitor/share";
 import { Network } from "@capacitor/network";
 import { PushNotifications } from "@capacitor/push-notifications";
 import { NativeBiometric } from "@capgo/capacitor-native-biometric";
-import { LOCK_KEY } from "../native.jsx";
+import { lockOn, cover, uncover, MARK } from "../native.jsx";
 
 const ShareIn = registerPlugin("ShareIn");
 const AWAY_MS = 60000;
 const say = (t) => { try { if (typeof toast === "function") toast(t); } catch (e) { /* no toast yet */ } };
 let busy = false;   // the camera or a share is in front: coming back from it is not "opening the app"
-
-// a cover over the whole app (the lock, the offline note); one at a time, by its name
-function cover(name, html, buttons) {
-  uncover(name);
-  const d = document.createElement("div");
-  d.setAttribute("data-native-cover", name); d.setAttribute("role", "dialog"); d.setAttribute("aria-modal", "true");
-  d.style.cssText = "position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;background:var(--bg,#fff);color:var(--text,#111827);font:16px/1.5 Inter Variable,system-ui,sans-serif";
-  d.innerHTML = html;
-  (buttons || []).forEach(([label, go, primary]) => {
-    const b = document.createElement("button");
-    b.type = "button"; b.textContent = label; b.className = "btn" + (primary ? " primary" : "");
-    b.style.cssText = "min-height:44px;min-width:200px"; b.onclick = go; d.appendChild(b);
-  });
-  document.body.appendChild(d);
-  const first = d.querySelector("button"); if (first) first.focus();
-}
-const uncover = (name) => document.querySelectorAll('[data-native-cover="' + name + '"]').forEach((e) => e.remove());
-const MARK = '<div aria-hidden="true" style="width:64px;height:64px;border-radius:16px;background:#4F46E5;color:#fff;font:700 40px/64px Geist Variable,system-ui,sans-serif">F</div>';
 
 // ---- camera
 async function snap() {
@@ -56,6 +42,22 @@ async function snap() {
   } finally { busy = false; }
 }
 
+// ---- downloads
+export const fileName = (a) => String(a.getAttribute("download") || "FinCom file").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_").slice(0, 120) || "FinCom file";
+async function saveOut(a) {
+  const name = fileName(a);
+  busy = true;
+  try {
+    const blob = await (await fetch(a.href)).blob();
+    const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => no(r.error); r.readAsDataURL(blob); });
+    const { uri } = await Filesystem.writeFile({ path: "out/" + name, data, directory: Directory.Cache, recursive: true });
+    window.__fincomSaved = { name, uri };   // what was last handed to the share sheet (tests/run_native_noop.py)
+    await Share.share({ title: name, files: [uri], dialogTitle: "Save or send " + name });
+  } catch (e) {
+    if (!/cancel/i.test(String((e && e.message) || e))) say("The file is ready, but the phone could not open Save or share. Please try again.");
+  } finally { busy = false; }
+}
+
 // ---- share to FinCom (Android): the files wait until FinCom is signed in and has drawn
 let shared = [];
 const ready = () => { try { return typeof handleFiles === "function" && typeof S === "object" && S && S.firm && !(typeof signInNeeded === "function" && signInNeeded()); } catch (e) { return false; } };
@@ -66,6 +68,7 @@ async function takeShared() {
       const blob = await (await fetch(Capacitor.convertFileSrc("file://" + x.path))).blob();
       shared.push(new File([blob], x.name || "shared", { type: x.type || blob.type }));
     }
+    if (files.length) await ShareIn.clear();   // the copies in the app's cache go once read
   } catch (e) { /* not Android, or nothing shared */ }
   handOver();
 }
@@ -78,7 +81,6 @@ function handOver() {
 }
 
 // ---- lock
-const lockOn = () => { try { return localStorage.getItem(LOCK_KEY) === "1"; } catch (e) { return false; } };
 let locked = false, pausedAt = 0;
 async function lock() {
   if (locked || !lockOn()) return;
@@ -127,6 +129,8 @@ export function start() {
   document.addEventListener("click", (ev) => {
     const t = ev.target;
     if (t && t.id === "camIn") { ev.preventDefault(); snap(); return; }
+    const d = t && t.closest && t.closest("a[download]");
+    if (d && /^(blob|data):/.test(d.href)) { ev.preventDefault(); saveOut(d); return; }
     const a = t && t.closest && t.closest("a[href]");
     if (!a) return;
     let u; try { u = new URL(a.href, location.href); } catch (e) { return; }

@@ -47,6 +47,9 @@ public class ShareInPlugin extends Plugin {
         call.resolve(r);
     }
 
+    // the largest file taken in (a bill's photo or PDF, or a statement)
+    static final long MAX_BYTES = 25L * 1024 * 1024;
+
     private static boolean grab(Context c, Intent intent) {
         if (intent == null) return false;
         List<Uri> uris = new ArrayList<>();
@@ -58,11 +61,12 @@ public class ShareInPlugin extends Plugin {
             if (l != null) uris.addAll(l);
         }
         boolean any = false;
-        // shortcut: the copies stay in the cache until Android clears it; delete them once read if space becomes a problem
         File dir = new File(c.getCacheDir(), "shared");
         dir.mkdirs();
         for (Uri u : uris) {
-            String name = "shared", type = c.getContentResolver().getType(u);
+            String type = c.getContentResolver().getType(u);
+            if (ShareCheck.refuse(u.getScheme(), u.getAuthority(), type, c.getPackageName()) != null) continue;
+            String name = "shared";
             try (Cursor q = c.getContentResolver().query(u, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
                 if (q != null && q.moveToFirst() && q.getString(0) != null) name = q.getString(0);
             } catch (Exception e) {
@@ -70,20 +74,28 @@ public class ShareInPlugin extends Plugin {
             }
             name = name.replaceAll("[^A-Za-z0-9._ -]", "_");
             File out = new File(dir, System.currentTimeMillis() + "-" + name);
+            boolean whole = false;
             try (InputStream in = c.getContentResolver().openInputStream(u); OutputStream os = new FileOutputStream(out)) {
-                if (in == null) continue;
-                byte[] buf = new byte[65536];
-                for (int n; (n = in.read(buf)) > 0; ) os.write(buf, 0, n);
+                if (in != null) whole = ShareCheck.copyCapped(in, os, MAX_BYTES);
             } catch (Exception e) {
-                continue;
+                whole = false;
             }
+            if (!whole) { out.delete(); continue; }   // too big, or not readable: nothing half-copied is left
             JSObject o = new JSObject();
             o.put("path", out.getAbsolutePath());
             o.put("name", name);
-            o.put("type", type == null ? "" : type);
+            o.put("type", type);
             synchronized (pending) { pending.add(o); }
             any = true;
         }
         return any;
+    }
+
+    // the page has read the shared files (src/native/app.js): their copies go
+    @PluginMethod
+    public void clear(PluginCall call) {
+        File[] l = new File(getContext().getCacheDir(), "shared").listFiles();
+        if (l != null) for (File f : l) f.delete();
+        call.resolve();
     }
 }

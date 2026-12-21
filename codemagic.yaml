@@ -40,6 +40,10 @@ workflows:
     scripts:
       - *web_build
       - *web_bundle
+      - name: Unit tests (Share to FinCom's checks)
+        script: |
+          cd app/android
+          ./gradlew testDebugUnitTest
       - name: Build the signed app bundle
         script: |
           cd app/android

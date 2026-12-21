@@ -91,6 +91,8 @@ div.alert-line[data-notice-line] > div > div { display: flex; align-items: cente
 div.alert-line[data-notice-line] strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; font-size: 13px; }
 div.alert-line[data-notice-line] strong > span { display: inline; }
 div.alert-line[data-notice-line] p { margin: 0; flex: none; }
+/* the phone app (next-mobile): Ask FinCom is in its bar (Side.jsx appBar), so not floating over the page too */
+@media (max-width: 600px) { html.is-native .asst-launch { display: none; } }
 .al-acts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 div.alert-line.al-bad { border-color: color-mix(in oklab, var(--bad) 40%, var(--border)); background: var(--bad-soft); }
 div.alert-line.al-warn { border-color: color-mix(in oklab, var(--warn) 40%, var(--border)); background: var(--warn-soft); }

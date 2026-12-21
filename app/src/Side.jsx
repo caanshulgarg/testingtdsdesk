@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { FinComNav, afterPaint } from "./nav.js";
 import { useDismiss } from "./parts/dismiss.js";
 import { newLook, nlTree } from "./newlook/flag.js";
+import { isNative } from "./native.jsx";
 // Arc UI (arc-ui, 09-Oct-2026): the sidebar in Arc's look (styles/arc-shell.css): a light surface, Lucide icons as
 // Arc's components use, quiet section labels, the open client as a card, and on a computer a button that folds the
 // sidebar to its icons (remembered on this computer).
@@ -17,14 +18,14 @@ import { newLook, nlTree } from "./newlook/flag.js";
 // On a phone the bar along the bottom keeps five: Overview · Purchase · Bank · Sales · More (Today · Compliance ·
 // Clients · Tally · More on the firm's pages); More opens a sheet with everything else.
 import { ArrowLeftRight, BookOpen, Building2, Scale, CalendarCheck, ChartColumn, CircleHelp, CloudDownload, Ellipsis, FileSearch, FileText, Inbox,
-  Landmark, LayoutDashboard, ListChecks, Mail, PanelLeftClose, PanelLeftOpen, Percent, Plug, ReceiptText, Search, Settings, SlidersHorizontal, Sun,
+  Landmark, LayoutDashboard, Sparkles, ListChecks, Mail, PanelLeftClose, PanelLeftOpen, Percent, Plug, ReceiptText, Search, Settings, SlidersHorizontal, Sun,
   TrendingUp, Users, Video, Wallet, X } from "lucide-react";
 
-const ICONS = { today: Sun, dash: LayoutDashboard, bills: ReceiptText, bank: Landmark, sales: TrendingUp, inbox: Inbox, fromtally: CloudDownload,
+const ICONS = { ask: Sparkles, upload: ReceiptText, today: Sun, dash: LayoutDashboard, bills: ReceiptText, bank: Landmark, sales: TrendingUp, inbox: Inbox, fromtally: CloudDownload,
   setup: SlidersHorizontal, settings: Settings, txn: ArrowLeftRight, books: BookOpen, tds: Percent, gst: FileText, reports: ChartColumn, lookup: Search,
   audit: FileSearch, letters: Mail, mymis: LayoutDashboard, help: CircleHelp, clients: Users, compliance: CalendarCheck, more: Ellipsis, integrations: Plug, recon: Scale, meetings: Video, corp: Building2, daily: ListChecks, payroll: Wallet };
 // each area its own colour (the owner, 09-Oct-2026: "some bright colours"), the accents of styles/arc-tokens.css
-const TONES = { today: "amber", dash: "indigo", bills: "amber", bank: "sky", sales: "emerald", inbox: "violet", fromtally: "teal", setup: "slate",
+const TONES = { ask: "violet", upload: "amber", today: "amber", dash: "indigo", bills: "amber", bank: "sky", sales: "emerald", inbox: "violet", fromtally: "teal", setup: "slate",
   settings: "slate", txn: "teal", books: "violet", tds: "rose", gst: "indigo", reports: "teal", mymis: "indigo", lookup: "sky", audit: "rose", letters: "amber",
   help: "sky", clients: "indigo", compliance: "rose", more: "slate", integrations: "teal", recon: "emerald", meetings: "emerald", corp: "slate", daily: "violet", payroll: "amber" };
 
@@ -163,6 +164,28 @@ function ClientCard({ open, home, after }) {
   </div>;
 }
 
+// The phone app's bar (next-mobile; the owner, 21-Dec-2026: "also include reports and ask fincom"): Today · Upload ·
+// Reports · Ask FinCom · More, in the app only (the website's bar is as above). Upload and Reports open the client that is
+// open (or was last); with none yet, Clients, to choose one. Ask FinCom only where the firm has switched the assistant
+// on (ASST.on(): the owner's rule, it is opt-in); every other page stays in More.
+function withClient(go) {
+  return () => {
+    if (!(S.coId && S.companies[S.coId])) { toast("Choose a client first."); navHome("clients"); return; }
+    S.view = "company"; go();
+  };
+}
+function appBar(groups, home) {
+  const inCo = S.view === "company" && !home, bt = inCo && S.tab === "books" ? booksTab() : "";
+  const lead = [{ icon: "today", label: "Today", on: S.view === "home" && (S.homeTab === "today" || S.homeTab === "inbox"), go: () => navHome("today") },
+    { icon: "upload", label: "Upload", on: inCo && S.step === "collect", go: withClient(() => { S.tab = "invoices"; goStep("collect", "bills"); }), title: "Take a photo of a bill, or choose files" },
+    { icon: "reports", label: "Reports", on: ["reports", "mis", "mymis", "fs"].includes(bt), go: withClient(() => goClient("books:reports")), title: "The client's reports" }];
+  const ask = typeof ASST === "object" && ASST.on() ? [{ icon: "ask", label: "Ask FinCom", on: false, go: () => ASST.open(), title: "Ask FinCom Assistant" }] : [];
+  const drop = new Set(["Today", "Reports"]);
+  return [[null, lead.map((x) => ({ ...x, bar: true }))],
+    ...groups.map(([g, items]) => [g, items.filter((x) => !drop.has(x.label)).map((x) => ({ ...x, bar: false }))]),
+    ...(ask.length ? [[null, ask.map((x) => ({ ...x, bar: true }))]] : [])];
+}
+
 function Groups({ groups, after, phone }) {
   return groups.map(([g, items], i) => <div className="side-grp" key={i} data-group={g || undefined}>
     {g === "sep" ? <div className="side-sep" /> : g ? <div className="side-label side-group">{g}</div> : null}
@@ -263,7 +286,7 @@ export default function Side() {
 
   const co = CO(), open = co || (S.coId && S.companies[S.coId]);
   const home = (S.view === "home" && !tin) || !open;
-  const groups = nlTree() || tree();
+  const groups = isNative() ? appBar(nlTree() || tree(), home) : nlTree() || tree();
   const all = groups.flatMap(([, items]) => items), barOn = all.some((x) => x.bar && x.on);
   // stability batch 1: the firm's menu and a client's are two different trees; each is drawn whole (keyed by which one),
   // so going from one to the other replaces the menu in one go instead of sliding the shared items (Help, the separator)

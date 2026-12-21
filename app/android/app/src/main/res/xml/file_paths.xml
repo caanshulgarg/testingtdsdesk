@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- What FinCom's FileProvider may hand to another app: only the camera's photos (getExternalFilesDir(Pictures), the
+     Camera plugin's CameraUtils) and the app's cache (its edit copies). Not the whole shared storage. -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <external-path name="my_images" path="." />
-    <cache-path name="my_cache_images" path="." />
+    <external-files-path name="camera_pictures" path="Pictures/" />
+    <cache-path name="camera_cache" path="." />
 </paths>

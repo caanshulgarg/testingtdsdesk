@@ -1,9 +1,10 @@
 """python3 shots_mobile.py OUTDIR - the phone app's screenshots (next-mobile), also usable in the App Store and Google Play:
 iPhone size (390 x 844 at 3x = 1170 x 2532), made-up data only. Writes OUTDIR/mobile-1-sign-in.png, mobile-2-today.png,
-mobile-3-bill-upload.png (with Take photo), mobile-4-fix-and-post.png, and fails if a page scrolls sideways or has errors.
+mobile-3-bill-upload.png (with Take photo), mobile-4-fix-and-post.png, mobile-5-reports.png (made-up books:
+run_reports_pack_ui.py's company), mobile-6-ask.png (Ask FinCom's panel, the firm's assistant taken as switched on), and fails if a page scrolls sideways or has errors.
 The made-up client and the posting run are run_fix_post_ui.py's (read from its source; importing it would run it).
 Run on the React build (app/dist-test, or TDSDESK_SITE)."""
-import os, re, sys, threading, functools, http.server
+import os, re, sys, json, subprocess, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.sync_api import sync_playwright
 T = os.path.dirname(os.path.abspath(__file__))
@@ -46,6 +47,34 @@ with sync_playwright() as p:
     run(pg, {"1": ["refused", ML], "3": ["needs_review", ML], "10": ["in_tally", ""]})
     ok(pg.locator(POP).count() == 1, "the Fix and post pop-up is open")
     shot(pg, "mobile-4-fix-and-post.png")
+    ctx.close()
+    # Reports, on made-up books (run_reports_pack_ui.py's), as inside the app: its bar (Today · Upload · Reports · Ask · More)
+    rsrc = open(os.path.join(T, "run_reports_pack_ui.py")).read()
+    RSETUP = re.search(r'SETUP = """(.*?)"""', rsrc, re.S).group(1)
+    BOOKS = json.loads(subprocess.check_output(["node", os.path.join(T, "fixtures", "fin-statements", "reports_books.js")]))
+    ctx = br.new_context(viewport={"width": VW, "height": VH}, device_scale_factor=3, is_mobile=True, has_touch=True)
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.add_init_script("Object.defineProperty(window, 'Capacitor', {value: { isNativePlatform: () => true, getPlatform: () => 'ios', Plugins: {} }, writable: false});")
+    pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(2500)
+    pg.evaluate("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"); pg.wait_for_timeout(800)
+    pg.evaluate(RSETUP, BOOKS); pg.wait_for_timeout(1200)
+    # the firm's assistant taken as on (made-up; ASST.on() reads the firm's setting) and the firm signed in
+    pg.evaluate("() => { Cloud.on = () => true; ASST.on = () => true; render(); }"); pg.wait_for_timeout(500)
+    bar = pg.evaluate("() => Array.from(document.querySelectorAll('[data-bar]')).filter(e => e.offsetParent).map(e => e.textContent.trim())")
+    want = ["Today", "Upload", "Reports", "Ask FinCom", "More"]
+    ok(len(bar) == 5 and all(b.startswith(w) for b, w in zip(bar, want)), "the app's bar: Today, Upload, Reports, Ask FinCom, More (%s)" % bar)
+    pg.click("[data-bar]:has-text('Reports')"); pg.wait_for_timeout(2500)
+    ok("Reports" in pg.inner_text("header.top"), "Reports opens the client's reports")
+    if pg.locator("#app :text('Show 2025-26')").count(): pg.click("#app :text('Show 2025-26')"); pg.wait_for_timeout(1500)
+    shot(pg, "mobile-5-reports.png")
+    # one report open: its table scrolls inside its own box, never the page (shot() checks the page)
+    pg.click("#app :text('Profit and loss, month by month')"); pg.wait_for_timeout(2500)
+    shot(pg, "mobile-5b-report-pl.png")
+    pg.click("[data-bar]:has-text('Ask FinCom')"); pg.wait_for_timeout(2500)
+    ok(pg.locator("[data-asst-panel]").count() == 1, "Ask FinCom opens the assistant's panel")
+    shot(pg, "mobile-6-ask.png")
+    pg.evaluate("() => { ASST.on = () => false; render(); }"); pg.wait_for_timeout(500)
+    ok(pg.locator("[data-bar]:has-text('Ask FinCom')").count() == 0, "with the assistant switched off for the firm, no Ask FinCom in the bar")
     ctx.close(); br.close()
 srv.shutdown()
 ok(not errors, "no page errors %s" % errors[:2])
