@@ -1409,7 +1409,7 @@ build (its Overview calls `ttfv_mark`; before 264 the call is refused and ignore
 `deno test server/console/ttfv_test.ts`, `tests/run_console_ttfv_ui.py`.
 ## 265: the last 7 days first after a link (branch next-autolink, 21-Dec-2026)
 
-**265** (`server/tally-cloud/migration-265-first-week.sql`, md5 `3905e4d26debc3eb2b50c4791cfa77d7`; **written, not run yet**). After 251 (its guard
+**265** (`server/tally-cloud/migration-265-first-week.sql`, md5 `f96a6addf1ada009469aa172df2c6ad0`; **written, not run yet**). After 251 (its guard
 checks that `tally_period_next_paced` is 251's text, md5 of prosrc f9b6624e5602655be92859671e30fc55, as staging runs it);
 264 is reserved for next-ttfv. The owner's plan "A new CA firm sees value in 10 minutes", step 2: the ledger list, then the
 last 7 days, then the year. `tally_period_next_paced` replaced (251's text, each change marked "265"): a book with no
@@ -1418,7 +1418,7 @@ the link goes first; never longer than 2 minutes); the last 7 days of the period
 as days to fetch, counted or not, newest first, but only within an hour of a day's first hand-out (then 238's
 rules), and by day one place is always left for the rest; the rest as before in the room left. `tally_autoday_queue_of`
 replaced (222's text, md5 of prosrc 19154f8c7597675e85bda2d2d162bed2 as the stand runs it: read it back on staging
-before applying; one line marked "265"): the period it starts by itself is this financial year, not the year of the
+before applying; one line marked "265"): the period it starts by itself is this financial year (unless a later linked book of the client exists: a split's earlier years keep 222's year), not the year of the
 book's first day. The pace (3 a beat by day, 30 at
 night or while Tally is left alone), the bridge's gates and its requests are unchanged (FinComDayHeads / FinComDayHeadsPart,
 then FinComVoucherObject / FinComVoucherBatch: already on docs/tally-allowlist.md; no bridge change). New

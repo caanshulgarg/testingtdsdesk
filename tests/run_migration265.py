@@ -43,7 +43,7 @@ def block(t, name):
 d = [x for x in difflib.unified_diff(block(open(M251).read(), "tally_period_next_paced").split("\n"), block(text, "tally_period_next_paced").split("\n"), lineterm="", n=0) if x[:1] in "+-" and x[:3] not in ("+++", "---")]
 bad = [x for x in d if x.startswith("+") and not re.search(r"--.*\b265\b", x)]
 d2 = [x for x in difflib.unified_diff(block(open(M("222")).read(), "tally_autoday_queue_of").split("\n"), block(text, "tally_autoday_queue_of").split("\n"), lineterm="", n=0) if x[:1] in "+-" and x[:3] not in ("+++", "---")]
-ok(len(d2) == 2 and re.search(r"--.*\b265\b", d2[1]) and "extract(year from today)" in d2[1], "222's tally_autoday_queue_of with ONE line changed, marked 265 (%s)" % d2)
+ok(len(d2) == 2 and re.search(r"--.*\b265\b", d2[1]) and "else today end" in d2[1] and "k2.from_date > b.from_date" in d2[1], "222's tally_autoday_queue_of with ONE line changed, marked 265 (%s)" % d2)
 ok(d and not bad, "251's text with %d changed lines, each marked '265' (unmarked: %s)" % (len(d), bad[:2]))
 ok(re.search(r"grant execute on function public\.tally_first_week\(uuid\) to authenticated, service_role;", text) and re.search(r"grant execute on function public\.tally_period_next_paced\(uuid, integer, boolean\) to service_role;", text), "grants explicit")
 ok(not re.search(r"tallyrequest|<envelope|formcollection|fincomvoucher", low.split("begin;", 1)[1]), "no Tally request in the file")
@@ -149,6 +149,12 @@ try:
     db.one("select tally_autoday_queue_of(%s::uuid)::text" % q(OB))
     fy = db.one("select fy_start::text from tally_period_pulls where book_id = %s" % q(OB))
     ok(fy == FY.isoformat(), "books from 1-Apr-2019: the period is %s, this year (%s)" % (FY.isoformat(), fy))
+    SB, NB = "819d4a59-4cee-4bf7-8f8c-000000003265", "819d4a59-4cee-4bf7-8f8c-000000004265"
+    db.sql("insert into tally_books (book_id, firm_id, client_id, company, from_date) values (%s, %s, 'c3', 'MADE UP SPLIT 2019', '2019-04-01'), (%s, %s, 'c3', 'MADE UP SPLIT 2024', '2024-04-01')" % (q(SB), q(F), q(NB), q(F)))
+    db.sql("insert into tally_links (firm_id, book_id, client_id, company_guid, company_name, state, linked_at) values (%s, %s, 'c3', 'b20abc61-0000-4000-8000-79149af03265', 'MADE UP SPLIT 2019', 'linked', now()), (%s, %s, 'c3', 'b20abc61-0000-4000-8000-79149af04265', 'MADE UP SPLIT 2024', 'linked', now())" % (q(F), q(SB), q(F), q(NB)))
+    db.one("select tally_autoday_queue_of(%s::uuid)::text" % q(SB)); db.one("select tally_autoday_queue_of(%s::uuid)::text" % q(NB))
+    fs = db.one("select fy_start::text from tally_period_pulls where book_id = %s" % q(SB)); fn = db.one("select fy_start::text from tally_period_pulls where book_id = %s" % q(NB))
+    ok(fs == "2019-04-01" and fn == FY.isoformat(), "a split's earlier years (a later linked book of the client): its own year 2019-04-01 (%s); the later book: this year (%s)" % (fs, fn))
 
     print("== 3. tally_first_week")
     reset()

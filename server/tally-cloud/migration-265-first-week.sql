@@ -17,7 +17,8 @@
 --      c. a week's day goes first only within an hour of its first hand-out (first_asked_at), then by 238's rules, so a day
 --         that never reads whole is not asked again at every beat; by day (3 or more) one place is always left for the rest.
 --   3. tally_autoday_queue_of (222's text, one line marked "265"): the period it starts by itself is this financial year,
---      not the year of the book's first day (a company whose books began years ago read its oldest year first).
+--      not the year of the book's first day (a company whose books began years ago read its oldest year first); a book
+--      the client has a later linked book after (a split's earlier years) keeps 222's year of its first day.
 --   2. tally_first_week(p_book) (new; a member of the book's firm, or the service role): the signal for the health check
 --      and time-to-first-value: {ok, period, from, to, days, read, skipped, done, doneAt, ledgersAt}. done: every day of the
 --      last 7 days of the period is read whole (or given up: skipped); doneAt: the time the last of them was (the latest
@@ -310,7 +311,7 @@ begin
   select * into p from tally_period_pulls where book_id = p_book;
   if not found then
     insert into tally_period_pulls (book_id, firm_id, fy_start, part, state, chosen_at)
-    values (p_book, f, make_date((extract(year from today) - case when extract(month from today) < 4 then 1 else 0 end)::int, 4, 1),     -- 265: this financial year (222: the year of the book's first day)
+    values (p_book, f, make_date((extract(year from (case when b.from_date is not null and exists (select 1 from tally_books k2 join tally_links x2 on x2.book_id = k2.book_id and x2.firm_id = f and x2.state = 'linked' where k2.firm_id = f and k2.client_id = b.client_id and k2.book_id <> p_book and k2.from_date > b.from_date) then b.from_date else today end)) - case when extract(month from (case when b.from_date is not null and exists (select 1 from tally_books k2 join tally_links x2 on x2.book_id = k2.book_id and x2.firm_id = f and x2.state = 'linked' where k2.firm_id = f and k2.client_id = b.client_id and k2.book_id <> p_book and k2.from_date > b.from_date) then b.from_date else today end)) < 4 then 1 else 0 end)::int, 4, 1),     -- 265: this financial year, unless a later linked book of the client holds it (a split's earlier years: 222's year of its first day)
             'year', 'going', coalesce(l.linked_at, now()))
     on conflict (book_id) do nothing;
   elsif p.state = 'going' and p.auto_tries > 0 and exists (select 1 from tally_period_days pdd where pdd.book_id = p_book and pdd.counted_at > p.chosen_at) then
