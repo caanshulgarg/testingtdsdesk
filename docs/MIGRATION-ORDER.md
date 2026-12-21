@@ -1370,3 +1370,22 @@ ml_examples_worker take the one more event (246's / 249's lists, nothing else). 
 the functions: ml_worker and service_role). No Tally request. **Apply:** 1. review; 2. `sbq.sh
 server/tally-cloud/migration-262-post-corrections.sql`; 3. paste server/ml-nightly/install.sh again on the fincom-ml server
 (train.py calls the scan). Tested: `tests/run_migration262.py`.
+
+## 263: 262's corrections without the false ones (branch next-corrections-fix, 21-Dec-2026)
+
+**263** (`server/tally-cloud/migration-263-corrections-fix.sql`, md5 `03be06f0aded02f4abda8e5e9fdd9f10`; **written, not run yet**). After 262 (needs
+its table and scan, and 251's `tally_vouchers.source`). 262's first nightly scan on staging (21-Dec) recorded 1,634
+changes against 5,612 entries posted (29%); 1,043 were none: 519 "deleted" were FinCom's own provisional rows (251's
+`fincom:<id>`, retired by design when Tally's read brings the entry), 524 "deleted" were bulk removals (14 to 359
+FinCom entries of a book out of Tally within an hour). The 560 changes and 31 single deletions are real (591, 10.5%).
+New `tally_corr_not_a_change(book, guid, fincom_id, deleted)` (why a recorded change is none: fincom_own_row,
+back_in_tally, fincom_entry_live, bulk_removal = 10 or more FinCom-posted entries of the book out within an hour);
+`tally_corrections_scan` replaced (262's text, three changes marked 263: Tally's rows only, such deletions skipped, a Day
+Book / recorder re-read step in the register's history no longer counts as FinCom's sending); one-time
+`tally_corrections_cleanup(apply default false)`: counts 262's rows by reason; **with true it deletes the rows that are no
+change** (only those; one that fed ml_examples is kept) - the owner's approval first; executable by the database owner only.
+Running 263 changes no row. Add-only otherwise, one transaction, lock_timeout 10 s, safe twice, SECURITY DEFINER
+search_path public, pg_temp, grants explicit (the scan: ml_worker and service_role as 262). **Apply:** 1. review; 2.
+`sbq.sh server/tally-cloud/migration-263-corrections-fix.sql`; 3. `select * from tally_corrections_cleanup();` (dry run:
+expect about fincom_own_row 519, bulk_removal 524, a change (kept) 591); 4. after the owner's yes,
+`select * from tally_corrections_cleanup(true);`. Tested: `tests/run_migration263.py`; `WITH263=1 tests/run_migration262.py`.

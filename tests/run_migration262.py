@@ -4,7 +4,8 @@ in Tally, on a throwaway PostgreSQL (pg_stand; nothing of a real database is tou
 made-up postings: a bank line's ledger swapped in Tally (kind ledger, suggested by the model, fed to ml_examples as
 'correct_after_post' and so the latest training row), a bill deleted (staff), IGST turned into CGST + SGST (gst), an entry
 unchanged, a narration edited, one posted 40 days ago, firm B's; each change recorded once; the report's counts, rate, kinds
-and who; ml_examples_add unchanged, an unknown event still refused; another function of its names stops it."""
+and who; ml_examples_add unchanged, an unknown event still refused; another function of its names stops it.
+WITH263=1: the same cases with 263 applied after 262 (263's scan must keep every one of them)."""
 import sys, os, json
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import pg_stand, ml_books_fixture as FX
@@ -45,6 +46,7 @@ try:
     src = db.one("select md5(prosrc) from pg_proc where proname = 'ml_examples_add'")
     db.sql(open(M262).read()); db.sql(open(M262).read())
     ok(True, "262 twice (idempotent)")
+    if os.environ.get("WITH263"): db.sql(open(M("migration-263-corrections-fix.sql")).read()); ok(True, "WITH263: 263's scan runs every case below")
     ok(db.one("select md5(prosrc) from pg_proc where proname = 'ml_examples_add'") == src, "ml_examples_add exactly as before")
     pv = {r: "".join("t" if db.one("select has_function_privilege('%s', 'public.%s', 'execute')" % (r, f)) == "t" else "f" for f in ("tally_corrections_scan(integer)", "tally_corrections_report(integer)", "tally_corr_lines(jsonb)"))
           for r in ("anon", "authenticated", "ml_worker", "service_role")}
