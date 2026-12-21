@@ -63,6 +63,17 @@ characters or more, with letters and digits), then the authenticator (QR code) a
 (no member row): a console login only. The change history shows "invited and added as <role>". Also add the email to
 the Cloudflare Access list (Step D, 4), or Cloudflare stops them before the console.
 
+### Sign-in without the authenticator code (migration 267, the owner's choice, 21-Dec-2026)
+
+The owner asked: "Dont use totp as of now, just by passord it ahould open". Migration 267 switches the code **off** on
+staging: every admin signs in with email and password only and goes straight to the Dashboard (no QR, no code; an
+authenticator already set up is kept, just not asked). Everything else stays: an active console admin, the role per
+action, the rate limit, the site check, the change history. Change-history rows made without the code have `[aal1] `
+before the user agent. Owners see a banner: "Sign-in without authenticator code is on (owner's choice). Turn it back on in
+Settings." **To turn it back on:** Settings > Sign-in > "Turn the authenticator code back on" (owner only, with a reason,
+in the change history); from then on every sign-in asks for the code (or the QR the first time). Turning it off again is
+not in the console: ask the developer (a migration, on the owner's request). Without migration 267 the code is required.
+
 ## Step D. Cloudflare Access: the lock (owner, once)
 
 1. dash.cloudflare.com > **Zero Trust**. The first time: choose a team name (for example `fincom`) and the **Free** plan.

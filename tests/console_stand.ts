@@ -7,6 +7,7 @@
 //   /functions/v1/console-admin    the REAL router and modules (server/console), with in-memory services that keep the
 //                                  database functions' rules (audit rows, roles, the last owner, statuses)
 // No network, no real database. Run: deno run --allow-net --allow-env tests/console_stand.ts <port> <page origin>
+// CONSOLE_REQUIRE_CODE=off: migration 267's switch off (password-only sign-in; tests/run_console_nocode_ui.py)
 import { makeHandler } from "../server/console/core/router.ts";
 import { type Deps } from "../server/console/core/types.ts";
 import { MODULES } from "../server/console/registry.ts";
@@ -102,10 +103,17 @@ function ttfvFirms(days: number) {
   ];
   return { as_of: now(), days, firms: firms.filter((f) => Date.parse(f.signed_up!) > Date.now() - days * 86400000) };
 }
+// migration 267's switch: the authenticator code required (default), or off with CONSOLE_REQUIRE_CODE=off
+let requireCode = true;
+try { requireCode = Deno.env.get("CONSOLE_REQUIRE_CODE") !== "off"; } catch { /* run without --allow-env: required */ }
 async function rpc(fn: string, a: any): Promise<any> {
   const o = await ops.rpc(fn, a);
   if (o !== NOPE) return o;
   switch (fn) {
+    case "console_require_code": return requireCode;
+    case "console_signin_code_on":
+      need(a.p_by, ["owner"]); if (requireCode) err("same_value");
+      requireCode = true; addAudit(a, "settings.signin_code_on", "settings", "signin", { require_code: false }, { require_code: true }); return { require_code: true };
     case "console_audit_add":
       audit.push({ id: audit.length + 1, at: now(), who: a.p_who, role: a.p_role, action: a.p_action, target_type: a.p_target_type, target_id: a.p_target_id, before: a.p_before, after: a.p_after, reason: a.p_reason, ip: a.p_ip, user_agent: a.p_ua });
       return audit.length;

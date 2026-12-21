@@ -1440,3 +1440,14 @@ tally_answering, company_linked, days_read, health_opened} (null: not yet). `ttf
 authenticated and service_role. **Apply:** 1. review; 2. `sbq.sh server/console/migration-266-ttfv-mine.sql` (after 264);
 3. the app build of next-health (without 266 the steps still tick from the page's own state and just say "Done").
 Tested: `tests/run_migration266.py`.
+## 267: the console's authenticator code can be switched off (branch next-console-nototp, 21-Dec-2026)
+
+**267** (`server/console/migration-267-console-signin-code.sql`, md5 `64e7fca5426b846d5a10b7a620e6d233`; **written, not run yet**). After 118 and
+119 (its guard checks `console_settings`, `console_audit_add`, `console_admin_owner_check`). The owner, 21-Dec-2026:
+"Dont use totp as of now, just by passord it ahould open". A row in `console_settings` (key `signin`, {"require_code":
+false}), inserted only when missing, with one change-history row quoting the owner; `console_require_code()` (no row:
+true) and `console_signin_code_on(p_by, p_reason, p_ip, p_ua)` (owner only, audited; already on: same_value). Add-only,
+one transaction, lock_timeout 10 s, safe twice (never undoes a "back on"), SECURITY DEFINER search_path public, pg_temp,
+the service role only. **Apply:** 1. review; 2. `sbq.sh server/console/migration-267-console-signin-code.sql`; 3. deploy
+console-admin and the console of next-console-nototp (without 267 the code stays required, as before).
+Tested: `tests/run_migration267.py`.

@@ -31,7 +31,7 @@ const EXPECT: Record<string, Role[]> = {
   "company.deactivate": ["owner", "support"], "company.reactivate": ["owner", "support"],
   "firm.deactivate": ["owner"], "firm.reactivate": ["owner"],
   "admins.list": ["owner"], "admins.add": ["owner"], "admins.set_role": ["owner"], "admins.remove": ["owner"],
-  "settings.get": ["owner"],
+  "settings.get": ["owner"], "settings.signin_code_on": ["owner"],
   ...BILLING_EXPECT,
   // coupons (migration 120): everyone reads; Owner and Billing change (console-plan.md 2.4)
   "coupons.list": ALL, "coupon.get": ALL, "coupon.redemptions": ALL, "coupons.report": ALL, "coupon.plans": ALL,
@@ -72,7 +72,7 @@ const PARAMS: Record<string, Record<string, unknown>> = {
   "exports.all": { reason: R }, "seeas.open": { firm_id: FIRM, reason: R },
 };
 
-function fake(opts: { failAudit?: boolean; failBan?: boolean; rate?: boolean; ruleFirst?: boolean; env?: Record<string, string>; invite?: "none" | "rate" | "down" | "exists" } = {}) {
+function fake(opts: { failAudit?: boolean; failBan?: boolean; rate?: boolean; ruleFirst?: boolean; env?: Record<string, string>; invite?: "none" | "rate" | "down" | "exists"; code?: "on" | "off" | "missing" } = {}) {
   const admins = new Map<string, { role: string; active: boolean }>([
     [ID.owner, { role: "owner", active: true }], [ID.billing, { role: "billing", active: true }],
     [ID.support, { role: "support", active: true }], [ID.viewer, { role: "viewer", active: true }],
@@ -84,6 +84,7 @@ function fake(opts: { failAudit?: boolean; failBan?: boolean; rate?: boolean; ru
   const firmStatus: Record<string, string> = { [FIRM]: "active", [U(102)]: "suspended" };
   const coStatus: Record<string, string> = { c1: "active", c2: "deactivated" };
   let factors = [{ id: "f1", factor_type: "totp", status: "verified" }];
+  let requireCode = opts.code === "on";   // migration 267's switch; "missing": 267 not run (the rpc fails). Default off (staging)
   const err = (code: string) => { throw new Error("console: " + code); };
   const ops = opsFake({ audit: (r) => audit.push(r), auditRows: () => audit, roleOf: (id) => (admins.get(id)?.active ? admins.get(id)!.role : undefined),
     emailOf: (id) => emails[id] || id + "@fincom.live", firms: [{ id: FIRM, name: "ABC Associates", plan_id: OPS.P1 }, { id: U(102), name: "Garg Shekhar & Co", plan_id: OPS.P2 }] });
@@ -101,20 +102,26 @@ function fake(opts: { failAudit?: boolean; failBan?: boolean; rate?: boolean; ru
     return { id };
   };
   const addAudit = (a: any, action: string, target_type: string, target_id: string, before: unknown, after: unknown) =>
-    audit.push({ who: a.p_by, role: admins.get(a.p_by)?.role, action, target_type, target_id, before, after, reason: a.p_reason, ip: a.p_ip });
+    audit.push({ who: a.p_by, role: admins.get(a.p_by)?.role, action, target_type, target_id, before, after, reason: a.p_reason, ip: a.p_ip, ua: a.p_ua });
   const ownerCheck = (by: string) => { const r = admins.get(by); if (!r?.active || r.role !== "owner") err("not_owner"); };
   const roleCheck = (by: string, roles: string[]) => { const r = admins.get(by); if (!r?.active || !roles.includes(r.role)) err("not_allowed"); };
   const lastOwner = (uid: string) => { if (![...admins].some(([k, v]) => k !== uid && v.active && v.role === "owner")) err("last_owner"); };
   const bill = billingFake([{ id: FIRM, name: "ABC Associates", balance: 1000 }, { id: U(102), name: "Garg Shekhar & Co", balance: 175 }],
     { roleOf: (by) => (admins.get(by)?.active ? admins.get(by)!.role : ""), audit: (a, action, tt, tid, b, af) => addAudit(a, action, tt, tid, b, af) });
   const coupons = couponsFake({ roleOf: (by) => (admins.get(by)?.active ? admins.get(by)!.role : ""), audit: addAudit, emailOf: (id) => (id && emails[id]) || "" });
+  const uas: string[] = [];   // every user agent handed to a database function (the change history's user_agent)
   const rpc = async (fn: string, a: any): Promise<any> => {
     calls.push(fn);
+    if (a && "p_ua" in a) uas.push(a.p_ua);
     switch (fn) {
       case "console_audit_add":
         if (opts.failAudit) throw new Error("permission denied for table console_audit");
-        audit.push({ who: a.p_who, role: a.p_role, action: a.p_action, target_type: a.p_target_type, target_id: a.p_target_id, before: a.p_before, after: a.p_after, reason: a.p_reason, ip: a.p_ip });
+        audit.push({ who: a.p_who, role: a.p_role, action: a.p_action, target_type: a.p_target_type, target_id: a.p_target_id, before: a.p_before, after: a.p_after, reason: a.p_reason, ip: a.p_ip, ua: a.p_ua });
         return audit.length;
+      case "console_require_code": if (opts.code === "missing") throw new Error("function console_require_code() does not exist"); return requireCode;
+      case "console_signin_code_on":
+        ownerCheck(a.p_by); if (requireCode) err("same_value");
+        requireCode = true; addAudit(a, "settings.signin_code_on", "settings", "signin", { require_code: false }, { require_code: true }); return { require_code: true };
       case "console_dashboard": return { firms: 2, active_7d: 1 };
       case "console_firms": return { total: 3, rows: [
         { id: FIRM, name: "ABC Associates", owner_email: "asha@abc.test", plan: "Pay as you go", status: "active", balance: 1000, members: 2, clients: 5, created_at: "2026-09-01T10:00:00Z", active: true },
@@ -191,7 +198,7 @@ function fake(opts: { failAudit?: boolean; failBan?: boolean; rate?: boolean; ru
     }));
     return { status: r.status, body: await r.json() };
   };
-  return { call, audit, admins, banned, calls, firmStatus, coStatus, ops, http, invites, emails, get factors() { return factors; } };
+  return { call, audit, uas, admins, banned, calls, firmStatus, coStatus, ops, http, invites, emails, get factors() { return factors; } };
 }
 
 Deno.test("every action is in the expected matrix, and the matrix covers every action", () => {
@@ -217,13 +224,58 @@ Deno.test("every role against every action: allowed ones run (and are audited), 
   }
 });
 
-Deno.test("aal1 (no authenticator code yet) is refused for every role, before anything is read", async () => {
-  for (const role of ALL) {
-    const f = fake();
+Deno.test("code required (267 on, or 267 not run): aal1 is refused for every role, before anything else is read", async () => {
+  for (const code of ["on", "missing"] as const) for (const role of ALL) {
+    const f = fake({ code });
     const r = await f.call(ID[role], "dashboard", {}, { aal: "aal1" });
-    eq([r.status, r.body.reason], [403, "aal2"], role);
-    eq(f.calls, [], "nothing read");
+    eq([r.status, r.body.reason], [403, "aal2"], code + " " + role);
+    eq(f.calls, ["console_require_code"], "only the switch read");
+    eq(f.audit.length, 0);
   }
+  const f = fake({ code: "on" });
+  const r = await f.call(ID.viewer, "dashboard");
+  assert(r.status === 200 && !f.calls.includes("console_require_code"), "aal2: the switch is not even read");
+  eq(f.audit[0].ua, "test", "aal2: user agent as before");
+});
+
+Deno.test("code switched off (267, owner's choice): aal1 runs every action, roles still enforced, audit says aal1", async () => {
+  const noUa = new Set<string>();
+  for (const [action, roles] of Object.entries(EXPECT)) for (const role of ALL) {
+    const f = fake({ ruleFirst: true });
+    const r = await f.call(ID[role], action, PARAMS[action] || {}, { aal: "aal1" });
+    if (roles.includes(role)) {
+      assert(r.status === 200 && r.body.ok, `aal1 ${role} ${action}: expected 200, got ${r.status} ${JSON.stringify(r.body)}`);
+      // every user agent that reaches the change history says aal1 (a few older database functions, e.g. billing.run's,
+      // take no user agent at all: their rows have none, as before)
+      assert(f.uas.every((u) => u.startsWith("[aal1] ")), `aal1 ${role} ${action}: ${JSON.stringify(f.uas)}`);
+      if (!f.uas.length) noUa.add(action);
+    } else {
+      eq([r.status, r.body.reason], [403, "role"], `aal1 ${role} ${action}`);
+      eq(f.audit.map((x) => [x.action, x.ua]), [["access.denied", "[aal1] test"]], `aal1 ${role} ${action}: denial audit`);
+    }
+  }
+  console.log("aal1: actions whose change-history row has no user agent:", [...noUa].sort().join(", "));
+  let f = fake();
+  eq([(await f.call(ID.nobody, "dashboard", {}, { aal: "aal1" })).body.reason], ["not_admin"], "still an active console admin only");
+  f = fake({ rate: true });
+  eq((await f.call(ID.owner, "me", {}, { aal: "aal1" })).status, 429, "still rate limited");
+  f = fake();
+  eq((await f.call(ID.owner, "me", {}, { aal: "aal1", origin: "https://evil.example" })).status, 403, "still the origin check");
+});
+
+Deno.test("me says whether the code is required; an owner turns it back on (once), then aal1 is refused", async () => {
+  const f = fake();
+  eq((await f.call(ID.support, "me", {}, { aal: "aal1" })).body.data.require_code, false);
+  eq((await f.call(ID.support, "settings.signin_code_on", {}, { aal: "aal1" })).body.reason, "role");
+  const on = await f.call(ID.owner, "settings.signin_code_on", {}, { aal: "aal1" });
+  eq(on.body.data, { require_code: true });
+  const row = f.audit.find((x) => x.action === "settings.signin_code_on")!;
+  eq([row.who, row.before, row.after, row.ua], [ID.owner, { require_code: false }, { require_code: true }, "[aal1] test"]);
+  eq((await f.call(ID.owner, "me", {}, { aal: "aal1" })).body.reason, "aal2", "now refused at aal1");
+  const again = await f.call(ID.owner, "settings.signin_code_on");
+  eq([again.status, again.body.reason], [409, "same_value"], "already on");
+  eq((await f.call(ID.owner, "me")).body.data.require_code, true);
+  eq((await fake({ code: "missing" }).call(ID.owner, "me")).body.data.require_code, true, "267 not run: required");
 });
 
 Deno.test("no token, a bad token, a login that is not a console admin, a switched-off admin, another site: refused", async () => {

@@ -1,6 +1,6 @@
 // console-admin (FinCom Console, console.fincom.live): the one server function the console calls. Deployed with
-// verify_jwt off: the router (core/router.ts) checks the Supabase token itself, then aal2, the rate limit, the active
-// console admin, the action's role, the reason, and writes the audit row. Modules: registry.ts.
+// verify_jwt off: the router (core/router.ts) checks the Supabase token itself, then aal2 (unless switched off: migration
+// 267), the rate limit, the active console admin, the action's role, the reason, and writes the audit row. Modules: registry.ts.
 // Secrets: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (Supabase sets both); CONSOLE_ORIGINS (optional, comma-separated
 // extra sites, e.g. a local test address). Deploy: python3 -I scratchpad/fn_deploy.py <checkout> console-admin server/console/index.ts
 import { createClient } from "jsr:@supabase/supabase-js@2";

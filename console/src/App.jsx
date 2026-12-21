@@ -26,18 +26,24 @@ function qrSrc(qr) {
   return "";
 }
 
+// After the password the server decides (migration 267): "me" answers at aal1 when the owner switched the authenticator
+// code off, and the console opens; otherwise it refuses with reason "aal2" and the code (or enrolment) step follows.
 export function App() {
   const [sess, setSess] = useState(session());
   const [me, setMe] = useState(null);
+  const [needCode, setNeedCode] = useState(false);
   const [err, setErr] = useState("");
   useEffect(() => onSession(setSess), []);
   useEffect(() => {
-    setMe(null);
-    if (!sess || aal() !== "aal2") return;
-    call("me").then(setMe, (e) => { setErr(e.message); signOut(e.reason === "not_admin" ? "This login is not a console admin." : e.message); });
-  }, [sess?.access_token ? sess.user?.id + aal() : ""]);
-  useEffect(() => (sess && aal() === "aal2" ? watchIdle() : undefined), [!!sess && aal() === "aal2"]);
-  if (!sess || aal() !== "aal2" || pendingLink()) return <SignIn sess={sess} />;
+    setMe(null); setNeedCode(false); setErr("");
+    if (!sess || pendingLink()) return;
+    call("me").then(setMe, (e) => {
+      if (e.reason === "aal2" && aal() !== "aal2") { setNeedCode(true); return; }
+      setErr(e.message); signOut(e.reason === "not_admin" ? "This login is not a console admin." : e.message);
+    });
+  }, [sess?.access_token && !pendingLink() ? sess.user?.id + aal() : ""]);
+  useEffect(() => (me ? watchIdle() : undefined), [!!me]);
+  if (!sess || pendingLink() || needCode) return <SignIn sess={sess} />;
   if (!me) return <div className="center"><p className="muted" role="status">{err || "Opening the console…"}</p></div>;
   return <Shell me={me} />;
 }
@@ -70,7 +76,7 @@ function SignIn({ sess }) {
         <p className="muted">For FinCom staff only. Every action is recorded.</p>
         {msg && <div className="note note-bad" role="alert">{msg}</div>}
         {step === "password" && (
-          <form onSubmit={(e) => { e.preventDefault(); run(async () => { await signIn(email, password); await toFactor(); }); }}>
+          <form onSubmit={(e) => { e.preventDefault(); run(async () => { await signIn(email, password); }); }}>
             <label className="field"><span>Email</span><input className="input" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
             <label className="field"><span>Password</span><input className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
             <button className="btn primary wide" disabled={busy}>{busy ? "Signing in…" : "Continue"}</button>
@@ -97,7 +103,7 @@ function SignIn({ sess }) {
             e.preventDefault();
             const bad = passwordProblem(pw1, pw2);
             if (bad) { setMsg(bad); return; }
-            run(async () => { await savePassword(pw1); setPw1(""); setPw2(""); await toFactor(); });
+            run(async () => { await savePassword(pw1); setPw1(""); setPw2(""); });
           }}>
             <h2>{link?.type === "recovery" ? "Set a new password" : "Set your password"}</h2>
             {link?.type === "recovery"
@@ -167,7 +173,11 @@ function Shell({ me }) {
           return <a key={m.id} href={href(m.id)} className={on ? "on" : ""} aria-current={on ? "page" : undefined} data-nav={m.id}>{Icon && <Icon size={16} />}{m.label}</a>;
         })}
       </nav>
-      <main className="main">{page || <section className="page"><h1>Not found</h1><p><a href={href("dashboard")}>Go to the dashboard</a></p></section>}</main>
+      <main className="main">
+        {me.require_code === false && me.role === "owner" && (
+          <div className="note" role="status" data-testid="nocode-banner">Sign-in without authenticator code is on (owner's choice). Turn it back on in <a href={href("settings")}>Settings</a>.</div>
+        )}
+        {page || <section className="page"><h1>Not found</h1><p><a href={href("dashboard")}>Go to the dashboard</a></p></section>}</main>
     </div>
   );
 }

@@ -2,7 +2,10 @@
 //   1. origin: only the console's own sites (CONSOLE_ORIGINS adds more, e.g. a local test address)
 //   2. POST, a JSON body {action, ...params} of at most 32 KB
 //   3. sign-in: the Supabase token, checked by Supabase Auth (getUser)
-//   4. two-step: the token's aal must be aal2 (strict here, even though the user app does not force it)
+//   4. two-step: the token's aal must be aal2 (strict here, even though the user app does not force it), unless the
+//      owner switched the code off (migration 267's console_require_code(); asked only for an aal1 token; if it cannot
+//      be read, the code is required). An aal1 call let in this way has "[aal1] " before its user agent, so every
+//      change-history row it writes says so; rows without it were aal2.
 //   5. rate limit: 120 calls a minute per admin; writes 30 an hour; exports 10 a day (migration 112's auth_rate_hit)
 //   6. an ACTIVE console_admins row (migration 118)
 //   7. the action exists, and the admin's role is in its roles (a refusal is itself written to the change history)
@@ -62,6 +65,11 @@ export async function sha256hex(s: string): Promise<string> {
   return [...h].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// is the authenticator code (aal2) required? Migration 267's switch; anything but a plain false means yes
+export async function requireCode(deps: Deps): Promise<boolean> {
+  try { return (await deps.rpc("console_require_code", {})) !== false; } catch (e) { deps.log("requireCode", e); return true; }
+}
+
 export function buildActions(modules: Module[]): Record<string, ActionDef> {
   const all: Record<string, ActionDef> = {};
   for (const m of modules) for (const [name, def] of Object.entries(m.actions)) {
@@ -104,7 +112,8 @@ export function makeHandler(deps: Deps, modules: Module[]) {
     let user: { id: string; email: string } | null = null;
     try { user = await deps.getUser(jwt); } catch (e) { deps.log("getUser", e); }
     if (!user) return fail(new ConsoleError(401, "Your sign-in has ended. Sign in again.", "signin"));
-    if (claims(jwt).aal !== "aal2") return fail(new ConsoleError(403, "Enter the code from your authenticator app first.", "aal2"));
+    const aal = claims(jwt).aal === "aal2" ? "aal2" : "aal1";
+    if (aal !== "aal2" && await requireCode(deps)) return fail(new ConsoleError(403, "Enter the code from your authenticator app first.", "aal2"));
 
     // 5. rate limit (every call)
     const key = await sha256hex("console:" + user.id);
@@ -120,7 +129,8 @@ export function makeHandler(deps: Deps, modules: Module[]) {
     try { row = await deps.adminRow(user.id); } catch (e) { deps.log("adminRow", e); return fail(new ConsoleError(500, "Could not check your access. Try again.", "server")); }
     if (!row || !row.active || !ROLES.includes(row.role as Role)) return fail(new ConsoleError(403, "This login is not a console admin.", "not_admin"));
     const ip = (req.headers.get("cf-connecting-ip") || (req.headers.get("x-forwarded-for") || "").split(",")[0] || "").trim().slice(0, 64);
-    const caller: Caller = { id: user.id, email: user.email, role: row.role as Role, ip, ua: (req.headers.get("User-Agent") || "").slice(0, 300), origin };
+    const ua = (aal === "aal1" ? "[aal1] " : "") + (req.headers.get("User-Agent") || "");
+    const caller: Caller = { id: user.id, email: user.email, role: row.role as Role, ip, ua: ua.slice(0, 300), origin };
     const allowed = Object.keys(actions).filter((a) => actions[a].roles.includes(caller.role)).sort();
     const audit = async (action: string, target: Target, before: unknown, after: unknown, reason?: string | null) => {
       await deps.rpc("console_audit_add", {

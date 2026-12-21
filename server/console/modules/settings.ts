@@ -6,5 +6,10 @@ export const module: Module = {
   name: "settings",
   actions: {
     "settings.get": { roles: ["owner"], kind: "read", run: async () => ({ ready: false, groups: [] }) },
+    // the authenticator code back on (migration 267). Off is not offered here: only by a migration, on the owner's request
+    "settings.signin_code_on": {
+      roles: ["owner"], kind: "write", audit: "self",
+      run: (ctx, p) => ctx.deps.rpc("console_signin_code_on", { p_by: ctx.caller.id, p_reason: p.reason || null, p_ip: ctx.caller.ip || null, p_ua: ctx.caller.ua || null }),
+    },
   },
 };
