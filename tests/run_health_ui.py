@@ -33,14 +33,15 @@ def cos(demo=None):
 STUB = """(mine) => { const base = TCloud.rpc;
   TCloud.rpc = async (fn, a) => { if (fn === 'ttfv_mine') { window.__calls.push([fn, a]); return mine; } return base(fn, a); }; }"""
 # the books' figures, as FinCom's own calculations would give them (made up)
-FIGS = """([cid, portal, stmt]) => {
-  const co = S.companies[cid];
-  S.books = {cid, vouchers: [{id: 'v1', date: '20261219', ent: []}], meta: {gstins: [co.gstin]}, portalFiled: portal ? {['07|r1|202610']: {dof: '11-11-2026'}} : {}, twoBs: {}};
+FIGS = """([cid, portal, stmt, week]) => {
+  const co = S.companies[cid]; window.__n = {due: 0, tds: 0};
+  // the whole year read (1-Apr to 19-Dec), or only the last week (week: the first read after a link)
+  S.books = {cid, vouchers: week ? [{id: 'v1', date: '20261214', ent: []}, {id: 'v2', date: '20261219', ent: []}] : [{id: 'v0', date: '20260401', ent: []}, {id: 'v1', date: '20261219', ent: []}], meta: {gstins: [co.gstin]}, portalFiled: portal ? {['07|r1|202610']: {dof: '11-11-2026'}} : {}, twoBs: {}};
   window.GSTAPI = Object.assign(window.GSTAPI || {}, {live: () => null});
-  DueList.forClient = () => [{kind: 'gst', what: 'GSTR-3B', per: 'Nov-2026', gstin: co.gstin, due: '2026-12-20', status: 'overdue', late: 1, cid, go: {}}];
+  DueList.forClient = () => (window.__n.due++, [{kind: 'gst', what: 'GSTR-3B', per: 'Nov-2026', gstin: co.gstin, due: '2026-12-20', status: 'overdue', late: 1, cid, go: {}}]);
   GST2B.all2b = (reg) => reg === '07' ? [{ym: '202611', rows: []}] : [];
   ITCF.rows = () => Array.from({length: 17}, (_, i) => ({kind: '2b', tm: i < 9 ? '202604' : '202611', pTax: {igst: i === 0 ? 241380 - 16 * 10000 : 10000, cgst: 0, sgst: 0, cess: 0}}));
-  TDSWatch.missed = () => [{uncovered: 150000}, {uncovered: 100000}, {uncovered: 40000}, {uncovered: 20000}];
+  TDSWatch.yearSteps = function* () { window.__n.tds++; yield; return [{over: true, due: 15000, uncovered: 150000}, {over: true, due: 10000, uncovered: 100000}, {over: true, due: 4000, uncovered: 40000}, {over: true, due: 2000, uncovered: 20000}]; };
   Audit.balances = () => ({ok: true, at: () => ({'Suspense A/c': -86500, 'HDFC Bank': 120000})});
   const row = (state, i) => ({id: 'r' + i, state, date: '2026-12-1' + (i % 9), amt: 1000 + i});
   S.bank = stmt ? {cid, loading: false, stmts: [{id: 's1', bank: 'HDFC Bank'}], cur: 's1', rowsOf: 's1', rows: [].concat(Array.from({length: 9}, (_, i) => row('attention', i)), Array.from({length: 29}, (_, i) => row('ready', 9 + i)), [row('ignored', 99)]), postedTags: {}, sel: new Set(), sticky: new Set(), hist: {rows: {}}}
@@ -104,8 +105,8 @@ def main():
         E(SV.SETUP, [[SV.dev(opened=(DEMO,))], cos("DT"), {}, {}]); E(STUB, mine)
         E("(c) => openCompany(c)", dt); pg.wait_for_timeout(1500)
         E("() => { S.tab = 'health'; render(); }"); pg.wait_for_timeout(2500)     # (the page's file)
-        E(FIGS, [dt, True, True]); E("() => { window.__calls = []; S.tab = 'dash'; render(); }"); pg.wait_for_timeout(300)
-        E("() => { S.tab = 'health'; render(); }"); pg.wait_for_timeout(1200)
+        E(FIGS, [dt, True, True, False]); E("() => { window.__calls = []; S.tab = 'dash'; render(); }"); pg.wait_for_timeout(300)
+        E("() => { S.tab = 'health'; render(); }"); pg.wait_for_timeout(1500)
         ok(pg.locator("[data-health]").count() == 1 and "#/c/" in E("() => location.hash") and E("() => location.hash").endswith("/health"), "1. #/c/<client>/health (%s)" % E("() => location.hash"))
         ok(txt("[data-hc-need]") == "5 things need you", "1. 5 things need you (%s)" % txt("[data-hc-need]"))
         rows = [pg.locator("[data-hc-row]").nth(i).get_attribute("data-hc-row") for i in range(pg.locator("[data-hc-row]").count())]
@@ -118,6 +119,11 @@ def main():
         tiles = {k: txt('[data-hc-tile="%s"]' % k) for k in ("gst", "itc", "bank", "tds")}
         ok("1 not filed" in tiles["gst"] and "₹2,41,380" in tiles["itc"] and "38" in tiles["bank"] and "4 parties" in tiles["tds"], "1. the tiles (%s)" % tiles)
         ok(pg.locator("[data-hc-good]").count() == 0, "1. nothing all good here")
+        ok("Books from 1-Apr-2026 to 19-Dec-2026" in txt("[data-hc-sub]") and "still being read" not in txt("[data-hc-sub]"), "1. the period the books cover (%s)" % txt("[data-hc-sub]"))
+        n0 = E("() => Object.assign({}, window.__n)")
+        E("() => { for (let i = 0; i < 50; i++) render(); }"); pg.wait_for_timeout(800)
+        n1 = E("() => Object.assign({}, window.__n)")
+        ok(n0 == n1 == {"due": 1, "tds": 1}, "1. render() 50 times: the calculations not run again (%s -> %s)" % (n0, n1))
         ok(any(c[0] == "ttfv_mark" and c[1] == {"p_step": "health_opened"} for c in calls()) or E("() => !!localStorage.getItem('fincom:healthSeen:f-1')"), "1. health_opened told (and kept for Getting started)")
         ok(not re.search(r"NWS144|anshul", txt("[data-health]")), "1. no computer names or logins")
         shot("health-1.png", "[data-health]")
@@ -126,13 +132,23 @@ def main():
         ok(E("() => S.tab") == "bank", "1. Review bank lines -> Bank (%s)" % E("() => S.tab"))
 
         print("== 2. not checked yet")
-        E(FIGS, [dt, False, False]); E("() => { S.tab = 'health'; render(); }"); pg.wait_for_timeout(800)
+        E(FIGS, [dt, False, False, False]); E("() => { S.tab = 'health'; render(); }"); pg.wait_for_timeout(1500)
         g = txt('[data-hc-row="gst-unchecked"]'); b = txt('[data-hc-row="bank-unchecked"]')
         ok("GST returns: not checked yet" in g and "Connect the GST portal" in g and txt('[data-hc-go="gst-unchecked"]') == "Connect GST portal", "2. GST: not checked yet, connect the portal (%s)" % g)
         ok("Bank lines not posted: not checked yet" in b and txt('[data-hc-go="bank-unchecked"]') == "Upload statement", "2. bank: not checked yet, upload a statement (%s)" % b)
         ok(txt('[data-hc-tile="gst"]') == "GST returns Not checked yet" and "Not checked yet" in txt('[data-hc-tile="bank"]') and not re.search(r"\b0\b", txt('[data-hc-tile="bank"]')), "2. tiles say Not checked yet, never 0 (%s | %s)" % (txt('[data-hc-tile="gst"]'), txt('[data-hc-tile="bank"]')))
         rows = [pg.locator("[data-hc-row]").nth(i).get_attribute("data-hc-row") for i in range(pg.locator("[data-hc-row]").count())]
         ok(rows[-2:] == ["gst-unchecked", "bank-unchecked"] and txt("[data-hc-need]") == "3 things need you", "2. the not-checked rows after what needs you, not counted (%s, %s)" % (rows, txt("[data-hc-need]")))
+
+        print("== 2b. the first week read only (the auto-open after a link)")
+        E(FIGS, [dt, True, True, True]); E("() => { S.tab = 'health'; render(); }"); pg.wait_for_timeout(1500)
+        rows = [pg.locator("[data-hc-row]").nth(i).get_attribute("data-hc-row") for i in range(pg.locator("[data-hc-row]").count())]
+        ok("Books from 14-Dec-2026 to 19-Dec-2026 (the year is still being read)" in txt("[data-hc-sub]"), "2b. the subtitle says the part read (%s)" % txt("[data-hc-sub]"))
+        ok(rows == ["gst-0", "bank", "tds", "itc-rest", "suspense-unchecked"], "2b. GST and bank as ever; TDS on the week; 2B months not held and Suspense not checked (%s)" % rows)
+        ok("in the books read so far (14-Dec-2026 to 19-Dec-2026)" in txt('[data-hc-row="tds"]') and "17 bills not checked yet" in txt('[data-hc-row="itc-rest"]'), "2b. the words say so (%s)" % txt('[data-hc-row="itc-rest"]'))
+        ok(pg.locator("[data-hc-good]").count() == 0 and txt('[data-hc-tile="itc"]') == "Input credit in 2B, not in books Not checked yet", "2b. no All good, no ₹0 (%s)" % txt('[data-hc-tile="itc"]'))
+        E("(c) => { S.bank = {cid: c, loading: true, failed: 'the browser storage did not answer', stmts: [], rows: []}; render(); }", dt); pg.wait_for_timeout(500)
+        ok("could not be read" in txt('[data-hc-row="bank-unchecked"]') and txt('[data-hc-go="bank-unchecked"]') == "Try again", "2b. a statement that failed to read: Try again, not Counting forever (%s)" % txt('[data-hc-row="bank-unchecked"]'))
 
         print("== 3. how it opens")
         E("() => { S.tab = 'dash'; render(); }"); pg.wait_for_timeout(1200)
