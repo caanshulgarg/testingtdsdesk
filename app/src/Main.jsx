@@ -28,6 +28,7 @@ const NLBank = lazy(() => import("./newlook/Bank.jsx"));
 import PurchaseTabs from "./parts/cards/PurchaseTabs.jsx";
 const CardsPage = lazy(() => import("./parts/cards/Card.jsx"));
 const NLTally = lazy(() => import("./newlook/Tally.jsx"));
+const LinkPage = lazy(() => import("./parts/AutoLink.jsx"));   // next-autolink: #/link, a new firm's first company (board 2)
 const NLDue = lazy(() => import("./newlook/Due.jsx"));
 const NLTabs = lazy(() => import("./newlook/Shell.jsx").then((m) => ({ default: m.NLTabs })));
 const PausedPage = lazy(() => import("./parts/GateBanner.jsx").then((m) => ({ default: m.PausedPage })));
@@ -64,7 +65,7 @@ function Screen() {
     return <Export />;
   }
   const t = S.homeTab;
-  return t === "help" ? <Help /> : t === "today" ? <Today /> : t === "compliance" ? (newLook() ? <NLDue /> : <Compliance />) : t === "inbox" ? <InboxAll /> : t === "tally" ? (newLook() ? <NLTally /> : <TallyHome />) : t === "integrations" ? <Integrations /> : t === "meetings" ? <Meetings /> : t === "daily" ? <DailyCheck /> : t === "rules" ? <FirmSettings /> : <Clients />;
+  return t === "help" ? <Help /> : t === "today" ? <Today /> : t === "compliance" ? (newLook() ? <NLDue /> : <Compliance />) : t === "inbox" ? <InboxAll /> : t === "tally" ? (newLook() ? <NLTally /> : <TallyHome />) : t === "integrations" ? <Integrations /> : t === "meetings" ? <Meetings /> : t === "daily" ? <DailyCheck /> : t === "link" ? <LinkPage force /> : t === "rules" ? <FirmSettings /> : <Clients />;
 }
 
 // the new look's bank: the bar is the lines' own (not under Statements, Rules or Reconciliation; an Undo waits in b.undo

@@ -1389,3 +1389,22 @@ search_path public, pg_temp, grants explicit (the scan: ml_worker and service_ro
 `sbq.sh server/tally-cloud/migration-263-corrections-fix.sql`; 3. `select * from tally_corrections_cleanup();` (dry run:
 expect about fincom_own_row 519, bulk_removal 524, a change (kept) 591); 4. after the owner's yes,
 `select * from tally_corrections_cleanup(true);`. Tested: `tests/run_migration263.py`; `WITH263=1 tests/run_migration262.py`.
+
+## 265: the last 7 days first after a link (branch next-autolink, 21-Dec-2026)
+
+**265** (`server/tally-cloud/migration-265-first-week.sql`, md5 `cf35b68b8905aa6fbe731c4424540a71`; **written, not run yet**). After 251 (its guard
+checks that `tally_period_next_paced` is 251's text, md5 of prosrc f9b6624e5602655be92859671e30fc55, as staging runs it);
+264 is reserved for next-ttfv. The owner's plan "A new CA firm sees value in 10 minutes", step 2: the ledger list, then the
+last 7 days, then the year. `tally_period_next_paced` replaced (251's text, each change marked "265"): a book with no
+ledger list yet (`tally_books.ledgers_at` null) whose period is under 2 minutes old gets no days (the ledger list asked at
+the link goes first; never longer than 2 minutes); the last 7 days of the period not read whole go first in every answer
+as days to fetch, counted or not, newest first; the rest as before in the room left. The pace (3 a beat by day, 30 at
+night or while Tally is left alone), the bridge's gates and its requests are unchanged (FinComDayHeads / FinComDayHeadsPart,
+then FinComVoucherObject / FinComVoucherBatch: already on docs/tally-allowlist.md; no bridge change). New
+`tally_first_week(p_book)` (a member of the book's firm, or the service role; reads only): {period, from, to, days, read,
+skipped, done, doneAt, ledgersAt}; doneAt is the time the last of the 7 days was read: the signal the health check opens on
+(the app's window event `fincom:first-week`, lib/firstWeek.js) and time-to-first-value can record. Add-only (one function
+replaced, same signature; one added; no table, column or row), one transaction, lock_timeout 10 s, safe twice, SECURITY
+DEFINER search_path public, pg_temp, grants explicit. **Apply:** 1. review; 2. `sbq.sh server/tally-cloud/migration-265-first-week.sql`;
+3. the app build of next-autolink (without 265 the page's line stays at "Reading the ledger list…" and nothing is said).
+Tested: `tests/run_migration265.py`.

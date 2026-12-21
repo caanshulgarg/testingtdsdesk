@@ -33,6 +33,7 @@ import FastMeasure from "../parts/FastMeasure.jsx";   // next-fast-measure: the 
 import { pcCtx, pcLabel, removePc, keyLogin, supportUser, supportLog } from "../lib/pcLabels.js";
 import PcMap from "../parts/PcMap.jsx";
 import PcLabel from "../parts/PcLabel.jsx";   // next-fix-no-names: which label is which computer (Help & support only)   // next-fix-basics-1: computers named "Computer 2", one numbering
+import AutoLink from "../parts/AutoLink.jsx";   // next-autolink: board 2, a new firm's first company (no client linked yet)
 
 const Act = ({ act, className = "btn small", children, disabled }) => <button className={className} disabled={disabled} onClick={() => doAct(act)}>{children}</button>;
 
@@ -1260,6 +1261,7 @@ export default function TallyHome({ connectStep = null, sourcesSlot = null, afte
   const panel = inFold ? null : <ConnectThisComputer download={<span className="note">Press Download FinCom Bridge, in the step marked “Do this now”.</span>} linked={gx.done.install && Bridge.on()} />;
   return <>
     {head}
+    {(S.autoLink || !companyRows().some((r) => r.client)) && <AutoLink />}
     <GuideRefresh />
     {!Bridge.blocked() && <ThisWatch rows={rows} />}
     <SimpleTally latest={latest} installed={gx.done.install} ready={TCloud.pane.devices != null || !!TCloud.pane.err} download={dl} sha={set ? set.sha : ""} checkAgain={checkAgain} connectPanel={panel} />
