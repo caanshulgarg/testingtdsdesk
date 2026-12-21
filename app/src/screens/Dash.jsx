@@ -7,8 +7,7 @@ import HowPage from "../parts/HowPage.jsx";
 import { OnbCard } from "../parts/Notes.jsx";
 import PageSkeleton from "../parts/PageSkeleton.jsx";
 import { Inbox, ReceiptText, Send, Landmark } from "lucide-react";
-import { Suspense, useEffect } from "react";
-import { ttfv } from "../lib/ttfv.js";
+import { Suspense } from "react";
 import { lazyModule } from "./lazy.js";
 // the TDS card: its books figure worked out behind the page (next-fix-client-open-freeze, parts/DashTds.jsx). Its file
 // is asked for as the screens' files are (lazyModule: once more when it does not come, fetched ahead with them)
@@ -36,8 +35,6 @@ export function booksUnknown(co) {
 
 export default function Dash() {
   const co = CO(), v = Object.values(D().entries);
-  // time to first value (migration 264): the first Overview opened after the 7 days are read, until the health check exists
-  useEffect(() => { ttfv.mark("client_opened"); }, [co.id]);
   if (booksUnknown(co)) {
     if (typeof openBooks === "function") setTimeout(() => { if (S.view === "company" && S.coId === co.id && (!S.books || S.books.cid !== co.id)) openBooks(co.id); }, 0);
     return <PageSkeleton what={co.name + "’s work"} />;
@@ -54,6 +51,8 @@ export default function Dash() {
   return (<>
     <section className="dash">
       <OnbCard co={co} />
+      {/* next-health: the client's health check (parts/Health.jsx; it tells time-to-first-value itself) */}
+      <p className="dash-health" style={{ margin: "0 0 12px" }}><button type="button" className="btn small" data-dash-health="" onClick={() => { S.tab = "health"; S.step = null; render(); window.scrollTo(0, 0); }}>See the health check</button></p>
       {/* 24-Oct-2026 (next-tally-one-page): no Tally line here; the client's title carries its one Tally chip, which opens
           its row on the Tally page */}
       <div className="dash-tiles">

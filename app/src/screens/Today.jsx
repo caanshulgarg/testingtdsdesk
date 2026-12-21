@@ -40,6 +40,9 @@ function OffFailed() {
 }
 // the new look: Needs you (the GST API warnings that were in Settings' Needs you)
 const HomeNeeds = lazy(() => import("../newlook/HomeNeeds.jsx"));
+// next-health: Getting started, a new firm's four steps (board 1), signed in to FinCom's cloud only; in a file of its own
+const GettingStarted = lazy(() => import("../parts/GettingStarted.jsx"));
+const cloudOn = () => typeof Cloud === "object" && Cloud.on();
 const openAt = (cid, step) => openCompany(cid).then(() => goStep(step, "bills"));
 const initials = (name) => String(name || "").replace(/[^A-Za-z0-9 ]/g, " ").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
 
@@ -77,7 +80,7 @@ export default function Today() {
     : <span className="muted">—</span>;
   // ux wave 1 (first-time audit): a firm with no client sees one start, not four 0s: the one primary button and the three
   // steps from a new client to its books (the words under it name the same button)
-  if (!rows.length) return <section className="today" data-first-home="">
+  const welcome = <section className="today" data-first-home="">
     <h2 style={{ margin: "0 0 6px" }}>Welcome to FinCom</h2>
     <p className="note" style={{ margin: "0 0 16px" }}>Three steps, and a client’s books come in from Tally by themselves.</p>
     <ol className="first-steps" data-first-steps="" style={{ display: "flex", flexWrap: "wrap", gap: 12, listStyle: "none", padding: 0, margin: "0 0 20px" }}>
@@ -88,8 +91,10 @@ export default function Today() {
     <button className="btn primary" data-first-add="" onClick={() => doAct("addCo")}>Add your first client</button>
     <p className="note" data-list-empty="" style={{ margin: "10px 0 0" }}>No clients yet. Press Add your first client to start.</p>
   </section>;
+  if (!rows.length) return cloudOn() ? <Suspense fallback={null}><GettingStarted alt={welcome} /></Suspense> : welcome;
   return (
     <section className="today">
+      {cloudOn() && <Suspense fallback={null}><GettingStarted /></Suspense>}
       <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
         <h2 style={{ margin: "0 0 12px" }}>What needs doing</h2>
         <button className="btn small" onClick={() => doAct("addCo")}>Add client</button>

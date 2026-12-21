@@ -80,7 +80,7 @@ function tree() {
     ]], ["sep", [help]]];
   }
   const st = open.stats || {}, mod = inCo ? docType() : "", setup = inCo && isSetupTab(S.tab), bt = inCo && S.tab === "books" ? booksTab() : "";
-  const work = inCo && !setup && !["dash", "clientInbox", "txn", "books"].includes(S.tab);
+  const work = inCo && !setup && !["dash", "health", "clientInbox", "txn", "books"].includes(S.tab);
   // ui-tidy (13-Oct-2026; the owner: "still it is very confusing where is the client"): Clients first, in the sidebar and
   // the phone's bar, from inside a client too (was "All clients" at the foot)
   return [

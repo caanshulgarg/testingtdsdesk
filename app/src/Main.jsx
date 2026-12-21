@@ -29,6 +29,7 @@ import PurchaseTabs from "./parts/cards/PurchaseTabs.jsx";
 const CardsPage = lazy(() => import("./parts/cards/Card.jsx"));
 const NLTally = lazy(() => import("./newlook/Tally.jsx"));
 const LinkPage = lazy(() => import("./parts/AutoLink.jsx"));   // next-autolink: #/link, a new firm's first company (board 2)
+const HealthPage = lazy(() => import("./parts/Health.jsx"));   // next-health: #/c/<client>/health, the client's health check (board 3)
 const NLDue = lazy(() => import("./newlook/Due.jsx"));
 const NLTabs = lazy(() => import("./newlook/Shell.jsx").then((m) => ({ default: m.NLTabs })));
 const PausedPage = lazy(() => import("./parts/GateBanner.jsx").then((m) => ({ default: m.PausedPage })));
@@ -48,6 +49,7 @@ function Screen() {
   if (open && S.tab === "books") return <Books />;
   if (open && S.tab === "txn") return <Txn />;
   if (open && S.tab === "dash") return <Dash />;
+  if (open && S.tab === "health") return <HealthPage />;
   if (open && S.tab === "clientInbox") return <ClientInbox />;
   if (open && S.tab === "export") return <PostStep />;
   // upload-pages: Purchase → In Tally is Post to Tally's list of what is in Tally (the count on the state bar is its rows)

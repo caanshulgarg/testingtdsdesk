@@ -102,7 +102,7 @@ function ClientHeader() {
   const co = CO(), setup = isSetupTab(S.tab), t = docType(), inbox = docqCount(S.coId);
   // the new look: each page titled as its menu calls it (Home, Client settings; next-fix-basics-1); the classic look as before
   const nl = newLook();
-  const title = S.tab === "dash" ? (nl ? "Home" : "Overview") : S.tab === "clientInbox" ? "Inbox" : S.tab === "txn" ? "Transactions"
+  const title = S.tab === "dash" ? (nl ? "Home" : "Overview") : S.tab === "health" ? "Health check" : S.tab === "clientInbox" ? "Inbox" : S.tab === "txn" ? "Transactions"
     : S.tab === "books" ? BOOKS_TITLES[booksTab().split("-")[0]] || "From Tally" : setup ? (nl ? "Client settings" : "Client setup") : S.tab === "bank" && S.cardTab ? "Purchase" : DOC_NAMES[t];
   // ui-tidy (13-Oct-2026; the owner: "still it is very confusing where is the client"): the breadcrumb is the way about:
   // Clients (the list) › the client (a click: the switcher, to find another by name, GSTIN or PAN) › the page
@@ -128,7 +128,7 @@ export function statusTabsShown() {
   const co = S.view === "company" ? CO() : null;
   if (!co || S.loadingCo) return false;
   const setup = isSetupTab(S.tab), t = docType();
-  if (["dash", "clientInbox", "txn", "books"].includes(S.tab)) return false;
+  if (["dash", "health", "clientInbox", "txn", "books"].includes(S.tab)) return false;
   if (setup) return false;   // its sections are listed on the left of the page (screens/Settings.jsx)
   // sales and the bank page have their own tabs
   if ((t === "sales" && S.tab === "sales") || (t === "bank" && S.tab === "bank")) return false;

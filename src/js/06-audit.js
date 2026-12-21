@@ -22,6 +22,8 @@ Object.assign(Audit, {
   isCapital(l){ return this.under(l, /^capital account$/i); },
   isDuties(l){ return this.under(l, /^duties & taxes$/i) || !!Books.ledgerOf(l).kind && Books.ledgerOf(l).kind !== "bank" && Books.ledgerOf(l).kind !== "roundoff"; },
   isCreditor(l){ return this.under(l, /^sundry creditors$/i); },
+  // the ledgers under Suspense A/c (or so named) that carry a balance: [[ledger, balance]] (the balances check; the health check)
+  suspense(bal){ return Object.entries(bal || {}).filter(([l, v]) => (this.under(l, /^suspense a\/c$/i) || /SUSPENSE/i.test(l)) && Math.abs(v) >= 1); },
   isDebtor(l){ return this.under(l, /^sundry debtors$/i); },
   isExpense(l){ return this.under(l, /^(indirect expenses|direct expenses)$/i) || (!this.path(l).length && !Books.ledgerOf(l).kind && /EXP|CHARGES|RENT|SALARY|WAGES|FEES|REPAIR|FREIGHT|CARTAGE|TRAVEL|CONVEYANCE|COMMISSION|ADVERT/i.test(l)); },
   // the name rules: an expense ledger's TDS provision, and credit usually blocked under section 17(5)
@@ -519,7 +521,7 @@ Object.assign(Audit, {
         suggestion: "Confirm the balances; show them as advances from customers, and see GST \u2192 Advances.", je: [{date: ctx.to, narr: "Customers with credit balances shown as advances", lines: dr.map(([l, v]) => ({l, dr: r2(v)})).concat([{l: "ADVANCE FROM CUSTOMERS", cr: r2(dr.reduce((s, [, v]) => s + v, 0))}])}],
         rows: dr.map(([l, v]) => ({vid: "", date: ctx.to, no: "", type: "", party: l, amount: v, note: "credit balance"}))});
       yield;
-      const sus = Object.entries(bal).filter(([l, v]) => (A.under(l, /^suspense a\/c$/i) || /SUSPENSE/i.test(l)) && Math.abs(v) >= 1);
+      const sus = A.suspense(bal);
       if (sus.length) out.push({key: "suspense", area: "bal", sev: "medium", clause: "", title: "Suspense balances not cleared", problem: sus.length + " suspense ledgers carry a balance.",
         impact: "Unexplained balances are reported by the auditor and can be treated as unexplained income or expense.", amount: sus.reduce((s, [, v]) => s + Math.abs(v), 0),
         suggestion: "Find what each entry is and move it to its proper ledger.", je: null, rows: sus.map(([l, v]) => ({vid: "", date: ctx.to, no: "", type: "", party: l, amount: Math.abs(v), note: v < 0 ? "debit" : "credit"}))});

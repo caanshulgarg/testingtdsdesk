@@ -1429,3 +1429,14 @@ replaced, same signature; one added; no table, column or row), one transaction, 
 DEFINER search_path public, pg_temp, grants explicit. **Apply:** 1. review; 2. `sbq.sh server/tally-cloud/migration-265-first-week.sql`;
 3. the app build of next-autolink (without 265 the page's line stays at "Reading the ledger list…" and nothing is said).
 Tested: `tests/run_migration265.py`.
+## 266: the caller's own time-to-first-value milestones (branch next-health, 21-Dec-2026)
+
+**266** (`server/console/migration-266-ttfv-mine.sql`, md5 `004748605fb700b189680fa77335968c`; **written, not run yet**). After
+264 (its guard checks `ttfv_marks` and `ttfv_capture`). The owner's plan "A new CA firm sees value in 10 minutes", step 4:
+the app's Getting started (Today) shows when each step was done, from sign-up ("Done · 2:15"). New `ttfv_mine()`: a
+signed-in member, their OWN firm only (`my_firm()`): runs `ttfv_capture(firm)` then returns {signed_up, firm_set_up,
+tally_answering, company_linked, days_read, health_opened} (null: not yet). `ttfv_marks` stays service-role only. Add-only
+(one function), one transaction, lock_timeout 10 s, safe twice, SECURITY DEFINER search_path public, pg_temp, execute for
+authenticated and service_role. **Apply:** 1. review; 2. `sbq.sh server/console/migration-266-ttfv-mine.sql` (after 264);
+3. the app build of next-health (without 266 the steps still tick from the page's own state and just say "Done").
+Tested: `tests/run_migration266.py`.

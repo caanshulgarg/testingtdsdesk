@@ -25,6 +25,7 @@ const Route = {
     const c = "#/c/" + encodeURIComponent(S.coId) + "/";
     if (S.step === "collect") return c + "upload";
     if (S.tab === "dash") return c + "dash";
+    if (S.tab === "health") return c + "health";
     if (S.tab === "clientInbox") return c + "inbox";
     if (S.tab === "txn") return c + "txn/" + txnTab();
     if (S.tab === "books") return c + "books/" + booksTab() + this.booksMore();
@@ -155,6 +156,7 @@ const Route = {
         // clean-up batch 1 (11-Oct-2026): Overview (was Dashboard) and From Tally have their names as addresses too;
         // the addresses written stay …/dash and …/books/import, so every old link opens the same page
         else if (what === "dash" || what === "overview") S.tab = "dash";
+        else if (what === "health") S.tab = "health";   // next-health: the client's health check (app/src/parts/Health.jsx)
         else if (what === "from-tally"){ S.tab = "books"; S.booksTab = arg === "ledgers" ? "ledgers" : "import"; }
         else if (what === "inbox") S.tab = "clientInbox";
         else if (what === "txn"){ S.tab = "txn"; if (arg) S.txnTab = arg; }

@@ -61,7 +61,7 @@ function tree() {
       help]]];
   }
   const st = open.stats || {}, mod = inCo ? docType() : "", setup = inCo && isSetupTab(S.tab), b = bt();
-  const work = inCo && !setup && !["dash", "clientInbox", "txn", "books"].includes(S.tab);
+  const work = inCo && !setup && !["dash", "health", "clientInbox", "txn", "books"].includes(S.tab);
   return [[null, [
     { icon: "dash", label: "Home", on: inCo && (S.tab === "dash" || S.tab === "clientInbox"), go: () => goClient("dash"), bar: true, title: "Where this client stands" },
     { icon: "bank", label: "Bank", on: work && mod === "bank" && !S.cardTab, go: () => { S.cardTab = false; goClient("bank"); }, bar: true, count: S.bank && S.bank.cid === open.id && typeof tabCounts === "function" ? tabCounts(S.bank.rows).review : 0 },

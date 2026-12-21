@@ -8,15 +8,17 @@
 import { tallyDevs, pcLive, seenWords, openOn } from "./tallyState.js";
 
 const WEEK = 7 * 864e5;
+const beatOf = (d) => (((d && d.info) || {}).beat || {});
+// a computer whose beat says Tally answered (open or busy, or a company open in it); Getting started's step 2 too
+export const hadTally = (d) => { const b = beatOf(d); return !!b.tally || b.tallyState === "open" || b.tallyState === "busy" || openOn(d).length > 0; };
 export function tallyOffline() {
-  const beatOf = (d) => (((d && d.info) || {}).beat || {}), beatAt = (d) => Date.parse(beatOf(d).at || (d && d.last_seen) || "") || 0;
+  const beatAt = (d) => Date.parse(beatOf(d).at || (d && d.last_seen) || "") || 0;
   const TL = typeof TLight === "object" ? TLight.st || {} : {};
   const fresh = !!TL.at && Date.now() - TL.at < 180000 && !(typeof TStale === "object" && TStale.now(["light"]));
   let own = null, answers = false;
   try { own = window.FCOwn && window.FCOwn.bridge ? window.FCOwn.bridge() : null; answers = !!(window.FCOwn && window.FCOwn.state && (window.FCOwn.state() || {}).state === "ok"); } catch (e) { own = null; }
   const liveAtRead = (d) => { try { const b = typeof devState === "function" ? devState(d, TL.at).bridge : ""; return b === "online" || b === "reconnecting"; } catch (e) { return pcLive(d); } };
   const dev = own && own.dev && tallyDevs().find((d) => d.id === own.dev.id);
-  const hadTally = (d) => { const b = beatOf(d); return !!b.tally || b.tallyState === "open" || b.tallyState === "busy" || openOn(d).length > 0; };
   const off = fresh && !answers && dev && beatAt(dev) && TL.at - beatAt(dev) < WEEK && hadTally(dev) && !liveAtRead(dev) ? [dev] : [];
   return { off, offSince: off.length ? seenWords(new Date(beatAt(off[0])).toISOString()) : "" };
 }

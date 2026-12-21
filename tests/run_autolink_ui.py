@@ -140,7 +140,11 @@ def main():
         ok(E("window.__ev.length") == 0, "4. no event before the week is in")
         E("() => { window.__week = {ok: true, period: true, days: 7, read: 7, skipped: 0, done: true, doneAt: '2026-12-21T05:01:02Z', ledgersAt: '2026-12-21T05:00:10Z'}; }")
         pg.wait_for_timeout(11500)
+        # next-health: the 7 days in while on #/link: the client's health check opens by itself; back to the link page
+        ok(E("() => S.view === 'company' && S.tab === 'health'") and E("() => S.coId") == dt, "4. the health check opened by itself (%s)" % E("() => [S.view, S.tab]"))
+        E("() => navHome('link')"); pg.wait_for_timeout(1500)
         ok(txt("[data-alk-words]") == "Last 7 days done · year 38%", "4. 'Last 7 days done · year 38%%' (%s)" % txt("[data-alk-words]"))
+        ok(txt("[data-alk-health]") == "See the health check", "4. and See the health check on the reading line")
         ev = E("window.__ev")
         ok(ev == [{"client": dt, "book": "bk-demo", "doneAt": "2026-12-21T05:01:02Z", "ledgersAt": "2026-12-21T05:00:10Z"}] and E("(c) => S.firstWeek[c]", dt) == "2026-12-21T05:01:02Z", "4. ONE event fincom:first-week, S.firstWeek set (%s)" % ev)
         E("() => { window.__week = {ok: true, period: true, days: 7, read: 6, skipped: 0, done: false}; }"); pg.wait_for_timeout(500)

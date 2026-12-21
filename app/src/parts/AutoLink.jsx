@@ -15,6 +15,19 @@ import { bookSum, pctOf, useLive } from "./TallyFetch.jsx";
 import { askWeek, weekOf, weekWords } from "../lib/firstWeek.js";
 import "./autoLink.css";
 
+// next-health (step 3): the moment the last 7 days are in, the client's health check: opened by itself while the person is
+// on the link page (#/link), else offered in a message ("See the health check"); either way the reading line keeps the button
+const seeHealth = (cid) => import("../lib/health.js").then((m) => m.goHealth(cid));
+if (typeof window === "object" && !window.__fcHealthOn) {
+  window.__fcHealthOn = true;
+  window.addEventListener("fincom:first-week", (e) => {
+    const cid = e && e.detail && e.detail.client, co = cid && typeof S === "object" && S.companies ? S.companies[cid] : null;
+    if (!co) return;
+    if (S.view === "home" && S.homeTab === "link") seeHealth(cid);
+    else if (typeof toast === "function") toast("The last 7 days of " + co.name + " are in.", { actions: [{ label: "See the health check", run: () => seeHealth(cid) }] });
+  });
+}
+
 const shown = (n) => String(n || "").replace(/\s+/g, " ").trim();
 // the companies to offer (the same rule as the Tally offer: open in this login's own Tally, no client)
 export function openToLink() {
@@ -58,6 +71,7 @@ export function ReadLine({ cid, company }) {
     <div className="alk-read-h"><b>{"Reading " + shown(company)}</b><span data-alk-words="">{words}</span></div>
     <div className="alk-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}><i style={{ width: Math.round(pct) + "%" }} /></div>
     <span className="alk-note">{w && w.done ? "The last 7 days are in. The rest of the year reads while Tally is idle." : "The last 7 days come first: about a minute. You can carry on working."}</span>
+    {w && w.done && <div className="alk-acts"><button type="button" className="btn primary" data-alk-health={cid} onClick={() => seeHealth(cid)}>See the health check</button></div>}
   </section>;
 }
 
