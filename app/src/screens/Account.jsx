@@ -4,6 +4,7 @@
 // viewDocsSettings and viewDropKeys (src/js/19). The work is Cloud and loadAccount; buttons go through doAct (cloudSignIn,
 // cloudSync, cloudPassword, addPerson, backupNow…), which read the boxes by their id or data-cloud as before, and
 // acctPerson, acctBackup, acctDropOff, cloudAuto, signOutAll, docsKeep, docYearsSet (src/js/27, 19, 43).
+import { AppLockBox } from "../native.jsx";
 import "../../../src/js/99-screen-parts.js";
 import Msg from "../parts/Msg.jsx";
 
@@ -76,6 +77,7 @@ export function FirmAccount() {
       <label><span>Repeat it</span><input type="password" data-cloud="newpw2" data-fk="cloudnewpw2" aria-label="Repeat the new password" autoComplete="new-password" /></label></div>
     <div className="row" style={{ marginTop: 8 }}><Act act="cloudPassword">Change password</Act></div>
     <H3 top={14}>Two-step sign-in (optional)</H3><p className="note" style={{ margin: "0 0 6px" }}>{aal2 ? <><span className="tag ok">On</span> This sign-in used a code from your authenticator app.</> : mi.enrolled ? "On for this account." : <>Off. For extra safety you can add a code from an authenticator app on your phone. <button className="btn small" onClick={() => mfaAction("mfaOptIn")}>Turn it on</button></>}</p>
+    <AppLockBox />
     {S.lastSignIn && <p className="note" style={{ margin: "0 0 6px" }}>{"Your last sign-in: " + fmtDateTime(S.lastSignIn.at) + ", " + S.lastSignIn.device + "."}</p>}
     {/* the people table with its actions (New password, Reset two-step, Switch off) is drawn below by PeopleEtc; this plain list only stands in until that loads */}
     {!S.account && (st.members || []).length > 0 && <><H3 top={14}>People in the firm</H3><table className="data" data-statement=""><thead><tr><th>Name</th><th>Email</th><th>Role</th></tr></thead><tbody>

@@ -5,6 +5,7 @@
 // 27-Oct-2026 (the owner: "make it professional over login page and signup page"): one frame (Box), one heading, no
 // explanations; the email first, then the password in the same card; "Forgot password?" beside the password's label, the lock said only when the account is locked (the
 // signin function's answer, under the form), errors under the box they are about (tests/run_signin_clean.py).
+import { isNative } from "../native.jsx";
 import Msg from "../parts/Msg.jsx";
 import { Suspense, lazy, useEffect } from "react";
 import { staleReload } from "../staleChunk.js";
@@ -97,7 +98,9 @@ const MicrosoftLogo = () => <svg aria-hidden="true" width="18" height="18" viewB
 const OAuth = () => {
   useEffect(() => { if (typeof loadAuthProviders === "function") loadAuthProviders(); });
   const p = S.authProviders || {};
-  if (!p.google && !p.azure) return null;
+  // the phone app: Google and Microsoft refuse to sign in inside an app's web view, and their answer would land on the website
+  // shortcut: email and password only in the phone app; add a native Google sign-in if clients ask for it
+  if (isNative() || (!p.google && !p.azure)) return null;
   return <><div className="oauth-list" data-oauth="">
     {p.google && <button type="button" className="btn oauth-btn" data-act="oauthGoogle" onClick={() => doAct("oauthGoogle")}><GoogleLogo /><span>Continue with Google</span></button>}
     {p.azure && <button type="button" className="btn oauth-btn" data-act="oauthAzure" onClick={() => doAct("oauthAzure")}><MicrosoftLogo /><span>Continue with Microsoft</span></button>}</div>

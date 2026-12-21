@@ -262,7 +262,9 @@ function serviceWorker(mode) {
 export default defineConfig(({ mode }) => ({
   base: "./",
   define: { __REACT_BUILD__: JSON.stringify(stamp()), __BUILD_ID__: JSON.stringify(BUILD_ID),
-    __FINCOM_SENTRY__: JSON.stringify(sentryOn(mode)), __TURNSTILE_KEY__: JSON.stringify(turnstileKey(mode)), __CONSOLE_URL__: JSON.stringify(consoleUrl(mode) || "https://console.fincom.live"), __SENTRY_RELEASE__: JSON.stringify("fincom-app-" + (sha() || BUILD_ID)) },
+    __FINCOM_SENTRY__: JSON.stringify(sentryOn(mode)), __TURNSTILE_KEY__: JSON.stringify(turnstileKey(mode)), __CONSOLE_URL__: JSON.stringify(consoleUrl(mode) || "https://console.fincom.live"), __SENTRY_RELEASE__: JSON.stringify("fincom-app-" + (sha() || BUILD_ID)),
+    // the phone app's reminders (src/native/app.js): on only in a build made with the push keys in place (codemagic.yaml)
+    __FINCOM_PUSH__: JSON.stringify(process.env.FINCOM_PUSH === "1") },
   plugins: [react(), legacy(mode), fresh(), preloadFonts(), serviceWorker(mode), noRealSentry(mode)],
   resolve: { alias },
   build: { outDir: mode === "test" ? "dist-test" : "dist", emptyOutDir: true, target: TARGET },

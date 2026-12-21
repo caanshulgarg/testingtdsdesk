@@ -8,10 +8,12 @@ import { useEffect, useRef } from "react";
 // sidebar: it had no top / left of its own, and Safari puts an absolutely placed box's "static position" inside a flex
 // row differently from Chromium). On a phone (600 wide or less) it spans the window less 16px each side, as before.
 function place(d) {
-  if (!d || !d.open || !d.parentElement || !d.parentElement.matches("nav.sbar")) return;
+  if (!d || !d.open || !d.parentElement) return;
   const pop = d.querySelector(":scope > .more-pop"), sum = d.querySelector(":scope > summary");
   if (!pop || !sum) return;
   const b = sum.getBoundingClientRect(), vw = document.documentElement.clientWidth, phone = vw <= 600;
+  // next-mobile: on a phone every "More" is placed so (the Bank page's, at the right, opened past the screen's edge)
+  if (!phone && !d.parentElement.matches("nav.sbar")) return;
   Object.assign(pop.style, { position: "fixed", marginTop: "0", top: Math.round(b.bottom + 4) + "px", maxWidth: (vw - 16) + "px" });
   if (phone) { Object.assign(pop.style, { left: "16px", right: "16px" }); return; }
   pop.style.right = "auto"; pop.style.left = Math.round(b.left) + "px";

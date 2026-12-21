@@ -1,0 +1,84 @@
+# FinCom's phone app, built and sent to the stores by Codemagic (docs/MOBILE-RELEASE.md). No key or password is kept in
+# this file: the owner adds them in Codemagic's web pages (Team settings > Integrations / Code signing identities /
+# Environment variables), and they are named here only.
+#
+# The one switch: FINCOM_ENV, staging (the testing site's database; the default until production is live) or production.
+definitions:
+  env: &env
+    vars:
+      FINCOM_ENV: staging
+      BUNDLE_ID: com.fincom.app          # must match app/capacitor.config.json appId and the app in App Store Connect / Play Console
+      PACKAGE_NAME: com.fincom.app
+    node: 24
+    xcode: latest
+    java: 21
+  web_build: &web_build
+    name: Build the web app
+    script: |
+      python3 build.py
+      python3 build.py --react
+      cd app && npm ci
+  web_bundle: &web_bundle
+    name: Bundle it into the phone app (FINCOM_ENV) and copy it into the iOS and Android projects
+    script: |
+      cd app
+      # push reminders: on only once the Firebase file is added (Environment variables > GOOGLE_SERVICES_JSON, base64)
+      if [ -n "$GOOGLE_SERVICES_JSON" ]; then echo "$GOOGLE_SERVICES_JSON" | base64 --decode > android/app/google-services.json; export FINCOM_PUSH=1; fi
+      npm run "mobile:$FINCOM_ENV"
+
+workflows:
+  android-release:
+    name: Android – signed AAB to Google Play (internal testing)
+    instance_type: linux_x2
+    max_build_duration: 60
+    environment:
+      <<: *env
+      android_signing:
+        - fincom_keystore                # Codemagic > Team settings > Code signing identities > Android keystores: its reference name
+      groups:
+        - google_play                    # holds GCLOUD_SERVICE_ACCOUNT_CREDENTIALS (the Play service account JSON)
+    scripts:
+      - *web_build
+      - *web_bundle
+      - name: Build the signed app bundle
+        script: |
+          cd app/android
+          ./gradlew bundleRelease -PversionCode=$BUILD_NUMBER
+    artifacts:
+      - app/android/app/build/outputs/bundle/release/*.aab
+    publishing:
+      google_play:
+        credentials: $GCLOUD_SERVICE_ACCOUNT_CREDENTIALS
+        track: internal
+        submit_as_draft: true            # Play keeps a draft until the app's store listing is complete; change to false then
+
+  ios-release:
+    name: iOS – to TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    integrations:
+      app_store_connect: FinCom ASC      # Codemagic > Team settings > Integrations > Developer Portal: the API key's name
+    environment:
+      <<: *env
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.fincom.app
+    scripts:
+      - *web_build
+      - *web_bundle
+      - name: Signing (Codemagic makes and fetches the certificate and profile)
+        script: |
+          xcode-project use-profiles
+      - name: Build number (Codemagic's own count, always higher than the last upload)
+        script: |
+          cd app/ios/App
+          agvtool new-version -all $BUILD_NUMBER
+      - name: Build the app
+        script: |
+          xcode-project build-ipa --project app/ios/App/App.xcodeproj --scheme App
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true

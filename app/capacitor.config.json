@@ -1,0 +1,8 @@
+{
+  "appId": "com.fincom.app",
+  "appName": "FinCom",
+  "webDir": "dist-mobile",
+  "server": { "androidScheme": "https" },
+  "ios": { "contentInset": "always", "backgroundColor": "#ffffff" },
+  "android": { "backgroundColor": "#ffffff" }
+}

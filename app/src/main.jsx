@@ -30,6 +30,8 @@ import { flushSync } from "react-dom";
 import { watchFresh } from "./fresh.js";
 import { preloadScreens, lineSlow } from "./screens/lazy.js";
 import "./nav.js";
+// the phone app's native part (Capacitor), fetched only inside the app (native.jsx)
+import "./native.jsx";
 // every tab row keeps its tab over a Refresh (…?t= in the address; parts/tabKeep.js)
 import "./parts/tabKeep.js";
 // calls (stage 1, 23-Oct-2026): the way in only; the call screen is its own file, fetched when a call is opened
