@@ -8,7 +8,7 @@
 // 265); the line says it ("Last 7 days done · year 38%") and lib/firstWeek.js says the moment the 7 days are in.
 // "Company not listed?": the existing words for opening the company in TallyPrime, and Check again.
 import { useState, useEffect } from "react";
-import { companyRows, twinOf, askFirst, holdsWords, addAsClient, linkTo } from "./TallyCompanies.jsx";
+import { companyRows, twinOf, askFirst, alikeOf, holdsWords, addAsClient, linkTo } from "./TallyCompanies.jsx";
 import { tallyDevs, pcOf, mayLink, coKey } from "../lib/tallyState.js";
 import { ownOpen, checkAll, lookOnce, NO_CO, NO_CO_HELP } from "../lib/tallySimple.js";
 import { bookSum, pctOf, useLive } from "./TallyFetch.jsx";
@@ -24,14 +24,22 @@ export function openToLink() {
 }
 const after = () => { if (typeof TLight === "object") { TLight.st.at = 0; Promise.resolve(TLight.refresh()).then(() => render(), () => render()); } else render(); };
 
+// how a company may be used here: match (one press links to that client), alike (a client of a similar name only:
+// chosen on the Tally page, never a second client made in one press), ask (askFirst: chosen on the Tally page), or new
+export function howOf(r) {
+  const match = twinOf(r), alike = match ? null : alikeOf(r)[0] || null;
+  return { match, alike, ask: askFirst(r, null, (match || alike || {}).name) };
+}
+const free = (h) => !h.ask && !h.alike;
 function Choice({ r, on, pick }) {
-  const match = twinOf(r), ask = askFirst(r, null, match && match.name), meta = [r.gstin && "GSTIN " + r.gstin, holdsWords(r.company)].filter(Boolean).join(" · ");
+  const { match, alike, ask } = howOf(r), meta = [r.gstin && "GSTIN " + r.gstin, holdsWords(r.company)].filter(Boolean).join(" · ");
   return <label className={"alk-co" + (on ? " on" : "")} data-alk-co={r.company}>
-    <input type="radio" name="alk-co" checked={on} disabled={ask} onChange={() => pick(r.company)} />
+    <input type="radio" name="alk-co" checked={on} disabled={ask || !!alike} onChange={() => pick(r.company)} />
     <span className="alk-co-t">
       <b>{shown(r.company)}</b>
       {meta && <span className="alk-meta">{meta}</span>}
       {ask ? <span className="alk-ask" data-alk-ask="">Looks like another company in Tally: choose it on the Tally page</span>
+        : alike ? <span className="alk-ask" data-alk-alike={alike.id}>{"Looks like client “" + alike.name + "”: choose it on the Tally page"}</span>
         : match ? <span className="alk-match" data-alk-match={match.id}>{"Matches client “" + match.name + "” in FinCom"}</span>
           : <span className="alk-new" data-alk-new="">New client: FinCom creates it for you</span>}
     </span>
@@ -41,9 +49,11 @@ function Choice({ r, on, pick }) {
 // the line after the press: the ledger list, the last 7 days, then the year (FinCom's cloud's own counts)
 export function ReadLine({ cid, company }) {
   const p = bookSum(cid), book = (p && p.book) || "";
-  useLive(!!cid, cid + book, { sum: 15000, run: () => askWeek(cid, book, 10000, render) });
-  if (book) askWeek(cid, book, 10000, render);
-  const w = weekOf(cid), { words, pct } = weekWords(w && w.book === book ? w : null, pctOf(p));
+  const w = weekOf(cid), over = !!(w && w.done && w.book === book);
+  // (read again every 10 s until the 7 days are in, then no more: the year's % comes with the summary)
+  useLive(!!cid, cid + book + over, { sum: 15000, run: over ? undefined : () => askWeek(cid, book, 10000, render) });
+  if (book && !over) askWeek(cid, book, 10000, render);
+  const { words, pct } = weekWords(w && w.book === book ? w : null, pctOf(p));
   return <section className="alk-read" aria-label="Reading progress" data-alk-read={w && w.done ? "week" : "reading"}>
     <div className="alk-read-h"><b>{"Reading " + shown(company)}</b><span data-alk-words="">{words}</span></div>
     <div className="alk-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}><i style={{ width: Math.round(pct) + "%" }} /></div>
@@ -59,17 +69,25 @@ export default function AutoLink({ force = false }) {
   if (!mayLink()) return null;
   const list = openToLink();
   if (!done && !list.length && !force) return null;
-  const chosen = list.find((r) => r.company === pick) || list.find((r) => !askFirst(r, null, (twinOf(r) || {}).name)) || null;
+  const chosen = list.find((r) => r.company === pick && free(howOf(r))) || list.find((r) => free(howOf(r))) || null;
   const use = async () => {
     if (!chosen || busy) return;
-    setBusy(true); setErr("");
-    const match = twinOf(chosen);
-    let cid = "", why = "";
-    try { cid = match ? ((await linkTo(chosen, match)) ? match.id : "") : await addAsClient(chosen); }
+    setErr("");
+    // (asked again at the press: the rows may have changed since they were drawn)
+    const h = howOf(chosen);
+    if (!free(h)) { setErr(shown(chosen.company) + " looks like another company or client: choose it on the Tally page."); return; }
+    setBusy(true);
+    let cid = "", why = "", res;
+    try { res = h.match ? await linkTo(chosen, h.match) : await addAsClient(chosen); cid = h.match ? (res ? h.match.id : "") : res; }
     catch (e) { why = String((e && e.message) || e); }
     setBusy(false);
+    if (res === null && !why) return;     // the person said no to the question: nothing to say
+    // the link checked in the companies FinCom's cloud keeps (addAsClient keeps a client made even when its link failed)
+    try { if (typeof TLight === "object") { TLight.st.at = 0; await TLight.refresh(); } } catch (e) { /* the rows as they are */ }
+    const linked = !!cid && companyRows({ hidden: true }).some((r) => coKey(r.company) === coKey(chosen.company) && String(r.client) === String(cid));
+    if (linked && S.companies[cid]) { S.autoLink = { cid, company: chosen.company, at: Date.now() }; toast(shown(chosen.company) + " is linked. FinCom is reading it now."); }
+    else if (cid && S.companies[cid]) setErr(S.companies[cid].name + " is in FinCom, but not linked to " + shown(chosen.company) + " yet. Link it from its row on the Tally page.");
     // (the link's own failure words are kept on the company's row: S.tcoErr, as the Tally page says them)
-    if (cid && S.companies[cid]) { S.autoLink = { cid, company: chosen.company, at: Date.now() }; toast(shown(chosen.company) + " is linked. FinCom is reading it now."); }
     else setErr("Could not link " + shown(chosen.company) + (why || (S.tcoErr || {})[coKey(chosen.company)] ? ": " + (why || S.tcoErr[coKey(chosen.company)]) : "") + ". Try again, or link it from its row on the Tally page.");
     after();
   };

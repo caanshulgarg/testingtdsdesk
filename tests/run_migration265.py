@@ -28,20 +28,22 @@ def ok(c, w):
     if not c: fails.append(w)
 
 text = open(M265).read(); low = text.lower(); code = "\n".join(l.split("--")[0] for l in low.splitlines())
-STAGING_251_MD5 = re.search(r"md5\(p\.prosrc\) = '([0-9a-f]{32})'", text).group(1)
+STAGING_251_MD5, STAGING_222Q_MD5 = re.findall(r"md5\(p\.prosrc\) = '([0-9a-f]{32})'", text)[:2]
 print("== 0. the file")
 print("  md5 of %s: %s (%d bytes)" % (os.path.basename(M265), hashlib.md5(text.encode()).hexdigest(), len(text.encode())))
 ok(re.search(r"^begin;\s*\nset local lock_timeout = '10s';", text, re.M) is not None and text.rstrip().endswith("commit;") and code.count("\nbegin;") == 1 and code.count("\ncommit;") == 1, "one transaction, lock_timeout 10 s")
 outer = re.sub(r"\$function\$.*?\$function\$", "", code, flags=re.S)
 ok(not re.search(r"\b(drop|truncate|alter\s+table|create\s+table|delete\s+from|insert\s+into|update\s+\w+\s+set)\b", outer), "add-only: nothing dropped, no table or column, no row written by the file itself")
-ok(re.findall(r"create or replace function public\.(\w+)\(", code) == ["tally_period_next_paced", "tally_first_week"], "its two functions only")
+ok(re.findall(r"create or replace function public\.(\w+)\(", code) == ["tally_period_next_paced", "tally_autoday_queue_of", "tally_first_week"], "its three functions only")
 ok(not re.search(r"supabase\.co|\.supabase\.|qbocskaiewaxqcvaunzc|https?://|project[_ ]ref", low), "names no real database")
-ok(low.count("security definer set search_path = public, pg_temp") == 2, "security definer, search_path public, pg_temp")
+ok(low.count("security definer set search_path = public, pg_temp") == 3, "security definer, search_path public, pg_temp")
 def block(t, name):
     i = t.index("create or replace function public." + name + "("); m = re.compile(r"\bas\s+(\$\w*\$)", re.I).search(t, i); tag = m.group(1)
     k = t.index(tag, m.end()); return t[i:t.index(";", k + len(tag)) + 1]
 d = [x for x in difflib.unified_diff(block(open(M251).read(), "tally_period_next_paced").split("\n"), block(text, "tally_period_next_paced").split("\n"), lineterm="", n=0) if x[:1] in "+-" and x[:3] not in ("+++", "---")]
 bad = [x for x in d if x.startswith("+") and not re.search(r"--.*\b265\b", x)]
+d2 = [x for x in difflib.unified_diff(block(open(M("222")).read(), "tally_autoday_queue_of").split("\n"), block(text, "tally_autoday_queue_of").split("\n"), lineterm="", n=0) if x[:1] in "+-" and x[:3] not in ("+++", "---")]
+ok(len(d2) == 2 and re.search(r"--.*\b265\b", d2[1]) and "extract(year from today)" in d2[1], "222's tally_autoday_queue_of with ONE line changed, marked 265 (%s)" % d2)
 ok(d and not bad, "251's text with %d changed lines, each marked '265' (unmarked: %s)" % (len(d), bad[:2]))
 ok(re.search(r"grant execute on function public\.tally_first_week\(uuid\) to authenticated, service_role;", text) and re.search(r"grant execute on function public\.tally_period_next_paced\(uuid, integer, boolean\) to service_role;", text), "grants explicit")
 ok(not re.search(r"tallyrequest|<envelope|formcollection|fincomvoucher", low.split("begin;", 1)[1]), "no Tally request in the file")
@@ -66,6 +68,8 @@ try:
     r = st.psql_text(open(M251).read()); ok(r.returncode == 0, "251 runs on the stand" + ("" if not r.returncode else ": " + r.stderr[-300:]))
     md = db.one("select md5(prosrc) from pg_proc where oid = 'public.tally_period_next_paced(uuid,integer,boolean)'::regprocedure")
     ok(md == STAGING_251_MD5, "the stand runs 251's text, the md5 the guard knows (%s)" % md)
+    mq = db.one("select md5(prosrc) from pg_proc where oid = 'public.tally_autoday_queue_of(uuid)'::regprocedure")
+    ok(mq == STAGING_222Q_MD5, "the stand runs 222's tally_autoday_queue_of, the md5 the guard knows (%s)" % mq)
     r = st.psql_text(text); ok(r.returncode == 0, "runs on the stand" + ("" if not r.returncode else ": " + r.stderr[-400:]))
     r = st.psql_text(text); ok(r.returncode == 0, "runs twice" + ("" if not r.returncode else ": " + r.stderr[-300:]))
     for fn, want in (("tally_period_next_paced", "EXECUTE:service_role"), ("tally_first_week", "EXECUTE:authenticated,EXECUTE:service_role")):
@@ -99,9 +103,9 @@ try:
     print("== 2. the last 7 days first")
     reset()
     o = days(nxt(3)); W = [d8(x) for x in WEEK]
-    ok(o == [(w, True) for w in W[:3]], "by day: the 3 newest days, to fetch though not counted (%s)" % o)
+    ok(o[:2] == [(w, True) for w in W[:2]] and len(o) == 3 and o[2][0] not in W, "by day: the 2 newest days, to fetch though not counted, one place left for the rest (%s)" % o)
     o = days(nxt(3))
-    ok(o == [(w, True) for w in W[3:6]], "the next beat: the next 3 of the week, those handed a moment ago after (%s)" % o)
+    ok(o[:2] == [(w, True) for w in W[2:4]] and len(o) == 3, "the next beat: the next 2 of the week, those handed a moment ago after (%s)" % o)
     for dd in WEEK[:5]: counted(dd, 2, held=2, done=True)
     counted(WEEK[5], 3, held=1)            # counted, not read whole
     o = days(nxt(3))
@@ -121,6 +125,30 @@ try:
     db.sql("insert into tally_period_day_retry (book_id, firm_id, day, retry_at) values (%s, %s, %s, now() + interval '1 hour') on conflict do nothing" % (q(BK), q(F), q(WEEK[1].isoformat()))) if len(WEEK) > 1 else None
     o = days(nxt(3)); ok(W[0] not in [x[0] for x in o] and (len(W) < 2 or W[1] not in [x[0] for x in o]), "a day marked to upload or held by 197: not handed (%s)" % o)
     db.sql("delete from tally_period_day_retry where book_id = %s" % q(BK))
+
+    print("== 2b. week days that never read whole: first only for an hour")
+    reset()
+    for dd in WEEK[:3]: counted(dd, 3, held=1)     # never done
+    o = days(nxt(3)); ok([x for x in o if x[0] in W[:3]] and len(o) == 3, "within the hour: first (%s)" % o)
+    db.sql("update tally_period_days set first_asked_at = now() - interval '2 hours', asked_at = now() - interval '2 hours' where book_id = %s" % q(BK))
+    db.sql("delete from tally_period_days where book_id = %s and day not in (%s)" % (q(BK), ",".join(q(x.isoformat()) for x in WEEK[:3])))
+    before = int(db.one("select count(*) from tally_period_days where book_id = %s and tally_n is not null" % q(BK)))
+    seen = []
+    for _ in range(6):
+        o = days(nxt(3)); seen.append(o)
+        db.sql("update tally_period_days set tally_n = 0, held_n = 0, done_at = now(), counted_at = now() where book_id = %s and tally_n is null" % q(BK))
+    week_hits = sum(1 for o in seen for x in o if x[0] in W[:3])
+    counted_now = int(db.one("select count(*) from tally_period_days where book_id = %s and tally_n is not null" % q(BK)))
+    ok(all(sum(1 for x in o if x[0] in W[:3]) <= 1 for o in seen) and counted_now - before >= 12, "after an hour: 238's rules (at most its one fetch place a beat: %d in 6 beats, not 2 of 3) and the count moves (%d days counted in 6 beats)" % (week_hits, counted_now - before))
+    reset()
+
+    print("== 2c. 222's period started by itself: this financial year")
+    OB = "819d4a59-4cee-4bf7-8f8c-000000002265"
+    db.sql("insert into tally_books (book_id, firm_id, client_id, company, from_date) values (%s, %s, 'c2', 'MADE UP OLD BOOKS', '2019-04-01')" % (q(OB), q(F)))
+    db.sql("insert into tally_links (firm_id, book_id, client_id, company_guid, company_name, state, linked_at) values (%s, %s, 'c2', 'b20abc61-0000-4000-8000-79149af02265', 'MADE UP OLD BOOKS', 'linked', now())" % (q(F), q(OB)))
+    db.one("select tally_autoday_queue_of(%s::uuid)::text" % q(OB))
+    fy = db.one("select fy_start::text from tally_period_pulls where book_id = %s" % q(OB))
+    ok(fy == FY.isoformat(), "books from 1-Apr-2019: the period is %s, this year (%s)" % (FY.isoformat(), fy))
 
     print("== 3. tally_first_week")
     reset()

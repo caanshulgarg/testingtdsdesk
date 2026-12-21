@@ -118,6 +118,17 @@ def main():
         pg.click('[data-alk-co="%s"] input' % DEMO); pg.click("[data-alk-use]"); pg.wait_for_timeout(2500)
         ok(len(live()) == n0 and calls("tally_company_link")[:1] == [["tally_company_link", {"p_company": DEMO, "p_client": dt}]], "3. the match: linked to Demo Traders, no second client (%s)" % calls("tally_company_link"))
 
+        print("== 3b. a client of a similar name only")
+        E("() => { Object.values(S.companies).forEach((c) => { if (c.name === 'Sample Exports LLP') c.deleted = true; }); }")   # (the one made in 3)
+        E("() => { const c = newCompany({name: 'Sample Exports Ltd'}); S.companies[c.id] = c; S.data[c.id] = {parties: {}, entries: {}, loaded: true}; c.stats = {}; Store.saveCompany(c); window.__ids.SE = c.id; }")
+        scene(cos(demo="DT", g1=G1, g2=G2)); E("() => { S.autoLink = null; }"); E("() => render()"); pg.wait_for_timeout(500)
+        s = txt('[data-alk-co="%s"]' % SAMPLE)
+        ok("Looks like client “Sample Exports Ltd”: choose it on the Tally page" in s and pg.locator('[data-alk-co="%s"] input' % SAMPLE).is_disabled() and pg.locator("[data-alk-use]").count() == 0,
+           "3b. a similar name only: never a new client in one press; chosen on the Tally page, no Use button (%s)" % s)
+        E("(id) => { S.companies[id].deleted = true; }", E("window.__ids.SE"))
+        scene(cos(g1=G1, g2=G2)); E("() => { window.__calls = []; S.autoLink = null; }"); E("() => render()"); pg.wait_for_timeout(300)
+        pg.click('[data-alk-co="%s"] input' % DEMO); pg.click("[data-alk-use]"); pg.wait_for_timeout(2500)
+
         print("== 4. the read after the press")
         E("(c) => { window.__linked = c; }", dt)
         ok("Reading " + DEMO in txt("[data-alk-read]") and "ledger list" in txt("[data-alk-words]"), "4. first the ledger list (%s)" % txt("[data-alk-read]"))
@@ -136,6 +147,8 @@ def main():
         E("() => { window.__sum = [{book: 'bk-demo', client: '$', state: 'going', counting: false, x: 380, y: 1000}]; window.__week = {ok: true, period: true, days: 7, read: 7, done: true, doneAt: '2026-12-21T05:09:00Z'}; }")
         pg.wait_for_timeout(11500)
         ok(len(E("window.__ev")) == 1, "4. not said again on a later read (%s)" % E("window.__ev"))
+        n1 = len(calls("tally_first_week")); pg.wait_for_timeout(21000)
+        ok(len(calls("tally_first_week")) == n1, "4. once the week is in, tally_first_week is not asked again (%d then %d)" % (n1, len(calls("tally_first_week"))))
         E("() => { window.__week = {ok: true, period: true, days: 7, read: 7, skipped: 0, done: true, doneAt: '2026-12-21T05:01:02Z', ledgersAt: '2026-12-21T05:00:10Z'}; }")
         narrow("reading")
         shot("autolink-2.png")

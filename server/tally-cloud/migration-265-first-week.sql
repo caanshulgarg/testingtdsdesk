@@ -14,11 +14,15 @@
 --         days to fetch, counted or not (a fetched day is counted by its own list), newest first; the rest of the answer
 --         (238's reserved days to fetch, the count, the light day, the room left) as before in the room left.
 --      The pace (3 a beat by day, 30 at night or while Tally is left alone), the gates and the requests are unchanged.
+--      c. a week's day goes first only within an hour of its first hand-out (first_asked_at), then by 238's rules, so a day
+--         that never reads whole is not asked again at every beat; by day (3 or more) one place is always left for the rest.
+--   3. tally_autoday_queue_of (222's text, one line marked "265"): the period it starts by itself is this financial year,
+--      not the year of the book's first day (a company whose books began years ago read its oldest year first).
 --   2. tally_first_week(p_book) (new; a member of the book's firm, or the service role): the signal for the health check
 --      and time-to-first-value: {ok, period, from, to, days, read, skipped, done, doneAt, ledgersAt}. done: every day of the
 --      last 7 days of the period is read whole (or given up: skipped); doneAt: the time the last of them was (the latest
 --      done_at / upload_at), so it is the moment the week finished, whenever it is asked. Reads only.
--- Add-only: one function replaced (same signature), one added; no table, column or row. One transaction, lock_timeout 10 s,
+-- Add-only: two functions replaced (same signatures), one added; no table, column or row. One transaction, lock_timeout 10 s,
 -- safe twice. SECURITY DEFINER with search_path public, pg_temp; grants explicit.
 begin;
 set local lock_timeout = '10s';
@@ -38,6 +42,10 @@ begin
   end if;
   if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'tally_books' and column_name = 'ledgers_at') is not true then
     raise exception 'migration 265: tally_books.ledgers_at is missing; nothing changed';
+  end if;
+  if to_regprocedure('public.tally_autoday_queue_of(uuid)') is null or not exists (select 1 from pg_proc p where p.oid = to_regprocedure('public.tally_autoday_queue_of(uuid)')
+                  and (md5(p.prosrc) = '19154f8c7597675e85bda2d2d162bed2' or coalesce(obj_description(p.oid, 'pg_proc'), '') = 'tally autoday year (migration 265)')) then
+    raise exception 'migration 265: tally_autoday_queue_of is not the text staging runs (222''s); nothing changed';
   end if;
   if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'tally_first_week'
               and coalesce(obj_description(p.oid, 'pg_proc'), '') <> 'tally first week (migration 265)') then
@@ -88,8 +96,9 @@ begin
     from generate_series(least(r.d_to, today), greatest(r.d_from, today - 6), interval '-1 day') g     -- 265
     left join tally_period_days x on x.book_id = p_book and x.day = g::date     -- 265
    where x.done_at is null and x.upload_at is null     -- 265 (no row yet: not counted, so not done)
+     and (x.first_asked_at is null or x.first_asked_at > now() - interval '1 hour')     -- 265: first only in the day's first hour; then 238's rules (no re-read every beat)
      and not exists (select 1 from tally_period_day_retry rr where rr.book_id = p_book and rr.day = g::date and rr.retry_at > now());     -- 265
-  for d in select u.day from unnest(wk) with ordinality as u(day, o) order by u.o limit lim loop     -- 265
+  for d in select u.day from unnest(wk) with ordinality as u(day, o) order by u.o limit case when lim >= 3 then lim - 1 else lim end loop     -- 265: one place left for the rest
     out := out || jsonb_build_array(jsonb_build_object('day', to_char(d, 'YYYYMMDD'), 'fetch', true, 'chosenAt', p.chosen_at));     -- 265
     nw := nw + 1;     -- 265
   end loop;     -- 265
@@ -174,6 +183,146 @@ end $function$;
 comment on function public.tally_period_next_paced(uuid, integer, boolean) is 'tally period first week (migration 265)';
 revoke all on function public.tally_period_next_paced(uuid, integer, boolean) from public, anon, authenticated;
 grant execute on function public.tally_period_next_paced(uuid, integer, boolean) to service_role;
+
+-- 3. tally_autoday_queue_of (staging's text, from migration 222; the one changed line marked 265)
+create or replace function public.tally_autoday_queue_of(p_book uuid) returns integer
+language plpgsql security definer set search_path = public, pg_temp as $function$
+declare b tally_books%rowtype; l tally_links%rowtype; f uuid; today date := (now() at time zone 'Asia/Kolkata')::date; n int := 0; rw record; eb uuid;
+  rn tally_check_runs%rowtype; p tally_period_pulls%rowtype; quiet boolean := false; c tally_check_days%rowtype;
+begin
+  if not pg_try_advisory_xact_lock(hashtextextended('tally_autoday:' || p_book::text, 0)) then return 0; end if;     -- one run a book at a time
+  select * into b from tally_books where book_id = p_book;
+  if not found then return 0; end if;
+  f := b.firm_id;
+  select * into l from tally_links lk where lk.book_id = p_book and lk.firm_id = f and lk.state = 'linked' order by lk.linked_at desc nulls last limit 1;
+  -- (5) a book no longer linked: its days parked (not counted, not handed; the book's sentence says "Link <co>")
+  if not found then
+    update tally_check_days set parked_at = now() where book_id = p_book and parked_at is null and done_at is null and upload_at is null;
+    return 0;
+  end if;
+  update tally_check_days set parked_at = null where book_id = p_book and parked_at is not null;          -- linked again
+
+  -- B.8: lines dated before the book's first day: read into the client's book of that year (the latest that begins on or
+  -- before the day), or, with none, closed 'stale' with words, never retried
+  if b.from_date is not null then
+    for rw in select r.vch_date as day, max(r.received_at) as mx from tally_recorder_lines r
+              where r.book_id = p_book and r.state in ('held', 'fetching') and r.vch_date < b.from_date and r.vch_date >= date '2000-04-01'
+              group by r.vch_date order by r.vch_date desc limit 400 loop
+      -- the client's book of that year, only when it is linked (else it could never be read: closed as no year kept)
+      select k2.book_id into eb from tally_books k2 where k2.firm_id = f and k2.client_id = b.client_id and k2.book_id <> p_book and k2.from_date is not null and k2.from_date <= rw.day
+         and exists (select 1 from tally_links x2 where x2.book_id = k2.book_id and x2.firm_id = f and x2.state = 'linked')
+       order by k2.from_date desc limit 1;
+      if eb is null then
+        update tally_recorder_lines set state = 'stale', held_why = left(format('Made in Tally in %s, a year FinCom does not keep.', tally_autoday_fy(rw.day)), 600)
+         where book_id = p_book and vch_date = rw.day and state in ('held', 'fetching');
+      else
+        select * into c from tally_check_days where book_id = eb and day = rw.day;
+        if c.book_id is not null and c.done_at is not null and c.listed_at > rw.mx then
+          update tally_recorder_lines set state = 'stale', held_why = left(format('Read into the %s book from Tally.', tally_autoday_fy(rw.day)), 600)
+           where book_id = p_book and vch_date = rw.day and state in ('held', 'fetching') and received_at <= rw.mx;
+        else
+          n := n + tally_autoday_put(eb, f, rw.day, 'held', 1, rw.mx);
+        end if;
+      end if;
+    end loop;
+    -- the book's own days before its first day: closed (never read into this book, never counted as waiting)
+    update tally_check_days set done_at = now(), last_why = 'before_book' where book_id = p_book and day < b.from_date and done_at is null and upload_at is null;
+  end if;
+
+  -- (3) a line dated after the day it came: its day queued on its own date (India's), not before
+  for rw in select r.vch_date as day, max(r.received_at) as mx from tally_recorder_lines r
+            where r.book_id = p_book and r.state in ('held', 'fetching') and r.vch_date <= today and r.vch_date > (r.received_at at time zone 'Asia/Kolkata')::date
+              and (b.from_date is null or r.vch_date >= b.from_date)
+            group by r.vch_date order by r.vch_date desc limit 100 loop
+    n := n + tally_autoday_put(p_book, f, rw.day, 'future', 4, rw.mx);
+  end loop;
+  -- (1) the held lines' days (196's rule), prio 1; never a day before the book's first day (B.8 above)
+  n := n + coalesce(tally_held_queue_of(p_book, (select array_agg(distinct r.vch_date) from tally_recorder_lines r
+                                                  where r.book_id = p_book and r.state in ('held', 'fetching') and r.vch_date is not null
+                                                    and (b.from_date is null or r.vch_date >= b.from_date))), 0);
+  -- the days held_queue_of opened again (here, or by the lines' own trigger before) start afresh: never handed since,
+  -- so no tries and no wait carried over from an earlier read
+  update tally_check_days set tries = 0, next_at = null, last_why = null, empty_lists = 0
+   where book_id = p_book and source = 'held' and asked_at is null and listed_at is null and lists = 0 and done_at is null and upload_at is null
+     and (tries > 0 or next_at is not null or last_why is not null);
+  update tally_check_days set prio = 1 where book_id = p_book and source = 'held' and prio > 1 and done_at is null and upload_at is null;
+  update tally_check_days set prio = 3 where book_id = p_book and source = 'gap' and prio > 3 and done_at is null and upload_at is null;
+  -- (2) possible deletes, prio 2: (a) a delete or cancel line with no GUID; (b) the day's first whole list lacked an entry
+  -- FinCom holds and the second has not come
+  for rw in select r.vch_date as day, max(r.received_at) as mx from tally_recorder_lines r
+            where r.book_id = p_book and r.state in ('held', 'fetching') and r.event in ('deleted', 'cancelled') and r.object_guid is null
+              and r.vch_date <= today and (b.from_date is null or r.vch_date >= b.from_date)
+            group by r.vch_date order by r.vch_date desc limit 100 loop
+    n := n + tally_autoday_put(p_book, f, rw.day, 'delete', 2, rw.mx);
+  end loop;
+  update tally_check_days set prio = 2 where book_id = p_book and gone1 is not null and prio > 2 and done_at is null and upload_at is null;
+  -- (c) a book read on the AlterID path only (its computer set so, or the add-on silent): every day with an entry created or
+  -- altered in the last 7 days, once a day (not listed in the last 20 hours), at most 31 dates a book, the latest edits first
+  -- (the owner's YES of 24-Nov-2026)
+  quiet := exists (select 1 from tally_devices d where d.id = l.device_id and d.recorder_source = 'alterid')
+           or (to_regprocedure('public.tally_tell_of(uuid)') is not null and tally_tell_of(p_book) -> 'changes' ->> 'code' = 'addon_silent');
+  if quiet then
+    for rw in select v.day from tally_voucher_versions w join tally_vouchers v on v.book_id = w.book_id and v.guid = w.tally_guid
+              where w.book_id = p_book and w.seen_at > now() - interval '7 days' and v.day <= today and (b.from_date is null or v.day >= b.from_date)
+              group by v.day order by max(w.seen_at) desc, v.day desc limit 31 loop
+      n := n + tally_autoday_put(p_book, f, rw.day, 'delete', 2, now() - interval '20 hours');
+    end loop;
+  end if;
+  -- a day given up for a locked month: opened again once the month is unlocked
+  for rw in select d.day from tally_check_days d where d.book_id = p_book and d.upload_at is not null and coalesce(d.upload_words, '') ~* 'month is locked' and d.upload_at > now() - interval '400 days' loop
+    if tally_month_locked(p_book, array[rw.day]) is null then
+      update tally_check_days set queued_at = now(), asked_at = null, lists = 0, tally_n = null, heads = null, via = null, listed_at = null, gone1 = null, gone1_at = null,
+             done_at = null, upload_at = null, upload_words = null, tries = 0, next_at = null, last_why = null
+       where book_id = p_book and day = rw.day;
+      n := n + 1;
+    end if;
+  end loop;
+
+  -- the period's days given up for another reason (a slow or odd day, entries FinCom could not take, payroll): read again
+  -- as a check day of its own source 'retry' (prio 5), under its backoff (6 lists unfinished: 1 h, 3 h, then 24 h); the period day unmarked once that day
+  -- is read whole. A payroll day keeps backing off to 24 h until payroll vouchers can be read
+  for rw in select d.day, d.upload_at from tally_period_days d
+             where d.book_id = p_book and d.upload_at is not null and d.upload_why in ('over2s', 'dates', 'shape', 'entries', 'payroll', 'other')   -- not 'toomany': a check read hits the same limit
+               and d.day <= today and (b.from_date is null or d.day >= b.from_date)
+             order by d.day desc limit 100 loop
+    select * into c from tally_check_days where book_id = p_book and day = rw.day;
+    if c.book_id is not null and c.done_at is not null and c.done_at > rw.upload_at then
+      update tally_period_days set upload_at = null, upload_why = null, upload_type = null, upload_words = null where book_id = p_book and day = rw.day;
+    else
+      n := n + tally_autoday_put(p_book, f, rw.day, 'retry', 5, rw.upload_at);      -- its own source: never handed to a bridge before 2.5.16
+    end if;
+  end loop;
+  -- the period's days given up for a locked month: read again once the month is unlocked (as its words promise)
+  for rw in select d.day from tally_period_days d where d.book_id = p_book and d.upload_at is not null and d.upload_why = 'locked' loop
+    if tally_month_locked(p_book, array[rw.day]) is null then
+      update tally_period_days set upload_at = null, upload_why = null, upload_type = null, upload_words = null where book_id = p_book and day = rw.day;
+    end if;
+  end loop;
+
+  -- (4) the check going (a bridge's stop retried: B.5; a person's Stop kept), and the period started by itself
+  insert into tally_check_runs (book_id, firm_id) values (p_book, f) on conflict (book_id) do nothing;
+  select * into rn from tally_check_runs where book_id = p_book;
+  if rn.state = 'stopped' and rn.stop_why is distinct from 'person' then
+    update tally_check_runs set state = 'going', chosen_at = now(), stopped_at = null, stop_day = null, stop_why = null, stop_words = null where book_id = p_book;
+    update tally_check_days set tries = tries + 1, last_why = left(coalesce(last_why, rn.stop_why, 'stopped'), 40), next_at = coalesce(rn.stopped_at, now()) + tally_autoday_backoff(tries + 1)
+     where book_id = p_book and day = rn.stop_day and done_at is null and upload_at is null and next_at is null;
+  end if;
+  select * into p from tally_period_pulls where book_id = p_book;
+  if not found then
+    insert into tally_period_pulls (book_id, firm_id, fy_start, part, state, chosen_at)
+    values (p_book, f, make_date((extract(year from today) - case when extract(month from today) < 4 then 1 else 0 end)::int, 4, 1),     -- 265: this financial year (222: the year of the book's first day)
+            'year', 'going', coalesce(l.linked_at, now()))
+    on conflict (book_id) do nothing;
+  elsif p.state = 'going' and p.auto_tries > 0 and exists (select 1 from tally_period_days pdd where pdd.book_id = p_book and pdd.counted_at > p.chosen_at) then
+    update tally_period_pulls set auto_tries = 0 where book_id = p_book;          -- it reads again: the next stop waits an hour again
+  elsif p.state = 'stopped' and p.stop_why is distinct from 'person' and coalesce(p.stopped_at, '-infinity') <= now() - tally_autoday_backoff(p.auto_tries + 1) then
+    update tally_period_pulls set state = 'going', chosen_at = now(), stopped_at = null, stop_day = null, stop_why = null, stop_words = null, auto_tries = auto_tries + 1
+     where book_id = p_book and state = 'stopped';
+  end if;
+  return n;
+end $function$;
+comment on function public.tally_autoday_queue_of(uuid) is 'tally autoday year (migration 265)';
+revoke all on function public.tally_autoday_queue_of(uuid) from public, anon, authenticated, service_role;
 
 -- 2. the signal: the last 7 days of the book's period read (the health check opens on it; time-to-first-value records it)
 create or replace function public.tally_first_week(p_book uuid) returns jsonb
