@@ -1389,3 +1389,21 @@ search_path public, pg_temp, grants explicit (the scan: ml_worker and service_ro
 `sbq.sh server/tally-cloud/migration-263-corrections-fix.sql`; 3. `select * from tally_corrections_cleanup();` (dry run:
 expect about fincom_own_row 519, bulk_removal 524, a change (kept) 591); 4. after the owner's yes,
 `select * from tally_corrections_cleanup(true);`. Tested: `tests/run_migration263.py`; `WITH263=1 tests/run_migration262.py`.
+
+## 264: time to first value (branch next-ttfv, 21-Dec-2026)
+
+**264** (`server/console/migration-264-ttfv.sql`, md5 `2558fe26e48a18aae38c5aa6537db894`; **written, not run yet**). Needs 104
+(`tally_connect_steps`), 110 (`tally_links`), 118 (the console); reads 119's `firms.is_test` when it is there. The owner's
+plan "A new CA firm sees value in 10 minutes", step 1: new `ttfv_marks` (firm, step) -> the first time each milestone was
+reached, kept once found (RLS on, no policy; service role only). `ttfv_capture(firm)` works out what FinCom already keeps:
+Tally answering = first `tally_companies.first_seen`; company linked = least of `tally_companies.linked_at`,
+`tally_links.linked_at`, `tally_connect_steps` 'linked'; 7 days read = a linked book holding all 7 days before its link
+day (`tally_days`, clamped to `tally_books.from_date`). Firm set up and health opened come only from the app
+(`ttfv_mark(step)`, a signed-in member for their own firm; health counts only after the 7 days). `ttfv_firms(days)` (service
+role only) gives the console's Owner-only "Time to first value" its rows (`console-admin` action `ttfv.report`, roles owner).
+Running 264 keeps every existing firm's milestones that can be worked out (source 'backfill'; the rest: no row = unknown)
+and schedules `ttfv-capture` every 10 minutes when pg_cron is there. Add-only, one transaction, lock_timeout 10 s, safe
+twice, SECURITY DEFINER search_path public, pg_temp, grants explicit. **Apply:** 1. review; 2. `sbq.sh
+server/console/migration-264-ttfv.sql`; 3. deploy `console-admin` (server/console/index.ts) and the console; 4. the app
+build (its Overview calls `ttfv_mark`; before 264 the call is refused and ignored). Tested: `tests/run_migration264.py`,
+`deno test server/console/ttfv_test.ts`, `tests/run_console_ttfv_ui.py`.

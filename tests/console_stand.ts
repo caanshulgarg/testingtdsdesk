@@ -84,6 +84,24 @@ const sendLink = (l: Login, type: "invite" | "recovery", redirect: string, data?
   const h = new URLSearchParams({ access_token: s.access_token, expires_at: String(s.expires_at), expires_in: "3600", refresh_token: s.refresh_token, token_type: "bearer", type });
   mail.push({ to: l.email, type, redirect_to: redirect, link: redirect + "#" + h, data });
 };
+// Time to first value (next-ttfv): made-up firms at each step, times in minutes before now (null: not known)
+function ttfvFirms(days: number) {
+  const m = (x: number | null) => (x === null ? null : new Date(Date.now() - x * 60000).toISOString());
+  const row = (id: number, name: string, t: (number | null)[], bridges = 1, last: [string, number] | null = null) => ({ id: U(400 + id), name,
+    signed_up: m(t[0]), firm_set_up: m(t[1]), tally_answering: m(t[2]), company_linked: m(t[3]), days_read: m(t[4]), health_opened: m(t[5]),
+    bridges, last_step: last ? last[0] : null, last_step_at: last ? m(last[1]) : null });
+  const firms = [
+    row(1, "Mehta & Associates", [3000, 2999, 2996, 2994, 2992, 2991]), row(2, "Kapoor Tax Consultants", [5000, 4998, 4993, 4991, 4987, 4985]),
+    row(3, "Iyer & Co", [9000, 8999, 8994, 8992, 8989, 8988]), row(4, "Sharma Gupta LLP", [12000, null, 11994, 11992, 11990, 11989]),
+    row(5, "Rao Bansal & Co", [20000, 19998, 19992, 19990, null, null], 1, ["linked", 19990]),
+    row(6, "Desai Partners", [75, 74, null, null, null, null], 1, ["wrong_code", 45]),
+    row(7, "Nair Accounting", [200, 198, 190, 182, null, null], 1, ["linked", 182]),
+    row(8, "Verma & Verma", [55, 54, null, null, null, null], 0),
+    row(9, "Joshi Associates", [8, 7, null, null, null, null], 0),
+    row(10, "Old Firm & Co", [80 * 1440, 80 * 1440 - 2, 80 * 1440 - 9, 80 * 1440 - 11, 80 * 1440 - 14, 80 * 1440 - 15]),
+  ];
+  return { as_of: now(), days, firms: firms.filter((f) => Date.parse(f.signed_up!) > Date.now() - days * 86400000) };
+}
 async function rpc(fn: string, a: any): Promise<any> {
   const o = await ops.rpc(fn, a);
   if (o !== NOPE) return o;
@@ -167,6 +185,7 @@ async function rpc(fn: string, a: any): Promise<any> {
   if (c !== undefined) return c;
   const ai = aiRpc(fn, a, { roleOf, addAudit, firms });      // the AI control centre (console_stand_ai.ts)
   if (ai !== undefined) return ai;
+  if (fn === "ttfv_firms") return ttfvFirms(a.p_days);       // migration 264 (made-up firms; tests/run_console_ttfv_ui.py)
   throw new Error("stand: no rpc " + fn);
 }
 
