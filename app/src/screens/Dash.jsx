@@ -7,7 +7,8 @@ import HowPage from "../parts/HowPage.jsx";
 import { OnbCard } from "../parts/Notes.jsx";
 import PageSkeleton from "../parts/PageSkeleton.jsx";
 import { Inbox, ReceiptText, Send, Landmark } from "lucide-react";
-import { Suspense } from "react";
+import { Suspense, useEffect } from "react";
+import { ttfv } from "../lib/ttfv.js";
 import { lazyModule } from "./lazy.js";
 // the TDS card: its books figure worked out behind the page (next-fix-client-open-freeze, parts/DashTds.jsx). Its file
 // is asked for as the screens' files are (lazyModule: once more when it does not come, fetched ahead with them)
@@ -35,6 +36,8 @@ export function booksUnknown(co) {
 
 export default function Dash() {
   const co = CO(), v = Object.values(D().entries);
+  // time to first value (migration 264): the first Overview opened after the 7 days are read, until the health check exists
+  useEffect(() => { ttfv.mark("client_opened"); }, [co.id]);
   if (booksUnknown(co)) {
     if (typeof openBooks === "function") setTimeout(() => { if (S.view === "company" && S.coId === co.id && (!S.books || S.books.cid !== co.id)) openBooks(co.id); }, 0);
     return <PageSkeleton what={co.name + "’s work"} />;

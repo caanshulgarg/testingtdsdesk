@@ -19,7 +19,7 @@ const b64 = (o: unknown) => btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/
 const tok = (uid: string, aal = "aal2") => `${b64({ alg: "HS256" })}.${b64({ sub: uid, aal, exp: 9999999999 })}.sig`;
 
 // modules with their own role-by-action test file (server/console/<name>_test.ts), left out of the matrix here
-const OWN_TEST = new Set(["ai"]);
+const OWN_TEST = new Set(["ai", "ttfv"]);
 const OURS = MODULES.filter((m) => !OWN_TEST.has(m.name));
 const OTHER_ACTIONS = new Set(MODULES.filter((m) => OWN_TEST.has(m.name)).flatMap((m) => Object.keys(m.actions)));
 // the expected permission matrix, written from console-plan.md 2.4 (not read from the code)

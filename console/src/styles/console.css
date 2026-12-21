@@ -226,3 +226,8 @@ fieldset.card { min-width: 0; }
 @media (max-width: 760px) { .split { grid-template-columns: minmax(0, 1fr); } }
 .row-between { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); margin-top: var(--space-3); flex-wrap: wrap; }
 .chip { white-space: nowrap; }
+
+/* next-ttfv: Time to first value: the median against its 10-minute target */
+.tile-good .tile-value { color: var(--success); }
+.tile-warn .tile-value { color: var(--warning); }
+.tile-words .tile-value { font-size: var(--text-lg); line-height: 1.3; }

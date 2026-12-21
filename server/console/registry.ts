@@ -19,6 +19,7 @@ import { module as support } from "./modules/support.ts";
 import { module as health } from "./modules/health.ts";
 import { module as exportsMod } from "./modules/exports.ts";
 import { module as seeas } from "./modules/seeas.ts";
+import { module as ttfv } from "./modules/ttfv.ts";
 
 export const MODULES: Module[] = [
   me,
@@ -39,4 +40,5 @@ export const MODULES: Module[] = [
   health,
   exportsMod,
   seeas,
+  ttfv,
 ];

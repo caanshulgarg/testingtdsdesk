@@ -22,9 +22,11 @@ import { module as seeas } from "./seeas/index.jsx";
 import { module as health } from "./health/index.jsx";
 import { module as exportsMod } from "./exports/index.jsx";
 import { module as keys } from "./keys/index.jsx";
+import { module as ttfv } from "./ttfv/index.jsx";
 
 export const MODULES = [
   dashboard,
+  ttfv,
   firms,
   companies,
   users,
