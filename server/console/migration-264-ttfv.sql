@@ -15,9 +15,10 @@
 --   health opened    only the app's mark (ttfv_mark('health_opened'); until the health check screen exists, the first
 --                    open of a client's Overview after the 7 days are read: ttfv_mark('client_opened'))
 -- A worked-out time can move later (a link removed and made again, a day read again), so each milestone is KEPT once
--- found, in ttfv_marks (first reached wins; never updated). ttfv_capture() keeps them: every 10 minutes (pg_cron, when
--- the database has it), on every mark and before every report. Running 264 keeps the ones of every existing firm
--- (source 'backfill'); a milestone that cannot be worked out has no row: unknown, never zero.
+-- found, in ttfv_marks (first reached wins; never updated). ttfv_capture() keeps them, for firms that signed up in the
+-- last 366 days only (the report shows no older one; a step already kept is not looked at again): every 10 minutes
+-- (pg_cron, when the database has it), on every mark and before every report. Running 264 keeps those of every such
+-- existing firm (source 'backfill'); a milestone that cannot be worked out has no row: unknown, never zero.
 -- What 264 adds (add-only; nothing existing is changed or removed):
 --   ttfv_marks                 (firm, step) -> at, source; RLS on, no policy: only the functions below and the service role
 --   ttfv_capture(firm)         keeps the worked-out milestones not kept yet (one firm, or every firm with null)
@@ -66,6 +67,7 @@ begin
   insert into ttfv_marks (firm_id, step, at, source)
   select c.firm_id, 'tally_answering', min(c.first_seen), p_source from tally_companies c
    where (p_firm is null or c.firm_id = p_firm)
+     and exists (select 1 from firms f where f.id = c.firm_id and f.created_at > now() - interval '366 days')
      and not exists (select 1 from ttfv_marks m where m.firm_id = c.firm_id and m.step = 'tally_answering')
    group by c.firm_id
   on conflict (firm_id, step) do nothing;
@@ -76,7 +78,7 @@ begin
       select firm_id, linked_at as at from tally_companies where linked_at is not null and (p_firm is null or firm_id = p_firm)
       union all select firm_id, linked_at from tally_links where linked_at is not null and (p_firm is null or firm_id = p_firm)
       union all select firm_id, at from tally_connect_steps where step = 'linked' and (p_firm is null or firm_id = p_firm)) x
-   where exists (select 1 from firms f where f.id = x.firm_id)
+   where exists (select 1 from firms f where f.id = x.firm_id and f.created_at > now() - interval '366 days')
      and not exists (select 1 from ttfv_marks m where m.firm_id = x.firm_id and m.step = 'company_linked')
    group by x.firm_id
   on conflict (firm_id, step) do nothing;
@@ -95,7 +97,8 @@ begin
                         union all select firm_id, book_id, linked_at from tally_links where linked_at is not null and (p_firm is null or firm_id = p_firm)) a
                        group by firm_id, book_id) l
                 join tally_books tb on tb.book_id = l.book_id
-               where not exists (select 1 from ttfv_marks m where m.firm_id = l.firm_id and m.step = 'days_read')) b
+               where exists (select 1 from firms f where f.id = l.firm_id and f.created_at > now() - interval '366 days')
+                 and not exists (select 1 from ttfv_marks m where m.firm_id = l.firm_id and m.step = 'days_read')) b
        where b.d0 <= b.d1
       union all
       -- the books start on (or after) the link day: nothing before it to read; its first day held
@@ -106,8 +109,9 @@ begin
                group by firm_id, book_id) l
         join tally_books tb on tb.book_id = l.book_id
        where tb.from_date >= (l.lk at time zone 'Asia/Kolkata')::date
+         and exists (select 1 from firms f where f.id = l.firm_id and f.created_at > now() - interval '366 days')
          and not exists (select 1 from ttfv_marks m where m.firm_id = l.firm_id and m.step = 'days_read')) w
-   where w.done is not null and exists (select 1 from firms f where f.id = w.firm_id)
+   where w.done is not null and exists (select 1 from firms f where f.id = w.firm_id and f.created_at > now() - interval '366 days')
    group by w.firm_id
   on conflict (firm_id, step) do nothing;
   get diagnostics k = row_count; n := n + k;

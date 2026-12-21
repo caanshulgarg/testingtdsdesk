@@ -43,7 +43,10 @@ try:
       insert into tally_days (book_id, firm_id, day, at) select '%s', '%s', d::date, '2026-12-10 06:20+00' from generate_series('2026-12-05'::date, '2026-12-09', '1 day') d;"""
       % (FA, BA, FA, FB, BB, FC, FA, BA, FC, FA, U(31), FC, U(32), FC, BA, FA, BB, FB, BA, FA, BB, FB))
 
+    # a firm that signed up over 366 days ago: never looked at (the report cannot show it)
+    db.sql("insert into firms (id, name, created_at) values ('%s', 'Ancient & Co', now() - interval '400 days'); insert into tally_companies (firm_id, company, first_seen, linked_at, book_id) values ('%s', 'Ancient Client', now() - interval '399 days', now() - interval '399 days', null)" % (U(8), U(8)))
     db.sql(open(M264).read()); db.sql(open(M264).read())
+    ok(db.one("select count(*) from ttfv_marks where firm_id = '%s'" % U(8)) == "0", "a firm that signed up over 366 days ago: not looked at")
     ok(True, "264 twice (idempotent)")
     kept = {(r["firm_id"], r["step"]): (r["at"], r["source"]) for r in db.rows("select firm_id, step, to_char(at at time zone 'UTC', 'YYYY-MM-DD HH24:MI') at, source from ttfv_marks")}
     ok(kept.get((FA, "tally_answering")) == ("2026-12-10 05:01", "backfill"), "Tally answering: the first company a bridge named (%s)" % (kept.get((FA, "tally_answering")),))
