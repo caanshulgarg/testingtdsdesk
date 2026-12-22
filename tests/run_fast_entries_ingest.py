@@ -4,7 +4,7 @@ Deno, against the stand-in for Supabase, fake_supabase.py).
      true: true; a firm rule false: false (another firm's, or an ended one: true); default_on false: false even with a
      firm rule true; the flag's read failing: false
   2. the days a book per answer to a bridge reading windows (periodPull.fast.on), by its busiest known day
-     (periodpace.js fastDays): none known 7, a 100-entry day 30, a 1,087-entry day 3; a default bridge as before (30 idle)
+     (periodpace.js fastDays): none known 3, a 100-entry day 30, a 1,087-entry day 3; a default bridge as before (30 idle)
 Needs Deno (DENO). Made-up firm, computer and book only."""
 import os, sys, json, time, hashlib, subprocess, threading, urllib.request, urllib.error, shutil, datetime
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
@@ -82,7 +82,7 @@ try:
         time.sleep(5.3); n = len(FS.ARGS.get("tally_period_next_paced") or []); c, r = call(beat(fast))
         l = FS.ARGS.get("tally_period_next_paced") or []
         return c, (l[-1].get("p_max") if len(l) > n else None), len(r.get("periodDays") or [])
-    c, p, n = pmax(True); ok(c == 200 and p == 7 and n == 7, "2. no count known: 7 asked and listed (%s %s %s)" % (c, p, n))
+    c, p, n = pmax(True); ok(c == 200 and p == 3 and n == 3, "2. no count known: 3 asked and listed (%s %s %s)" % (c, p, n))
     FS.T["tally_days"][:] = [{"book_id": BOOK, "firm_id": FIRM, "day": "2025-08-02", "n": 100}]
     c, p, n = pmax(True); ok(p == 30 and n == 30, "2. busiest day 100: 30 (%s %s)" % (p, n))
     FS.T["tally_period_days"][:] = [{"book_id": BOOK, "firm_id": FIRM, "day": "2025-08-03", "tally_n": 1087}, {"book_id": BOOK, "firm_id": FIRM, "day": "2025-08-04", "tally_n": None}]

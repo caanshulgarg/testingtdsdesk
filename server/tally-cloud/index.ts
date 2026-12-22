@@ -3083,7 +3083,7 @@ function lightIdle(b: any, prevInfo: any, now = Date.now()): { idle: boolean; ty
   return { idle, typingAt, quietMs: idle ? quiet : 0 };
 }
 // fast-entries-on: a book's busiest known day (entries Tally counted for a day: tally_period_days.tally_n, tally_days.n),
-// kept 10 minutes; 0 when none is known or the read fails (fastDays then hands out its first window's 7 days)
+// kept 10 minutes; 0 when none is known or the read fails (fastDays then hands out today's daytime 3)
 const busiestMemo = new Map<string, { t: number; n: number }>();
 const BUSIEST_MS = Math.max(0, Number(Deno.env.get("TALLY_BUSIEST_MS") || "") || 600000);     // (the tests shorten both)
 const FAST_FLAG_MS = Math.min(60000, Number(Deno.env.get("TALLY_FAST_FLAG_MS") || "") || 60000);

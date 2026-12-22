@@ -48,7 +48,7 @@ assert.equal(olderNextMax(2, true), 2);
 assert.equal(olderNextMax(27, true), 27);
 assert.equal(olderNextMax(-1, true), 0);
 // fast-entries-on: days a book per answer for a window-reading bridge, by its busiest known day
-for (const u of [null, undefined, 0, -5, "x", NaN]) assert.equal(fastDays(u), 7, String(u));
+for (const u of [null, undefined, 0, -5, "x", NaN]) assert.equal(fastDays(u), 3, String(u));
 assert.equal(fastDays(7), 30);     // a quiet book: the full 30
 assert.equal(fastDays(100), 30);
 assert.equal(fastDays(120), 25);   // staging's 99th percentile day
