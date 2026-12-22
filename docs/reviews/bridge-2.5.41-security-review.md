@@ -51,3 +51,11 @@ Harmless side effects noted:
 
 Not checked by the re-check: the server side of the claim (reviewed separately with migration 269 and tally-ingest,
 now live).
+
+## Merge of staging-next
+Merge of staging-next (374f554e2) checked by the build session: no changes under bridge-go; the server and app changes
+it brings were reviewed separately (as above): W1 (migration 269, tally-ingest, tallyname.js) reviewed independently,
+HOLD then fixed and re-checked to SHIP, live on staging since 22-Dec-2026; W3 (the app's Tally page) reviewed
+independently, SHIP at 43341c0b8; its small follow-up review fixes in 374f554e2 were not separately re-reviewed.
+
+Range: 2a3cbb1bab16909b28e752cda24ca81d0235aaf3..008d246d2d42b2be055d3dd683c5d5741b57f623
