@@ -263,7 +263,7 @@ import { isJsonText, jsonScanner, elemXml } from "../_shared/tallyjson.js";
 import { linkDevice, beatNewOpen, cleanCompany, latestEntryDay, linkPlace, coTrim } from "./linknow.js";   // next-tally-linknow: a company open in Tally is linked at a click
 import { gateTrack, checkWindow, busyWhy, peerNear } from "./updategate.js";   // migration 139: the gated rollout of bridge updates
 import { updateNowAnswer } from "./updatenow.js";   // bridge 2.5.31: Update now for the company pressed
-import { periodPace, speedOf, speedBooks, olderNextMax, fastOn } from "./periodpace.js";   // next-fast-entries: 30 days an answer by day to a bridge reading windows
+import { periodPace, speedOf, speedBooks, olderNextMax, fastOn, fastDays } from "./periodpace.js";   // next-fast-entries: 30 days an answer by day to a bridge reading windows
 import { stockPosPart } from "./stockpos.js";   // FinCom Bridge 2.5.36 (migration 254): the stock positions
 import { parkedPart } from "../_shared/parkedlist.js";   // FinCom Bridge 2.5.39 (migration 259): Tally's parked entries
 import { renameRefused } from "./renamerefusal.js";   // FINCOM-CLOUD-STAGING-7: a rename the guard refuses is an answer, not a fault (left out of Sentry)
@@ -3082,9 +3082,50 @@ function lightIdle(b: any, prevInfo: any, now = Date.now()): { idle: boolean; ty
   // next-speed: how long Tally has been left alone, only when idle (0 otherwise): the older entries' pace (periodPace)
   return { idle, typingAt, quietMs: idle ? quiet : 0 };
 }
+// fast-entries-on: a book's busiest known day (entries Tally counted for a day: tally_period_days.tally_n, tally_days.n),
+// kept 10 minutes; 0 when none is known or the read fails (fastDays then hands out its first window's 7 days)
+const busiestMemo = new Map<string, { t: number; n: number }>();
+const BUSIEST_MS = Math.max(0, Number(Deno.env.get("TALLY_BUSIEST_MS") || "") || 600000);     // (the tests shorten both)
+const FAST_FLAG_MS = Math.min(60000, Number(Deno.env.get("TALLY_FAST_FLAG_MS") || "") || 60000);
+async function busiestDayOf(book: string): Promise<number> {
+  const m = busiestMemo.get(book);
+  if (m && Date.now() - m.t < BUSIEST_MS) return m.n;
+  let n = 0;
+  try {
+    const [a, b] = await Promise.all([
+      db.from("tally_period_days").select("tally_n").eq("book_id", book).not("tally_n", "is", null).order("tally_n", { ascending: false }).limit(1),
+      db.from("tally_days").select("n").eq("book_id", book).not("n", "is", null).order("n", { ascending: false }).limit(1)]);
+    for (const r of [...(a.error ? [] : a.data || []), ...(b.error ? [] : b.data || [])] as any[]) n = Math.max(n, Math.floor(Number(r?.tally_n ?? r?.n)) || 0);
+  } catch { n = 0; }
+  if (busiestMemo.size > 5000) busiestMemo.clear();
+  busiestMemo.set(book, { t: Date.now(), n });
+  return n;
+}
+// fast-entries-on (the owner's "Ok" of 22-Dec-2026: the 30-days read for every firm): the beat answer's fastEntries, which
+// switches the bridge's window read (2.5.41 applyFastEntries). Console flag tally.fast_entries (migration 270, default on):
+// its default_on is the global switch, a firm rule with value false turns one firm off (an ended rule counts for nothing).
+// Read at most once a minute; no row, or the read fails: false (the safe side)
+const FAST_FLAG = "tally.fast_entries";
+let fastFlag: { t: number; on: boolean; off: { firm: string; until: string | null }[] } | null = null;
+async function fastEntriesFor(firm: string): Promise<boolean> {
+  if (!fastFlag || Date.now() - fastFlag.t >= FAST_FLAG_MS) {
+    try {
+      const [f, r] = await Promise.all([
+        db.from("feature_flags").select("default_on").eq("key", FAST_FLAG).maybeSingle(),
+        db.from("feature_flag_rules").select("target_id, until").eq("flag_key", FAST_FLAG).eq("scope", "firm").eq("value", false)]);
+      if (f.error || r.error) throw new Error(String((f.error || r.error)?.message || ""));
+      fastFlag = { t: Date.now(), on: (f.data as any)?.default_on === true, off: ((r.data || []) as any[]).map((x) => ({ firm: String(x?.target_id || ""), until: x?.until ? String(x.until) : null })) };
+    } catch (e) {
+      console.log("tally-ingest beat: the fast read's switch not read (fastEntries false):", String((e as Error)?.message || e).slice(0, 200));
+      fastFlag = { t: Date.now(), on: false, off: [] };
+    }
+  }
+  return fastFlag.on && !fastFlag.off.some((x) => x.firm === firm && (x.until === null || Date.parse(x.until) > Date.now()));
+}
 async function periodDaysFor(firm: string, body: any, stopped: boolean, max = 3, night = max > 3, markCheck = false, claim?: { dev: any; bridge: string; shared: Set<string> }, idle = false): Promise<Record<string, unknown>[] | null> {
   const out: Record<string, unknown>[] = [];
   max = Math.max(1, Math.min(30, Math.floor(Number(max) || 3)));
+  const allMax = max;     // fast-entries-on: max is lowered per book below for a window-reading bridge
   let unsure = false;
   if (stopped) return out;
   if (Date.now() - periodMissing < 600000) return null;
@@ -3121,7 +3162,7 @@ async function periodDaysFor(firm: string, body: any, stopped: boolean, max = 3,
     }
     const books = new Set<string>();
     for (const [company, beatGuid] of [...open].slice(0, 20)) {
-      if (out.length >= max) break;
+      if (out.length >= allMax) break;
       let book: string | null = null;
       try { book = await bookForBeat(firm, company); } catch { book = null; }
       if (!book || books.has(book)) continue;
@@ -3133,6 +3174,9 @@ async function periodDaysFor(firm: string, body: any, stopped: boolean, max = 3,
       if (recorded && beatGuid && recorded.toLowerCase() !== beatGuid.toLowerCase()) continue;
       const guid = recorded || beatGuid;
       if (!guid) continue;     // the bridge asks only for the company it holds under that GUID
+      // fast-entries-on (periodpace.js fastDays): a bridge reading windows (markCheck: its beat's fast.on) joins this book's
+      // listed days into one request, so its days in this answer are kept to about 3,000 heads by its busiest known day
+      max = markCheck ? Math.min(allMax, out.length + fastDays(await busiestDayOf(book))) : allMax;
       await autodayQueue(book);
       // migration 222: whether this answer may carry the days FinCom queued by itself (a cloud without it: always)
       const autoOn = autodayOn();
@@ -6465,6 +6509,7 @@ Deno.serve(sentry.wrap(async (req) => {
         const pace = periodPace(periodNight, b, quiet.quietMs, posts > 0);     // next-auto-read: idle by day, no posting: the night's size
         const periodDays = !periodFetch ? [] : periodStopped || await periodGate(dev.id) ? await periodDaysFor(firm, bRead, periodStopped, pace.max, pace.night, fastOn(b), { dev, bridge: me.id, shared: gate.shared }, quiet.idle) : null;
         await ledgerProgressFromBeat(firm, dev, b);
+        const fastEntries = await fastEntriesFor(firm);   // fast-entries-on: the bridge's window read, the console's switch
         // bridge 2.5.1: FinCom's first day of each open company's book (the period of the ledger requests; booksFromFor)
         let booksFrom: Record<string, string> | null = null;
         try { booksFrom = await booksFromFor(firm, b); } catch (e) { console.log("tally-ingest beat: the books' first days not worked out:", String((e as Error)?.message || e).slice(0, 200)); }
@@ -6482,7 +6527,7 @@ Deno.serve(sentry.wrap(async (req) => {
           auto.full.splice(0, auto.full.length, ...keepFull);
         }
         if (auto.full.length) { const at = new Date().toISOString(); for (const c of auto.full) ledgers[c] = at; console.log("tally-ingest beat: the full ledger list asked", dev.id, JSON.stringify(auto.full)); }
-        return reply(200, { ok: true, updateNow: updateNowSaid, posts: posts || 0, wake, opened, ledgers, ...(Object.keys(stock).length ? { stock } : {}), activityAt, settings, trialTools, ...(stockPos ? { stockPos: true } : {}), ...(parkedAsk.length ? { parkedAsk } : {}), ...(recorderSource ? { recorderSource } : {}), ...(Object.keys(recorder).length ? { recorder } : {}), ...(heldLines ? { heldLines } : {}), ...(refetchAll ? { refetch: refetchAll } : {}), ...(ledgersWanted ? { ledgersWanted } : {}), ...(periodDays ? { periodDays } : {}), ...(booksFrom ? { booksFrom } : {}), periodFetch, periodNight: periodNight || (pace.catchUp && !!periodDays?.length), ...(co ? { notMain: true, changesOnly: true, error: CHANGES_ONLY } : may ? {} : { notMain: true }), ...ctl.out });
+        return reply(200, { ok: true, updateNow: updateNowSaid, posts: posts || 0, wake, opened, ledgers, ...(Object.keys(stock).length ? { stock } : {}), activityAt, settings, trialTools, ...(stockPos ? { stockPos: true } : {}), ...(parkedAsk.length ? { parkedAsk } : {}), ...(recorderSource ? { recorderSource } : {}), ...(Object.keys(recorder).length ? { recorder } : {}), ...(heldLines ? { heldLines } : {}), ...(refetchAll ? { refetch: refetchAll } : {}), ...(ledgersWanted ? { ledgersWanted } : {}), ...(periodDays ? { periodDays } : {}), ...(booksFrom ? { booksFrom } : {}), periodFetch, periodNight: periodNight || (pace.catchUp && !!periodDays?.length), fastEntries, ...(co ? { notMain: true, changesOnly: true, error: CHANGES_ONLY } : may ? {} : { notMain: true }), ...ctl.out });
       }
       case "make_main": return await makeMain(dev, bridgeOf(dev, body, false).id);
       case "posts_take": {

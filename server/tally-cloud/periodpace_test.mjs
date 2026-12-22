@@ -1,7 +1,7 @@
 // node server/tally-cloud/periodpace_test.mjs (no Deno needed): the hand-out per beat, the speed kept from the beat (a
 // fast bridge's only, by book), and the older function's p_max
 import assert from "node:assert/strict";
-import { periodPace, fastOn, speedOf, speedBooks, olderNextMax, DAY_MAX, WIDE_MAX } from "./periodpace.js";
+import { periodPace, fastOn, speedOf, speedBooks, olderNextMax, fastDays, DAY_MAX, WIDE_MAX } from "./periodpace.js";
 
 const fast = (speed) => ({ periodPull: { fast: { on: true, ...(speed ? { speed } : {}) }, companies: {} } });
 const slow = { periodPull: { companies: {} } };
@@ -47,4 +47,12 @@ assert.equal(olderNextMax(2, false), 2);
 assert.equal(olderNextMax(2, true), 2);
 assert.equal(olderNextMax(27, true), 27);
 assert.equal(olderNextMax(-1, true), 0);
+// fast-entries-on: days a book per answer for a window-reading bridge, by its busiest known day
+for (const u of [null, undefined, 0, -5, "x", NaN]) assert.equal(fastDays(u), 7, String(u));
+assert.equal(fastDays(7), 30);     // a quiet book: the full 30
+assert.equal(fastDays(100), 30);
+assert.equal(fastDays(120), 25);   // staging's 99th percentile day
+assert.equal(fastDays(1087), 3);   // staging's busiest day: never under the default 3
+assert.equal(fastDays(2216), 3);
+assert.equal(fastDays("300"), 10);
 console.log("periodpace: all passed");

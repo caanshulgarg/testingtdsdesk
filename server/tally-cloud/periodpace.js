@@ -72,3 +72,16 @@ export function olderNextMax(room, night) {
   const r = Math.max(0, Math.floor(Number(room) || 0));
   return night === true ? r : Math.min(3, r);
 }
+
+// fast-entries-on (22-Dec-2026, the limit check): a bridge reading windows joins the consecutive days ONE answer lists
+// for a book into one FinComWindowHeads request (bridge-go/fastentries.go fastPlan), so the days handed out per book
+// per answer bound the window. Kept at about FAST_ROWS heads by the book's busiest known day (Tally answered a
+// 2,216-entry day's heads in 376 ms: 3,000 is about 0.5 s, the bridge's own FastEntriesWindowRows), never under the
+// 3 a default bridge gets by day; a book with no count known yet: FAST_UNKNOWN_DAYS (the bridge's first window)
+export const FAST_ROWS = 3000;
+export const FAST_UNKNOWN_DAYS = 7;
+export function fastDays(busiest) {
+  const b = Math.floor(Number(busiest));
+  if (!Number.isFinite(b) || b <= 0) return FAST_UNKNOWN_DAYS;
+  return Math.max(DAY_MAX, Math.min(WIDE_MAX, Math.floor(FAST_ROWS / b)));
+}
