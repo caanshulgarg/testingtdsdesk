@@ -3122,7 +3122,7 @@ async function fastEntriesFor(firm: string): Promise<boolean> {
   }
   return fastFlag.on && !fastFlag.off.some((x) => x.firm === firm && (x.until === null || Date.parse(x.until) > Date.now()));
 }
-async function periodDaysFor(firm: string, body: any, stopped: boolean, max = 3, night = max > 3, markCheck = false, claim?: { dev: any; bridge: string; shared: Set<string> }, idle = false): Promise<Record<string, unknown>[] | null> {
+async function periodDaysFor(firm: string, body: any, stopped: boolean, max = 3, night = max > 3, markCheck = false, claim?: { dev: any; bridge: string; shared: Set<string> }, idle = false, capFast = markCheck): Promise<Record<string, unknown>[] | null> {
   const out: Record<string, unknown>[] = [];
   max = Math.max(1, Math.min(30, Math.floor(Number(max) || 3)));
   const allMax = max;     // fast-entries-on: max is lowered per book below for a window-reading bridge
@@ -3174,9 +3174,10 @@ async function periodDaysFor(firm: string, body: any, stopped: boolean, max = 3,
       if (recorded && beatGuid && recorded.toLowerCase() !== beatGuid.toLowerCase()) continue;
       const guid = recorded || beatGuid;
       if (!guid) continue;     // the bridge asks only for the company it holds under that GUID
-      // fast-entries-on (periodpace.js fastDays): a bridge reading windows (markCheck: its beat's fast.on) joins this book's
-      // listed days into one request, so its days in this answer are kept to about 3,000 heads by its busiest known day
-      max = markCheck ? Math.min(allMax, out.length + fastDays(await busiestDayOf(book))) : allMax;
+      // fast-entries-on (periodpace.js fastDays): a bridge that may read windows (capFast: see the beat) joins this book's
+      // listed days into one request, so its days in this answer (every source below: held deletes, gaps, checks, the
+      // period, older years) are kept to about 3,000 heads by its busiest known day
+      max = capFast ? Math.min(allMax, out.length + fastDays(await busiestDayOf(book))) : allMax;
       await autodayQueue(book);
       // migration 222: whether this answer may carry the days FinCom queued by itself (a cloud without it: always)
       const autoOn = autodayOn();
@@ -6507,9 +6508,14 @@ Deno.serve(sentry.wrap(async (req) => {
         // the answer says periodNight while it lists days (a default bridge reads a wide list only then); the database's
         // pace stays the hours' (p_night)
         const pace = periodPace(periodNight, b, quiet.quietMs, posts > 0);     // next-auto-read: idle by day, no posting: the night's size
-        const periodDays = !periodFetch ? [] : periodStopped || await periodGate(dev.id) ? await periodDaysFor(firm, bRead, periodStopped, pace.max, pace.night, fastOn(b), { dev, bridge: me.id, shared: gate.shared }, quiet.idle) : null;
-        await ledgerProgressFromBeat(firm, dev, b);
         const fastEntries = await fastEntriesFor(firm);   // fast-entries-on: the bridge's window read, the console's switch
+        // fast-entries-on (review): the per-book cap is decided here, not by the bridge's report alone. A 2.5.41 bridge applies
+        // this answer's fastEntries BEFORE its periodDays (bridge-go/cloud.go), and its switch is not kept over a restart, so
+        // a beat saying fast off can still be read as windows: every bridge of 2.5.41 or later is capped, and any bridge
+        // whose beat says fast on (the FastEntries setting by hand, older ones too)
+        const capFast = fastOn(b) || atLeast(me.entry.version, "2.5.41");
+        const periodDays = !periodFetch ? [] : periodStopped || await periodGate(dev.id) ? await periodDaysFor(firm, bRead, periodStopped, pace.max, pace.night, fastOn(b), { dev, bridge: me.id, shared: gate.shared }, quiet.idle, capFast) : null;
+        await ledgerProgressFromBeat(firm, dev, b);
         // bridge 2.5.1: FinCom's first day of each open company's book (the period of the ledger requests; booksFromFor)
         let booksFrom: Record<string, string> | null = null;
         try { booksFrom = await booksFromFor(firm, b); } catch (e) { console.log("tally-ingest beat: the books' first days not worked out:", String((e as Error)?.message || e).slice(0, 200)); }

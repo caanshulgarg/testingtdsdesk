@@ -8,6 +8,8 @@
 --   - a firm rule (scope 'firm', value false, optional until) turns one firm off; a firm rule true does NOT turn a firm on
 --     while the global switch is off (the kill switch wins); plan rules are not read;
 --   - no row, or the read fails: fastEntries false (the safe side).
+--     A failed read is kept as false for up to a minute (the cache), then read again: a passing database fault can
+--     switch the fast read off everywhere for about a minute.
 -- Flip it (service role, the SQL editor; or the console's Flags page):
 --   off for all:   update public.feature_flags set default_on = false, updated_at = now() where key = 'tally.fast_entries';
 --   on for all:    update public.feature_flags set default_on = true,  updated_at = now() where key = 'tally.fast_entries';
@@ -15,7 +17,8 @@
 --                   values ('tally.fast_entries', 'firm', '<firm uuid>', false, 'fast read off')
 --                   on conflict (flag_key, scope, target_id) do update set value = false, until = null, updated_at = now();
 --   back on:        delete from public.feature_flag_rules where flag_key = 'tally.fast_entries' and scope = 'firm' and target_id = '<firm uuid>';
--- Takes effect within a minute (the cache), at each bridge's next beat. Grants: 123's (both tables service role only);
+-- Takes effect within a minute (the cache), at each bridge's next beat. The days a book per answer are capped for every bridge of 2.5.41
+-- or later (whatever this flag says): max(3, min(30, 3000 / the book's busiest known day)), 3 when none is known. Grants: 123's (both tables service role only);
 -- nothing new to grant.
 
 begin;

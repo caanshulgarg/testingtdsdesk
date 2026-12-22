@@ -4,7 +4,8 @@ Deno, against the stand-in for Supabase, fake_supabase.py).
      true: true; a firm rule false: false (another firm's, or an ended one: true); default_on false: false even with a
      firm rule true; the flag's read failing: false
   2. the days a book per answer to a bridge reading windows (periodPull.fast.on), by its busiest known day
-     (periodpace.js fastDays): none known 3, a 100-entry day 30, a 1,087-entry day 3; a default bridge as before (30 idle)
+     (periodpace.js fastDays): none known 3, a 100-entry day 30, a 1,087-entry day 3; applied to every bridge of 2.5.41 or later and any whose beat says fast on (first beat
+     after the flag goes on, a restart, the night pace 30 all capped); a 2.5.40 bridge as before (30 idle or at night)
 Needs Deno (DENO). Made-up firm, computer and book only."""
 import os, sys, json, time, hashlib, subprocess, threading, urllib.request, urllib.error, shutil, datetime
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
@@ -45,10 +46,11 @@ def call(body):
         try: return e.code, json.loads(e.read() or b"{}")
         except ValueError: return e.code, {}
 now = lambda: datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
-def beat(fast=False):
+def beat(fast=False, ver="2.5.41"):
     pp = {"companies": {"MADE UP CO": {}}}
     if fast: pp["fast"] = {"on": True}
-    return {"version": "2.5.41", "bridge": GA, "kind": "beat", "tally": True, "open": ["MADE UP CO"], "companies": [{"name": "MADE UP CO", "open": True, "guid": CG}],
+    elif fast is None: pp["fast"] = {"on": False}
+    return {"version": ver, "bridge": dict(GA, version=ver), "kind": "beat", "tally": True, "open": ["MADE UP CO"], "companies": [{"name": "MADE UP CO", "open": True, "guid": CG}],
             "pickups": [], "periodPull": pp, "reqs": {"last": {"ms": 120, "at": now()}}, "lastKeySec": 300}
 def fe(tag, want, fast=False):
     time.sleep(5.3)     # one list of days every 5 s a computer
@@ -78,16 +80,26 @@ try:
     del FS.FAIL_SELECT["feature_flag_rules"]; fe("read again: on", True)
 
     print("== 2. days a book per answer to a bridge reading windows")
-    def pmax(fast):
-        time.sleep(5.3); n = len(FS.ARGS.get("tally_period_next_paced") or []); c, r = call(beat(fast))
+    def pmax(fast, ver="2.5.41"):
+        time.sleep(5.3); n = len(FS.ARGS.get("tally_period_next_paced") or []); c, r = call(beat(fast, ver))
         l = FS.ARGS.get("tally_period_next_paced") or []
         return c, (l[-1].get("p_max") if len(l) > n else None), len(r.get("periodDays") or [])
     c, p, n = pmax(True); ok(c == 200 and p == 3 and n == 3, "2. no count known: 3 asked and listed (%s %s %s)" % (c, p, n))
+    # review: a 2.5.41 bridge applies the answer's fastEntries before its days, so its own report is not trusted to say "off"
+    c, p, n = pmax(None); ok(p == 3 and n == 3, "2. 2.5.41 saying fast off, the flag on (first beat after the flag goes on): capped 3 (%s %s)" % (p, n))
+    c, p, n = pmax(False); ok(p == 3 and n == 3, "2. 2.5.41 with no fast in its beat (just restarted): capped 3 (%s %s)" % (p, n))
+    c, p, n = pmax(False, "2.5.40"); ok(p == 30, "2. a 2.5.40 bridge (no window read from FinCom), Tally left alone: 30 as before (%s)" % p)
+    c, p, n = pmax(True, "2.5.40"); ok(p == 3, "2. an older bridge with FastEntries set by hand (beat says on): capped 3 (%s)" % p)
+    dv = next(x for x in FS.T["tally_devices"] if x["id"] == DA)
+    dv.update(period_night_from=(h0 - 1) % 24, period_night_to=(h0 + 2) % 24)
+    c, p, n = pmax(False); ok(p == 3 and n == 3, "2. at night (pace 30), 2.5.41 saying nothing of fast: capped 3 (%s %s)" % (p, n))
+    c, p, n = pmax(False, "2.5.40"); ok(p == 30, "2. at night, a 2.5.40 bridge: 30 as before (%s)" % p)
+    dv.update(period_night_from=(h0 + 2) % 24, period_night_to=(h0 + 4) % 24)
     FS.T["tally_days"][:] = [{"book_id": BOOK, "firm_id": FIRM, "day": "2025-08-02", "n": 100}]
     c, p, n = pmax(True); ok(p == 30 and n == 30, "2. busiest day 100: 30 (%s %s)" % (p, n))
     FS.T["tally_period_days"][:] = [{"book_id": BOOK, "firm_id": FIRM, "day": "2025-08-03", "tally_n": 1087}, {"book_id": BOOK, "firm_id": FIRM, "day": "2025-08-04", "tally_n": None}]
     c, p, n = pmax(True); ok(p == 3 and n == 3, "2. busiest day 1,087 (tally_period_days): 3 (%s %s)" % (p, n))
-    c, p, n = pmax(False); ok(p == 30, "2. a default bridge (no window read), Tally left alone: 30 as before (%s)" % p)
+    c, p, n = pmax(False); ok(p == 3, "2. 2.5.41 saying nothing of fast, busiest 1,087: still capped 3 (%s)" % p)
     FS.FAIL_SELECT["tally_period_days"] = {"message": "boom", "code": "XX000"}
     c, p, n = pmax(True); ok(c == 200 and p == 30, "2. tally_period_days not read: tally_days' 100 counts (%s %s)" % (c, p))
     del FS.FAIL_SELECT["tally_period_days"]
