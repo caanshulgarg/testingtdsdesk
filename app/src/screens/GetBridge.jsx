@@ -8,11 +8,12 @@ import { okToken, tokenFile } from "../lib/connectStatus.js";
 
 const tokenOf = () => { const m = /[?&]t=([^&]*)/.exec(String(location.hash || "")); return m ? decodeURIComponent(m[1]).toLowerCase() : ""; };
 function GetBridge() {
-  const t = tokenOf(), [set, setSet] = useState(undefined);
+  const [t] = useState(tokenOf), [set, setSet] = useState(undefined);
   useEffect(() => { fetch("assets/bridge-go/latest.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((m) => setSet(m && m.setup ? m.setup : null)).catch(() => setSet(null)); }, []);
   const file = set ? set.url.split("/").pop() : "", href = set ? "assets/bridge-go/" + file + "?v=" + String(set.sha256 || "").slice(0, 12) : "";
   const go = () => { const a = document.createElement("a"); a.href = href; a.download = tokenFile(file, t); document.body.appendChild(a); a.click(); a.remove(); };
-  useEffect(() => { if (set && okToken(t)) go(); }, [set]);
+  // (the token leaves the address once the download starts: not kept in history or shared on by a copy of the address)
+  useEffect(() => { if (set && okToken(t)) { go(); try { history.replaceState(null, "", location.pathname + location.search + "#/get-bridge"); } catch (e) { /* the address as it is */ } } }, [set]);
   return <main style={{ maxWidth: 560, margin: "12vh auto", padding: "0 16px" }} data-get-bridge="">
     <h1 style={{ fontSize: 24 }}>FinCom Bridge</h1>
     {!okToken(t) ? <p data-get-bridge-bad="">This download link is not complete. Ask for a new link from the Tally page in FinCom.</p>

@@ -80,7 +80,7 @@ export function rateWords(x) {
 export const ST = { rows: null, at: 0, off: false, err: "", busy: false };
 const call = (fn, args) => TCloud.rpc(fn, args || {});
 export async function readStatus() {
-  if (ST.busy || typeof TCloud !== "object" || !TCloud.on()) return ST;
+  if (ST.busy || ST.off || typeof TCloud !== "object" || !TCloud.on()) return ST;   // (known missing: not asked again this session)
   ST.busy = true;
   try {
     const j = await call(FN_STATUS);

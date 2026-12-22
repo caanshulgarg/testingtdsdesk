@@ -28,6 +28,8 @@ function ago(at) {
   return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : when(at);
 }
 const may = () => !!(S.account && S.account.me && ["owner", "staff"].includes(S.account.me.role));
+// a row is a linked company (a client may have two: two years); a client never matched has none
+const rk = (r) => r.book || "c:" + r.client;
 const nameOf = (r) => r.name || ((S.companies || {})[r.client] || {}).name || "Client";
 const TICK = <svg className="tcx-tick" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 8.4l3 3 6-6.6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 const DOT = (tone) => <i className={"tcx-dot " + tone} aria-hidden="true" />;
@@ -42,16 +44,18 @@ function useNarrow() {
 // the read again: 15 s while a year is being read, 60 s otherwise; never while the tab is hidden
 export function useConnectStatus() {
   const [, setTick] = useState(0), [late, setLate] = useState(false);
+  const on = typeof TCloud === "object" && !!TCloud.on && TCloud.on();
   useEffect(() => {
+    if (!on || ST.off) return undefined;   // (signed out, or known missing for this session: never asked)
     let live = true, timer = 0;
-    const again = () => { if (!live) return; const busy = (ST.rows || []).some(readingNow); timer = setTimeout(go, busy ? 15000 : 60000); };
+    const again = () => { if (!live || ST.off) return; const busy = (ST.rows || []).some(readingNow); timer = setTimeout(go, busy ? 15000 : 60000); };
     const go = () => { if (typeof document === "object" && document.hidden) return again(); readStatus().then(() => live && setTick((x) => x + 1)).finally(again); };
     go();
     // (a cloud that does not answer in 4 s: the page as before, until it does)
     const slow = setTimeout(() => live && setLate(true), 4000);
     return () => { live = false; clearTimeout(timer); clearTimeout(slow); };
-  }, []);
-  return { ready: !!ST.rows && !ST.off, waiting: !ST.rows && !ST.off && !ST.err && !late };
+  }, [on]);
+  return { ready: on && !!ST.rows && !ST.off, waiting: on && !ST.rows && !ST.off && !ST.err && !late };
 }
 
 // ---- Download FinCom Bridge (F1): the file carries a one-time install token, so the bridge links itself to the firm
@@ -66,6 +70,8 @@ function Countdown({ until }) {
 function LinkBox() {
   const [busy, setBusy] = useState(false), [, setT] = useState(0), [copied, setCopied] = useState(false);
   const live = DL.link && DL.until > Date.now();
+  // (expired: the box empties; whether the link was used is not known here, FinCom's cloud refuses it a second time)
+  useEffect(() => { if (!live) return undefined; const i = setTimeout(() => { DL.link = ""; setT((x) => x + 1); }, DL.until - Date.now() + 50); return () => clearTimeout(i); }, [live, DL.until]);
   const get = async () => {
     if (live) return DL.link;
     setBusy(true); DL.err = "";
@@ -167,7 +173,7 @@ async function disconnect(r, then) {
   const n = nameOf(r), pc = r.computer || "the Tally computer", cur = r.years.find((y) => y.state !== "done");
   const ok = await askConfirm({ title: "Disconnect " + n + " from " + pc + "?", ok: "Disconnect", danger: true,
     body: "<p>FinCom stops reading and posting for this client from this computer.</p><p>Nothing in Tally is changed or deleted.</p><p>Entries waiting to post stay safe and post after you reconnect.</p>" +
-      "<p class='note'>What is already read stays (" + nf(mastersCount(r)) + " masters · " + nf(entriesOf(r)) + " entries)." + (cur ? " Reading carries on from " + (cur.pct || 0) + "% of " + cur.fy + " when you reconnect." : "") + "</p>" });
+      "<p class='note'>What is already read stays (" + nf(mastersCount(r)) + " masters · " + nf(entriesOf(r)) + " entries)." + (cur ? " Reading carries on from " + (cur.pct || 0) + "% of " + esc(cur.fy) + " when you reconnect." : "") + "</p>" });
   if (ok) await act(() => pauseBook(r.book), then);
 }
 function ActionCell({ r, then, manual }) {
@@ -244,11 +250,11 @@ function Manual({ cid, close, then }) {
   const [pick, setPick] = useState(cid || (clients[0] || {}).id || ""), [co, setCo] = useState(""), [busy, setBusy] = useState(false), [err, setErr] = useState("");
   const free = companyRows().filter((x) => x.open && !x.client);
   // (the company that looks like the client chosen is offered first, still chosen by the person)
-  useEffect(() => { const c = S.companies[pick], hit = c && free.find((x) => [twinOf(x)].concat(alikeOf(x)).some((y) => y && String(y.id) === String(c.id)));
+  useEffect(() => { const c = (S.companies || {})[pick], hit = c && free.find((x) => [twinOf(x)].concat(alikeOf(x)).some((y) => y && String(y.id) === String(c.id)));
     setCo(hit ? hit.company : ""); }, [pick]);
   const pc = ((ST.rows || []).find((x) => x.computer) || {}).computer || "the Tally computer";
   const go = async () => {
-    const r = free.find((x) => x.company === co), c = S.companies[pick];
+    const r = free.find((x) => x.company === co), c = (S.companies || {})[pick];
     if (!r || !c) return;
     setBusy(true); setErr("");
     let ok = false; try { ok = await linkTo(r, c); } catch (e) { setErr(String((e && e.message) || e)); }
@@ -318,7 +324,7 @@ function Ring({ r }) {
 }
 function PhoneCard({ r, open, then, manual }) {
   const c = connOf(r);
-  return <section className="tcx-pcard" data-tcx-row={r.client}>
+  return <section className="tcx-pcard" data-tcx-row={rk(r)}>
     <button type="button" className="tcx-pcard-main" disabled={!matched(r)} onClick={open}>
       <Ring r={r} />
       <span className="tcx-pcard-t"><b>{nameOf(r)}</b><span className="tcx-muted">{matched(r) ? readHead(r) : r.fail || "couldn't match"}</span>
@@ -336,7 +342,7 @@ export default function TallyConnect() {
   const dialog = manual != null && <Manual cid={manual} close={() => setManual(null)} then={then} />;
   if (!rows.length) return <div className="tcx" data-tcx="first"><DownloadCard set={set} first />{dialog}</div>;
   const setting = rows.some((r) => r.needsSetting) && <SettingNeeded />;
-  const opened = rows.find((r) => r.client === openId && matched(r));
+  const opened = rows.find((r) => rk(r) === openId && matched(r));
   // the phone: a card opens the client on its own (More › Tally › client)
   if (narrow && opened) return <div className="tcx narrow" data-tcx="client">
     <button type="button" className="tcx-back" onClick={() => setOpen("")}>‹ Tally</button>
@@ -357,18 +363,18 @@ export default function TallyConnect() {
     {setting}
     {!narrow && buttons}
     {dl && <DownloadCard set={set} />}
-    {narrow ? <>{rows.map((r) => <PhoneCard key={r.client} r={r} open={() => setOpen(r.client)} then={then} manual={setManual} />)}
+    {narrow ? <>{rows.map((r) => <PhoneCard key={rk(r)} r={r} open={() => setOpen(rk(r))} then={then} manual={setManual} />)}
       {may() && paused.length > 0 && <button type="button" className="btn tcx-wide" onClick={() => act(resumeAll, then)} data-tcx-resume-all="">↻ Reconnect all</button>}</>
       : <section className="tcx-card tcx-tablewrap"><table className="tcx-table" data-tcx-table="">
         <thead><tr><th>Client</th><th>Tally company</th><th>Connection</th><th>Read</th><th className="n">Action</th></tr></thead>
-        <tbody>{rows.map((r) => { const on = openId === r.client && matched(r);
-          return [<tr key={r.client} className={on ? "on" : ""} data-tcx-row={r.client}>
-            <td>{matched(r) ? <button type="button" className="tcx-name" aria-expanded={on} onClick={() => setOpen(on ? "" : r.client)}>{on ? "▾ " : "▸ "}{nameOf(r)}</button> : <b className="tcx-name0">{nameOf(r)}</b>}</td>
+        <tbody>{rows.map((r) => { const on = openId === rk(r) && matched(r);
+          return [<tr key={rk(r)} className={on ? "on" : ""} data-tcx-row={rk(r)}>
+            <td>{matched(r) ? <button type="button" className="tcx-name" aria-expanded={on} onClick={() => setOpen(on ? "" : rk(r))}>{on ? "▾ " : "▸ "}{nameOf(r)}</button> : <b className="tcx-name0">{nameOf(r)}</b>}</td>
             <td>{r.company || <span className="tcx-muted">—</span>}</td>
             <td><ConnCell r={r} /></td>
             <td><ReadCell r={r} /></td>
             <td className="n"><ActionCell r={r} then={then} manual={setManual} /></td></tr>,
-          on && <tr key={r.client + ":o"} className="tcx-orow"><td colSpan={5}><Opened r={r} then={then} /></td></tr>]; })}</tbody>
+          on && <tr key={rk(r) + ":o"} className="tcx-orow"><td colSpan={5}><Opened r={r} then={then} /></td></tr>]; })}</tbody>
       </table></section>}
     <p className="tcx-note tcx-foot-note">Only your FinCom clients connect, by themselves, when their company is open in Tally. Disconnecting never changes Tally.</p>
     {ST.err && <p className="tcx-err" role="alert">{"Could not read the latest: " + ST.err}</p>}
