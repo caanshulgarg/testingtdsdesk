@@ -14,6 +14,7 @@ import { ownOpen, checkAll, lookOnce, NO_CO, NO_CO_HELP } from "../lib/tallySimp
 import { bookSum, pctOf, useLive } from "./TallyFetch.jsx";
 import { askWeek, weekOf, weekWords } from "../lib/firstWeek.js";
 import "./autoLink.css";
+import { connectOn } from "../lib/connectStatus.js";   // tally-connect W3: FinCom's cloud connects clients itself; only the Tally page says so
 
 // next-health (step 3): the moment the last 7 days are in, the client's health check: opened by itself while the person is
 // on the link page (#/link), else offered in a message ("See the health check"); either way the reading line keeps the button
@@ -22,7 +23,7 @@ if (typeof window === "object" && !window.__fcHealthOn) {
   window.__fcHealthOn = true;
   window.addEventListener("fincom:first-week", (e) => {
     const cid = e && e.detail && e.detail.client, co = cid && typeof S === "object" && S.companies ? S.companies[cid] : null;
-    if (!co) return;
+    if (!co || connectOn()) return;
     if (S.view === "home" && S.homeTab === "link") seeHealth(cid);
     else if (typeof toast === "function") toast("The last 7 days of " + co.name + " are in.", { actions: [{ label: "See the health check", run: () => seeHealth(cid) }] });
   });
@@ -33,7 +34,7 @@ const shown = (n) => String(n || "").replace(/\s+/g, " ").trim();
 export function openToLink() {
   if (typeof TCloud !== "object" || !TCloud.on()) return [];
   const own = ownOpen();
-  return companyRows().filter((r) => r.open && !r.client && !own.theirs(r) && !own.elsewhere(r));
+  return companyRows().filter((r) => r.open && !r.client && !own.theirs(r) && !own.elsewhere(r) && (!connectOn() || !!twinOf(r)));
 }
 const after = () => { if (typeof TLight === "object") { TLight.st.at = 0; Promise.resolve(TLight.refresh()).then(() => render(), () => render()); } else render(); };
 
@@ -43,7 +44,9 @@ export function howOf(r) {
   const match = twinOf(r), alike = match ? null : alikeOf(r)[0] || null;
   return { match, alike, ask: askFirst(r, null, (match || alike || {}).name) };
 }
-const free = (h) => !h.ask && !h.alike;
+// (tally-connect W3: with FinCom's cloud connecting by itself, a company that is no FinCom client is never offered here:
+// only in the Tally page's manual connect)
+const free = (h) => !h.ask && !h.alike && (!!h.match || !connectOn());
 function Choice({ r, on, pick }) {
   const { match, alike, ask } = howOf(r), meta = [r.gstin && "GSTIN " + r.gstin, holdsWords(r.company)].filter(Boolean).join(" · ");
   return <label className={"alk-co" + (on ? " on" : "")} data-alk-co={r.company}>

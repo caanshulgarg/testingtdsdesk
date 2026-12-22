@@ -26,6 +26,7 @@ import { TellPcWords } from "../parts/TallyTell.jsx";   // Tally tell (migration
 import { pcCtx, pcLabel } from "../lib/pcLabels.js";
 import PcLabel from "../parts/PcLabel.jsx";
 import "./newlook.css";
+import TallyConnect, { useConnectStatus } from "../parts/TallyConnect.jsx";   // tally-connect W3: the final Tally page (falls back to the page below)
 
 const lc = (s) => String(s || "").trim().toLowerCase();
 const short = (u) => String(u || "").split("\\").pop().trim();
@@ -178,10 +179,11 @@ function OnePage({ own, line }) {
   // (opened for that visit only: closed again when the page is left, unless a person opened it)
   const [auto] = useState(() => { const g = S.tallyGuide || {}; if ((S.tallyFocus || (g.at && (g.step || 0) >= 4 && Date.now() - g.at < 15 * 60000)) && !(S.tallyMore || {}).support) { S.tallyMore = Object.assign({}, S.tallyMore, { support: true }); return true; } return false; });
   useEffect(() => () => { if (auto && (S.tallyMore || {}).support && !S.tallyMoreByHand) S.tallyMore = Object.assign({}, S.tallyMore, { support: false }); S.tallyMoreByHand = false; }, []);
-  return <div className="t1-page" data-ux2-tally={x.connected ? "connected" : "connect"}>
+  const cx = useConnectStatus();
+  return <div className="t1-page" data-ux2-tally={cx.ready ? "tcx" : x.connected ? "connected" : "connect"}>
     {/* a posting this computer's bridge holds (Stop posting): never folded away, nothing ends in silence */}
     <PostingWait beat={((own.own || {}).beat) || null} hook="panel" />
-    {x.connected ? <><CompaniesCard /><BooksLines /></> : <ConnectCard m={m} />}
+    {cx.ready ? <TallyConnect /> : cx.waiting ? <p className="note" data-tcx-wait="">Reading…</p> : x.connected ? <><CompaniesCard /><BooksLines /></> : <ConnectCard m={m} />}
     <AdvFold>
       <p className="nl-status" data-nl-tally-status={own.state} role="status"><Pill w={line.w === "Done" ? "Done · connected" : line.w === "Problem" ? "Problem" : "New · not connected"} /> <span>{line.text}</span></p>
       <TallyHome inFold afterSimple={typeof TCloud === "object" && !TCloud.on() ? <Steps /> : null} advanced={<ThisComputer />} />

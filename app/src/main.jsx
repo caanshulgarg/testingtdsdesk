@@ -240,7 +240,10 @@ function start() {
 // next-calls-meet (23-Oct-2026): a meeting's link (#/join/<code>) or the join page (#/join): the guest's page for someone
 // not signed in here; a signed-in member gets FinCom with the meeting's lobby over Meetings
 const guestPage = !window.__fincomOld && !window.__fincomSwapping && (guestLink() || (joinHash() && !memberHere()));
-if (guestPage) startGuest().catch((e) => { try { document.body.textContent = "The call could not be opened: " + e.message; } catch (x) { /* */ } });
+// tally-connect W3: the bridge's one-time download link (#/get-bridge?t=…): the download alone, no sign-in
+const getBridge = !window.__fincomOld && /^#\/get-bridge\b/.test(String(location.hash || ""));
+if (getBridge) import("./screens/GetBridge.jsx").then((m) => m.mountGetBridge());
+else if (guestPage) startGuest().catch((e) => { try { document.body.textContent = "The call could not be opened: " + e.message; } catch (x) { /* */ } });
 else if (!window.__fincomOld && !window.__fincomSwapping) {
   takeJoin();
   const check = document.documentElement.hasAttribute("data-boot-kept") && window.__fincomBootCheck;

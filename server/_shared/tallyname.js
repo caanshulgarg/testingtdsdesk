@@ -11,6 +11,8 @@
 //
 // The rule (autoLinkFor): FinCom links a company to a client by itself only when it is certain:
 //   - the company's GSTIN is exactly one live client's GSTIN, or
+//   - none by GSTIN or name: exactly one live, unlinked client has the GSTIN's PAN and a name alike the company's (no other
+//     unlinked client's name alike), or
 //   - the company's name, normalised, is exactly one live client's NAME, normalised (the client's typed "Tally name" is
 //     not enough: on 23-Oct-2026 a Tally name left over from the Add client form linked VMS EVENTS to Salesify);
 // and that client is not linked to another company already, and the GSTINs (when both are known) are one PAN's.
@@ -49,6 +51,11 @@ const tnGstKey = (g) => String(g || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
 const TN_GST = /^\d{2}[A-Z]{5}\d{4}[A-Z][0-9A-Z]Z[0-9A-Z]$/;
 const tnPan = (g) => { const k = tnGstKey(g); return k.length >= 12 ? k.slice(2, 12) : ""; };
 const tnLive = (c) => c && !c.deleted;
+const TN_PANRE = /^[A-Z]{5}\d{4}[A-Z]$/;
+// a client's PAN: its GSTIN's, else the PAN it was given
+const tnClientPan = (c) => { const a = tnPan(c && c.gstin); if (TN_PANRE.test(a)) return a; const b = tnGstKey(c && c.pan); return TN_PANRE.test(b) ? b : ""; };
+// two names alike: the same look (tallyLookKey: case, punctuation, a bracketed word, a year) or most words shared
+const tnAlike = (a, b) => { const x = tallyLookKey(a); return (!!x && x === tallyLookKey(b)) || nameScore(a, b) >= 0.75; };
 const tnNameOf = (c) => String((c && c.name) || "");
 
 // next-link-choose (11-Nov-2026; a client linked by itself to an empty copy of its company, a near-identical name, while
@@ -62,7 +69,7 @@ const tnOtherName = (o) => String((o && (o.company || o.name)) || "");
 // clients: [{id, name, gstin, deleted}]; company: {name, gstin}; linkedClients: the ids already linked to ANOTHER company
 // others (optional): the firm's other Tally companies [{company | name, gstin, client}]: one not linked to another client
 // that looks alike (tallyLookKey of the company or of the client's name) or has the same GSTIN makes it uncertain: null
-// {client, why: "gstin" | "name"} or null
+// {client, why: "gstin" | "pan" | "name"} or null
 function autoLinkFor(company, clients, linkedClients, others) {
   const taken = linkedClients instanceof Set ? linkedClients : new Set(linkedClients || []);
   const all = (clients || []).filter(tnLive), g = tnGstKey(company && company.gstin);
@@ -74,10 +81,25 @@ function autoLinkFor(company, clients, linkedClients, others) {
   }
   if (!hit) {
     const k = tallyNameKey(company && company.name);
-    if (!k) return null;
-    const m = all.filter((c) => tallyNameKey(tnNameOf(c)) === k);
-    if (m.length !== 1) return null;
-    hit = m[0]; why = "name";
+    const m = k ? all.filter((c) => tallyNameKey(tnNameOf(c)) === k) : [];
+    if (m.length > 1) return null;
+    if (m.length === 1) { hit = m[0]; why = "name"; }
+    else {
+      // 22-Dec-2026 (the owner's Tally connect design; review of tally-connect-w1): after the name, the PAN of the company's
+      // GSTIN (a branch's GSTIN in another state, or a client given its PAN only), and only when exactly one live client not
+      // linked elsewhere has that PAN, its name is alike the company's, and no other such client's name is alike. Else a
+      // person chooses (a proprietor's PAN on a business of another name never links it to the proprietor by itself)
+      if (!TN_GST.test(g)) return null;
+      const free = all.filter((c) => !taken.has(String(c.id))), pm = free.filter((c) => tnClientPan(c) === g.slice(2, 12));
+      if (pm.length !== 1 || !tnAlike(company && company.name, tnNameOf(pm[0]))) return null;
+      if (free.some((c) => c !== pm[0] && tnAlike(company && company.name, tnNameOf(c)))) return null;
+      // (review 2) another company has that client's own GSTIN, or the same PAN and no client yet: it may be the client's
+      // own books (this one a branch): a person chooses
+      const hg = tnGstKey(pm[0].gstin), me = String((company && company.name) || "");
+      if ([].concat(others || []).some((o) => { const n = tnOtherName(o), og = tnGstKey(o.gstin);
+        return n && n !== me && ((TN_GST.test(hg) && og === hg) || (TN_GST.test(og) && og.slice(2, 12) === g.slice(2, 12) && !o.client)); })) return null;
+      hit = pm[0]; why = "pan";
+    }
   }
   if (taken.has(String(hit.id))) return null;
   const a = tnPan(hit.gstin), b = tnPan(company && company.gstin);
@@ -93,6 +115,13 @@ function autoLinkFor(company, clients, linkedClients, others) {
   return { client: hit, why };
 }
 
+// a companies report linked in an order that never depends on the report's order: the companies matched by GSTIN first,
+// then by name, then by PAN, then the rest (each keeps its place among its kind)
+function autoLinkOrder(list, clients, linkedClients) {
+  const r = { gstin: 0, name: 1, pan: 2 };
+  const rank = (c) => { const m = autoLinkFor(c, clients, linkedClients); return m ? r[m.why] : 3; };
+  return (list || []).map((c, i) => [rank(c), i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
+}
 const tnWords = (s) => tallyNameKey(s).split(" ").filter((w) => w.length > 1 && !["pvt", "ltd", "llp", "co", "the"].includes(w));
 // how alike two names are, 0..1: the share of the shorter name's words the other has
 function nameScore(a, b) {
@@ -144,4 +173,4 @@ function clientNameFromTally(company) {
   for (let i = 0; i < 3; i++) { const u = t.replace(TN_PERIOD, "").replace(TN_TAIL, "").replace(TN_DATE, "").trim(); if (u === t) break; t = u; }
   return t || String(company || "").trim();
 }
-export { tallyNameKey, sameTallyName, tallyYearKey, tallyLookKey, autoLinkFor, nameScore, suggestFor, similarClients, clientNameFromTally };
+export { tallyNameKey, sameTallyName, tallyYearKey, tallyLookKey, autoLinkFor, autoLinkOrder, nameScore, suggestFor, similarClients, clientNameFromTally };
