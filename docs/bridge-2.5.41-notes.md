@@ -20,7 +20,11 @@ migration 269); with an older tally-ingest the setup's link is refused and the 6
   this computer's companies at once (updateCloudLinks), so the firm's clients link by themselves.
 - Not reached, or FinCom busy (no answer, 429, 5xx): asked again after 5 s, doubling to a minute, for 10 minutes.
 - `{ok: false, reason: "used" | "expired"}` or any other refusal: the token is removed, the reason logged in plain words.
-- Already connected to FinCom (an upgrade): the token is removed and not used; the log says so.
+- Already connected to FinCom in any form (an upgrade): a usable key, a key the service cannot open yet, any cloud
+  address or key in the settings, or a carried-over link still waiting: the token is removed and not used; the log says
+  so. Looked at again right before the link is made (review S1).
+- A token noted over 10 minutes ago is removed unasked (also at a stop); a redirect from FinCom's address is a final
+  answer, never followed.
 - The token and the key are never written to the bridge's log or the install log.
 
 ## The 6-digit code when the computer will not link by itself (F9)
@@ -42,14 +46,15 @@ same rules (each under the 2 s stop, one in flight, postings first, the typing g
 days one range carries:
 
 - Early beat by day (daypull.go pullAfterTurn): the days FinCom listed done, FinCom is asked for the next ones at once,
-  at most every 10 s (DayPullNightBeatSec), by day too while FinCom's last list named days this bridge reads; at night as
-  before. FinCom's list empty (the period read, paused): the beat's own 30 s again. Expected: by day a first read no longer
+  at most every 10 s (DayPullNightBeatSec), by day too while FinCom's last list named a day this bridge still has to
+  read (not one finished here in the last 2 minutes: review C1), and not while someone types in Tally or a posting
+  goes; at night as before. FinCom's list empty (the period read, paused): the beat's own 30 s again. Expected: by day a first read no longer
   waits up to 30 s between FinCom's lists (about 3 days a list): up to ~3x more days an hour on a quiet book, where the
   wait, not Tally, was the limit. FinCom's cloud gets a beat every 10 s from such a computer while it reads.
 - Ranges of day lists (range2512.go): a book is shown sparse after 2 single days (3 before) and a range starts at 7 days
   (3 before), still cut so its predicted time stays under 0.8 s and halved after an answer over 0.8 s. The first range
   of a company is still checked against the same days read one by one, but a passed check is now kept in
-  sync\range-off.json ("ok|<company>") and not repeated after every restart; a later difference still turns ranges off
+  sync\range-off.json ("ok|<company>|<Tally version>": checked again after a Tally upgrade) and not repeated after every restart; a later difference still turns ranges off
   for good. Expected: on a sparse book about 7 days a request in place of 3 (fewer requests for the same days), and one
   check per company instead of one per run. The allow-list row's words say so; the request's XML is unchanged.
 - Daily catch-up (daycatch.go): starts at the first idle moment (Tally not left alone, nobody typing, no read or posting

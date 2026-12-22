@@ -7,6 +7,7 @@ package main
 // final answer; the 6-digit code follows any failure. Made-up tokens and keys only; nothing goes to Tally.
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -45,7 +46,7 @@ func TestR2541InstallNotesToken(t *testing.T) {
 	var said []string
 	logf := func(s string) { said = append(said, s) }
 	notePairToken(st, []string{"--mode", "sole", "--pairtoken=FinComBridge-Setup-2.5.41-" + tok2541 + " (1).exe"}, logf)
-	if st.get(pairTokenVal) != tok2541 {
+	if tk, live := pairTokenLive(st.get(pairTokenVal)); tk != tok2541 || !live {
 		t.Fatalf("not noted: %q", st.get(pairTokenVal))
 	}
 	notePairToken(st, []string{"--pairtoken=FinComBridge-Setup-2.5.41.exe"}, logf) // the next setup carries none
@@ -119,7 +120,7 @@ func claimStand(t *testing.T, reply func(n int) (int, string)) (*claimCloud, fil
 	claimURLFn = func() string { return c.srv.URL + "/" }
 	claimSleep = func(time.Duration) {}
 	st := filePairStore{Home}
-	_ = st.set(pairTokenVal, tok2541)
+	_ = st.set(pairTokenVal, tok2541+"|"+fmt.Sprint(time.Now().Unix()))
 	return c, st
 }
 
@@ -228,5 +229,62 @@ func TestR2541WhatsAppHelp(t *testing.T) {
 	tray := readText("win_tray.go")
 	if !strings.Contains(tray, `add(30, "Get help on WhatsApp", mfString)`) || !strings.Contains(tray, "case 30:") {
 		t.Error("win_tray.go: the WhatsApp item")
+	}
+}
+
+// review S1: an upgrade of a computer linked before, downloaded from the Tally page (always a token in its name), whose
+// service holds a key it cannot open yet (cloudOn false): never linked again, nothing asked of FinCom
+func TestR2541ClaimNotOverAnUpgrade(t *testing.T) {
+	for name, set := range map[string][2]string{
+		"key not opened yet": {"CloudKeyGo", "dpapi:made-up-protected"},
+		"old key":            {"CloudKey", "made-up-old"},
+		"address only":       {"CloudUrl", "https://qbocskaiewaxqcvaunzc.supabase.co/functions/v1/tally-ingest"},
+		"carried link":       {"PendingCloudUrl", "https://qbocskaiewaxqcvaunzc.supabase.co/functions/v1/tally-ingest"},
+	} {
+		c, st := claimStand(t, func(int) (int, string) { return 200, `{"ok":true,"key":"` + key2541 + `","url":"URL"}` })
+		setCfg(set[0], set[1])
+		if cloudOn() && name == "key not opened yet" {
+			t.Fatal("the stand opened a protected key")
+		}
+		if got := claimInstall(st); got != "connected" || len(c.kinds) != 0 || st.get(pairTokenVal) != "" || cfgS(set[0]) != set[1] {
+			t.Fatalf("%s: %s, calls %v, token %q", name, got, c.kinds, st.get(pairTokenVal))
+		}
+	}
+	// linked meanwhile (FinCom's page) while the claim was answered: the claimed key is not used
+	var c *claimCloud
+	c, st := claimStand(t, func(int) (int, string) {
+		setCfg("CloudUrl", "https://qbocskaiewaxqcvaunzc.supabase.co/functions/v1/tally-ingest")
+		setCfg("CloudKeyGo", "dpapi:made-up-protected")
+		return 200, `{"ok":true,"key":"` + key2541 + `","url":"URL"}`
+	})
+	if got := claimInstall(st); got != "connected" || cfgS("CloudKeyGo") != "dpapi:made-up-protected" || strings.Contains(strings.Join(c.kinds, ","), "hello") {
+		t.Fatalf("linked meanwhile: %s %v", got, c.kinds)
+	}
+	noSecretsLogged(t)
+}
+
+// review: a token over 10 minutes old is dropped unasked; a redirect is a final answer, never followed
+func TestR2541ClaimStaleTokenAndRedirect(t *testing.T) {
+	c, st := claimStand(t, func(int) (int, string) { return 200, `{"ok":true}` })
+	_ = st.set(pairTokenVal, tok2541+"|"+fmt.Sprint(time.Now().Add(-11*time.Minute).Unix()))
+	if got := claimInstall(st); got != "refused" || st.get(pairTokenVal) != "" || len(c.kinds) != 0 {
+		t.Fatalf("stale: %s %v", got, c.kinds)
+	}
+	_ = st.set(pairTokenVal, tok2541) // no time: not one the install noted
+	if got := claimInstall(st); got != "refused" || len(c.kinds) != 0 {
+		t.Fatalf("no time: %s", got)
+	}
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("the redirect was followed")
+	}))
+	t.Cleanup(other.Close)
+	redir := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL, http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(redir.Close)
+	claimURLFn = func() string { return redir.URL + "/" }
+	_ = st.set(pairTokenVal, tok2541+"|"+fmt.Sprint(time.Now().Unix()))
+	if got := claimInstall(st); got != "refused" || st.get(pairTokenVal) != "" || cloudOn() {
+		t.Fatalf("redirect: %s", got)
 	}
 }

@@ -352,7 +352,15 @@ func applyPeriodDays(j M) {
 		}
 	}
 	pull.items = fresh
-	pull.listed = len(fresh) > 0
+	// 2.5.41 (review C1): a day left to read here, as for the night flag: one finished a moment ago (pull.done) that
+	// FinCom still lists does not keep the 10 s beat going
+	pull.listed = false
+	for _, it := range fresh {
+		if _, d := pull.done[it.key()]; !d {
+			pull.listed = true
+			break
+		}
+	}
 	// review 245 R15 (L1): the night pace (and its early beats) only while a listed day is left to read here once the list
 	// is filtered (another company GUID, stopped, marked "upload", finished a moment ago): else the beat keeps its own time
 	night := false
@@ -612,8 +620,12 @@ func pullAfterTurn(sent int) {
 	pull.mu.Lock()
 	listed := pull.listed
 	pull.mu.Unlock()
-	if !listed && !pullNight() {
+	night := pullNight()
+	if !listed && !night {
 		return
+	}
+	if !night && (postingGoing() || typingInTally()) {
+		return // review C1: by day nothing was read for a person or a posting: the beat keeps its own time
 	}
 	pull.mu.Lock()
 	due := nowFn().Sub(pull.beatAt) >= time.Duration(pullNightBeatSec())*time.Second || nowFn().Before(pull.beatAt)

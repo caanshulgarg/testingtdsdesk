@@ -47,7 +47,7 @@ func notePairToken(st pairStore, args []string, logf func(string)) {
 		_ = st.del(pairTokenVal)
 		return
 	}
-	if err := st.set(pairTokenVal, t); err != nil {
+	if err := st.set(pairTokenVal, t+"|"+fmt.Sprint(time.Now().Unix())); err != nil { // the token and when it was noted
 		logf("Install: the setup's one-time link to FinCom could not be noted (" + err.Error() + "); connect with the code instead")
 		return
 	}
@@ -69,7 +69,9 @@ var claimPostFn = func(u string, body M) (int, M) {
 		return 0, nil
 	}
 	req.Header.Set("Content-Type", "application/json")
-	c := &http.Client{Transport: cloudHTTP.Transport, Timeout: 20 * time.Second}
+	// review: a redirect is never followed (the token goes to FinCom's own address only); it is a final answer
+	c := &http.Client{Transport: cloudHTTP.Transport, Timeout: 20 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := c.Do(req)
 	if err != nil {
 		return 0, nil
@@ -79,8 +81,29 @@ var claimPostFn = func(u string, body M) (int, M) {
 	return resp.StatusCode, parseObj(string(b))
 }
 
+// review S1: this computer holds a link to FinCom in any form: a usable key, a key the service cannot open yet (an
+// upgrade before the tray hands it over: pairOpenConnected), any cloud address or key at all, or a link carried over
+// and still waiting for FinCom's word (cloudpending.go). The setup's link never replaces any of them
+func claimLinkedAlready() bool {
+	return cloudOn() || pairOpenConnected() || cfgS("CloudUrl") != "" || cfgS("CloudKeyGo") != "" || cfgS("CloudKey") != "" ||
+		cfgS("PendingCloudUrl") != "" || cfgS("PendingCloudKey") != ""
+}
+
+// the token as noted ("<32 hex>|<unix time>") while under 10 minutes old (FinCom's own life for it); "" otherwise
+func pairTokenLive(v string) (string, bool) {
+	t, at, ok := strings.Cut(v, "|")
+	sec := toInt(at)
+	if !ok || !reBareToken.MatchString(t) || sec <= 0 {
+		return "", false
+	}
+	age := time.Since(time.Unix(int64(sec), 0))
+	return t, age >= -time.Hour && age < pairTokenLife
+}
+
 var claimSleep = sleepOrStop // the tests: no waiting
 var claimFor = 10 * time.Minute
+
+const pairTokenLife = 10 * time.Minute // FinCom's own life for the token (tally_install_tokens.expires_at)
 
 // the bridge's start: polls the install's record for a while (the setup may note the token as the bridge starts)
 func claimInstallLoop() {
@@ -106,12 +129,14 @@ func claimInstall(st pairStore) string {
 		return ""
 	}
 	drop := func() { _ = st.del(pairTokenVal) }
-	if !reBareToken.MatchString(tok) {
+	raw := tok
+	tok, live := pairTokenLive(raw)
+	if !live {
 		drop()
-		writeLog("Setup link: the noted token is not one FinCom makes; dropped (connect with the code instead)")
+		writeLog("Setup link: the noted token is over 10 minutes old or not one FinCom makes; dropped (connect with the code instead)")
 		return "refused"
 	}
-	if cloudOn() {
+	if claimLinkedAlready() {
 		drop()
 		writeLog("Setup link: this computer is connected to FinCom already; the setup's one-time link was not used")
 		return "connected"
@@ -146,6 +171,10 @@ func claimInstall(st pairStore) string {
 			}
 		}
 		if key != "" {
+			if claimLinkedAlready() { // review S1: looked at again right before the link (FinCom's page or a carried link meanwhile)
+				writeLog("Setup link: this computer was connected to FinCom meanwhile; the key from the setup's link was not used")
+				return "connected"
+			}
 			_, err := setCloudLink(M{"url": u, "key": key})
 			if err == nil {
 				cloudMu.Lock()
@@ -161,7 +190,10 @@ func claimInstall(st pairStore) string {
 			}
 		}
 		if stopping() {
-			return "" // the token kept for the next start (FinCom then says whether it is still good)
+			if _, still := pairTokenLive(raw); !still || key != "" {
+				drop() // review: never kept past its 10 minutes
+			}
+			return "" // the token kept for the next start while still in its life (FinCom then says whether it is good)
 		}
 		if !time.Now().Before(until) {
 			drop()

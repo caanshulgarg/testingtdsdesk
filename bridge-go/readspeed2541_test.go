@@ -32,7 +32,12 @@ func TestR2541EarlyBeatByDayWhileListed(t *testing.T) {
 		t.Fatal("an early beat with nothing listed")
 	}
 	applyPeriodDays(nightList(1, false)) // by day
+	drain()
 	pullRun(t, 10)
+	drain() // (a beat the run itself asked for, telling FinCom)
+	pull.mu.Lock()
+	pull.listed = true // FinCom's next list names a day left to read (as its answer to that beat would)
+	pull.mu.Unlock()
 	pullAfterTurn(0)
 	if !drain() {
 		t.Fatal("no early beat by day after the listed days were done")
@@ -69,7 +74,7 @@ func TestR2541RangeCheckKept(t *testing.T) {
 		t.Fatalf("ranges: %v", rs)
 	}
 	k := pullRangeCoKey(pullItem{Company: zz, CGUID: b220CoGUID})
-	if o := obj(readObjFile(pullRangeOffFile())["ok|"+k]); o == nil || str(o["company"]) != zz {
+	if o := obj(readObjFile(pullRangeOffFile())[pullRangeOkKey(k)]); o == nil || str(o["company"]) != zz {
 		t.Fatalf("the passed check not kept: %s", readText(pullRangeOffFile()))
 	}
 	// the next run (the bridge restarted): no check again, the ranges' companies not off
@@ -152,5 +157,54 @@ func TestR2541DailyCatchUpIdleAndFirstRead(t *testing.T) {
 	day = day.Add(31 * time.Minute)
 	if dayCatchCheck() || len(asked) != 16 {
 		t.Fatalf("a fifth try after the first read: %d", len(asked))
+	}
+}
+
+// review C1: a day FinCom keeps listing after this bridge finished it (pull.done) does not keep the 10 s beat going; by
+// day no early beat while a person types in Tally or a posting goes
+func TestR2541EarlyBeatNotForDoneDaysOrPerson(t *testing.T) {
+	f, _, _ := pullBridge(t)
+	pullDay(f, "20250930", 1000, "Sales")
+	drain := func() bool {
+		select {
+		case <-beatNow:
+			return true
+		default:
+			return false
+		}
+	}
+	drain()
+	at := time.Date(2026, 12, 22, 11, 0, 0, 0, time.Local)
+	nowWas := nowFn
+	nowFn = func() time.Time { return at }
+	t.Cleanup(func() { nowFn = nowWas })
+	applyPeriodDays(nightList(1, false))
+	pullRun(t, 10)
+	applyPeriodDays(nightList(1, false)) // FinCom lists the day it was just told (its answer a moment behind)
+	drain()                              // (a beat the run itself asked for, telling FinCom)
+	pull.mu.Lock()
+	listed := pull.listed
+	pull.mu.Unlock()
+	at = at.Add(time.Minute)
+	pullAfterTurn(0)
+	if listed || drain() {
+		t.Fatal("the 10 s beat kept going for a day finished here")
+	}
+	// a new day listed, a person typing in Tally: the beat keeps its own time
+	pullDay(f, "20250929", 1100, "Sales")
+	l := pullList("20250929")
+	applyPeriodDays(l)
+	pull.mu.Lock()
+	pull.done["x"] = time.Time{}
+	pull.work = nil
+	pull.mu.Unlock()
+	drain()
+	typing := keepTypingFn
+	keepTypingFn = func() bool { return true }
+	t.Cleanup(func() { keepTypingFn = typing })
+	at = at.Add(time.Minute)
+	pullAfterTurn(0)
+	if drain() {
+		t.Fatal("an early beat by day while someone types in Tally")
 	}
 }

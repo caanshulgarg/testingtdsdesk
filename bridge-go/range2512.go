@@ -129,7 +129,24 @@ func pullRangeOffLocked(k string) bool {
 // a later difference still turns ranges off for good, which comes first). Under rng.mu
 func pullRangeCheckedLocked(kc string) bool {
 	pullRangeOffLocked(kc)
-	return !rng.offBad && rng.offSaved["ok|"+kc] != nil
+	return !rng.offBad && rng.offSaved[pullRangeOkKey(kc)] != nil
+}
+
+// review: the check's pass holds for the Tally version it was made on ("ok|<company>|<version>"); another version is
+// checked again. The version is looked up at most every 5 minutes (Windows' process list; "" when not known)
+var rngVer struct {
+	mu sync.Mutex
+	v  string
+	at time.Time
+}
+
+func pullRangeOkKey(kc string) string {
+	rngVer.mu.Lock()
+	defer rngVer.mu.Unlock()
+	if rngVer.at.IsZero() || time.Since(rngVer.at) > 5*time.Minute {
+		rngVer.v, rngVer.at = cutRunes(tallyVersionFn(), 40), time.Now()
+	}
+	return "ok|" + kc + "|" + rngVer.v
 }
 
 func pullRangeOffForGood(it pullItem, why string) {
@@ -269,7 +286,7 @@ func pullRangeNoteDay(it pullItem, rows, ms int, heads map[string]pullHead) {
 	}
 	var keepText string
 	if passed && !pullRangeCheckedLocked(kc) && !rng.offBad {
-		rng.offSaved["ok|"+kc] = M{"company": it.Company, "checked": nowFn().Format(time.RFC3339)}
+		rng.offSaved[pullRangeOkKey(kc)] = M{"company": it.Company, "checked": nowFn().Format(time.RFC3339)}
 		keepText = jsonText(rng.offSaved)
 	}
 	rng.mu.Unlock()
