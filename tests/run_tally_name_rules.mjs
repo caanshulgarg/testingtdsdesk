@@ -93,5 +93,19 @@ ok((autoLinkFor({ name: "RHEA TRADERS", gstin: "07AAACR1111A1Z5" }, [RH], [], [{
   "the same GSTIN as the client: a look-alike with ANOTHER GSTIN does not block it");
 ok(autoLinkFor({ name: "RHEA TRADERS", gstin: "07AAACR1111A1Z5" }, [RH], [], [{ company: "Rhea Traders (Depot)", gstin: "" }]) === null, "a look-alike whose GSTIN is not known still blocks it");
 
+// 8. the PAN step (22-Dec-2026, Tally connect): no client has the company's GSTIN, exactly one has its PAN: that client;
+// two with the PAN, or the PAN's client linked already: a person; a client of another PAN by name: never
+const PA = { id: "c-pan-a", name: "Lyra Foods Pvt Ltd", gstin: "09AAACL5555K1Z2" }, PB = { id: "c-pan-b", name: "Other Name", gstin: "", pan: "aaacl5555k" };
+const PC = { id: "c-pan-c", name: "Nova Traders", gstin: "", pan: "AAACN7777Q" };
+const lp = autoLinkFor({ name: "LYRA FOODS DELHI", gstin: "07AAACL5555K1Z4" }, [PA, GS], []);
+ok(lp && lp.client.id === PA.id && lp.why === "pan", "another state's GSTIN of one client's PAN: linked (pan) (" + JSON.stringify(lp && lp.why) + ")");
+const lp2 = autoLinkFor({ name: "NOVA BOOKS", gstin: "09AAACN7777Q1Z8" }, [PC, GS], []);
+ok(lp2 && lp2.client.id === PC.id && lp2.why === "pan", "a client with only its PAN given: linked (pan)");
+ok(autoLinkFor({ name: "LYRA FOODS DELHI", gstin: "07AAACL5555K1Z4" }, [PA, PB, GS], []) === null, "two clients with the PAN: nothing linked by itself");
+ok(autoLinkFor({ name: "LYRA FOODS DELHI", gstin: "07AAACL5555K1Z4" }, [PA, GS], new Set([PA.id])) === null, "the PAN's client linked to another company already: a person");
+ok(autoLinkFor({ name: "LYRA FOODS DELHI", gstin: "07AAACL5555K1Z4" }, [PA, GS], [], [{ company: "Lyra Foods Delhi (Copy)", gstin: "07AAACL5555K1Z4" }]) === null, "another company with the same GSTIN: a person");
+ok(autoLinkFor({ name: "Lyra Foods Pvt Ltd", gstin: "07AAACZ9999K1Z4" }, [PA], []) === null, "the client's name but another PAN's GSTIN: never");
+ok(autoLinkFor({ name: "Lyra Foods Pvt Ltd", gstin: "" }, [PA], []).why === "name" && autoLinkFor({ name: "X", gstin: "07AAACL5555K1Z4" }, [Object.assign({}, PA, { deleted: true })], []) === null, "no GSTIN: by name as before; a removed client's PAN: never");
+
 console.log(fails ? "\n" + fails + " failed" : "\nall passed");
 process.exit(fails ? 1 : 0);

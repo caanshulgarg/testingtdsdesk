@@ -10,7 +10,11 @@
 //   (a revoked or unknown key gets 401 on every kind, beats included: a bridge moved to another firm, migration 115,
 //    is heard by the old firm no more)
 //   {kind:"companies", companies:[{name, gstin}]}    -> {links: {name: true|false}}; a company named exactly as one
-//                                                       client's Tally name, with no GSTIN clash, is linked by itself
+//                                                       client's Tally name, with no GSTIN clash, is linked by itself;
+//                                                       a company the firm disconnected (migration 269) is false
+//   {kind:"claim_install", token, name, version}     -> (no key yet; migration 269) the download's one-time code for a
+//                                                       computer key: {ok, key, url} | {ok:false, reason: used|expired|
+//                                                       not_allowed}; at most 20 tries an hour from one address
 //   {kind:"days", company, days:[{day, gz}]}         -> each day's day book (gzip, base64): kept in the bucket
 //                                                       tally-days, read into entries and lines, totals made ready
 //   {kind:"ledgers", company, from, openAsOn, ledgers:[[name, parent, open]], groups?:[[name, parent]]}
@@ -2250,17 +2254,44 @@ async function keyCheck(dev: any, firm: string, body: any) {
 }
 // (L5) at most 30 key_check calls an hour for one computer key: counted in the database (auth_rate_hit, migration 112:
 // one count across the function's running copies, the key's id hashed); where that is not there, in this running copy
-const keyCheckAt = new Map<string, number[]>();
-async function keyCheckAllowed(devId: string) {
+const rateAt = new Map<string, number[]>();
+async function rateOk(bucket: string, id: string, max: number) {
   try {
-    const { data, error } = await db.rpc("auth_rate_hit", { p_bucket: "tally-key-check", p_key: await sha256("tally-key-check:" + devId), p_max: 30, p_window_s: 3600 });
+    const { data, error } = await db.rpc("auth_rate_hit", { p_bucket: bucket, p_key: await sha256(bucket + ":" + id), p_max: max, p_window_s: 3600 });
     if (!error) return data === true;
-    console.log("tally-ingest key_check: the limit is counted in this running copy only:", String(error.message || "").slice(0, 200));
-  } catch (e) { console.log("tally-ingest key_check: the limit is counted in this running copy only:", String((e as Error)?.message || e).slice(0, 200)); }
-  const now = Date.now(), had = (keyCheckAt.get(devId) || []).filter((t) => now - t < 3600000);
-  if (had.length >= 30) { keyCheckAt.set(devId, had); return false; }
-  had.push(now); keyCheckAt.set(devId, had);
+    console.log("tally-ingest " + bucket + ": the limit is counted in this running copy only:", String(error.message || "").slice(0, 200));
+  } catch (e) { console.log("tally-ingest " + bucket + ": the limit is counted in this running copy only:", String((e as Error)?.message || e).slice(0, 200)); }
+  const k = bucket + ":" + id, now = Date.now(), had = (rateAt.get(k) || []).filter((t) => now - t < 3600000);
+  if (had.length >= max) { rateAt.set(k, had); return false; }
+  had.push(now); rateAt.set(k, had);
   return true;
+}
+const keyCheckAllowed = (devId: string) => rateOk("tally-key-check", devId, 30);
+// migration 269 (the download with its one-time code, F1/F2): a computer with no key yet trades the code in its file name
+// for a computer key. No key or sign-in: at most 20 tries an hour from one address; the code itself is 128 bits, used once,
+// 10 minutes (tally_install_token_claim). The answer never says whose firm it is
+async function claimInstall(req: Request, b: any) {
+  const ip = ((req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || req.headers.get("cf-connecting-ip") || "").slice(0, 64);
+  if (!(await rateOk("tally-claim-install", ip || "none", 20))) return reply(429, { ok: false, error: "Too many tries from this network. Try again in an hour." });
+  const { data, error } = await db.rpc("tally_install_token_claim", { p_token: String(b?.token || "").trim().toLowerCase().slice(0, 64), p_name: String(b?.name || "").slice(0, 80),
+    p_info: { ip, version: String(b?.version || "").slice(0, 40) } });
+  if (error) { fail("claim_install", error); console.error("tally-ingest claim_install", String(error.message || "").slice(0, 200)); return busyReply(); }
+  if (!data || data.ok !== true) return reply(200, { ok: false, reason: String(data?.reason || "expired") });
+  console.log("tally-ingest: a computer connected by its download", String(data.device_id || ""));
+  return reply(200, { ok: true, key: data.key, url: URL.replace(/\/+$/, "") + "/functions/v1/tally-ingest" });
+}
+// migration 269 (F1, F5, F6): the download code, Disconnect, Reconnect, Reconnect all; as the person (their firm and role
+// are checked by the functions too)
+const CONNECT_FN: Record<string, string> = { mint_install: "tally_install_token_mint", pause: "tally_link_pause", resume: "tally_link_resume", resume_all: "tally_link_resume_all" };
+async function connectCall(asUser: any, body: any) {
+  const book = String(body?.book || "");
+  if ((body.kind === "pause" || body.kind === "resume") && !/^[0-9a-f-]{36}$/i.test(book)) return reply(400, { ok: false, error: "Say which company." });
+  const { data, error } = await asUser.rpc(CONNECT_FN[body.kind], body.kind === "pause" || body.kind === "resume" ? { p_book: book } : {});
+  if (error) {
+    if (error.code === "PGRST202" || missingFn(String(error.message || ""))) return reply(409, { ok: false, notReady: true, error: "FinCom's cloud is not ready for this yet (migration 269)." });
+    return reply(error.code === "42501" ? 403 : 409, { ok: false, error: error.code === "42501" ? "Only the firm's owner or staff can do this." : String(error.message || "").slice(0, 300) });
+  }
+  return reply(200, { ok: true, ...(data && typeof data === "object" ? data : {}) });
 }
 // a bridge makes itself the main one (its menu: Switch to main bridge): from now on the others on this key do not post
 async function makeMain(dev: any, id: string) {
@@ -5955,6 +5986,7 @@ async function userUpload(req: Request, auth: string) {
   // next-tally-linknow: Link / Add as client on a company this browser's own FinCom Bridge returned (Get companies), linked
   // at once, also before the bridge's own report reached FinCom
   if (body.kind === "link_now") return await linkNow(firm, body, asUser, user.id);
+  if (Object.hasOwn(CONNECT_FN, String(body.kind))) return await connectCall(asUser, body);
   // review of 8880c3ee6 (B1/B2): the owner's one word on the Post page for a posting FinCom asked about (timing.handoverNeed:
   // the computer that started it not heard from, or the other computer's Tally not proven to be the same place): kept on the
   // posting with who and when (timing.handoverOk), for that bridge and what was asked; only then is it handed over (the books
@@ -6015,6 +6047,13 @@ Deno.serve(sentry.wrap(async (req) => {
   }
   const key = (req.headers.get("x-fincom-device") || "").trim();
   const auth = req.headers.get("authorization") || "";
+  // migration 269: claim_install comes with no computer key (only small bodies are looked at; the request is read from a copy)
+  const clen = Number(req.headers.get("content-length") || 0);
+  if (!key && clen > 0 && clen <= 4096) {
+    let b: any = null;
+    try { b = JSON.parse(await req.clone().text()); } catch (_e) { /* not a claim: as before */ }
+    if (b && b.kind === "claim_install") return await claimInstall(req, b);
+  }
   if (!key && /^Bearer\s+\S+/.test(auth)) {
     if (Number(req.headers.get("content-length") || 0) > MAX_BODY) return reply(413, { ok: false, error: "Too much in one go; send fewer days at a time." });
     return userUpload(req, auth);
@@ -6466,6 +6505,12 @@ Deno.serve(sentry.wrap(async (req) => {
             if (h.refused && h.refused.bridge === meT && Date.parse(String(h.refused.until || "")) > nowH) return true;
             return !capable && !h.started && (x.seq === null || x.seq === undefined);
           }).map((x) => String(x.id)).slice(0, 100);
+        }
+        // migration 269: the waiting postings of a company the firm disconnected stay waiting (skipped, never held) until
+        // Reconnect; a cloud without 269: none
+        {
+          const { data: pj, error: pje } = await db.rpc("tally_paused_jobs", { p_firm: firm });
+          if (!pje && Array.isArray(pj) && pj.length) skip = [...new Set([...skip, ...pj.map(String)])];
         }
         // next-zero-exceptions: a posting with entries that need a newer bridge (a voucher type Tally numbers by hand,
         // vouchers[].needs), or the linked data place, is handed only to a bridge that has them: migration 248's take checks
@@ -7221,10 +7266,14 @@ Deno.serve(sentry.wrap(async (req) => {
       case "companies": {
         const list = (Array.isArray(body.companies) ? body.companies : []).slice(0, 200)
           .map((c: any) => ({ name: coTrim(String(c?.name || "")), sent: String(c?.name || "").slice(0, 300), gstin: String(c?.gstin || "").trim().toUpperCase().slice(0, 15), guid: String(c?.guid || "").trim().slice(0, 100) })).filter((c: any) => c.name);
-        const { data: have } = await db.from("tally_companies").select("company, client_id, linked_at, gstin, device_id").eq("firm_id", firm);
+        const { data: have } = await db.from("tally_companies").select("company, client_id, linked_at, gstin, device_id, book_id").eq("firm_id", firm);
+        // migration 269: a company the firm disconnected is said not linked (the bridge reads and posts nothing of it); a cloud without 269: none
+        const { data: pz, error: pze } = await db.from("tally_links").select("book_id").eq("firm_id", firm).eq("state", "linked").not("paused_at", "is", null);
+        const pausedBooks = new Set(pze ? [] : (pz || []).map((r: any) => String(r.book_id)));
+        const pausedCo = new Set((have || []).filter((r: any) => r.book_id && pausedBooks.has(String(r.book_id))).map((r: any) => r.company));
         const known = new Map((have || []).map((r: any) => [r.company, r.client_id]));
         const unlinked = new Set((have || []).filter((r: any) => !r.client_id && r.linked_at).map((r: any) => r.company));   // unlinked by a person: left so
-        const { data: clients } = await db.from("clients").select("id, name, gstin, deleted").eq("firm_id", firm);
+        const { data: clients } = await db.from("clients").select("id, name, gstin, pan, deleted").eq("firm_id", firm);
         // the clients linked to a company already (a company of the same name or GSTIN is not moved to them by itself)
         const taken = new Set((have || []).filter((r: any) => r.client_id).map((r: any) => String(r.client_id)));
         const links: Record<string, boolean> = {};
@@ -7262,9 +7311,9 @@ Deno.serve(sentry.wrap(async (req) => {
           // a GSTIN is recorded when the computer knows it (the company open in Tally); never wiped by a report without one
           await db.from("tally_companies").upsert({ firm_id: firm, company: c.name, ...(c.gstin ? { gstin: c.gstin } : {}), device_id: dev.id, last_seen: new Date().toISOString(),
             ...(auto ? { client_id: client, linked_at: new Date().toISOString() } : {}) }, { onConflict: "firm_id,company" });
-          links[c.name] = !!client;
+          links[c.name] = !!client && !pausedCo.has(c.name);
           // the bridge looks its link up by the name exactly as it sent it (with Tally's chr(4) or spaces): that key too
-          if (c.sent !== c.name) links[c.sent] = !!client;
+          if (c.sent !== c.name) links[c.sent] = links[c.name];
           // rebuilt 2.1.4: the company's Tally GUID kept with its book; another GUID marks it needs_baseline (no migration-32: skipped)
           if (client && c.guid) {
             const book = await bookFor(firm, c.name);

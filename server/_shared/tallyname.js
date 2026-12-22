@@ -11,6 +11,7 @@
 //
 // The rule (autoLinkFor): FinCom links a company to a client by itself only when it is certain:
 //   - the company's GSTIN is exactly one live client's GSTIN, or
+//   - no client has that GSTIN and exactly one live client has its PAN (two with the PAN: a person chooses), or
 //   - the company's name, normalised, is exactly one live client's NAME, normalised (the client's typed "Tally name" is
 //     not enough: on 23-Oct-2026 a Tally name left over from the Add client form linked VMS EVENTS to Salesify);
 // and that client is not linked to another company already, and the GSTINs (when both are known) are one PAN's.
@@ -49,6 +50,9 @@ const tnGstKey = (g) => String(g || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
 const TN_GST = /^\d{2}[A-Z]{5}\d{4}[A-Z][0-9A-Z]Z[0-9A-Z]$/;
 const tnPan = (g) => { const k = tnGstKey(g); return k.length >= 12 ? k.slice(2, 12) : ""; };
 const tnLive = (c) => c && !c.deleted;
+const TN_PANRE = /^[A-Z]{5}\d{4}[A-Z]$/;
+// a client's PAN: its GSTIN's, else the PAN it was given
+const tnClientPan = (c) => { const a = tnPan(c && c.gstin); if (TN_PANRE.test(a)) return a; const b = tnGstKey(c && c.pan); return TN_PANRE.test(b) ? b : ""; };
 const tnNameOf = (c) => String((c && c.name) || "");
 
 // next-link-choose (11-Nov-2026; a client linked by itself to an empty copy of its company, a near-identical name, while
@@ -62,7 +66,7 @@ const tnOtherName = (o) => String((o && (o.company || o.name)) || "");
 // clients: [{id, name, gstin, deleted}]; company: {name, gstin}; linkedClients: the ids already linked to ANOTHER company
 // others (optional): the firm's other Tally companies [{company | name, gstin, client}]: one not linked to another client
 // that looks alike (tallyLookKey of the company or of the client's name) or has the same GSTIN makes it uncertain: null
-// {client, why: "gstin" | "name"} or null
+// {client, why: "gstin" | "pan" | "name"} or null
 function autoLinkFor(company, clients, linkedClients, others) {
   const taken = linkedClients instanceof Set ? linkedClients : new Set(linkedClients || []);
   const all = (clients || []).filter(tnLive), g = tnGstKey(company && company.gstin);
@@ -71,6 +75,13 @@ function autoLinkFor(company, clients, linkedClients, others) {
     const m = all.filter((c) => tnGstKey(c.gstin) === g);
     if (m.length === 1) { hit = m[0]; why = "gstin"; }
     else if (m.length > 1) return null;   // two clients with one GSTIN: a person chooses
+    else {
+      // 22-Dec-2026 (the owner's Tally connect design): no client has this GSTIN, but exactly one has its PAN (another
+      // state's GSTIN, or the client's PAN only): that client. Two clients with the PAN: a person chooses
+      const p = g.slice(2, 12), pm = all.filter((c) => tnClientPan(c) === p);
+      if (pm.length > 1) return null;
+      if (pm.length === 1) { hit = pm[0]; why = "pan"; }
+    }
   }
   if (!hit) {
     const k = tallyNameKey(company && company.name);
