@@ -442,7 +442,8 @@ func installUserCmd(args []string) int {
 	}
 	installLog(fmt.Sprintf("Install (just for this user, no service): FinCom Bridge %s for %s (%s), %s mode, folder %s", BridgeVersion, o.name, o.sid, mode, o.home))
 	_ = os.MkdirAll(o.home, 0o755)
-	clearPairOpen(regPairStore{registry.CURRENT_USER}) // 2.4.6: an earlier install's first-start ask never outlives this install (pairopen.go)
+	clearPairOpen(regPairStore{registry.CURRENT_USER})                   // 2.4.6: an earlier install's first-start ask never outlives this install (pairopen.go)
+	notePairToken(regPairStore{registry.CURRENT_USER}, args, installLog) // 2.5.41: the setup's one-time link, before the bridge starts (pairtoken.go)
 	stopUser()
 	cfgPath, code := writeSettings(o, mode, fincom)
 	if code != 0 {

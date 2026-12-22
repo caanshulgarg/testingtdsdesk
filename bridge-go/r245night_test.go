@@ -108,13 +108,19 @@ func TestR245NightContinuousAndEarlyBeat(t *testing.T) {
 	if !drain() {
 		t.Fatal("no early beat after the gap")
 	}
-	// by day: never an early beat
+	// by day: an early beat only while FinCom's list names days (2.5.41: a first read running), none once it is empty
 	applyPeriodDays(nightList(1, false))
 	pullRun(t, 10)
 	at = at.Add(time.Hour)
 	pullAfterTurn(0)
+	if !drain() {
+		t.Fatal("no early beat by day while FinCom lists days")
+	}
+	applyPeriodDays(M{"periodDays": []any{}})
+	at = at.Add(time.Hour)
+	pullAfterTurn(0)
 	if drain() {
-		t.Fatal("an early beat by day")
+		t.Fatal("an early beat by day with nothing listed")
 	}
 }
 

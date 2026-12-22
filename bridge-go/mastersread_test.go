@@ -295,7 +295,8 @@ func TestDailyCatchUp(t *testing.T) {
 	nowWas := nowFn
 	nowFn = func() time.Time { return day }
 	t.Cleanup(func() { nowFn = nowWas })
-	// FinCom used a moment ago: not now
+	// FinCom used a moment ago: not now, only when the settings ask for that wait (2.5.41: none by default, daycatch2541_test.go)
+	setCfg("DayCatchQuietMin", 2)
 	noteUse()
 	ownWas := ownUseAt
 	if dayCatchCheck() || len(asked) != 0 {
@@ -341,6 +342,10 @@ func TestDailyCatchUp(t *testing.T) {
 	if m := dayCheckOf(zz); toInt(m["tries"]) != 2 || str(m["triedAt"]) == "" {
 		t.Fatalf("the day's tries: %v", m)
 	}
+	// a company read in full on an earlier day (2.5.41: its first read finished; daycatch2541_test.go has the first read)
+	all := readObjFile(dayCheckFile())
+	obj(all[companyKey(zz)])["everOk"] = true
+	_ = saveFile(dayCheckFile(), jsonText(all))
 	for i := 0; i < 2; i++ {
 		day = day.Add(31 * time.Minute)
 		if !dayCatchCheck() {

@@ -115,7 +115,7 @@ func TestSpeed2540Posting(t *testing.T) {
 			if ok2 != 500-c.bad {
 				t.Errorf("%d of 500 posted (%d bad)", ok2, c.bad)
 			}
-			if c.bad == 0 && BridgeVersion == "2.5.40" && r2["FinComCompany"] > 3 { // the job's own look, the first part's, the posting window after the run
+			if c.bad == 0 && !newerVersion("2.5.40", BridgeVersion) && r2["FinComCompany"] > 3 { // the job's own look, the first part's, the posting window after the run
 				t.Errorf("a company check a part on the clean path: %d", r2["FinComCompany"])
 			}
 		})

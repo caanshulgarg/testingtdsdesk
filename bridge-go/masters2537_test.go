@@ -90,7 +90,10 @@ func TestM2537RetryBoundedAndKeptOnDisk(t *testing.T) {
 	f.mu.Unlock()
 	nowWas := nowFn
 	t.Cleanup(func() { nowFn = nowWas })
-	day := time.Date(2026, 12, 21, 9, 0, 0, 0, time.Local)
+	// the day after the real clock's (the failed read below is timed by the real clock, before day): a fixed date here
+	// failed once the real date passed it
+	tm := time.Now().AddDate(0, 0, 1)
+	day := time.Date(tm.Year(), tm.Month(), tm.Day(), 9, 0, 0, 0, time.Local)
 	nowFn = func() time.Time { return day }
 	// the failed read (its time on the real clock, before day)
 	if _ = newRun("now", "r0").step(zz, f.port, ""); obj(keepStateOf(zz)["mastersFail"]) == nil {

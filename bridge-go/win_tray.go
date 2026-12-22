@@ -557,6 +557,9 @@ func (t *tray) menu() {
 	add(29, "Disconnect a browser...", mfString) // 2.5.16: one paired browser's key removed (browserkeys.go)
 	add(28, "Confirm the FVU...", mfString)      // 2.5.16: the FVU set on this computer, its fingerprint recorded (fvu.go)
 	add(14, "Send install log to FinCom", mfString)
+	if _, ok := supportWhatsAppURL(); ok {
+		add(30, "Get help on WhatsApp", mfString) // 2.5.41 (tray_text.go)
+	}
 	add(25, "Clear notifications", mfString) // 2.3.5: every current one cleared, never shown again for the same problem
 	pAppendMenu.Call(m, mfSeparator, 0, 0)
 	add(9, trayHideWords(str(st["runMode"])), mfString) // 2.5.19 (R1): true for the way the bridge runs (trayquit2519.go)
@@ -579,6 +582,10 @@ func (t *tray) command(id int, st M) {
 		shellOpen(u, "")
 	case 10:
 		msgBox("FinCom Bridge", t.statusText(), mbIconInfo)
+	case 30:
+		if u, ok := supportWhatsAppURL(); ok {
+			openURL(u)
+		}
 	case 29:
 		title := "FinCom Bridge - Disconnect a browser"
 		r := trayCall("GET", "/tray/browsers", nil)

@@ -1039,6 +1039,7 @@ func beatOnce() {
 		applyHeldLines(r.json)      // 2.2.2: the lines FinCom holds without their entry, asked of Tally again
 		applyRefetch(r.json)        // after 2.3.0: this bridge's own held lines FinCom asks for again (body missing, placeholder GUID)
 		applyLedgersWanted(r.json)  // 2.3.1: the ledgers FinCom holds an entry for, asked of the own Tally by name (ledchanges.go)
+		applyFastEntries(r.json)    // 2.5.41: FinCom switches the fast read (30 days at once) for this computer (fastentries.go)
 		applyPeriodDays(r.json)     // 2.4.5: the days of the period the person chose that FinCom still lacks (daypull.go)
 		// made the main bridge on FinCom's Tally page: this test bridge switches itself to main, once
 		if testMode() && truthy(r.json["makeMain"]) && makeMainSeen.CompareAndSwap(false, true) {

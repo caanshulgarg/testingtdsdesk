@@ -10,7 +10,7 @@ import (
 )
 
 func TestR2540Version(t *testing.T) {
-	if BridgeVersion != "2.5.40" || !newerVersion("2.5.40", "2.5.39") || newerVersion("2.5.39", "2.5.40") {
+	if BridgeVersion != "2.5.41" /* 2.5.41 (r2541version_test.go) */ || !newerVersion("2.5.40", "2.5.39") || newerVersion("2.5.39", "2.5.40") {
 		t.Fatalf("version %s", BridgeVersion)
 	}
 	// the allow-list unchanged: 2.5.39's requests, none added or removed
@@ -23,7 +23,7 @@ func TestR2540Version(t *testing.T) {
 		}
 	}
 	line := group(`(?m)^(First table: .*)$`, readText("../docs/tally-allowlist.md"), 1)
-	for _, w := range []string{"allowed for 2.5.40 by the owner's decision of 2026-12-19", `"Approve migration and bridge also..dont ask it for approval"`,
+	for _, w := range []string{"as for 2.5.40 by the owner's decision of 2026-12-19" /* 2.5.41 names the line (r2541version_test.go) */, `"Approve migration and bridge also..dont ask it for approval"`,
 		`"1 bad entry should not hold complete batch"`, "no request added or changed, the table and its hash as 2.5.39's"} {
 		if !strings.Contains(line, w) {
 			t.Errorf("the decision line does not say %q", w)

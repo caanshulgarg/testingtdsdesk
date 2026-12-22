@@ -5,8 +5,8 @@
 // approved for it. The answer is split by date and each day goes on exactly as today: its own turn, its own period_heads
 // (an empty day an empty list), its entries asked as today; tally-ingest is not changed for it.
 //
-// Only a book shown sparse: a range is asked only after 3 single-day lists of the company in a row, each of 50 entries
-// at most and answered in under 300 ms. Its size starts at 3 days; before each range its cost is predicted from the
+// Only a book shown sparse: a range is asked only after 2 (2.5.41; 3 before) single-day lists of the company in a row, each
+// of 50 entries at most and answered in under 300 ms. Its size starts at 7 days (2.5.41; 3 before); before each range its cost is predicted from the
 // days' own times (the slower of the single days' average and the last range's time a day) and the range is cut so the
 // prediction stays under 0.8 s. It grows by half (at least a day) only after an answer under 0.5 s, up to 31 days, and
 // halves after one over 0.8 s; a day of more than 200 entries ends ranges for the period.
@@ -15,7 +15,8 @@
 //   - only consecutive days FinCom handed this bridge (pull.items: the same company, GUID, choice, kind), never others;
 //   - the first range of each company in each run is a CHECK only: its answer is not used, the same days are read one by
 //     one, and each day's GUIDs are compared with the range's; any difference turns ranges off for that company for good
-//     (kept in sync\range-off.json, logged); only after the run's check passed are its later ranges used;
+//     (kept in sync\range-off.json, logged); only after the run's check passed are its later ranges used; 2.5.41: a passed
+//     check is kept there too ("ok|<company>") and not repeated in later runs;
 //   - a row dated outside the range is the single-day rule's "date not applied": the answer is dropped, the day marked as
 //     that rule marks it, and no day is asked of that Tally until the bridge restarts;
 //   - an answer cut, in error, not adding up (rows Tally gave not equal to the days' lists) or over the 2 s stop: not
@@ -48,14 +49,17 @@ var reRangeVchOpen = regexp.MustCompile(`<VOUCHER[\s>]`)
 // the allow-list row's words on the range form (allowlist.go FinComDayHeads)
 const dayHeadsRangeWords = "; 2.5.12 (the owner's approval of 09-Nov-2026): also the same request for a RANGE of 2 to 31 consecutive days FinCom listed (SVFROMDATE < SVTODATE), only for a book shown sparse (3 single days in a row of 50 entries at most, each under 300 ms), split by day and told to FinCom day by day as before (empty days too); 3 days first, cut so its predicted time stays under 0.8 s, grown by half only after an answer under 0.5 s, halved after one over 0.8 s; each run's first range of a company checked against the same days read one by one (any difference: ranges off for that company for good); an answer over 2 s, cut or not whole: not used, single days for the rest of the run (no stop); a row outside the range: the date not applied, as for one day"
 
+// 2.5.41's sentence after it (the history's tables leave it out: expalloc2536_test.go allowListNow2535)
+const dayHeadsRangeWords2541 = "; 2.5.41: the range form after 2 such days (not 3), 7 days first (not 3) under the same 0.8 s prediction, and a passed check kept on the computer (not repeated every run)"
+
 const (
-	pullRangeStart     = 3
+	pullRangeStart     = 7 // 2.5.41: 7 (was 3); still cut so the prediction stays under pullRangeBudgetMs
 	pullRangeMaxDays   = 31
 	pullRangeGrowMs    = 500 // grow (by half) only below
 	pullRangeShrinkMs  = 800 // halve above
 	pullRangeBudgetMs  = 800 // a range's predicted time at most
 	pullRangeLargeDay  = 200 // a day list this long: single days for the period
-	pullRangeSparseN   = 3   // single-day lists in a row that show a sparse book
+	pullRangeSparseN   = 2   // single-day lists in a row that show a sparse book (2.5.41: 2, was 3)
 	pullRangeSparseMax = 50  // rows of such a day at most
 	pullRangeSparseMs  = 300 // and its time under
 	pullRangeNoneValue = 1
@@ -119,6 +123,13 @@ func pullRangeOffLocked(k string) bool {
 	}
 	_, off := rng.offSaved[k]
 	return off
+}
+
+// 2.5.41: a check passed in an earlier run, kept in range-off.json as "ok|<company>" (the check is not repeated every run;
+// a later difference still turns ranges off for good, which comes first). Under rng.mu
+func pullRangeCheckedLocked(kc string) bool {
+	pullRangeOffLocked(kc)
+	return !rng.offBad && rng.offSaved["ok|"+kc] != nil
 }
 
 func pullRangeOffForGood(it pullItem, why string) {
@@ -256,7 +267,17 @@ func pullRangeNoteDay(it pullItem, rows, ms int, heads map[string]pullHead) {
 			passed = true
 		}
 	}
+	var keepText string
+	if passed && !pullRangeCheckedLocked(kc) && !rng.offBad {
+		rng.offSaved["ok|"+kc] = M{"company": it.Company, "checked": nowFn().Format(time.RFC3339)}
+		keepText = jsonText(rng.offSaved)
+	}
 	rng.mu.Unlock()
+	if keepText != "" {
+		if err := saveFile(pullRangeOffFile(), keepText); err != nil {
+			writeLog("Older entries: " + pullRangeOffFile() + " could not be written: " + err.Error())
+		}
+	}
 	if diff != "" {
 		pullRangeOffForGood(it, diff)
 	}
@@ -395,7 +416,7 @@ func pullRangeStep(w *pullWork, port int) (handled, sent, more bool) {
 	}
 	kc := pullRangeCoKey(it)
 	rng.mu.Lock()
-	checking := !rng.verified[kc]
+	checking := !rng.verified[kc] && !pullRangeCheckedLocked(kc)
 	rng.mu.Unlock()
 	form := fmt.Sprintf("the days %s to %s (%d days, FinComDayHeads, yyyymmdd TYPE=Date)", liveDay(a), liveDay(z), len(days))
 	pull.mu.Lock()

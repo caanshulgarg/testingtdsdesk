@@ -479,8 +479,9 @@ func TestFastErrorReplyIsNotZeroEntries(t *testing.T) {
 					t.Fatalf("a day told as no entries from the error answer: %v", h)
 				}
 			}
-			if f.n(fastHeadsID) != 2 || f.n(dayHeadsID) != 3 {
-				t.Fatalf("windows %d (want 2), days %d (want 3): %v", f.n(fastHeadsID), f.n(dayHeadsID), f.ids())
+			// 2.5.41: one window only; after its error the book is read day by day for the rest of the day (fastBookOff)
+			if f.n(fastHeadsID) != 1 || f.n(dayHeadsID) != 3 {
+				t.Fatalf("windows %d (want 1), days %d (want 3): %v", f.n(fastHeadsID), f.n(dayHeadsID), f.ids())
 			}
 			fastAllOnce(t, m, vs)
 			fastCountsTold(t, m, vs, days)

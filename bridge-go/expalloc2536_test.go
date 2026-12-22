@@ -261,6 +261,9 @@ func allowListNow2535() map[string]allowedReq {
 	a := m[vchObjectID]
 	a.purpose = strings.TrimSuffix(a.purpose, vchObjectWords2536)
 	m[vchObjectID] = a
+	d := m[dayHeadsID]
+	d.purpose = strings.TrimSuffix(d.purpose, dayHeadsRangeWords2541) // 2.5.41 (readspeed2541_test.go)
+	m[dayHeadsID] = d
 	return m
 }
 

@@ -14,6 +14,7 @@ import (
 const (
 	pairOpenDueName = "pair-open-due.json"
 	pairOpenNowName = "pair-open-now.txt"
+	pairTokenName   = "pair-token.txt" // 2.5.41 (pairtoken.go)
 )
 
 type filePairStore struct{ dir string }
@@ -23,8 +24,11 @@ var pairStoreRemove = os.Remove // the tests: an ask that cannot be removed
 func platPairStore() pairStore { return filePairStore{Home} }
 
 func (s filePairStore) file(name string) string {
-	if name == pairNowVal {
+	switch name {
+	case pairNowVal:
 		return filepath.Join(s.dir, pairOpenNowName)
+	case pairTokenVal:
+		return filepath.Join(s.dir, pairTokenName)
 	}
 	return filepath.Join(s.dir, pairOpenDueName)
 }

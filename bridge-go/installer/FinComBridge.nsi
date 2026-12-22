@@ -77,6 +77,8 @@ Var WhatToDo
 Var KeepPairing ; uninstall: 1 keeps this computer's pairing with FinCom
 Var KeepBox
 Var PairOpen    ; 2.4.6: " --pairopen" (FinCom opens to connect at the first start) unless the setup runs silent (/S)
+Var PairToken   ; 2.5.41: ' --pairtoken="<this setup's file name>"': FinCom's one-time link in the download's name
+                ; (FinComBridge-Setup-<version>-<32 hex>.exe; the bridge reads it, pairtoken.go); never written to the log
 
 !define MUI_ICON "fincom.ico"
 !define MUI_UNICON "fincom.ico"
@@ -199,6 +201,8 @@ Function .onInit
     Abort
   ${EndIf}
   SetRegView 64
+  ; 2.5.41: the setup's own file name goes to the install (works with /S too); the bridge takes the token from it
+  StrCpy $PairToken ' --pairtoken="$EXEFILE"'
   StrCpy $OldFound "0"
   IfFileExists "$LOCALAPPDATA\TDS Desk Bridge\TDSBridge.ps1" 0 +2
     StrCpy $OldFound "1"
@@ -431,7 +435,7 @@ Function RunInstall
   Delete "$LogDir\install-result.txt"
   ${Log} "Running: $R0"
   ClearErrors
-  ExecWait '$R0' $0
+  ExecWait '$R0$PairToken' $0
   ${If} ${Errors}
     StrCpy $Failed "1"
     StrCpy $Why "FinComBridge.exe could not be started (an antivirus may have blocked it)."

@@ -415,7 +415,8 @@ func installCmd(args []string) int {
 	}
 	installLog(fmt.Sprintf("Install: FinCom Bridge %s for %s (%s), %s mode, folder %s", BridgeVersion, o.name, o.sid, mode, o.home))
 	_ = os.MkdirAll(o.home, 0o755)
-	clearPairOpen(regPairStore{registry.LOCAL_MACHINE}) // 2.4.6: an earlier install's first-start ask never outlives this install (pairopen.go)
+	clearPairOpen(regPairStore{registry.LOCAL_MACHINE})                   // 2.4.6: an earlier install's first-start ask never outlives this install (pairopen.go)
+	notePairToken(regPairStore{registry.LOCAL_MACHINE}, args, installLog) // 2.5.41: the setup's one-time link, before the bridge starts (pairtoken.go)
 	stopService()
 	// 2.5.16 (servicestate.go): the service's settings and state in its own folder (the owner may read it, not change it);
 	// the earlier folder's files copied there once

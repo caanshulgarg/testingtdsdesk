@@ -222,7 +222,8 @@ var pull = struct {
 	lastAsk time.Time
 	night   bool                 // FinCom's last answer said: outside office hours (periodNight)
 	nightAt time.Time            // when it said so
-	beatAt  time.Time            // the last early beat asked at night
+	beatAt  time.Time            // the last early beat asked (at night; 2.5.41: by day too while a first read runs)
+	listed  bool                 // 2.5.41: FinCom's last list named days this bridge reads (a first read is running)
 	empAt   map[string]time.Time // payroll: the employees found read and taken by FinCom (per company and GUID), looked at again after 10 minutes
 	// ROUND 104 (b): the last period request answered with Tally's window watched to its end (wall clock) and its hold
 	lookAt   time.Time
@@ -351,6 +352,7 @@ func applyPeriodDays(j M) {
 		}
 	}
 	pull.items = fresh
+	pull.listed = len(fresh) > 0
 	// review 245 R15 (L1): the night pace (and its early beats) only while a listed day is left to read here once the list
 	// is filtered (another company GUID, stopped, marked "upload", finished a moment ago): else the beat keeps its own time
 	night := false
@@ -600,10 +602,17 @@ func dayPullLoop() {
 	}
 }
 
-// at night, the listed days done: FinCom is asked for the next ones now (an early beat, at most one every
-// DayPullNightBeatSec), so the period is read day after day; by day the beat keeps its own time
+// the listed days done: FinCom is asked for the next ones now (an early beat, at most one every DayPullNightBeatSec,
+// 10 s), so the period is read day after day. At night as before; 2.5.41: by day too while FinCom's last list named days
+// (a first read running). FinCom's list empty (the period read, paused): the beat keeps its own time again
 func pullAfterTurn(sent int) {
-	if sent > 0 || !pullNight() || pullCurrent() != nil {
+	if sent > 0 || pullCurrent() != nil {
+		return
+	}
+	pull.mu.Lock()
+	listed := pull.listed
+	pull.mu.Unlock()
+	if !listed && !pullNight() {
 		return
 	}
 	pull.mu.Lock()

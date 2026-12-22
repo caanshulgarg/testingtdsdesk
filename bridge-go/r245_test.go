@@ -244,7 +244,7 @@ func pullReset() {
 	pullRangeReset()
 	pull.released = map[string]int{} // 2.5.13
 	pull.aside = map[string]bool{}   // 2.5.14
-	pull.empAt, pull.night, pull.nightAt, pull.beatAt = map[string]time.Time{}, false, time.Time{}, time.Time{}
+	pull.empAt, pull.night, pull.nightAt, pull.beatAt, pull.listed = map[string]time.Time{}, false, time.Time{}, time.Time{}, false
 	pickReset()                  // 2.5.10 (pickack.go)
 	paceReset()                  // 2.5.16 (daypace2516.go)
 	pull.retry = map[string]M{}  // 2.5.16 (daystop2516.go)

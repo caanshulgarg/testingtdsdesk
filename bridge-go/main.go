@@ -70,6 +70,7 @@ func main() {
 	_ = fs.Bool("per-user", false, "install, uninstall, stop: the install just for this Windows user")
 	_ = fs.String("parent", "", "worker: the supervisor's process (the worker ends with it)")
 	_ = fs.Bool("pairopen", false, "install: FinCom opens to connect at the first start (the setup; pairopen.go)")
+	_ = fs.String("pairtoken", "", "install: the setup's file name, with FinCom's one-time link (pairtoken.go)")
 	_ = fs.Bool("first", false, "connect: the setup's Finish page, Open FinCom to connect ticked")
 	_ = fs.Bool("skip", false, "connect: the setup's Finish page, Open FinCom to connect unticked")
 	_ = fs.Parse(rest)

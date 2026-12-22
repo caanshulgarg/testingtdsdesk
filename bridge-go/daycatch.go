@@ -1,9 +1,10 @@
 // next-fix-mastersread, item 8 (the owner: nobody opens Tally at night, so the nightly catch-up from 19:00 hardly ever
 // runs): the same catch-up also runs once a day by day. At the first quiet moment while a linked company is open in this
-// user's own Tally (nobody has used FinCom for DayCatchQuietMin (2) minutes, nobody works in Tally, no read or posting
+// user's own Tally (2.5.41: no wait for FinCom being unused unless DayCatchQuietMin is set; nobody works in Tally, no read or posting
 // going, Tally not left alone after a failure), when the company has not been read in full today, a nightly-kind run of
 // those companies starts (runReq.day, .short): the requests every read makes (no new request to Tally), each under the
 // 2 s stop, giving up after 2 minutes held; a company tried and not done is tried again DayCatchRetryMin (30) minutes on, DayCatchMax (4) times a day at most
+// (2.5.41: DayCatchMaxFirst (12) while the company's first read is unfinished)
 // (the tries kept in day-check.json, so a restart does not run it again at once).
 // The night's slot stays as it was (its own key, keep-lastnight.txt). Each company's day is kept in day-check.json
 // ({company, day, at, ok, why}): done by any full read of the day (Update from Tally, the nightly or daily catch-up); the
@@ -65,7 +66,7 @@ func dayCheckNote(company string, ok bool, why string) {
 	if !ok && was != nil && truthy(was["ok"]) && str(was["day"]) == dcToday() {
 		return
 	}
-	e := M{"company": company, "day": dcToday(), "at": nowS(), "ok": ok, "why": cutRunes(why, 300)}
+	e := M{"company": company, "day": dcToday(), "at": nowS(), "ok": ok, "why": cutRunes(why, 300), "everOk": ok || dcEverOk(was)}
 	if was != nil && str(was["day"]) == dcToday() {
 		e["tries"], e["triedAt"] = was["tries"], was["triedAt"] // review N4: the day's tries kept
 	}
@@ -85,7 +86,7 @@ func dayCheckTried(company string, now time.Time) {
 	k, td := companyKey(company), tallyDate(now)
 	e := obj(all[k])
 	if e == nil || str(e["day"]) != td {
-		e = M{"company": company, "day": td, "ok": false}
+		e = M{"company": company, "day": td, "ok": false, "everOk": dcEverOk(e)}
 	}
 	e["tries"], e["triedAt"] = toInt(e["tries"])+1, now.Format(time.RFC3339)
 	all[k] = e
@@ -123,8 +124,10 @@ func dayCatchWhyNot(now time.Time) string {
 	if _, h := keepHoldWhy(); h != "" {
 		return h
 	}
-	q := time.Duration(keepNum("DayCatchQuietMin", 2)) * time.Minute
-	if a := lastActivity(); !a.IsZero() && now.Sub(a) < q && !a.After(now) {
+	// 2.5.41: from the first idle moment (Tally idle, nobody typing: above); FinCom in use no longer waits unless the
+	// settings ask for it (DayCatchQuietMin, 0 by default; 2 before)
+	q := time.Duration(keepNumZero("DayCatchQuietMin", 0)) * time.Minute
+	if a := lastActivity(); q > 0 && !a.IsZero() && now.Sub(a) < q && !a.After(now) {
 		return "FinCom is in use"
 	}
 	return ""
@@ -142,7 +145,7 @@ func dayCatchDue(now time.Time) []string {
 		}
 		seen[k] = true
 		if e := dayCheckOf(n); e != nil && str(e["day"]) == tallyDate(now) {
-			if toInt(e["tries"]) >= keepNum("DayCatchMax", 4) {
+			if toInt(e["tries"]) >= dayCatchMaxFor(e) {
 				continue
 			}
 			if t, err := time.Parse(time.RFC3339, str(e["triedAt"])); err == nil && now.Sub(t) < every && !t.After(now) {
@@ -180,3 +183,18 @@ func dayCatchCheck() bool {
 
 // the day by the bridge's clock (nowFn), as the catch-up's own checks count it
 func dcToday() string { return tallyDate(nowFn()) }
+
+// 2.5.41: a company read in full on some day (a first read finished); an entry before 2.5.41 counts by its own ok
+func dcEverOk(e M) bool { return e != nil && (truthy(e["everOk"]) || truthy(e["ok"])) }
+
+// the daily catch-up's tries a day: DayCatchMax (4); while the company's first read is unfinished (never read in full,
+// or FinCom still lists older days to read) DayCatchMaxFirst (12), each still DayCatchRetryMin (30) minutes apart
+func dayCatchMaxFor(e M) int {
+	pull.mu.Lock()
+	listed := pull.listed
+	pull.mu.Unlock()
+	if !dcEverOk(e) || listed {
+		return maxI(keepNum("DayCatchMax", 4), keepNum("DayCatchMaxFirst", 12))
+	}
+	return keepNum("DayCatchMax", 4)
+}

@@ -93,7 +93,7 @@ func TestR2512RangeEveryDayReported(t *testing.T) {
 	applyPeriodDays(r2512List(days...))
 	pullRun(t, 120)
 	rs := r2512Ranges(f)
-	if len(rs) < 2 || rs[0] != [2]string{days[3], days[5]} {
+	if len(rs) < 2 || rs[0] != [2]string{days[2], days[8]} { // 2.5.41: after 2 sparse days, 7 days first
 		t.Fatalf("ranges: %v (all lists %v)", rs, r2512HeadsAsked(f))
 	}
 	// the check's days read one by one after it, then the next range used (no single list of its days)
@@ -103,12 +103,12 @@ func TestR2512RangeEveryDayReported(t *testing.T) {
 			singles[x[0]]++
 		}
 	}
-	for _, d := range days[:6] {
+	for _, d := range days[:9] {
 		if singles[d] != 1 {
 			t.Fatalf("%s asked alone %d times (the evidence and the check's days): %v", d, singles[d], r2512HeadsAsked(f))
 		}
 	}
-	if rs[1][0] != days[6] || singles[days[6]] != 0 {
+	if rs[1][0] != days[9] || singles[days[9]] != 0 {
 		t.Fatalf("the range after the check: %v, %v", rs, singles)
 	}
 	if fmt.Sprint(r2512Told(m)) != fmt.Sprint(r2512Want(days)) {
@@ -146,7 +146,7 @@ func TestR2512RangeOnlyWhenSparse(t *testing.T) {
 	for i := 0; i < 51; i++ {
 		types = append(types, "Sales")
 	}
-	pullDay(f, days[2], 5000, types...)
+	pullDay(f, days[1], 5000, types...) // 2.5.41: within the first two (2 sparse days show a sparse book)
 	applyPeriodDays(r2512List(days[:5]...))
 	pullRun(t, 200)
 	if rs := r2512Ranges(f); len(rs) != 0 {
@@ -291,10 +291,10 @@ func TestR2512RangeDateNotApplied(t *testing.T) {
 	n := len(r2512HeadsAsked(f))
 	// 2.5.16 (the code review's L1): the answer dropped, the day held 24 hours (a failed day, as a slow one), never marked
 	// to upload at once, and single days are not stopped on this Tally until a restart
-	if len(m.upload) != 0 || !pullRetryHeld(pullItem{Company: zz, CGUID: b220CoGUID, Day: days[3]}) || !strings.Contains(readText(logFile()), "the date was not applied") {
-		t.Fatalf("the hold: uploads %v, held %v", m.upload, pullRetryHeld(pullItem{Company: zz, CGUID: b220CoGUID, Day: days[3]}))
+	if len(m.upload) != 0 || !pullRetryHeld(pullItem{Company: zz, CGUID: b220CoGUID, Day: days[2]}) || !strings.Contains(readText(logFile()), "the date was not applied") {
+		t.Fatalf("the hold: uploads %v, held %v", m.upload, pullRetryHeld(pullItem{Company: zz, CGUID: b220CoGUID, Day: days[2]}))
 	}
-	if _, had := r2512Told(m)[days[3]]; had {
+	if _, had := r2512Told(m)[days[2]]; had {
 		t.Fatal("a day of the dropped answer told")
 	}
 	pull.mu.Lock()
@@ -322,8 +322,8 @@ func TestR2512RangeHalvingAndCap(t *testing.T) {
 			t.Fatalf("a range of %d at %d ms a day: %d, want %d", c[0], c[1], got, c[2])
 		}
 	}
-	if pullRangeN(pullItem{Company: zz, CGUID: b220CoGUID, Day: "20250901", ChosenAt: "x"}) != 3 {
-		t.Fatal("not 3 days at the start of a period")
+	if pullRangeN(pullItem{Company: zz, CGUID: b220CoGUID, Day: "20250901", ChosenAt: "x"}) != 7 {
+		t.Fatal("not 7 days at the start of a period (2.5.41)")
 	}
 	if dayHeadsRangeRequest("ZZ", "20250901", "20251001") == "" || dayHeadsRangeRequest("ZZ", "20250901", "20251002") != "" || dayHeadsRangeRequest("ZZ", "20250902", "20250901") != "" {
 		t.Fatal("the range bounds (31 days at most)")
@@ -342,9 +342,10 @@ func TestR2512RangeHalvingAndCap(t *testing.T) {
 	pullRun(t, 200)
 	it := pullItem{Company: zz, CGUID: b220CoGUID, Day: days[0], Fetch: true}
 	if n := pullRangeN(it); n != 1 {
-		t.Fatalf("after a 0.9 s answer of 3 days: %d days", n)
+		t.Fatalf("after 0.9 s answers: %d days", n)
 	}
-	if rs := r2512Ranges(f); len(rs) != 1 {
+	// 2.5.41: 7 days first; 0.9 s halves it to 3 (129 ms a day keeps 3 days under 0.8 s); 0.9 s again: 1, no more ranges
+	if rs := r2512Ranges(f); len(rs) != 2 || rs[0] != [2]string{days[2], days[8]} || rs[1] != [2]string{days[9], days[11]} {
 		t.Fatalf("ranges: %v", rs)
 	}
 }

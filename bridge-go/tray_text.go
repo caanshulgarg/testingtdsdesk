@@ -165,3 +165,16 @@ func trayTrialItems(st M) []trayItem {
 	return []trayItem{{18, "Test reading from Tally"}, {24, "Test fetching an entry"}, {19, "Recorder trial: note change numbers"}, {20, "Recorder trial: send results"},
 		{21, "Recorder trial: lock the holding file for 30 s"}, {22, "Recorder trial: time saving"}}
 }
+
+// 2.5.41 (the owner's design F7): "Get help on WhatsApp" opens a chat with FinCom's support number, a fixed address (not
+// one of fincomSites: the bridge trusts no page there). PLACEHOLDER: no support WhatsApp number is in the repository yet;
+// while it is empty the tray item is not shown. Digits only, with the country code (e.g. 91 and the 10-digit number)
+const supportWhatsAppNumber = ""
+
+// the chat's address; false while no number is set
+func supportWhatsAppURL() (string, bool) {
+	if !re(`^[1-9][0-9]{7,14}$`).MatchString(supportWhatsAppNumber) {
+		return "", false
+	}
+	return "https://wa.me/" + supportWhatsAppNumber, true
+}

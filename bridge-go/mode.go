@@ -452,6 +452,7 @@ func runBridge(console bool) int {
 	}
 	go updateLoop()
 	go beatLoop()
+	go claimInstallLoop()  // 2.5.41: the setup's one-time link to FinCom, once (pairtoken.go)
 	go recorderWatchLoop() // round 18: the recorder trial's folder watch (file times only; Tally is not asked)
 	go dayPullLoop()       // 2.4.5: older entries for the period the person chose, one day at a time, idle only (daypull.go)
 	go portWatchLoop()     // 2.5.16: this login's Tally port watched in Windows' list every 3 s (portwatch2516.go)

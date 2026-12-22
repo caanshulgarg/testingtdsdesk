@@ -1,0 +1,33 @@
+FinCom Bridge 2.5.41 - test sheet (tally-connect-w2). The owner's approval of the Tally-connect design, 22-Dec-2026:
+"Ok build"; standing approval of 19-Dec-2026: "Approve migration and bridge also..dont ask it for approval". No new
+request to Tally. Needs tally-ingest with claim_install (W1, migration 269) on the staging cloud first.
+
+Fingerprint: (filled in when the setup is built)
+
+1. In FinCom (staging) > Tally, make the download link and download the setup on a test computer that was never linked.
+   The file is FinComBridge-Setup-2.5.41-<32 hex>.exe. Run it (just for me). Within a minute the bridge log says "Setup
+   link: FinCom accepted the setup's one-time link" and "Cloud: this computer is connected to ..."; FinCom shows the
+   computer, and each company open in Tally that is a client of the firm links by itself. No 6-digit code appears.
+2. Download twice so the browser names it "... (1).exe"; run that one: it links the same way.
+3. Run a setup whose link is over 10 minutes old: the log says "it is over 10 minutes old"; two minutes after the setup
+   the browser opens FinCom with the 6-digit code (the code way, F9), which still links.
+4. Run the same setup file again after it linked (an upgrade): the log says "connected to FinCom already; the setup's
+   one-time link was not used"; nothing else changes.
+5. Network off while installing, back on within 10 minutes: it links when the network is back. Off for over 10 minutes:
+   "not reached for 10 minutes", then the code.
+6. Silent setup: FinComBridge-Setup-2.5.41-<hex>.exe /S links by itself the same way (no code is offered after a failure
+   of a silent setup; Connect FinCom on this computer... in the tray does it).
+7. The install log (%LOCALAPPDATA%\FinCom Bridge\install.log) and the bridge log never show the 32-hex token or the fcd_
+   key.
+8. Tray: "Get help on WhatsApp" appears only once supportWhatsAppNumber (tray_text.go) is filled in; it opens WhatsApp
+   with that number.
+9. While linking, Tally's own log shows no request from the bridge beyond the usual ones; no Tally setting changes.
+10. A company with a long period to read (staging, by day): the log shows FinCom's next days asked within about 10 s of
+    the last listed day done (not every 30 s); with FinCom's list empty, beats every 30 s again.
+11. A sparse company: ranges of up to 7 days ("the days ... to ... (7 days"); the first range checked once; after a
+    restart of the bridge no second check; sync\range-off.json has an "ok|" line for it. No list over 0.8 s predicted.
+12. FinCom left open in a browser all day: the daily catch-up still runs once Tally is idle and nobody types.
+13. FastEntries from FinCom (fastEntries: true for one test firm's computer): the log says "FinCom switched the fast
+    read (30 days at once) on"; a period of 30+ days is read by FinComWindowHeads/FinComVoucherWindow, each under 2 s;
+    counts and entries in FinCom equal a day-by-day read of the same period on another computer. Turn it off in FinCom:
+    the next beat logs "off" and days are read one by one.

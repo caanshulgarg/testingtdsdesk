@@ -250,6 +250,9 @@ func pairOpenStateLocked(st pairStore) (due, now, ready bool, age time.Duration)
 		return v != "", false, false, 0
 	}
 	now = st.get(pairNowVal) != ""
+	if st.get(pairTokenVal) != "" {
+		return true, now, false, 0 // 2.5.41: the setup's one-time link is being tried first (pairtoken.go); the code after it
+	}
 	sec := num(parseObj(v)["atUnix"])
 	at := time.Unix(int64(sec), 0)
 	if sec <= 0 || time.Until(at) > time.Hour {

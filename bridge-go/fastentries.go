@@ -43,8 +43,40 @@ const (
 	fastMaxDays     = 31
 )
 
-// the switch (off unless set to true by hand) and the sizes
-func fastOn() bool { return cfgB("FastEntries") }
+// the switch (off unless set to true by hand) and the sizes. 2.5.41 (the owner's "Ok", 22-Dec-2026): also on when FinCom's
+// last beat answer says fastEntries: true for this computer (per firm or device, set in FinCom; absent or anything else:
+// off). The setting by hand stays as it was
+func fastOn() bool { return cfgB("FastEntries") || fastCloudOn.Load() }
+
+var fastCloudOn atomic.Bool
+
+// the beat answer's fastEntries (only a 200 answer reaches here): true turns the window read on, anything else off
+func applyFastEntries(j M) {
+	on := j["fastEntries"] == true
+	if fastCloudOn.Swap(on) != on {
+		writeLog(fmt.Sprintf("Older entries: FinCom switched the fast read (30 days at once) %s for this computer", map[bool]string{true: "on", false: "off"}[on]))
+	}
+}
+
+// 2.5.41: a book whose window read failed (an error, an answer not used, a 2 s stop) is read day by day for the rest of
+// the day (the bridge's clock); the window read is tried again the next day
+func fastBookKey(it pullItem) string { return companyKey(it.Company) + "|" + strings.ToLower(it.CGUID) }
+
+func fastBookOff(it pullItem, why string) {
+	fast.mu.Lock()
+	was := fast.dayOff[fastBookKey(it)]
+	fast.dayOff[fastBookKey(it)] = tallyDate(nowFn())
+	fast.mu.Unlock()
+	if was != tallyDate(nowFn()) {
+		writeLog("Older entries of " + it.Company + ": the fast read is off for this book for today (" + cutRunes(why, 160) + "); its days are read one by one")
+	}
+}
+
+func fastBookOffToday(it pullItem) bool {
+	fast.mu.Lock()
+	defer fast.mu.Unlock()
+	return fast.dayOff[fastBookKey(it)] == tallyDate(nowFn())
+}
 
 func clampI(v, lo, hi int) int { return maxI(lo, minI(v, hi)) }
 
@@ -187,8 +219,9 @@ var fast = struct {
 	rate    map[string][]rateMark
 	rateCo  map[string][2]string // company key -> {the company's name as listed, its GUID}
 	fails   map[string]int       // review (4): failed window reads of a day (fastDayKey); 2: the day is read as before
+	dayOff  map[string]string    // 2.5.41: books read day by day for the rest of a day (fastBookKey -> yyyymmdd)
 	reqs    atomic.Int64         // requests of the two ids sent (the tests, the beat)
-}{ready: map[string]*fastDay{}, sizes: map[string]fastSize{}, offPort: map[int]string{}, rate: map[string][]rateMark{}, rateCo: map[string][2]string{}, fails: map[string]int{}}
+}{ready: map[string]*fastDay{}, sizes: map[string]fastSize{}, offPort: map[int]string{}, rate: map[string][]rateMark{}, rateCo: map[string][2]string{}, fails: map[string]int{}, dayOff: map[string]string{}}
 
 // review (8): a day read by a window, by its key and its phase (counting or fetching), as the per-day work keys it
 func fastDayKey(it pullItem) string { return it.key() + "|" + fmt.Sprint(it.Fetch) }
@@ -196,10 +229,11 @@ func fastDayKey(it pullItem) string { return it.key() + "|" + fmt.Sprint(it.Fetc
 const fastFailMax = 2
 
 func fastReset() {
+	fastCloudOn.Store(false)
 	fast.mu.Lock()
 	fast.ask, fast.eng = "", nil
 	fast.ready, fast.sizes, fast.offPort, fast.rate = map[string]*fastDay{}, map[string]fastSize{}, map[int]string{}, map[string][]rateMark{}
-	fast.rateCo, fast.fails = map[string][2]string{}, map[string]int{}
+	fast.rateCo, fast.fails, fast.dayOff = map[string][2]string{}, map[string]int{}, map[string]string{}
 	fast.mu.Unlock()
 	fast.reqs.Store(0)
 }
@@ -359,9 +393,12 @@ func fastWaited() {
 // review (4): a failed window read counts against each of its days; at fastFailMax the day is read as before
 func fastFail(e *fastEng, n int) {
 	fast.mu.Lock()
-	defer fast.mu.Unlock()
 	for _, d := range e.days {
 		fast.fails[fastDayKey(e.items[d])] += n
+	}
+	fast.mu.Unlock()
+	if len(e.days) > 0 {
+		fastBookOff(e.items[e.days[0]], "a window was not read or not used")
 	}
 }
 
@@ -401,7 +438,7 @@ func fastStep(w *pullWork, port int) (handled, sent, more bool) {
 		return false, false, false
 	}
 	it := w.it
-	if fastSizeOf(it).Off != "" {
+	if fastSizeOf(it).Off != "" || fastBookOffToday(it) {
 		return false, false, false
 	}
 	fast.mu.Lock()
@@ -610,13 +647,16 @@ func fastHeads(e *fastEng, w *pullWork, port int) (bool, bool, bool) {
 		// the per-day path does (pullHeadsStep); nothing is asked again by itself. The size is kept as this choice's cap
 		fastDrop()
 		fastSizeSet(it, func(s *fastSize) { s.WinCap = len(e.days) })
+		fastBookOff(it, "a window stopped at 2 s")
 		pullStopCompany(w, "over2s", what+" (FinComWindowHeads)")
 		return true, true, false
 	case a.err != nil:
 		var na *notAllowedError
 		if errors.As(a.err, &na) || errors.Is(a.err, errFastRefused) {
 			fastDrop()
-			fastOff(it, "refused before sending: "+cutRunes(a.err.Error(), 160))
+			if fastOn() { // 2.5.41: switched off by FinCom meanwhile: not a refusal of the read itself
+				fastOff(it, "refused before sending: "+cutRunes(a.err.Error(), 160))
+			}
 			return false, false, false // nothing went: today's path at once
 		}
 		// review (4): not answered, reset, ...: counted against the window's days (at 2 they are read as before); the
@@ -787,16 +827,20 @@ func fastBatch(e *fastEng, w *pullWork, port int) (bool, bool, bool) {
 		// the size is kept as this choice's cap (never asked at it or above again)
 		fastDrop()
 		fastSizeSet(it, func(s *fastSize) { s.BatchCap = len(g) })
+		fastBookOff(it, "a group stopped at 2 s")
 		pullStopCompany(w, "over2s", what+" (FinComVoucherWindow)")
 		return true, true, false
 	case a.err != nil:
 		var na *notAllowedError
 		if errors.As(a.err, &na) || errors.Is(a.err, errFastRefused) {
-			fastOff(it, "refused before sending: "+cutRunes(a.err.Error(), 160))
+			if fastOn() { // 2.5.41: switched off by FinCom meanwhile: not a refusal of the read itself
+				fastOff(it, "refused before sending: "+cutRunes(a.err.Error(), 160))
+			}
 			fastFinish(e)
 			return true, false, true
 		}
 		groupDays()
+		fastBookOff(it, "a group was not answered")
 		liveSayOnce("pull|fastgrp|"+it.key(), fmt.Sprintf("Older entries of %s: %s not read (%s); those days are read one by one", it.Company, what, cutRunes(a.err.Error(), 160)))
 		fastFinish(e)
 		return true, true, true
@@ -804,6 +848,7 @@ func fastBatch(e *fastEng, w *pullWork, port int) (bool, bool, bool) {
 	got, single, err := fastParse(it.Company, a.raw, g, e.heads, from, to)
 	if err != nil {
 		groupDays()
+		fastBookOff(it, "a group's answer was not used")
 		writeLog(fmt.Sprintf("Older entries of %s: %s: %s; not used, those days are read one by one", it.Company, what, cutRunes(err.Error(), 200)))
 		fastFinish(e)
 		return true, true, true

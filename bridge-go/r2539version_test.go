@@ -12,7 +12,7 @@ import (
 var added2539 = []string{parkedID}
 
 func TestR2539Version(t *testing.T) {
-	if BridgeVersion != "2.5.40" /* 2.5.40 (r2540version_test.go) */ || !newerVersion("2.5.39", "2.5.38") || newerVersion("2.5.38", "2.5.39") {
+	if BridgeVersion != "2.5.41" /* 2.5.40 (r2540version_test.go) */ || !newerVersion("2.5.39", "2.5.38") || newerVersion("2.5.38", "2.5.39") {
 		t.Fatalf("version %s", BridgeVersion)
 	}
 	if requestsBefore2536() != r2521Requests+1 || len(tallyAllowList) != r2521Requests+1+len(added2536)+len(added2539) {
