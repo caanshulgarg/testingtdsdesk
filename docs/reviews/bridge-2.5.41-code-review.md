@@ -36,3 +36,18 @@ Not done: `go test` (skipped as asked), and the server side (`claim_install`, `f
   posting yield as for the nightly run). Not re-verified here beyond the existing tests.
 - Unused claimed key release: left for later (needs a server kind).
 - Also from the security review: stale token dropped after 10 min, redirects refused, S1 guard (see that file).
+
+## Re-check of the fixes
+Range: 2a3cbb1bab16909b28e752cda24ca81d0235aaf3..7cfd081df86f324150293ff43c0ee63ee91f270f (the original review of
+c7480308f and the independent re-check of the fixes in 7cfd081df).
+
+Verdict: SHIP. C1 and S1 are closed, and nothing new is blocking. The owner's rules hold: no new request XML or Tally
+request, the 2 s limit, one request in flight, postings first, the typing gate untouched.
+
+Harmless side effects noted:
+- Old `ok|` range entries do not match the new key (with the Tally version), so each company's range check runs once
+  more (safe).
+- A computer with leftover cloud settings never uses the one-time link and falls back to the 6-digit code (safe).
+
+Not checked by the re-check: the server side of the claim (reviewed separately with migration 269 and tally-ingest,
+now live).
