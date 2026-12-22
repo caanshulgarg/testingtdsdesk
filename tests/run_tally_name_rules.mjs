@@ -93,19 +93,24 @@ ok((autoLinkFor({ name: "RHEA TRADERS", gstin: "07AAACR1111A1Z5" }, [RH], [], [{
   "the same GSTIN as the client: a look-alike with ANOTHER GSTIN does not block it");
 ok(autoLinkFor({ name: "RHEA TRADERS", gstin: "07AAACR1111A1Z5" }, [RH], [], [{ company: "Rhea Traders (Depot)", gstin: "" }]) === null, "a look-alike whose GSTIN is not known still blocks it");
 
-// 8. the PAN step (22-Dec-2026, Tally connect): no client has the company's GSTIN, exactly one has its PAN: that client;
-// two with the PAN, or the PAN's client linked already: a person; a client of another PAN by name: never
-const PA = { id: "c-pan-a", name: "Lyra Foods Pvt Ltd", gstin: "09AAACL5555K1Z2" }, PB = { id: "c-pan-b", name: "Other Name", gstin: "", pan: "aaacl5555k" };
-const PC = { id: "c-pan-c", name: "Nova Traders", gstin: "", pan: "AAACN7777Q" };
-const lp = autoLinkFor({ name: "LYRA FOODS DELHI", gstin: "07AAACL5555K1Z4" }, [PA, GS], []);
-ok(lp && lp.client.id === PA.id && lp.why === "pan", "another state's GSTIN of one client's PAN: linked (pan) (" + JSON.stringify(lp && lp.why) + ")");
-const lp2 = autoLinkFor({ name: "NOVA BOOKS", gstin: "09AAACN7777Q1Z8" }, [PC, GS], []);
-ok(lp2 && lp2.client.id === PC.id && lp2.why === "pan", "a client with only its PAN given: linked (pan)");
-ok(autoLinkFor({ name: "LYRA FOODS DELHI", gstin: "07AAACL5555K1Z4" }, [PA, PB, GS], []) === null, "two clients with the PAN: nothing linked by itself");
-ok(autoLinkFor({ name: "LYRA FOODS DELHI", gstin: "07AAACL5555K1Z4" }, [PA, GS], new Set([PA.id])) === null, "the PAN's client linked to another company already: a person");
-ok(autoLinkFor({ name: "LYRA FOODS DELHI", gstin: "07AAACL5555K1Z4" }, [PA, GS], [], [{ company: "Lyra Foods Delhi (Copy)", gstin: "07AAACL5555K1Z4" }]) === null, "another company with the same GSTIN: a person");
+// 8. the PAN step (22-Dec-2026, Tally connect; review of tally-connect-w1): after the name; one unlinked client with the PAN
+// AND a name alike the company's AND no other unlinked client alike; else a person
+const PA = { id: "c-pan-a", name: "Lyra Foods Pvt Ltd", gstin: "09AAACL5555K1Z2" };
+const br = autoLinkFor({ name: "Lyra Foods Pvt Ltd (Delhi)", gstin: "07AAACL5555K1Z4" }, [PA, GS], []);
+ok(br && br.client.id === PA.id && br.why === "pan", "another state's branch of the client (same PAN, alike name): linked (pan) (" + JSON.stringify(br && br.why) + ")");
+const PC = { id: "c-pan-c", name: "Nova Traders", gstin: "", pan: "aaacn7777q" };
+const pc = autoLinkFor({ name: "NOVA TRADERS (Books)", gstin: "09AAACN7777Q1Z8" }, [PC, GS], []);
+ok(pc && pc.client.id === PC.id && pc.why === "pan", "a client given only its PAN, alike name: linked (pan)");
+const RK = { id: "c-ramesh", name: "Ramesh Kumar", gstin: "", pan: "ABCPK1234D" }, KE = { id: "c-kumar", name: "Kumar Exports", gstin: "" };
+const rk = autoLinkFor({ name: "Kumar Exports", gstin: "09ABCPK1234D1Z5" }, [RK, KE, GS], []);
+ok(rk && rk.client.id === KE.id && rk.why === "name", "Ramesh Kumar's PAN on Kumar Exports, a client of that name too: the name wins, never Ramesh (" + JSON.stringify(rk && rk.client.id) + ")");
+ok(autoLinkFor({ name: "Kumar Exports", gstin: "09ABCPK1234D1Z5" }, [RK, GS], []) === null, "the proprietor's PAN on a business of another name: a person chooses");
+ok(autoLinkFor({ name: "Lyra Foods Pvt Ltd (Delhi)", gstin: "07AAACL5555K1Z4" }, [PA, { id: "c-x", name: "Other", gstin: "", pan: "AAACL5555K" }, GS], []) === null, "two unlinked clients with the PAN: a person");
+ok(autoLinkFor({ name: "Lyra Foods Pvt Ltd (Delhi)", gstin: "07AAACL5555K1Z4" }, [PA, { id: "c-y", name: "Lyra Foods (Delhi)", gstin: "" }, GS], []) === null, "another unlinked client alike by name (GSTIN unknown): a person");
+ok(autoLinkFor({ name: "Lyra Foods Pvt Ltd (Delhi)", gstin: "07AAACL5555K1Z4" }, [PA, GS], new Set([PA.id])) === null, "the PAN's client linked to another company already: a person");
+ok(autoLinkFor({ name: "Lyra Foods Pvt Ltd (Delhi)", gstin: "07AAACL5555K1Z4" }, [PA, GS], [], [{ company: "Lyra Foods Pvt Ltd (Delhi) Copy", gstin: "07AAACL5555K1Z4" }]) === null, "another company with the same GSTIN: a person");
 ok(autoLinkFor({ name: "Lyra Foods Pvt Ltd", gstin: "07AAACZ9999K1Z4" }, [PA], []) === null, "the client's name but another PAN's GSTIN: never");
-ok(autoLinkFor({ name: "Lyra Foods Pvt Ltd", gstin: "" }, [PA], []).why === "name" && autoLinkFor({ name: "X", gstin: "07AAACL5555K1Z4" }, [Object.assign({}, PA, { deleted: true })], []) === null, "no GSTIN: by name as before; a removed client's PAN: never");
+ok(autoLinkFor({ name: "Lyra Foods Pvt Ltd (Delhi)", gstin: "07AAACL5555K1Z4" }, [Object.assign({}, PA, { deleted: true })], []) === null, "a removed client's PAN: never");
 
 console.log(fails ? "\n" + fails + " failed" : "\nall passed");
 process.exit(fails ? 1 : 0);

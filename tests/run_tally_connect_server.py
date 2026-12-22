@@ -6,7 +6,7 @@ tally-connect-w1). The real cloud function (server/tally-cloud/index.ts) under D
   2. mint_install / pause / resume / resume_all as the signed-in person (owner or staff; a member who only looks: 403);
      pause without a company: 400; a cloud without 269: said plainly
   3. companies: a company the firm disconnected is false, the other linked one true
-  4. posts_take: the disconnected company's waiting posting is skipped (tally_paused_jobs into p_skip), the other is taken"""
+  (posts_take and the take-over: the database holds a disconnected book's postings back, run_migration269_post.py)"""
 import os, sys, json, time, hashlib, subprocess, urllib.request, shutil, threading
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import fake_supabase as F
@@ -37,10 +37,6 @@ def rpc(fn, a):
     if fn in ("tally_install_token_mint", "tally_link_pause", "tally_link_resume", "tally_link_resume_all"):
         F.ARGS.setdefault(fn, []).append(a)
         return {"token": "cd" * 16, "expires_at": "2026-12-22T10:10:00Z"} if fn == "tally_install_token_mint" else {"book_id": a.get("p_book"), "version": 2}
-    if fn == "tally_paused_jobs":
-        F.ARGS.setdefault(fn, []).append(a)
-        paused = {l["company_name"] for l in F.T["tally_links"] if l["firm_id"] == a["p_firm"] and l.get("paused_at")}
-        return [j["id"] for j in F.T["tally_post_jobs"] if j["firm_id"] == a["p_firm"] and j["status"] == "waiting" and j["company"] in paused]
     return base_rpc(fn, a)
 F.rpc = rpc
 F.start()
@@ -69,6 +65,9 @@ try:
     ok(c == 200 and r.get("ok") is True and r.get("key") == "fcd_" + "c" * 48 and str(r.get("url", "")).endswith("/functions/v1/tally-ingest") and set(r) == {"ok", "key", "url"},
        "a good code: {ok, key, url}, nothing else (%s)" % sorted(r))
     ok(a.get("p_token") == GOOD and a.get("p_name") == "MADEUP-PC" and (a.get("p_info") or {}).get("ip") == "203.0.113.7", "the code (lower case), the computer's name and the caller's address went to the database")
+    call({"kind": "claim_install", "token": GOOD, "name": "<b>OFFICE\nPC</b>\u0007 " + "x" * 100}, ip="192.0.2.50")
+    nm = (F.ARGS.get("tally_install_token_claim") or [{}])[-1].get("p_name", "")
+    ok(nm.startswith("bOFFICEPC/b") and len(nm) <= 60 and not any(ch in nm for ch in "<>\n\u0007"), "the computer's name: no markup or control characters, at most 60 (%r)" % nm[:20])
     c, r = call({"kind": "claim_install", "token": "ef" * 16}, ip="203.0.113.7")
     ok(c == 200 and r == {"ok": False, "reason": "used"}, "a used code: {ok:false, reason:used} (%s)" % r)
     for _ in range(18): call({"kind": "claim_install", "token": "ef" * 16}, ip="203.0.113.7")
@@ -98,12 +97,6 @@ try:
     c, r = call({"kind": "companies", "bridge": BR, "version": "2.5.40", "companies": [{"name": "ZZ ALPHA"}, {"name": "ZZ BETA"}]}, key=KEY)
     ok(c == 200 and r.get("links", {}).get("ZZ ALPHA") is False and r.get("links", {}).get("ZZ BETA") is True, "the disconnected company false, the other true (%s)" % r.get("links"))
 
-    print("-- 4. posts_take")
-    call({"kind": "beat", "version": "2.5.40", "bridge": BR, "tally": True, "tallyState": "open", "open": ["ZZ ALPHA", "ZZ BETA"]}, key=KEY)
-    c, r = call({"kind": "posts_take", "version": "2.5.40", "bridge": BR}, key=KEY)
-    take = (F.ARGS.get("tally_post_take_for") or [{}])[-1]
-    st = {j["id"]: j["status"] for j in F.T["tally_post_jobs"] if j["firm_id"] == FIRM}
-    ok("p-alpha" in (take.get("p_skip") or []) and st == {"p-alpha": "waiting", "p-beta": "taken"}, "the disconnected company's posting skipped and still waiting, the other taken (%s; %s)" % (take.get("p_skip"), st))
 finally:
     if os.environ.get("SHOW_LOG"): print("".join(log[-40:]))
     fn.kill()

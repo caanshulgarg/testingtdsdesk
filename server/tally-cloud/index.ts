@@ -2273,7 +2273,7 @@ const keyCheckAllowed = (devId: string) => rateOk("tally-key-check", devId, 30);
 async function claimInstall(req: Request, b: any) {
   const ip = ((req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || req.headers.get("cf-connecting-ip") || "").slice(0, 64);
   if (!(await rateOk("tally-claim-install", ip || "none", 20))) return reply(429, { ok: false, error: "Too many tries from this network. Try again in an hour." });
-  const { data, error } = await db.rpc("tally_install_token_claim", { p_token: String(b?.token || "").trim().toLowerCase().slice(0, 64), p_name: String(b?.name || "").slice(0, 80),
+  const { data, error } = await db.rpc("tally_install_token_claim", { p_token: String(b?.token || "").trim().toLowerCase().slice(0, 64), p_name: String(b?.name || "").replace(/[\u0000-\u001f\u007f<>"'`\\]/g, "").trim().slice(0, 60),
     p_info: { ip, version: String(b?.version || "").slice(0, 40) } });
   if (error) { fail("claim_install", error); console.error("tally-ingest claim_install", String(error.message || "").slice(0, 200)); return busyReply(); }
   if (!data || data.ok !== true) return reply(200, { ok: false, reason: String(data?.reason || "expired") });
@@ -2291,6 +2291,9 @@ async function connectCall(asUser: any, body: any) {
     if (error.code === "PGRST202" || missingFn(String(error.message || ""))) return reply(409, { ok: false, notReady: true, error: "FinCom's cloud is not ready for this yet (migration 269)." });
     return reply(error.code === "42501" ? 403 : 409, { ok: false, error: error.code === "42501" ? "Only the firm's owner or staff can do this." : String(error.message || "").slice(0, 300) });
   }
+  // (this running copy's books remembered for the beats: asked afresh, so a Disconnect stops at once here; the database
+  // hands nothing out for a disconnected book whatever another copy remembers: tally_period_next_paced, migration 269)
+  if (body.kind !== "mint_install") { bookMemo.clear(); }
   return reply(200, { ok: true, ...(data && typeof data === "object" ? data : {}) });
 }
 // a bridge makes itself the main one (its menu: Switch to main bridge): from now on the others on this key do not post
@@ -6505,12 +6508,6 @@ Deno.serve(sentry.wrap(async (req) => {
             if (h.refused && h.refused.bridge === meT && Date.parse(String(h.refused.until || "")) > nowH) return true;
             return !capable && !h.started && (x.seq === null || x.seq === undefined);
           }).map((x) => String(x.id)).slice(0, 100);
-        }
-        // migration 269: the waiting postings of a company the firm disconnected stay waiting (skipped, never held) until
-        // Reconnect; a cloud without 269: none
-        {
-          const { data: pj, error: pje } = await db.rpc("tally_paused_jobs", { p_firm: firm });
-          if (!pje && Array.isArray(pj) && pj.length) skip = [...new Set([...skip, ...pj.map(String)])];
         }
         // next-zero-exceptions: a posting with entries that need a newer bridge (a voucher type Tally numbers by hand,
         // vouchers[].needs), or the linked data place, is handed only to a bridge that has them: migration 248's take checks

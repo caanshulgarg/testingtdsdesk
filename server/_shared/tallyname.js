@@ -11,7 +11,8 @@
 //
 // The rule (autoLinkFor): FinCom links a company to a client by itself only when it is certain:
 //   - the company's GSTIN is exactly one live client's GSTIN, or
-//   - no client has that GSTIN and exactly one live client has its PAN (two with the PAN: a person chooses), or
+//   - none by GSTIN or name: exactly one live, unlinked client has the GSTIN's PAN and a name alike the company's (no other
+//     unlinked client's name alike), or
 //   - the company's name, normalised, is exactly one live client's NAME, normalised (the client's typed "Tally name" is
 //     not enough: on 23-Oct-2026 a Tally name left over from the Add client form linked VMS EVENTS to Salesify);
 // and that client is not linked to another company already, and the GSTINs (when both are known) are one PAN's.
@@ -53,6 +54,8 @@ const tnLive = (c) => c && !c.deleted;
 const TN_PANRE = /^[A-Z]{5}\d{4}[A-Z]$/;
 // a client's PAN: its GSTIN's, else the PAN it was given
 const tnClientPan = (c) => { const a = tnPan(c && c.gstin); if (TN_PANRE.test(a)) return a; const b = tnGstKey(c && c.pan); return TN_PANRE.test(b) ? b : ""; };
+// two names alike: the same look (tallyLookKey: case, punctuation, a bracketed word, a year) or most words shared
+const tnAlike = (a, b) => { const x = tallyLookKey(a); return (!!x && x === tallyLookKey(b)) || nameScore(a, b) >= 0.75; };
 const tnNameOf = (c) => String((c && c.name) || "");
 
 // next-link-choose (11-Nov-2026; a client linked by itself to an empty copy of its company, a near-identical name, while
@@ -75,20 +78,23 @@ function autoLinkFor(company, clients, linkedClients, others) {
     const m = all.filter((c) => tnGstKey(c.gstin) === g);
     if (m.length === 1) { hit = m[0]; why = "gstin"; }
     else if (m.length > 1) return null;   // two clients with one GSTIN: a person chooses
-    else {
-      // 22-Dec-2026 (the owner's Tally connect design): no client has this GSTIN, but exactly one has its PAN (another
-      // state's GSTIN, or the client's PAN only): that client. Two clients with the PAN: a person chooses
-      const p = g.slice(2, 12), pm = all.filter((c) => tnClientPan(c) === p);
-      if (pm.length > 1) return null;
-      if (pm.length === 1) { hit = pm[0]; why = "pan"; }
-    }
   }
   if (!hit) {
     const k = tallyNameKey(company && company.name);
-    if (!k) return null;
-    const m = all.filter((c) => tallyNameKey(tnNameOf(c)) === k);
-    if (m.length !== 1) return null;
-    hit = m[0]; why = "name";
+    const m = k ? all.filter((c) => tallyNameKey(tnNameOf(c)) === k) : [];
+    if (m.length > 1) return null;
+    if (m.length === 1) { hit = m[0]; why = "name"; }
+    else {
+      // 22-Dec-2026 (the owner's Tally connect design; review of tally-connect-w1): after the name, the PAN of the company's
+      // GSTIN (a branch's GSTIN in another state, or a client given its PAN only), and only when exactly one live client not
+      // linked elsewhere has that PAN, its name is alike the company's, and no other such client's name is alike. Else a
+      // person chooses (a proprietor's PAN on a business of another name never links it to the proprietor by itself)
+      if (!TN_GST.test(g)) return null;
+      const free = all.filter((c) => !taken.has(String(c.id))), pm = free.filter((c) => tnClientPan(c) === g.slice(2, 12));
+      if (pm.length !== 1 || !tnAlike(company && company.name, tnNameOf(pm[0]))) return null;
+      if (free.some((c) => c !== pm[0] && tnAlike(company && company.name, tnNameOf(c)))) return null;
+      hit = pm[0]; why = "pan";
+    }
   }
   if (taken.has(String(hit.id))) return null;
   const a = tnPan(hit.gstin), b = tnPan(company && company.gstin);

@@ -25,6 +25,7 @@ from tell_stand import q, F
 SQ = T.SQLDIR
 M = lambda n: os.path.join(SQ, sorted(x for x in os.listdir(SQ) if x.startswith("migration-%s-" % n) and "index" not in x)[0])
 M211, M251, M265, M269 = M("211"), M("251"), M("265"), M("269")
+M98, M202, M203, M222 = M("98"), M("202"), M("203"), M("222")
 fails = []
 def ok(c, w):
     print(("  ok   " if c else "  FAIL ") + w, flush=True)
@@ -37,24 +38,31 @@ ok(re.search(r"^begin;\s*\nset local lock_timeout = '10s';", text, re.M) is not 
 outer = re.sub(r"\$function\$.*?\$function\$", "", code, flags=re.S)
 ok(not re.search(r"\b(drop|truncate|delete\s+from|insert\s+into|update\s+\w+\s+set)\b", outer) and not re.search(r"alter\s+table\s+\S+\s+(drop|alter|rename)", outer), "add-only: nothing dropped or altered, no row written by the file itself")
 ok(re.findall(r"create or replace function public\.(\w+)\(", code) == ["tally_install_token_mint", "tally_install_token_claim", "tally_link_pause", "tally_link_resume", "tally_link_resume_all",
-   "tally_links_unpause", "tally_paused_jobs", "tally_period_year_done", "tally_book_for", "tally_autoday_queue_of", "tally_connect_status"], "its functions only")
+   "tally_links_unpause", "tally_post_link_paused", "tally_period_year_done", "tally_book_for", "tally_autoday_queue_of", "tally_period_next_paced_part", "tally_period_next_paced",
+   "tally_period_heads", "tally_period_entries", "tally_post_linked_ok", "tally_post_linked_open", "tally_connect_status"], "its functions only")
 ok(not re.search(r"supabase\.co|\.supabase\.|qbocskaiewaxqcvaunzc|https?://|project[_ ]ref", low), "names no real database")
-ok(low.count("security definer set search_path = public, pg_temp") == 11, "security definer, search_path public, pg_temp (x11)")
-ok("nothing was changed" in low and low.count("raise exception 'migration 269:") >= 6, "the guard says Nothing was changed")
+ok(low.count("security definer set search_path = public, pg_temp") == 17, "security definer, search_path public, pg_temp (x17)")
+ok("nothing was changed" in low and low.count("raise exception 'migration 269:") >= 5, "the guard says Nothing was changed")
 ok(not re.search(r"tallyrequest|<envelope|formcollection|fincomvoucher", low.split("begin;", 1)[1]), "no Tally request in the file")
 ok(not re.search(r"\b(ai|artificial intelligence|smart)\b", "\n".join(re.findall(r"'([^']{12,})'", text)).lower()), "plain words")
 for fn, args, want in (("tally_install_token_mint", "", "authenticated, service_role"), ("tally_install_token_claim", "text, text, jsonb", "service_role"),
                        ("tally_link_pause", "uuid", "authenticated, service_role"), ("tally_link_resume", "uuid", "authenticated, service_role"),
-                       ("tally_link_resume_all", "", "authenticated, service_role"), ("tally_paused_jobs", "uuid", "service_role"),
+                       ("tally_link_resume_all", "", "authenticated, service_role"), ("tally_post_link_paused", "uuid, text, text, text", "service_role"),
+                       ("tally_period_next_paced", "uuid, integer, boolean", "service_role"), ("tally_period_next_paced_part", "uuid, integer, boolean, date", "service_role"),
+                       ("tally_period_heads", "uuid, date, jsonb, text", "service_role"), ("tally_period_entries", "uuid, date, jsonb, jsonb, jsonb, jsonb", "service_role"),
+                       ("tally_post_linked_ok", "uuid, text, text, uuid, text", "service_role"), ("tally_post_linked_open", "uuid, uuid, text", "service_role"),
                        ("tally_period_year_done", "uuid, date", "service_role"), ("tally_connect_status", "", "authenticated, service_role"),
                        ("tally_book_for", "uuid, text", "service_role")):
     ok(("revoke all on function public.%s(%s) from public, anon, authenticated;" % (fn, args)) in text and ("grant execute on function public.%s(%s) to %s;" % (fn, args, want)) in text, "%s: revoke all, grant %s" % (fn, want))
 def block(t, name):
     i = t.index("create or replace function public." + name + "("); m = re.compile(r"\bas\s+(\$\w*\$)", re.I).search(t, i); tag = m.group(1)
     k = t.index(tag, m.end()); return t[m.end():k]
-for fn, src in (("tally_book_for", M211), ("tally_autoday_queue_of", M265)):
-    d = [x for x in difflib.unified_diff(block(open(src).read(), fn).split("\n"), block(text, fn).split("\n"), lineterm="", n=0) if x[:1] in "+-" and x[:3] not in ("+++", "---")]
-    ok(d and all(x.startswith("+") and re.search(r"--.*\b269\b", x) for x in d), "%s: %s's text with %d lines added, each marked 269, none removed (%s)" % (fn, os.path.basename(src)[:13], len(d), [x for x in d if not re.search(r"\b269\b", x)][:2]))
+# every function replaced: staging's text with each added or changed line marked 269 (lines removed only where one was changed)
+for fn, src, new, rm in (("tally_book_for", M211, "tally_book_for", 0), ("tally_autoday_queue_of", M265, "tally_autoday_queue_of", 0), ("tally_period_next_paced", M265, "tally_period_next_paced_part", 0),
+                         ("tally_period_heads", M98, "tally_period_heads", 1), ("tally_period_entries", M222, "tally_period_entries", 1),
+                         ("tally_post_linked_ok", M203, "tally_post_linked_ok", 0), ("tally_post_linked_open", M202, "tally_post_linked_open", 0)):
+    d = [x for x in difflib.unified_diff(block(open(src).read(), fn).split("\n"), block(text, new).split("\n"), lineterm="", n=0) if x[:1] in "+-" and x[:3] not in ("+++", "---")]
+    ok(d and all(re.search(r"--.*\b269\b", x) for x in d if x.startswith("+")) and sum(1 for x in d if x.startswith("-")) == rm, "%s: %s's text, %d lines changed, each marked 269 (%s)" % (new, os.path.basename(src)[:13], len(d), [x for x in d if not re.search(r"\b269\b", x)][:2]))
 
 st = T.build(int(os.environ.get("PG269_PORT") or 31269), with221=True, with222=True); db = st.db; j = st.j
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
@@ -85,9 +93,21 @@ try:
       alter table tally_post_jobs add column if not exists company_guid text;
       alter table tally_ledgers add column if not exists deleted_at timestamptz;""")
     r = st.psql_text(t211); ok(r.returncode == 0, "211's tally_book_for on the stand " + (r.stderr or "")[-200:])
+    # 203's tally_post_linked_ok and 202's tally_post_linked_open (the posting path's own test: run_migration269_post.py)
+    def fblock(path, name):
+        t = open(path).read(); i = t.index("create or replace function public." + name + "("); m = re.compile(r"\bas\s+(\$\w*\$)", re.I).search(t, i); tag = m.group(1)
+        k = t.index(tag, m.end()); return t[i:t.index(";", k + len(tag)) + 1]
+    r = st.psql_text("set check_function_bodies = off;\n" + fblock(M203, "tally_post_link_guid") + "\n" + fblock(M203, "tally_post_beat_cos") + "\n" + fblock(M203, "tally_post_linked_ok") + "\n" + fblock(M202, "tally_post_linked_open"))
+    ok(r.returncode == 0, "203's and 202's posting gates on the stand " + r.stderr[-200:])
     ok(md5("tally_book_for(uuid,text)") == "cccbd30f1d52cc3eee0e26bd4be54ad5", "the stand runs 211's tally_book_for, the md5 staging runs")
     ok(md5("tally_autoday_queue_of(uuid)") == "acdeeb5867fea924935187252f05fc1d", "the stand runs 265's tally_autoday_queue_of, the md5 staging runs")
-    ok(set(re.findall(r"md5\(p\.prosrc\) = '([0-9a-f]{32})'", text)) == {"cccbd30f1d52cc3eee0e26bd4be54ad5", "acdeeb5867fea924935187252f05fc1d"}, "the guard knows those two md5s")
+    STAGING = {"tally_book_for(uuid,text)": "cccbd30f1d52cc3eee0e26bd4be54ad5", "tally_autoday_queue_of(uuid)": "acdeeb5867fea924935187252f05fc1d",
+               "tally_period_next_paced(uuid,integer,boolean)": "6fb21a0344adbb9af86206f12ebe83dc", "tally_period_heads(uuid,date,jsonb,text)": "c8de3a5b7dfedaea9272c48f79adf670",
+               "tally_period_entries(uuid,date,jsonb,jsonb,jsonb,jsonb)": "76db518897c0def398b79daaf46f7b75", "tally_post_linked_ok(uuid,text,text,uuid,text)": "9230a2ac11418069f9881000bfeb1f3e",
+               "tally_post_linked_open(uuid,uuid,text)": "8f56297f81f4354e3363e6a331c1d5fc"}
+    bad = {f: md5(f) for f, m in STAGING.items() if md5(f) != m}
+    ok(not bad, "the stand runs staging's text of all seven functions replaced (%s)" % bad)
+    ok(all(("('public.%s', '%s'," % (f, m)) in text for f, m in STAGING.items()), "the guard knows those seven md5s")
     # the guard: another text of tally_book_for stops it, nothing changed
     src = db.one("select prosrc from pg_proc where proname = 'tally_book_for'")
     db.sql("create or replace function public.tally_book_for(p_firm uuid, p_company text) returns uuid language sql as $x$ select null::uuid $x$")
@@ -97,7 +117,7 @@ try:
     db.sql("create or replace function public.tally_book_for(p_firm uuid, p_company text) returns uuid language plpgsql security definer set search_path = public, pg_temp as $function$%s$function$" % src)
     r = st.psql_text(text); ok(r.returncode == 0, "runs on the stand" + ("" if not r.returncode else ": " + r.stderr[-500:]))
     r = st.psql_text(text); ok(r.returncode == 0, "runs twice" + ("" if not r.returncode else ": " + r.stderr[-300:]))
-    for fn, want in (("tally_install_token_claim", "EXECUTE:service_role"), ("tally_install_token_mint", "EXECUTE:authenticated,EXECUTE:service_role"), ("tally_connect_status", "EXECUTE:authenticated,EXECUTE:service_role"), ("tally_paused_jobs", "EXECUTE:service_role")):
+    for fn, want in (("tally_install_token_claim", "EXECUTE:service_role"), ("tally_install_token_mint", "EXECUTE:authenticated,EXECUTE:service_role"), ("tally_connect_status", "EXECUTE:authenticated,EXECUTE:service_role"), ("tally_post_link_paused", "EXECUTE:service_role")):
         g = db.one("select string_agg(privilege_type || ':' || grantee, ',' order by grantee) from information_schema.role_routine_grants where routine_name = %s and grantee in ('anon', 'authenticated', 'public', 'PUBLIC', 'service_role')" % q(fn))
         ok(g == want, "%s grants: %s" % (fn, g))
     g = db.one("select coalesce(string_agg(privilege_type || ':' || grantee, ','), 'none') from information_schema.role_table_grants where table_name = 'tally_install_tokens' and grantee in ('anon', 'authenticated', 'PUBLIC')")
@@ -121,6 +141,10 @@ try:
     ok(db.one("select used_ip || '|' || (used_device is not null)::text from tally_install_tokens") == "203.0.113.9|true", "the code: used, the computer and address kept")
     c2 = svc("tally_install_token_claim(%s, 'OFFICE PC', '{}'::jsonb)" % q(tok)); ok(c2 == {"ok": False, "reason": "used"}, "a second claim: used (%s)" % c2)
     ok(db.one("select count(*) from tally_devices where firm_id = %s and name = 'OFFICE PC'" % q(F)) == "1", "one computer made, not two")
+    tn = as_(T.OWNER, "tally_install_token_mint()")["token"]
+    cn = svc("tally_install_token_claim(%s, %s, '{}'::jsonb)" % (q(tn), q("<b>NIGHT\nPC</b>'\x07 " + "y" * 90)))
+    nm = db.one("select name from tally_devices where id = %s" % q(cn.get("device_id")))
+    ok(cn.get("ok") is True and nm.startswith("bNIGHTPC/b") and len(nm) <= 60 and not re.search(r"[<>'\x00-\x1f]", nm), "the computer's name kept without markup or control characters, at most 60 (%r)" % nm[:16])
     t2 = as_(T.OWNER, "tally_install_token_mint()")["token"]
     db.sql("update tally_install_tokens set expires_at = now() - interval '1 second' where token_hash = %s" % q(hashlib.sha256(t2.encode()).hexdigest()))
     ok(svc("tally_install_token_claim(%s, 'A', '{}'::jsonb)" % q(t2)) == {"ok": False, "reason": "expired"}, "after 10 minutes: expired")
@@ -157,14 +181,14 @@ try:
        "disconnected: who, when, the computer, version 2, still linked, no Windows login in the answer")
     ok(as_(T.STAFF, "tally_link_pause(%s)" % q(BK)).get("version") == 2, "disconnect again: nothing changes")
     ok(bookfor("MADE UP TRADERS") is None and bookfor("MADE UP MILLS") == B2, "disconnected: no book for the bridge (its reads refused as not linked); the other company goes on")
-    paused_jobs = lambda: db.one("set role service_role; select tally_paused_jobs(%s)::text" % q(F))
-    sk = paused_jobs()
-    ok(sk == "{00000001-0000-4000-8000-000000000269}", "its waiting posting named for the take to skip, the other's not (%s)" % sk)
+    paused_post = lambda co, client: db.one("set role service_role; select tally_post_link_paused(%s, %s, %s, null)::text" % (q(F), q(client), q(co)))
+    ok(paused_post("MADE UP TRADERS", "c269") == "true" and paused_post("MADE UP MILLS", "c269b") == "false", "its postings held back from every take (tally_post_link_paused), the other's not (take: run_migration269_post.py)")
+    ok(j("set role service_role; select tally_period_next_paced(%s::uuid, 30, true)::text" % q(BK)) == [], "nothing handed out for it, at once")
     ok(db.one("select string_agg(status, ',' order by id) from tally_post_jobs where firm_id = %s" % q(F)) == "waiting,waiting", "both postings still waiting (nothing held, nothing removed)")
     n = db.one("select tally_autoday_queue_of(%s)::text" % q(BK))
     ok(n == "0" and db.one("select count(*) from tally_period_pulls where book_id = %s" % q(BK)) == "0", "nothing queued for it, no reading started")
     r_ = as_(T.STAFF, "tally_link_resume(%s)" % q(BK))
-    ok(r_.get("paused_at") is None and r_.get("version") == 3 and bookfor("MADE UP TRADERS") == BK and paused_jobs() == "{}", "Reconnect: the book again, its posting no longer skipped, version 3")
+    ok(r_.get("paused_at") is None and r_.get("version") == 3 and bookfor("MADE UP TRADERS") == BK and paused_post("MADE UP TRADERS", "c269") == "false", "Reconnect: the book again, its postings go, version 3")
     as_(T.STAFF, "tally_link_pause(%s)" % q(BK)); as_(T.OWNER, "tally_link_pause(%s)" % q(B2))
     ra = as_(T.OWNER, "tally_link_resume_all()")
     ok(ra == {"ok": True, "resumed": 2} and bookfor("MADE UP TRADERS") == BK and bookfor("MADE UP MILLS") == B2, "Reconnect all: both (%s)" % ra)
@@ -174,28 +198,50 @@ try:
     ok(db.one("select coalesce(paused_at::text, 'none') from tally_links where book_id = %s" % q(B2)) == "none", "unlinked while disconnected: the pause goes with the link")
     db.sql("update tally_links set state = 'linked', client_id = 'c269b' where book_id = %s" % q(B2))
 
-    print("== 3. older years, one at a time")
+    print("== 3. older years, one at a time, as their own period; the current year's never moved")
     db.one("select tally_autoday_queue_of(%s)::text" % q(BK))
     pull = lambda b=BK: db.one("select fy_start::text from tally_period_pulls where book_id = %s" % q(b))
-    ok(pull() == FY.isoformat(), "started by itself: this year (%s)" % pull())
+    older = lambda b=BK: db.one("select fy_start::text || ' ' || state from tally_period_older where book_id = %s" % q(b))
+    ok(pull() == FY.isoformat() and older() is None, "started by itself: this year (%s), no older year yet" % pull())
     def read_year(k, upto=None):
         a = max(fy(k), fy(2) + datetime.timedelta(days=90)); z = min(datetime.date(fy(k).year + 1, 3, 31), TODAY)
         db.sql("insert into tally_period_days (book_id, firm_id, day, tally_n, held_n, counted_at, done_at) select %s, %s, g::date, 2, 2, now(), now() from generate_series(%s::date, %s::date, interval '1 day') g on conflict (book_id, day) do update set tally_n = 2, done_at = now(), counted_at = now()"
                % (q(BK), q(F), q(a.isoformat()), q((upto or z).isoformat())))
+    nxt = lambda: j("set role service_role; select tally_period_next_paced(%s::uuid, 3, false)::text" % q(BK))
+    dd = lambda x: datetime.datetime.strptime(x["day"], "%Y%m%d").date()
+    in_fy = lambda d, k: fy(k) <= d <= datetime.date(fy(k).year + 1, 3, 31)
     read_year(0, TODAY - datetime.timedelta(days=1))
-    db.one("select tally_autoday_queue_of(%s)::text" % q(BK)); ok(pull() == FY.isoformat(), "this year not read whole (today's day left): stays")
-    read_year(0); db.one("select tally_autoday_queue_of(%s)::text" % q(BK)); ok(pull() == fy(1).isoformat(), "this year read: the year before (%s)" % pull())
-    db.one("select tally_autoday_queue_of(%s)::text" % q(BK)); ok(pull() == fy(1).isoformat(), "asked again before it is read: stays (one year at a time)")
-    o = j("set role service_role; select tally_period_next_paced(%s::uuid, 3, false)::text" % q(BK))
-    ok(isinstance(o, list) and 0 < len(o) <= 3 and all(fy(1) <= datetime.datetime.strptime(x["day"], "%Y%m%d").date() <= datetime.date(fy(1).year + 1, 3, 31) for x in o), "its days go out paced: %d, all of %s" % (len(o) if isinstance(o, list) else -1, fy(1).year))
-    read_year(1); db.one("select tally_autoday_queue_of(%s)::text" % q(BK)); ok(pull() == fy(2).isoformat(), "read: the year of the book's first day (%s)" % pull())
-    read_year(2); db.one("select tally_autoday_queue_of(%s)::text" % q(BK)); ok(pull() == fy(2).isoformat(), "the book's first year read: no older year")
+    db.one("select tally_autoday_queue_of(%s)::text" % q(BK)); ok(older() is None, "this year not read whole (today's day left): no older year yet")
+    read_year(0); db.one("select tally_autoday_queue_of(%s)::text" % q(BK))
+    ok(pull() == FY.isoformat() and older() == fy(1).isoformat() + " going", "this year read: the year before read as its own period (%s); this year's not moved (%s)" % (older(), pull()))
+    db.one("select tally_autoday_queue_of(%s)::text" % q(BK)); ok(older() == fy(1).isoformat() + " going", "asked again before it is read: stays (one year at a time)")
+    o = nxt()
+    ok(isinstance(o, list) and 0 < len(o) <= 3 and all(in_fy(dd(x), 1) for x in o), "this year has nothing to do: the older year's days, paced (%s)" % ([x.get("day") for x in o] if isinstance(o, list) else o))
+    # the current year's backstop (238): a done day Tally now counts higher than FinCom holds is read again, before the older year
+    bd = TODAY - datetime.timedelta(days=20) if TODAY - datetime.timedelta(days=20) >= FY else TODAY
+    db.sql("update tally_period_days set tally_n = 3, held_n = 0, heads = %s::jsonb, done_at = now() - interval '2 days', asked_at = now() - interval '2 days', refetch_n = 0, seen = '{}'::jsonb where book_id = %s and day = %s"
+           % (q(json.dumps([["b20abc61-0000-4000-8000-79149af01269-%08x" % k, k, 9000 + k, "Receipt"] for k in (1, 2, 3)])), q(BK), q(bd.isoformat())))
+    o = nxt()
+    ok(isinstance(o, list) and bd.strftime("%Y%m%d") in [x["day"] for x in o if x.get("fetch")] and all(in_fy(dd(x), 0) for x in o),
+       "after the older years started, a current-year day with a higher count in Tally is still read again, and first (%s)" % ([x.get("day") for x in o] if isinstance(o, list) else o))
+    db.sql("update tally_period_days set tally_n = 2, held_n = 2, heads = null where book_id = %s and day = %s" % (q(BK), q(bd.isoformat())))
+    od = fy(1) + datetime.timedelta(days=10)
+    h = j("set role service_role; select tally_period_heads(%s::uuid, %s::date, '[]'::jsonb, 'day')::text" % (q(BK), q(od.isoformat())))
+    e = j("set role service_role; select tally_period_entries(%s::uuid, %s::date, '[]'::jsonb, '[]'::jsonb, '{}'::jsonb, '[]'::jsonb)::text" % (q(BK), q(od.isoformat())))
+    h3 = j("set role service_role; select tally_period_heads(%s::uuid, %s::date, '[]'::jsonb, 'day')::text" % (q(BK), q((fy(3) + datetime.timedelta(days=10)).isoformat())))
+    ok(h.get("ok") is True and e.get("ok") is True and h3.get("ok") is False, "a day of the older year is taken (heads %s, entries %s); a year not asked is not (%s)" % (h.get("ok"), e.get("ok"), h3.get("error")))
+    read_year(1); db.one("select tally_autoday_queue_of(%s)::text" % q(BK)); ok(older() == fy(2).isoformat() + " going" and pull() == FY.isoformat(), "read: the year of the book's first day (%s)" % older())
+    read_year(2); db.one("select tally_autoday_queue_of(%s)::text" % q(BK)); ok(older() == fy(2).isoformat() + " done", "the book's first year read: done, no older year (%s)" % older())
+    db.sql("update tally_period_older set state = 'going', fy_start = %s where book_id = %s" % (q(fy(1).isoformat()), q(BK)))
+    as_(T.STAFF, "tally_link_pause(%s)" % q(BK))
+    ok(nxt() == [], "disconnected: nothing handed out, older year or not")
+    as_(T.STAFF, "tally_link_resume(%s)" % q(BK))
     db.sql("insert into tally_books (book_id, firm_id, client_id, company, from_date) values ('819d4a59-4cee-4bf7-8f8c-000000003269', %s, 'c269', 'X', '2015-04-01')" % q(F))
     db.sql("insert into tally_links (firm_id, book_id, client_id, company_guid, company_name, state, linked_at, version, how) values (%s, '819d4a59-4cee-4bf7-8f8c-000000003269', 'c269', 'b20abc61-0000-4000-8000-79149af03269', 'X', 'linked', now(), 1, 'person')" % q(F))
     db.sql("insert into tally_period_pulls (book_id, firm_id, fy_start, state, chosen_by) values ('819d4a59-4cee-4bf7-8f8c-000000003269', %s, %s, 'going', %s)" % (q(F), q(FY.isoformat()), q(T.OWNER)))
     db.sql("insert into tally_period_days (book_id, firm_id, day, tally_n, held_n, counted_at, done_at) select '819d4a59-4cee-4bf7-8f8c-000000003269', %s, g::date, 0, 0, now(), now() from generate_series(%s::date, %s::date, interval '1 day') g" % (q(F), q(FY.isoformat()), q(TODAY.isoformat())))
     db.one("select tally_autoday_queue_of('819d4a59-4cee-4bf7-8f8c-000000003269')::text")
-    ok(pull("819d4a59-4cee-4bf7-8f8c-000000003269") == FY.isoformat(), "a year a person chose: never moved")
+    ok(pull("819d4a59-4cee-4bf7-8f8c-000000003269") == FY.isoformat() and older("819d4a59-4cee-4bf7-8f8c-000000003269") is None, "a year a person chose: no older year by itself")
 
     print("== 4. tally_connect_status")
     db.sql("""insert into tally_ledgers (book_id, firm_id, name, parent, chain, primary_group) values
@@ -208,7 +254,6 @@ try:
       insert into tally_vouchers (book_id, firm_id, guid, day, vtype) values (%(B)s, %(F)s, 'g1', %(D1)s, 'Sales'), (%(B)s, %(F)s, 'g2', %(D1)s, 'Sales'), (%(B)s, %(F)s, 'g3', %(D2)s, 'Receipt');"""
            % {"B": q(BK), "F": q(F), "D1": q(TODAY.isoformat()), "D2": q(fy(1).isoformat())})
     db.sql("update tally_period_days set tally_n = null, done_at = null where book_id = %s and day = %s" % (q(BK), q((fy(1) + datetime.timedelta(days=3)).isoformat())))
-    db.sql("update tally_period_pulls set fy_start = %s where book_id = %s" % (q(fy(1).isoformat()), q(BK)))
     rows = j("select coalesce(json_agg(s), '[]')::text from (select * from tally_connect_status()) s", uid=T.LOOK, role="authenticated")
     ok(isinstance(rows, list) and [r["company"] for r in rows] == ["MADE UP MILLS", "MADE UP TRADERS", "X"], "a member who only looks reads it: one row a linked company (%s)" % ([r.get("company") for r in rows] if isinstance(rows, list) else rows))
     cols = list(rows[0].keys()) if isinstance(rows, list) and rows else []
