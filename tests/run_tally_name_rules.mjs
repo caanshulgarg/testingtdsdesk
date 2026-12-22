@@ -1,7 +1,7 @@
 // node tests/run_tally_name_rules.mjs - the one rule for linking a client to its Tally company (server/_shared/tallyname.js,
 // 23-Oct-2026: Salesify was linked by itself to VMS EVENTS, and its own company "SALESIFY MARKETING LLP - (from 1-Apr-25)"
 // never matched "Salesify Marketing LLP"). The names are the firm's own from staging.
-import { tallyNameKey, sameTallyName, tallyYearKey, tallyLookKey, autoLinkFor, suggestFor, similarClients, clientNameFromTally } from "../server/_shared/tallyname.js";
+import { tallyNameKey, sameTallyName, tallyYearKey, tallyLookKey, autoLinkFor, autoLinkOrder, suggestFor, similarClients, clientNameFromTally } from "../server/_shared/tallyname.js";
 let fails = 0;
 const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
 
@@ -112,5 +112,19 @@ ok(autoLinkFor({ name: "Lyra Foods Pvt Ltd (Delhi)", gstin: "07AAACL5555K1Z4" },
 ok(autoLinkFor({ name: "Lyra Foods Pvt Ltd", gstin: "07AAACZ9999K1Z4" }, [PA], []) === null, "the client's name but another PAN's GSTIN: never");
 ok(autoLinkFor({ name: "Lyra Foods Pvt Ltd (Delhi)", gstin: "07AAACL5555K1Z4" }, [Object.assign({}, PA, { deleted: true })], []) === null, "a removed client's PAN: never");
 
+// 9. (review 2) the client's own company and a branch of the same PAN in one report, in either order: the client's own
+// (its GSTIN) is linked, the branch is left for a person
+const ABC = { id: "c-abc", name: "ABC Traders", gstin: "07AAAPA1234A1Z5" };
+const own = { name: "ABC Traders", gstin: "07AAAPA1234A1Z5" }, mum = { name: "ABC Traders (Mumbai)", gstin: "27AAAPA1234A1Z1" };
+const run = (report) => { const taken = new Set(), got = {}, others = report.map((c) => ({ company: c.name, gstin: c.gstin, client: "" }));
+  for (const c of autoLinkOrder(report, [ABC, GS], taken)) { const m = autoLinkFor(c, [ABC, GS], taken, others); got[c.name] = m ? m.client.id : null; if (m) taken.add(m.client.id); }
+  return got; };
+for (const [w, rep] of [["Mumbai first", [mum, own]], ["own first", [own, mum]]]) {
+  const g = run(rep); ok(g["ABC Traders"] === ABC.id && g["ABC Traders (Mumbai)"] === null, "ABC Traders and its Mumbai branch, " + w + ": the client's own linked, Mumbai left (" + JSON.stringify(g) + ")");
+}
+ok(autoLinkOrder([mum, { name: "Zeta", gstin: "" }, own], [ABC, GS], new Set()).map((c) => c.name).join("|") === "ABC Traders|ABC Traders (Mumbai)|Zeta", "the report in order: by GSTIN first, then the rest as it came");
+ok(autoLinkFor(mum, [ABC, GS], [], [{ company: "ABC Traders", gstin: "07AAAPA1234A1Z5", client: "" }]) === null, "the PAN step alone: another company has the client's own GSTIN: a person");
+ok(autoLinkFor(mum, [Object.assign({}, ABC, { gstin: "", pan: "AAAPA1234A" })], [], [{ company: "ABC Traders Pune", gstin: "27AAAPA1234A2Z0", client: "" }]) === null, "another unlinked company of the same PAN: a person");
+ok(autoLinkFor(mum, [ABC, GS], [], [{ company: "ABC Traders", gstin: "07AAAPA1234A1Z5", client: "c-other" }]) === null, "the client's own GSTIN on a company of another client: still a person");
 console.log(fails ? "\n" + fails + " failed" : "\nall passed");
 process.exit(fails ? 1 : 0);

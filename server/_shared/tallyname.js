@@ -93,6 +93,11 @@ function autoLinkFor(company, clients, linkedClients, others) {
       const free = all.filter((c) => !taken.has(String(c.id))), pm = free.filter((c) => tnClientPan(c) === g.slice(2, 12));
       if (pm.length !== 1 || !tnAlike(company && company.name, tnNameOf(pm[0]))) return null;
       if (free.some((c) => c !== pm[0] && tnAlike(company && company.name, tnNameOf(c)))) return null;
+      // (review 2) another company has that client's own GSTIN, or the same PAN and no client yet: it may be the client's
+      // own books (this one a branch): a person chooses
+      const hg = tnGstKey(pm[0].gstin), me = String((company && company.name) || "");
+      if ([].concat(others || []).some((o) => { const n = tnOtherName(o), og = tnGstKey(o.gstin);
+        return n && n !== me && ((TN_GST.test(hg) && og === hg) || (TN_GST.test(og) && og.slice(2, 12) === g.slice(2, 12) && !o.client)); })) return null;
       hit = pm[0]; why = "pan";
     }
   }
@@ -110,6 +115,13 @@ function autoLinkFor(company, clients, linkedClients, others) {
   return { client: hit, why };
 }
 
+// a companies report linked in an order that never depends on the report's order: the companies matched by GSTIN first,
+// then by name, then by PAN, then the rest (each keeps its place among its kind)
+function autoLinkOrder(list, clients, linkedClients) {
+  const r = { gstin: 0, name: 1, pan: 2 };
+  const rank = (c) => { const m = autoLinkFor(c, clients, linkedClients); return m ? r[m.why] : 3; };
+  return (list || []).map((c, i) => [rank(c), i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
+}
 const tnWords = (s) => tallyNameKey(s).split(" ").filter((w) => w.length > 1 && !["pvt", "ltd", "llp", "co", "the"].includes(w));
 // how alike two names are, 0..1: the share of the shorter name's words the other has
 function nameScore(a, b) {
@@ -161,4 +173,4 @@ function clientNameFromTally(company) {
   for (let i = 0; i < 3; i++) { const u = t.replace(TN_PERIOD, "").replace(TN_TAIL, "").replace(TN_DATE, "").trim(); if (u === t) break; t = u; }
   return t || String(company || "").trim();
 }
-export { tallyNameKey, sameTallyName, tallyYearKey, tallyLookKey, autoLinkFor, nameScore, suggestFor, similarClients, clientNameFromTally };
+export { tallyNameKey, sameTallyName, tallyYearKey, tallyLookKey, autoLinkFor, autoLinkOrder, nameScore, suggestFor, similarClients, clientNameFromTally };

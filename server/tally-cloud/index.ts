@@ -277,7 +277,7 @@ import { cloudReporter } from "../_shared/sentry.ts";
 import { dbReport, lookupTags, lookupPlan, lookupKey, warmUp, lookupRetryAfter } from "./dbgateway.js";
 import { cleanTell, unstartedOf, autoDaysFor, autoKept, due, noUploadAsk, beforeStartWhy, pickupsToSay, headsVia, postedOf, gapItemTake, postedReadFor, laterTake } from "./tellday.js";   // the owner's decision of 24-Nov-2026: say why, and bring the days by itself (migrations 221, 222)
 // 23-Oct-2026 (next-fix-tally-link): the one rule for linking a company to a client by itself (server/_shared/tallyname.js)
-import { autoLinkFor } from "../_shared/tallyname.js";
+import { autoLinkFor, autoLinkOrder } from "../_shared/tallyname.js";
 import { postSub } from "../_shared/postreasons.js";   // next-no-exceptions: why an entry did not go in, as a stable code
 import { attributeBatch } from "../_shared/batchattr.js";   // next-zero-exceptions: a part's parked entries attributed only when Tally's count allows
 import { handoverSplit, handoverProof, handoverJudge, companyAlt, altBehind, HANDOVER_MOVED, HANDOVER_REFUSED, HANDOVER_GONE,
@@ -7275,7 +7275,8 @@ Deno.serve(sentry.wrap(async (req) => {
         const taken = new Set((have || []).filter((r: any) => r.client_id).map((r: any) => String(r.client_id)));
         const links: Record<string, boolean> = {};
         let others: any[] | null = null;   // next-link-choose: the firm's other companies, for autoLinkFor (read once, when needed)
-        for (const c of list) {
+        // (migration 269 review) linked in an order the report's order never changes: by GSTIN, then name, then PAN
+        for (const c of autoLinkOrder(list, clients || [], taken)) {
           // migration 110 (next-link-record): a company renamed in Tally (the GUID of a linked company under a new name,
           // from the data location FinCom reads) takes over that link and its books once the old name has not been
           // reported for 15 minutes (tally_link_follow); a cloud without 110 answers an error, and nothing changes
