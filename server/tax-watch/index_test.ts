@@ -64,6 +64,15 @@ Deno.test("the new number in the quoted sentence, however it is written", () => 
   assert(citesNumber("at the rate of five per cent", 5, "gst", "rate_pct"), "five per cent");
   assert(citesNumber("at the rate of twenty-eight per cent", 28, "gst", "rate_pct"), "twenty-eight");
   assert(citesNumber("central tax at 2.5 per cent", 5, "gst", "rate_pct"), "GST: the central half");
+  assert(citesNumber("shall be levied at 2.5 per cent Central Tax", 5, "gst", "rate_pct"), "2.5 per cent Central Tax backs 5%");
+  assert(citesNumber("SGST at 9%", 18, "gst", "rate_pct"), "SGST half");
+  assert(!citesNumber("6% IGST on the supply", 12, "gst", "rate_pct"), "6% IGST cannot back 12%");
+  assert(!citesNumber("at the rate of 2.5 per cent", 5, "gst", "rate_pct"), "a half with no central or state tax named");
+  assert(!citesNumber("vide Notification No. 5/2025 the rate shall apply", 5, "gst", "rate_pct"), "a notification number is not 5%");
+  assert(!citesNumber("with effect from the 5th day of May, 2025", 5, "gst", "rate_pct"), "a date is not 5%");
+  assert(!citesNumber("under section 194 of the Act, 50000 entries", 50000, "tds_tcs", "threshold_single_inr"), "a bare number");
+  assert(citesNumber("the threshold of 50000 rupees", 50000, "tds_tcs", "threshold_single_inr"), "50000 rupees");
+  assert(citesNumber("at 5 percent", 5, "tds_tcs", "rate_pct"), "percent");
   assert(!citesNumber("central tax at 2.5 per cent", 5, "tds_tcs", "rate_pct"), "the half only for GST");
   assert(citesNumber("exceeds ₹50,000 in a year", 50000, "tds_tcs", "threshold_single_inr"), "₹50,000");
   assert(citesNumber("exceeds Rs. 50000", 50000, "tds_tcs", "threshold_single_inr"), "50000");

@@ -15,7 +15,8 @@
 --      open). A rule whose value->>'verified' is 'false' (a secondary or non-government source) or whose status is
 --      'undone' is never answered. Index tax_rates_lookup (area, code, effective_from) keeps the look-ups fast.
 --   4. tax_changes: each change a document makes, as read twice (read_a, read_b), with the sentence quoted from it.
---   5. tax_rate_at(area, code, on_date) -> jsonb | null: the rule in force that day (the latest start when several).
+--   5. tax_rate_at(area, code, on_date) -> jsonb | null: the rule in force that day; when several are in force (one HSN,
+--      rates by description), {several: true, reason, rules: [...]} so the caller chooses by item.
 --      tax_rates_in_force(area | null, on_date) -> every rule in force that day (for the app and the nightly learning job).
 --   6. tax_change_apply(id) (service role only: the watcher): in one transaction, closes the rule in force the day before
 --      the change starts and adds the new rule (created_by 'watcher'); refuses, as needs_review with the reason, what it
@@ -133,17 +134,23 @@ revoke all on public.tax_sources, public.tax_documents, public.tax_rates, public
 grant select on public.tax_sources, public.tax_documents, public.tax_rates, public.tax_changes to authenticated;
 grant all on public.tax_sources, public.tax_documents, public.tax_rates, public.tax_changes to service_role;
 
--- the rule in force on a day (verified, not undone); the latest start when several
+-- the rule in force on a day (verified, not undone); when several are (one HSN, rates by description), all of them,
+-- marked several, so the caller chooses by item and never gets one picked at random
 create or replace function public.tax_rate_at(p_area text, p_code text, p_on date) returns jsonb
 language sql stable security definer set search_path = public, pg_temp as $function$
-  select jsonb_build_object('id', r.id, 'area', r.area, 'code', r.code, 'item', r.item, 'value', r.value,
-           'effective_from', r.effective_from, 'effective_to', r.effective_to, 'source_url', r.source_url, 'status', r.status)
-    from tax_rates r
-   where r.area = p_area and r.code = p_code and r.effective_from <= p_on
-     and (r.effective_to is null or r.effective_to >= p_on)
-     and r.status <> 'undone' and coalesce(r.value ->> 'verified', 'true') <> 'false'
-   order by r.effective_from desc, r.id desc
-   limit 1
+  with f as (
+    select r.id, r.effective_from,
+           jsonb_build_object('id', r.id, 'area', r.area, 'code', r.code, 'item', r.item, 'value', r.value,
+             'effective_from', r.effective_from, 'effective_to', r.effective_to, 'source_url', r.source_url, 'status', r.status) j
+      from tax_rates r
+     where r.area = p_area and r.code = p_code and r.effective_from <= p_on
+       and (r.effective_to is null or r.effective_to >= p_on)
+       and r.status <> 'undone' and coalesce(r.value ->> 'verified', 'true') <> 'false')
+  select case count(*) when 0 then null when 1 then min(j::text)::jsonb
+         else jsonb_build_object('several', true, 'area', p_area, 'code', p_code, 'on', p_on,
+                'reason', 'several rules for this code are in force on that date; choose by item',
+                'rules', jsonb_agg(j order by effective_from desc, id desc)) end
+    from f
 $function$;
 comment on function public.tax_rate_at(text, text, date) is 'The tax rule in force on a day (migration 271)';
 revoke all on function public.tax_rate_at(text, text, date) from public, anon;

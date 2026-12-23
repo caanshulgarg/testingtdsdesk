@@ -89,6 +89,9 @@ insert into tax_rates (area, code, item, value, effective_from, effective_to, st
     c4 = change("8703", {"rate_pct": 28}, "2026-06-01", area="gst", item="Cars")
     r = json.loads(one("select tax_change_apply(%s)" % c4))
     check(r.get("ok") is False and "several" in (r.get("reason") or ""), "several rules for one code: needs review (%s)" % r.get("reason"))
+    sev = json.loads(one("select tax_rate_at('gst', '8703', '2026-01-01')"))
+    check(sev.get("several") is True and len(sev.get("rules", [])) == 2 and "value" not in sev,
+          "tax_rate_at: one HSN with two rules answers both, never one picked at random: %s" % {k: v for k, v in sev.items() if k != "rules"})
     c5 = change("2106", {"rate_pct": 5}, "2026-01-01", area="gst", item="Namkeens")
     r = json.loads(one("select tax_change_apply(%s)" % c5))
     check(r.get("ok") is False and one("select status from tax_changes where id = %s" % c5) == "rejected", "the same value already in force: nothing to change (%s)" % r.get("reason"))
@@ -132,6 +135,18 @@ insert into tax_rates (area, code, item, value, effective_from, effective_to, st
         n2, s2 = int(one("select count(*) from tax_rates")), int(one("select count(*) from tax_sources"))
         check(n1 > before and n1 == n2 and s1 == s2 and s1 >= 9, "seed twice: the same rows (%d rules, %d sources)" % (n1 - before, s1))
         check(one("select count(*) from tax_rates where created_by = 'seed' and value->>'verified' = 'false' and code in ('194C', '194H')") >= "1", "seed: not verified where it should be")
+    # the real seed (server/tax-watch/seed-272-tax-rates.sql), twice, on a fresh database
+    db.sql("truncate tax_changes, tax_rates, tax_documents, tax_sources restart identity cascade")
+    seed272 = open(os.path.join(ROOT, "server/tax-watch/seed-272-tax-rates.sql")).read()
+    db.sql(seed272)
+    c1 = db.rows("select area, count(*) n, count(*) filter (where value->>'verified' = 'true') v from tax_rates group by area order by area")
+    db.sql(seed272)
+    c2 = db.rows("select area, count(*) n, count(*) filter (where value->>'verified' = 'true') v from tax_rates group by area order by area")
+    check(c1 == c2 and len(c1) == 4, "seed 272 twice: the same rules " + ", ".join("%s %s (%s verified)" % (r["area"], r["n"], r["v"]) for r in c1))
+    check(one("select count(*) from tax_rates where created_by <> 'seed' or status <> 'active'") == "0", "seed 272: all seed rows, active")
+    sev = json.loads(one("select tax_rate_at('gst', '8703', '2026-01-01')") or "{}")
+    check(sev.get("several") is True, "seed 272: HSN 8703 has several rules in force, answered as several")
+    check(one("select count(*) from tax_rates where code like 'pt:%'") >= "1", "seed 272: professional tax by state (pt:MH ...)")
 finally:
     db.stop()
 

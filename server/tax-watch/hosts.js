@@ -11,6 +11,7 @@ export const CENTRAL_HOSTS = [
   "thc.nic.in",                                                       // copies of Gazette notifications
   "epfindia.gov.in", "epfo.gov.in",                                   // EPFO's site now answers on epfo.gov.in
   "esic.gov.in",
+  "labour.gov.in", "indiacode.nic.in",                               // the Labour Codes and their rules; the Acts as in force
 ];
 // state tax departments (GST and professional tax)
 export const STATE_HOSTS = [
@@ -20,6 +21,9 @@ export const STATE_HOSTS = [
   "comtax.up.nic.in",      // Uttar Pradesh
   "gst.kar.nic.in",        // Karnataka
   "keralataxes.gov.in",    // Kerala
+  // the state sites the payroll research cites for professional tax
+  "odishatax.gov.in", "tax.assam.gov.in", "gst.karnataka.gov.in", "comtax.wb.gov.in", "tgct.gov.in", "apct.gov.in",
+  "commercialtax.gujarat.gov.in", "mptax.mp.gov.in", "lsgkerala.gov.in", "chennaicorporation.gov.in",
 ];
 export const OFFICIAL_HOSTS = [...CENTRAL_HOSTS, ...STATE_HOSTS];
 

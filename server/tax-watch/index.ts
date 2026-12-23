@@ -116,31 +116,43 @@ export function sane(c: Change): string {
   }
   return "";
 }
-// The quoted sentence states the new number, however written: 5%, 5 per cent, five per cent, ₹50,000, 50000,
-// Rs. 1,00,00,000, 50 lakh, 1 crore, fifty thousand. A GST rate may be quoted as its central half (2.5 for 5).
+// The quoted sentence states the new number, however written, and only where it sits next to a money or rate word:
+// 5%, 5 per cent, 5 percent, five per cent, ₹50,000, Rs. 50000, 50000 rupees, 50 lakh, 1 crore, fifty thousand rupees.
+// Notification numbers, dates and section numbers never count. A GST rate may be quoted as its half (2.5 for 5) only
+// when the sentence names Central Tax, CGST, State Tax, SGST or UTGST.
 const WORDS: Record<string, number> = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
   eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
   twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
 const SCALE: Record<string, number> = { thousand: 1e3, lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, crore: 1e7, crores: 1e7 };
+const BIG = /^(lakhs?|lacs?|crores?)$/;
+const BEFORE = (t: string[], i: number) => /^(₹|rs|inr|rupees)$/.test(t[i - 1] || "") || (t[i - 1] === "." && t[i - 2] === "rs");
+const AFTER = (t: string[], j: number) => /^(%|percent|rupees)$/.test(t[j] || "") || (t[j] === "per" && t[j + 1] === "cent");
 function numbersIn(text: string): number[] {
-  const t = String(text || "").toLowerCase(), out: number[] = [];
-  for (const m of t.matchAll(/(\d[\d,]*(?:\.\d+)?)\s*(thousand|lakhs?|lacs?|crores?)?/g)) {
-    const n = Number(m[1].replace(/,/g, ""));
-    if (Number.isFinite(n)) { out.push(n); if (m[2]) out.push(n * SCALE[m[2]]); }
+  const t = [...String(text || "").toLowerCase().matchAll(/\d[\d,]*(?:\.\d+)?|[a-z]+|\S/g)].map((m) => m[0]), out: number[] = [];
+  for (let i = 0; i < t.length; i++) {
+    let n: number, j = i, big = false;
+    if (/^\d/.test(t[i])) {
+      n = Number(t[i].replace(/,/g, "")); j = i + 1;
+      if (t[j] in SCALE) { big = BIG.test(t[j]); n *= SCALE[t[j]]; j++; }
+    } else if (t[i] in WORDS) {
+      let total = 0, cur = 0;
+      for (; j < t.length; j++) {
+        if (t[j] in WORDS) cur += WORDS[t[j]];
+        else if (t[j] === "-" && t[j + 1] in WORDS) continue;
+        else if (t[j] === "hundred") cur = (cur || 1) * 100;
+        else if (t[j] in SCALE) { big ||= BIG.test(t[j]); total += (cur || 1) * SCALE[t[j]]; cur = 0; }
+        else break;
+      }
+      n = total + cur;
+    } else continue;
+    if (Number.isFinite(n) && (big || BEFORE(t, i) || AFTER(t, j))) out.push(n);
+    i = j - 1;
   }
-  let total = 0, cur = 0, on = false;
-  for (const w of t.split(/[^a-z]+/)) {
-    if (w in WORDS) { cur += WORDS[w]; on = true; }
-    else if (w === "hundred" && on) cur = (cur || 1) * 100;
-    else if (w in SCALE && on) { total += (cur || 1) * SCALE[w]; cur = 0; }
-    else if (w === "and" && on) continue;
-    else { if (on) out.push(total + cur); total = cur = 0; on = false; }
-  }
-  if (on) out.push(total + cur);
   return out;
 }
+const HALF_NAMED = /\b(central tax|cgst|state tax|sgst|utgst|union territory tax)\b/i;
 export function citesNumber(text: string, n: number, area: string, key: string): boolean {
-  const want = area === "gst" && key === "rate_pct" ? [n, n / 2] : [n];
+  const want = area === "gst" && key === "rate_pct" && HALF_NAMED.test(text) ? [n, n / 2] : [n];
   return numbersIn(text).some((x) => want.some((w) => Math.abs(x - w) < 1e-9));
 }
 const DAY = 86_400_000;
@@ -305,7 +317,7 @@ export function handler(deps: Deps) {
 
   async function readDocument(d: any, stop: AbortSignal) {
     const got = await fetchRetry(d.url, 60_000, stop), { bytes, type } = got;
-    const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (x) => x.toString(16).padStart(2, "0")).join("");
+    const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes))), (x) => x.toString(16).padStart(2, "0")).join("");
     const pdf = bytes.length > 4 && String.fromCharCode(...bytes.subarray(0, 4)) === "%PDF" || /pdf/i.test(type);
     const text = pdf ? await deps.pdfText(bytes) : plain(new TextDecoder().decode(bytes));
     await patch("tax_documents", d.id, { file_sha256: hash, fetched_at: new Date(now()).toISOString(), url: got.url });
