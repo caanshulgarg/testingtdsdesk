@@ -4,7 +4,7 @@
 // government host, the area is known, the value is a sane number, the date is near the issue date), the first run that
 // only notes what is already listed, a failing source that does not stop the others, the 20-document bound and the
 // 10 MB cap. Made-up data, except the saved GST Council page (public).
-import { canon, citesNumber, gate, handler, isOfficial, parseDate, parseListing, sane, summaryLine, type Change } from "./index.ts";
+import { canon, citesCode, citesNumber, gate, handler, isOfficial, parseDate, parseListing, sane, summaryLine, type Change } from "./index.ts";
 
 function assert(c: unknown, w: string): asserts c { if (!c) throw new Error(w); }
 const eq = (a: unknown, b: unknown, w: string) => assert(JSON.stringify(a) === JSON.stringify(b), w + ": got " + JSON.stringify(a) + ", expected " + JSON.stringify(b));
@@ -84,6 +84,20 @@ Deno.test("the new number in the quoted sentence, however it is written", () => 
   assert(!citesNumber("notification 15/2025 dated 5th", 1.5, "gst", "rate_pct"), "pieces of other numbers");
 });
 
+Deno.test("the code in the quoted sentence", () => {
+  assert(citesCode("goods of heading 2106 (namkeens) at 5 per cent", { area: "gst", code: "2106" } as Change), "HSN");
+  assert(citesCode("goods of tariff item 0101 21 00 at 5%", { area: "gst", code: "01012100" } as Change), "HSN printed with spaces");
+  assert(citesCode("goods of tariff item 0101.21.00 at 5%", { area: "gst", code: "01012100" } as Change), "HSN printed with dots");
+  assert(!citesCode("against S. No. 45, for 12% substitute 5%", { area: "gst", code: "2106" } as Change), "a serial number only");
+  assert(!citesCode("heading 21069 at 5%", { area: "gst", code: "2106" } as Change), "a longer code is not this one");
+  assert(citesCode("services of SAC 9967 under reverse charge", { area: "gst", code: "rcm:9967" } as Change), "reverse charge code");
+  assert(citesCode("in section 194J, for 'thirty thousand rupees' substitute 'fifty thousand rupees'", { area: "tds_tcs", code: "194J" } as Change), "section");
+  assert(!citesCode("in section 194JA, for 30000 rupees", { area: "tds_tcs", code: "194J" } as Change), "another section");
+  assert(citesCode("under section 393(1) of the Act", { area: "tds_tcs", code: "393(1)" } as Change), "new-act section");
+  assert(citesCode("Maharashtra professional tax at Rs 200", { area: "payroll", code: "pt:MH" } as Change), "the state for professional tax");
+  assert(!citesCode("Karnataka professional tax at Rs 200", { area: "payroll", code: "pt:MH" } as Change), "another state");
+});
+
 Deno.test("sane values for each area", () => {
   assert(sane({ area: "gst", new_value: { rate_pct: 5 } } as unknown as Change) === "", "5% GST");
   assert(sane({ area: "gst", new_value: { rate_pct: 13 } } as unknown as Change) !== "", "13% is no GST slab");
@@ -127,6 +141,15 @@ Deno.test("the gate: agree, quoted, official, known, sane, near in time", () => 
   const lost = gate([{ ...A, citation: "This notification shall come into force on the 22nd day of September, 2025." }], [B], ctx);
   eq(lost.map((r) => r.status), ["needs_review"], "neither quote has the new number");
   assert(/does not state the new/.test(lost[0].reason), lost[0].reason);
+  const serial = "In the said notification, in the Schedule, against S. No. 45, for the entry 12 per cent the entry 5 per cent shall be substituted.";
+  const sctx = { ...ctx, text: ctx.text + " " + serial };
+  const sn = gate([{ ...A, citation: serial }], [{ ...B, citation: serial }], sctx);
+  eq(sn.map((r) => r.status), ["needs_review"], "an S. No.-only amendment");
+  assert(sn[0].reason.includes("the notice changes a serial number; the code was not in the quoted sentence"), sn[0].reason);
+  eq(gate([{ ...A, citation: serial, citations: [serial, A.citation] }], [{ ...B, citation: serial }], sctx).map((r) => r.status), ["proposed"],
+    "a second quote naming the HSN with the new rate is enough");
+  eq(gate([{ ...A, citation: "goods of heading 2106 (namkeens) shall be levied" }], [{ ...B, citation: "levied at the rate of 5 per cent." }], ctx).map((r) => r.status), ["needs_review"],
+    "the code and the number in different quotes are not enough");
   // whitespace in the quote does not matter
   eq(gate([{ ...A, citation: "goods   of heading 2106\n(namkeens) shall be levied at the rate of 5 per cent." }], [B], ctx).map((r) => r.status), ["proposed"], "spaces");
 });

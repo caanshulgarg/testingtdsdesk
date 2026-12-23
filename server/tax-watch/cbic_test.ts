@@ -20,7 +20,9 @@ Deno.test("CBIC notifications: sorted, numbers tidied, the id kept, the viewer l
 Deno.test("CBIC circulars", () => {
   const items = parseCbic(fx("cbic-circulars.json"));
   eq(items.map((i) => i.ref_no), ["1/1/2017-GST [1003065]", "266/12/2026-GST [1003358]"], "circulars");
-  eq(downloadUrl(items[1].url, "https://taxinformation.cbic.gov.in/api/cbic-circular-msts/fetchAllCircularsByTaxId/1000001"),
+  // the site's viewer picks the download by its last part (view-pdf/:id/:type/:selectedTab, "Circulars" or "Notifications")
+  eq(items[1].url, "https://taxinformation.cbic.gov.in/view-pdf/1003358/ENG/Circulars", "a circular's viewer link");
+  eq(downloadUrl(items[1].url, "https://taxinformation.cbic.gov.in/api/cbic-notification-msts/fetchNotificationByCategory/1000001/Central%20Tax"),
     "https://taxinformation.cbic.gov.in/api/cbic-circular-msts/download/1003358/ENG", "a circular's download");
   eq(downloadUrl("https://taxinformation.cbic.gov.in/view-pdf/1010787/ENG/Notifications", "https://taxinformation.cbic.gov.in/api/cbic-notification-msts/fetchNotificationByCategory/1000001/Central%20Tax%20(Rate)"),
     "https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1010787/ENG", "a notification's download");

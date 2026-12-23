@@ -30,7 +30,7 @@ export const AREAS = ["gst", "tds_tcs", "income_tax", "payroll", "other"];
 export const GST_SLABS = [0, 0.1, 0.25, 1, 1.5, 3, 5, 6, 7.5, 12, 18, 28, 40];
 
 export type Item = { ref_no: string, title: string, issued_on: string | null, url: string };
-export type Change = { area: string, code: string, item: string, new_value: Record<string, unknown>, effective_from: string, effective_to?: string | null, citation: string };
+export type Change = { area: string, code: string, item: string, new_value: Record<string, unknown>, effective_from: string, effective_to?: string | null, citation: string, citations?: string[] };
 export type Gated = { change: Change, other: Change | null, status: "proposed" | "needs_review", reason: string };
 type Deps = { env: (k: string) => string | undefined, fetch: typeof fetch, pdfText: (bytes: Uint8Array) => Promise<string>, now?: () => number, sleep?: (ms: number) => Promise<unknown>, docMs?: number,
   // an HTTP client that also trusts the given certificates (Deno.createHttpClient), or null where the runtime has none
@@ -160,6 +160,29 @@ export function citesNumber(text: string, n: number, area: string, key: string):
   const want = area === "gst" && key === "rate_pct" && HALF_NAMED.test(text) ? [n, n / 2] : [n];
   return numbersIn(text).some((x) => want.some((w) => Math.abs(x - w) < 1e-9));
 }
+// The quoted sentence names the code being changed: GST the HSN/SAC (digits; spaces and dots inside it ignored, a longer
+// code is not this one); TDS/TCS and income tax the section; professional tax the state. Other payroll rules have no code
+// to look for.
+export const SERIAL = "the notice changes a serial number; the code was not in the quoted sentence";
+const STATE_NAMES: Record<string, string[]> = { AP: ["andhra pradesh"], AS: ["assam"], BR: ["bihar"], DL: ["delhi"], GJ: ["gujarat"], HR: ["haryana"],
+  KA: ["karnataka"], KL: ["kerala"], MH: ["maharashtra"], MP: ["madhya pradesh"], OD: ["odisha", "orissa"], PB: ["punjab"], RJ: ["rajasthan"],
+  TG: ["telangana"], TN: ["tamil nadu"], UP: ["uttar pradesh"], WB: ["west bengal"] };
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export function citesCode(text: string, c: Change): boolean {
+  const t = String(text || "").toLowerCase(), code = String(c.code || "").trim();
+  if (c.area === "gst") {
+    const d = code.replace(/^rcm:/, "");
+    return /^\d+$/.test(d) && new RegExp("(?<!\\d)" + d + "(?!\\d)").test(t.replace(/(\d)[ .]+(?=\d)/g, "$1"));
+  }
+  if (c.area === "payroll") {
+    const m = code.match(/^(?:pt|lwf):([A-Z]{2})$/);
+    return m ? (STATE_NAMES[m[1]] || []).some((n) => t.includes(n)) : true;
+  }
+  if (!code) return false;
+  const pat = [...code.toLowerCase().replace(/\s+/g, "")].map(esc).join("\\s*");
+  return new RegExp("(?<![a-z0-9])" + pat + "(?![a-z0-9])").test(t);
+}
+const quotesOf = (c: Change) => [...new Set([c.citation, ...(c.citations || [])].map((q) => String(q || "")).filter((q) => q.trim()))].slice(0, 3);
 const DAY = 86_400_000;
 const isDay = (s: unknown) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 // Each change of read A is paired with an equal change of read B (area, code, new value, start and end dates); a change only one
@@ -174,10 +197,15 @@ export function gate(a: Change[], b: Change[], ctx: { text: string, url: string,
     const why: string[] = [];
     if (!other) why.push("only one read found this change");
     if (!AREAS.includes(c.area) || !c.code || !isDay(c.effective_from)) why.push("the read gave an incomplete change");
-    for (const q of [c, other]) if (q && (squash(q.citation).length < 15 || !text.includes(squash(q.citation)))) { why.push("the quoted sentence was not found in the document"); break; }
+    const quotes = [...quotesOf(c), ...(other ? quotesOf(other) : [])];
+    if (!quotes.length || quotes.some((q) => squash(q).length < 15 || !text.includes(squash(q)))) why.push("the quoted sentence was not found in the document");
+    // one quote must hold both the code and the new number: a notice that amends a schedule by serial number
+    // ("against S. No. 45, for 12% substitute 5%") leaves the reads to map the number to an item, which is not certain
     for (const k of NUM_KEYS) {
       const n = (c.new_value || {} as any)[k];
-      if (typeof n === "number" && ![c, other].some((q) => q && citesNumber(q.citation, n, c.area, k))) { why.push("the quoted sentence does not state the new " + k + " (" + n + ")"); break; }
+      if (typeof n !== "number") continue;
+      if (!quotes.some((q) => citesNumber(q, n, c.area, k))) { why.push("the quoted sentence does not state the new " + k + " (" + n + ")"); break; }
+      if (!quotes.some((q) => citesNumber(q, n, c.area, k) && citesCode(q, c))) { why.push(SERIAL); break; }
     }
     if (!isOfficial(ctx.url)) why.push("the document is not on a listed government site (" + hostOf(ctx.url) + ")");
     if (!ctx.areas.has(c.area)) why.push("no rules exist yet for the area " + c.area);
@@ -216,7 +244,9 @@ Each change: {"area": one of "gst" | "tds_tcs" | "income_tax" | "payroll" | "oth
    rate_no_pan_pct (TDS/TCS), threshold_single_inr, threshold_aggregate_inr, amount_inr, limit_inr, interest_pct_month, fee_inr_per_day;
    rcm (GST: true or false) is the only key that is not a number; no text and no other keys in new_value,
  "effective_from": "YYYY-MM-DD", "effective_to": "YYYY-MM-DD" or null,
- "citation": one sentence copied word for word from the document that states the change, including the new number}.`;
+ "citation": one sentence copied word for word from the document that states the change, including the new number,
+ "citations": up to 2 such sentences; when the document has one, give a sentence that names the code (HSN, SAC, section
+   or state) together with the new number}.`;
 export const PROMPT_A = "You read an official Indian tax notification, circular, press release or amendment and list every tax rate, threshold or fixed amount it changes, as data for an accounting system. Be exact; leave out anything you are unsure of.\n" + FORMAT;
 export const PROMPT_B = "You are checking a government tax document for an Indian accountant. Find each place where it sets a new rate, limit or amount for a tax (GST, TDS, TCS, income tax, PF, ESI, professional tax) and the date that takes effect. Report only what the document itself says, never what you know from elsewhere.\n" + FORMAT;
 
@@ -233,7 +263,9 @@ function changesOf(msg: any): Read {
   return { date: isDay(j.document_date) ? j.document_date : null, changes: j.changes.filter((c: any) => c && typeof c === "object").map((c: any) => ({
     area: String(c.area || ""), code: String(c.code || "").trim(), item: String(c.item || "").slice(0, 300),
     new_value: c.new_value && typeof c.new_value === "object" && !Array.isArray(c.new_value) ? c.new_value : {},
-    effective_from: String(c.effective_from || ""), effective_to: isDay(c.effective_to) ? c.effective_to : null, citation: String(c.citation || "").slice(0, 2000) })) };
+    effective_from: String(c.effective_from || ""), effective_to: isDay(c.effective_to) ? c.effective_to : null,
+    citations: (Array.isArray(c.citations) ? c.citations : []).filter((q: unknown) => typeof q === "string").slice(0, 2).map((q: string) => q.slice(0, 2000)),
+    citation: String(c.citation || (Array.isArray(c.citations) && c.citations[0]) || "").slice(0, 2000) })) };
 }
 
 // ------------------------------------------------------------------ the run

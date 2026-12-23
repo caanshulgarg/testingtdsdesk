@@ -2,7 +2,7 @@
 //   list:     /api/cbic-notification-msts/fetchNotificationByCategory/1000001/<category>  (one unsorted array a category)
 //             /api/cbic-circular-msts/fetchAllCircularsByTaxId/1000001                     (every GST circular)
 //   document: /api/cbic-<notification|circular>-msts/download/<id>/ENG -> {fileName, data: the PDF in base64}
-//   link kept for people: https://taxinformation.cbic.gov.in/view-pdf/<id>/ENG/Notifications (the site's viewer)
+//   link kept for people: https://taxinformation.cbic.gov.in/view-pdf/<id>/ENG/<Notifications|Circulars> (the site's viewer)
 // The site leaves its intermediate certificate out (Sectigo Public Server Authentication CA OV R36), so strict clients
 // cannot check it. The intermediate is kept here, pinned by its SHA-256, and given to an HTTP client for this host only;
 // verification is never turned off. Plain module: no Deno calls (the edge function makes the client).
@@ -58,7 +58,9 @@ export async function pemSha256(pem: string): Promise<string> {
 
 export const isCbic = (url: string) => { try { return new URL(url).hostname === CBIC_HOST; } catch { return false; } };
 export const isCbicApi = (url: string) => { try { const u = new URL(url); return u.hostname === CBIC_HOST && u.pathname.startsWith("/api/"); } catch { return false; } };
-export const viewPdf = (id: number | string) => CBIC_SITE + "/view-pdf/" + id + "/ENG/Notifications";
+// the site's viewer picks what to download by its last part (route view-pdf/:id/:type/:selectedTab in the site's
+// main.js, read 23-Dec-2026): "Notifications" or "Circulars"
+export const viewPdf = (id: number | string, tab: "Notifications" | "Circulars" = "Notifications") => CBIC_SITE + "/view-pdf/" + id + "/ENG/" + tab;
 // "06 /2021- Central Tax (Rate)" -> "06/2021-Central Tax (Rate)"
 export const normNo = (s: string) => String(s || "").replace(/\s*\/\s*/g, "/").replace(/\s*-\s*/g, "-").replace(/\s+/g, " ").trim();
 // the id inside a stored view link (ref_no ends " [<id>]": the same number can be issued twice, so the id tells them apart)
@@ -70,17 +72,18 @@ export function parseCbic(json: unknown): Item[] {
   if (!Array.isArray(json)) throw new Error("CBIC sent no list");
   const rows = json.filter((x: any) => x && x.id && (x.notificationNo || x.circularNo)).map((x: any) => ({
     id: Number(x.id), no: normNo(x.notificationNo || x.circularNo), name: String(x.notificationName || x.circularName || "").replace(/\s+/g, " ").trim(),
-    dt: String(x.notificationDt || x.circularDt || ""), order: Number(x.orderId || 0) }));
+    dt: String(x.notificationDt || x.circularDt || ""), order: Number(x.orderId || 0), tab: (x.circularNo ? "Circulars" : "Notifications") as "Circulars" | "Notifications" }));
   rows.sort((a, b) => a.dt.localeCompare(b.dt) || a.order - b.order || a.id - b.id);
   return rows.map((r) => ({ ref_no: (r.no + " [" + r.id + "]").slice(0, 300), title: r.name.slice(0, 500) || r.no,
-    issued_on: /^\d{4}-\d{2}-\d{2}/.test(r.dt) ? r.dt.slice(0, 10) : null, url: viewPdf(r.id) }));
+    issued_on: /^\d{4}-\d{2}-\d{2}/.test(r.dt) ? r.dt.slice(0, 10) : null, url: viewPdf(r.id, r.tab) }));
 }
 
-// where a stored view link's PDF is downloaded from (notification or circular, by the source's list)
+// where a stored view link's PDF is downloaded from (a circular by its link's last part or the source's list)
 export function downloadUrl(viewUrl: string, listUrl: string): string | null {
   const id = idOf(viewUrl);
   if (!id) return null;
-  return CBIC_SITE + "/api/" + (/cbic-circular-msts/.test(listUrl) ? "cbic-circular-msts" : "cbic-notification-msts") + "/download/" + id + "/ENG";
+  const circular = /\/Circulars$/.test(viewUrl) || /cbic-circular-msts/.test(listUrl);
+  return CBIC_SITE + "/api/" + (circular ? "cbic-circular-msts" : "cbic-notification-msts") + "/download/" + id + "/ENG";
 }
 
 // the download JSON -> the PDF's bytes
