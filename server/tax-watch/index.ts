@@ -10,8 +10,8 @@
 // It writes only tax_sources, tax_documents and tax_changes (and tax_rates through tax_change_apply): never an entry, a
 // return or any other table.
 // The first time a source is read, what it already lists is noted as 'ignored' (old documents are not read: their
-// changes are already in the seed). Then at most 20 new documents a run, one at a time, each at most 10 MB, within about
-// two minutes (the rest wait for the next run). A site that does not answer is tried 3 times; then the source shows
+// changes are already in the seed). Then at most 20 new documents a run, one at a time, each at most 10 MB and 90 s
+// (a document out of time twice is failed), all within 140 s (the rest wait for the next run). A site that does not answer is tried 3 times; then the source shows
 // last_status 'no_answer' and last_error "Site did not answer (...)" (a page with no items: 'no_items'), a document
 // status 'failed', and the run carries on. No source is ever skipped without its status saying why.
 //   POST (x-cron-key: the timer's key, checked by gst_cron_ok; or the service key as Bearer) -> {ok, sources, documents}
@@ -20,7 +20,8 @@ import { SONNET } from "../assistant/models.ts";
 export { isOfficial };
 
 export const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
-export const MAX_DOCS = 20, MAX_BYTES = 10 * 1024 * 1024, TIME_BUDGET_MS = 120_000;
+// a run: at most 20 documents, each at most 10 MB and 90 s (download and both reads), all within 140 s
+export const MAX_DOCS = 20, MAX_BYTES = 10 * 1024 * 1024, DOC_MS = 90_000, RUN_MS = 140_000, MAX_ATTEMPTS = 2;
 export const AREAS = ["gst", "tds_tcs", "income_tax", "payroll", "other"];
 // IGST-equivalent GST rates in use (whole rate: CGST and SGST together)
 export const GST_SLABS = [0, 0.1, 0.25, 1, 1.5, 3, 5, 6, 7.5, 12, 18, 28, 40];
@@ -28,7 +29,7 @@ export const GST_SLABS = [0, 0.1, 0.25, 1, 1.5, 3, 5, 6, 7.5, 12, 18, 28, 40];
 export type Item = { ref_no: string, title: string, issued_on: string | null, url: string };
 export type Change = { area: string, code: string, item: string, new_value: Record<string, unknown>, effective_from: string, effective_to?: string | null, citation: string };
 export type Gated = { change: Change, other: Change | null, status: "proposed" | "needs_review", reason: string };
-type Deps = { env: (k: string) => string | undefined, fetch: typeof fetch, pdfText: (bytes: Uint8Array) => Promise<string>, now?: () => number, sleep?: (ms: number) => Promise<unknown> };
+type Deps = { env: (k: string) => string | undefined, fetch: typeof fetch, pdfText: (bytes: Uint8Array) => Promise<string>, now?: () => number, sleep?: (ms: number) => Promise<unknown>, docMs?: number };
 // a government site that does not answer is tried 3 times, 2 s and then 5 s apart (sites block or time out now and then);
 // a listing page gets 15 s a try, a document 60 s
 export const RETRY_MS = [2_000, 5_000];
@@ -87,10 +88,19 @@ export function canon(v: unknown): string {
 }
 const squash = (s: string) => String(s || "").replace(/\s+/g, " ").trim();
 const RATE_MAX: Record<string, number> = { tds_tcs: 40, income_tax: 50, payroll: 30, other: 100 };
-const NUM_KEYS = ["rate_pct", "cess_pct", "rate_no_pan_pct", "threshold_single_inr", "threshold_aggregate_inr", "amount_inr", "limit_inr"];
+const NUM_KEYS = ["rate_pct", "cess_pct", "rate_no_pan_pct", "threshold_single_inr", "threshold_aggregate_inr", "amount_inr", "limit_inr", "interest_pct_month", "fee_inr_per_day"];
+// the keys a new value may have, by area (anything else waits for a person)
+const COMMON = ["rate_pct", "threshold_single_inr", "threshold_aggregate_inr", "amount_inr", "limit_inr", "interest_pct_month", "fee_inr_per_day"];
+export const KEYS: Record<string, string[]> = {
+  gst: [...COMMON, "cess_pct", "rcm"], tds_tcs: [...COMMON, "rate_no_pan_pct"], income_tax: COMMON, payroll: COMMON, other: [...NUM_KEYS, "rcm"],
+};
+const CRORE_100 = 1_000_000_000;
 // "" when the new value is a sane number for its area, else why not
 export function sane(c: Change): string {
   const v = c.new_value || {};
+  const odd = Object.keys(v).filter((k) => !(KEYS[c.area] || []).includes(k));
+  if (odd.length) return "the new value has keys " + (KEYS[c.area] ? c.area : "this area") + " does not use (" + odd.join(", ") + ")";
+  if ("rcm" in v && typeof (v as any).rcm !== "boolean") return "rcm is not true or false";
   const known = NUM_KEYS.filter((k) => k in v);
   if (!known.length) return "no rate, threshold or amount in the new value";
   for (const k of known) {
@@ -100,16 +110,46 @@ export function sane(c: Change): string {
     if (k === "rate_pct" && c.area !== "gst" && (n < 0 || n > RATE_MAX[c.area])) return c.area + " rate " + n + "% is outside 0-" + RATE_MAX[c.area] + "%";
     if (k === "rate_no_pan_pct" && (n < 0 || n > 40)) return "rate without PAN " + n + "% is outside 0-40%";
     if (k === "cess_pct" && (n < 0 || n > 300)) return "cess " + n + "% is outside 0-300%";
-    if (/_inr$/.test(k) && !(n > 0)) return k + " must be more than 0";
+    if (k === "interest_pct_month" && (n < 0 || n > 3)) return "interest " + n + "% a month is outside 0-3%";
+    if (k === "fee_inr_per_day" && !(n > 0 && n <= 100_000)) return "a fee of ₹" + n + " a day is outside ₹1-₹1,00,000";
+    if (/_inr$/.test(k) && k !== "fee_inr_per_day" && !(n > 0 && n <= CRORE_100)) return k + " must be more than 0 and at most ₹100 crore";
   }
   return "";
 }
+// The quoted sentence states the new number, however written: 5%, 5 per cent, five per cent, ₹50,000, 50000,
+// Rs. 1,00,00,000, 50 lakh, 1 crore, fifty thousand. A GST rate may be quoted as its central half (2.5 for 5).
+const WORDS: Record<string, number> = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
+  twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const SCALE: Record<string, number> = { thousand: 1e3, lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, crore: 1e7, crores: 1e7 };
+function numbersIn(text: string): number[] {
+  const t = String(text || "").toLowerCase(), out: number[] = [];
+  for (const m of t.matchAll(/(\d[\d,]*(?:\.\d+)?)\s*(thousand|lakhs?|lacs?|crores?)?/g)) {
+    const n = Number(m[1].replace(/,/g, ""));
+    if (Number.isFinite(n)) { out.push(n); if (m[2]) out.push(n * SCALE[m[2]]); }
+  }
+  let total = 0, cur = 0, on = false;
+  for (const w of t.split(/[^a-z]+/)) {
+    if (w in WORDS) { cur += WORDS[w]; on = true; }
+    else if (w === "hundred" && on) cur = (cur || 1) * 100;
+    else if (w in SCALE && on) { total += (cur || 1) * SCALE[w]; cur = 0; }
+    else if (w === "and" && on) continue;
+    else { if (on) out.push(total + cur); total = cur = 0; on = false; }
+  }
+  if (on) out.push(total + cur);
+  return out;
+}
+export function citesNumber(text: string, n: number, area: string, key: string): boolean {
+  const want = area === "gst" && key === "rate_pct" ? [n, n / 2] : [n];
+  return numbersIn(text).some((x) => want.some((w) => Math.abs(x - w) < 1e-9));
+}
 const DAY = 86_400_000;
 const isDay = (s: unknown) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
-// Each change of read A is paired with an equal change of read B (area, code, new value, start date); a change only one
+// Each change of read A is paired with an equal change of read B (area, code, new value, start and end dates); a change only one
 // read found, or any check that fails, waits for a person with the reason.
+const hostOf = (u: string) => { try { return new URL(u).hostname; } catch { return "no host"; } };
 export function gate(a: Change[], b: Change[], ctx: { text: string, url: string, issued_on: string | null, areas: Set<string> }): Gated[] {
-  const key = (c: Change) => [c.area, c.code, canon(c.new_value), c.effective_from].join("\u0001");
+  const key = (c: Change) => [c.area, c.code, canon(c.new_value), c.effective_from, c.effective_to ?? ""].join("\u0001");
   const text = squash(ctx.text), left = [...b], out: Gated[] = [];
   for (const c of a) {
     const i = left.findIndex((x) => key(x) === key(c));
@@ -118,7 +158,11 @@ export function gate(a: Change[], b: Change[], ctx: { text: string, url: string,
     if (!other) why.push("only one read found this change");
     if (!AREAS.includes(c.area) || !c.code || !isDay(c.effective_from)) why.push("the read gave an incomplete change");
     for (const q of [c, other]) if (q && (squash(q.citation).length < 15 || !text.includes(squash(q.citation)))) { why.push("the quoted sentence was not found in the document"); break; }
-    if (!isOfficial(ctx.url)) why.push("the document is not on a listed government site (" + (() => { try { return new URL(ctx.url).hostname; } catch { return "no host"; } })() + ")");
+    for (const k of NUM_KEYS) {
+      const n = (c.new_value || {} as any)[k];
+      if (typeof n === "number" && ![c, other].some((q) => q && citesNumber(q.citation, n, c.area, k))) { why.push("the quoted sentence does not state the new " + k + " (" + n + ")"); break; }
+    }
+    if (!isOfficial(ctx.url)) why.push("the document is not on a listed government site (" + hostOf(ctx.url) + ")");
     if (!ctx.areas.has(c.area)) why.push("no rules exist yet for the area " + c.area);
     const s = sane(c); if (s) why.push(s);
     if (!ctx.issued_on) why.push("the document's issue date is not known");
@@ -150,10 +194,11 @@ const FORMAT = `Reply with JSON only: {"changes": [ ... ]}, or {"changes": []} w
 Each change: {"area": one of "gst" | "tds_tcs" | "income_tax" | "payroll" | "other",
  "code": GST: the HSN or SAC as written, digits only (e.g. "2106"); TDS/TCS: the section (e.g. "194J"); others: the section or rule,
  "item": the goods, service or payment in a few words,
- "new_value": numbers only, with these keys as they apply: rate_pct (GST: the whole rate, CGST and SGST together, or IGST), cess_pct,
-   rate_no_pan_pct, threshold_single_inr, threshold_aggregate_inr, amount_inr, limit_inr; no text in new_value,
+ "new_value": numbers only, with these keys as they apply: rate_pct (GST: the whole rate, CGST and SGST together, or IGST), cess_pct (GST),
+   rate_no_pan_pct (TDS/TCS), threshold_single_inr, threshold_aggregate_inr, amount_inr, limit_inr, interest_pct_month, fee_inr_per_day;
+   rcm (GST: true or false) is the only key that is not a number; no text and no other keys in new_value,
  "effective_from": "YYYY-MM-DD", "effective_to": "YYYY-MM-DD" or null,
- "citation": one sentence copied word for word from the document that states the change}.`;
+ "citation": one sentence copied word for word from the document that states the change, including the new number}.`;
 export const PROMPT_A = "You read an official Indian tax notification, circular, press release or amendment and list every tax rate, threshold or fixed amount it changes, as data for an accounting system. Be exact; leave out anything you are unsure of.\n" + FORMAT;
 export const PROMPT_B = "You are checking a government tax document for an Indian accountant. Find each place where it sets a new rate, limit or amount for a tax (GST, TDS, TCS, income tax, PF, ESI, professional tax) and the date that takes effect. Report only what the document itself says, never what you know from elsewhere.\n" + FORMAT;
 
@@ -188,31 +233,43 @@ export function handler(deps: Deps) {
   const rpc = (fn: string, args: unknown) => rest("rpc/" + fn, { method: "POST", body: JSON.stringify(args) });
 
   // a page or document, at most MAX_BYTES, read as it arrives
-  async function download(url: string, ms: number): Promise<{ bytes: Uint8Array, type: string }> {
-    const r = await doFetch(url, { headers: { "User-Agent": "Mozilla/5.0 (FinCom tax watcher)" }, signal: AbortSignal.timeout(ms) });
+  // Only listed government hosts over https, before every request; a move (redirect) is followed by hand, at most 3 times,
+  // and only to such a host. Answers the final address.
+  async function download(url: string, ms: number, stop?: AbortSignal): Promise<{ bytes: Uint8Array, type: string, url: string }> {
+    const signal = stop ? AbortSignal.any([AbortSignal.timeout(ms), stop]) : AbortSignal.timeout(ms);
+    let r: Response | null = null;
+    for (let hop = 0; ; hop++) {
+      if (!isOfficial(url)) throw Object.assign(new Error("not a listed government site (" + hostOf(url) + ")"), { refused: true });
+      r = await doFetch(url, { headers: { "User-Agent": "Mozilla/5.0 (FinCom tax watcher)" }, redirect: "manual", signal });
+      if (r.status < 300 || r.status > 399) break;
+      await r.body?.cancel();
+      const to = r.headers.get("location");
+      if (!to || hop >= 3) throw new Error(to ? "moved more than 3 times" : "moved without an address");
+      url = new URL(to, url).toString();
+    }
     if (!r.ok) { await r.body?.cancel(); throw new Error("HTTP " + r.status + " from " + new URL(url).hostname); }
     if (Number(r.headers.get("content-length") || 0) > MAX_BYTES) { await r.body?.cancel(); throw new Error("larger than 10 MB"); }
     const parts: Uint8Array[] = []; let n = 0;
     for await (const p of r.body!) { n += p.length; if (n > MAX_BYTES) throw new Error("larger than 10 MB"); parts.push(p); }
     const bytes = new Uint8Array(n); let o = 0;
     for (const p of parts) { bytes.set(p, o); o += p.length; }
-    return { bytes, type: r.headers.get("content-type") || "" };
+    return { bytes, type: r.headers.get("content-type") || "", url };
   }
   // download with retries; a site that never answers says so in plain words ("Site did not answer (HTTP 403 ...)")
-  async function fetchRetry(url: string, ms: number) {
+  async function fetchRetry(url: string, ms: number, stop?: AbortSignal) {
     let last: Error = new Error("no answer");
     for (let i = 0; i <= RETRY_MS.length; i++) {
-      try { return await download(url, ms); } catch (e) {
+      try { return await download(url, ms, stop); } catch (e) {
         last = e as Error;
-        if (/10 MB/.test(last.message)) throw last;
+        if (/10 MB/.test(last.message) || (last as any).refused || stop?.aborted) throw last;
         if (i < RETRY_MS.length) await sleep(RETRY_MS[i]);
       }
     }
     throw Object.assign(new Error("Site did not answer (" + String(last.message || last).slice(0, 200) + ")"), { noAnswer: true });
   }
-  async function read(system: string, content: unknown[]): Promise<Change[]> {
+  async function read(system: string, content: unknown[], stop: AbortSignal): Promise<Change[]> {
     const res = await doFetch(ANTHROPIC_URL, { method: "POST", headers: { "x-api-key": KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: MODEL, max_tokens: 4000, system, messages: [{ role: "user", content }] }), signal: AbortSignal.timeout(110_000) });
+      body: JSON.stringify({ model: MODEL, max_tokens: 4000, system, messages: [{ role: "user", content }] }), signal: stop });
     const msg = await res.json().catch(() => null);
     if (!res.ok || !msg) throw new Error("the reading service answered " + res.status);
     return changesOf(msg);
@@ -221,7 +278,8 @@ export function handler(deps: Deps) {
   async function checkSource(s: any) {
     try {
       const page = await fetchRetry(s.list_url, 15_000);
-      const items = parseListing(new TextDecoder().decode(page.bytes), s.list_url);
+      // links to sites not listed are never kept: no fetch, no read
+      const items = parseListing(new TextDecoder().decode(page.bytes), page.url).filter((it) => isOfficial(it.url));
       if (!items.length) throw Object.assign(new Error("The page answered but no items were found on it (the page may have changed)"), { status: "no_items" });
       const first = !s.last_ok_at;   // the first read only notes what is already listed
       for (let i = 0; i < items.length; i += 200) {
@@ -245,17 +303,17 @@ export function handler(deps: Deps) {
     return new Set([...areaKnown].filter(([, k]) => k).map(([a]) => a));
   }
 
-  async function readDocument(d: any) {
-    const { bytes, type } = await fetchRetry(d.url, 60_000);
+  async function readDocument(d: any, stop: AbortSignal) {
+    const got = await fetchRetry(d.url, 60_000, stop), { bytes, type } = got;
     const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (x) => x.toString(16).padStart(2, "0")).join("");
     const pdf = bytes.length > 4 && String.fromCharCode(...bytes.subarray(0, 4)) === "%PDF" || /pdf/i.test(type);
     const text = pdf ? await deps.pdfText(bytes) : plain(new TextDecoder().decode(bytes));
-    await patch("tax_documents", d.id, { file_sha256: hash, fetched_at: new Date(now()).toISOString() });
-    const ask = "Document " + d.ref_no + (d.issued_on ? ", issued " + d.issued_on : "") + ", from " + d.url + ".";
+    await patch("tax_documents", d.id, { file_sha256: hash, fetched_at: new Date(now()).toISOString(), url: got.url });
+    const ask = "Document " + d.ref_no + (d.issued_on ? ", issued " + d.issued_on : "") + ", from " + got.url + ".";
     const content = pdf ? [{ type: "document", source: { type: "base64", media_type: "application/pdf", data: b64(bytes) } }, { type: "text", text: ask }]
       : [{ type: "text", text: ask + "\n\n" + text.slice(0, 150_000) }];
-    const [a, b] = await Promise.all([read(PROMPT_A, content), read(PROMPT_B, content)]);
-    const results = gate(a, b, { text, url: d.url, issued_on: d.issued_on, areas: await areas([...a, ...b]) });
+    const [a, b] = await Promise.all([read(PROMPT_A, content, stop), read(PROMPT_B, content, stop)]);
+    const results = gate(a, b, { text, url: got.url, issued_on: d.issued_on, areas: await areas([...a, ...b]) });
     const ref = (/^\d/.test(d.ref_no) ? (/circular/i.test(d.title || "") ? "Circular " : "Notification ") : "") + d.ref_no;
     const lines: string[] = [];
     let review = 0;
@@ -289,11 +347,20 @@ export function handler(deps: Deps) {
     const docs = (await rest("tax_documents?status=eq.new&select=*&order=id&limit=" + MAX_DOCS)) || [];
     let done = 0, failed = 0;
     for (const d of docs) {
-      if (now() - t0 > TIME_BUDGET_MS) break;   // the rest wait, still 'new', for the next run
-      try { await readDocument(d); done++; } catch (e) {
+      const left = RUN_MS - (now() - t0);
+      if (left < 20_000) break;   // the rest wait, still 'new', for the next run
+      // each document its own deadline: its download and both reads stop there; twice out of time and it fails
+      const stop = AbortSignal.timeout(Math.min(deps.docMs ?? DOC_MS, left)), attempts = (d.attempts || 0) + 1;
+      await patch("tax_documents", d.id, { attempts });
+      try { await readDocument(d, stop); done++; } catch (e) {
+        const why = stop.aborted ? "ran out of time" + (attempts >= MAX_ATTEMPTS ? " " + attempts + " times" : "") : String((e as Error).message || e).slice(0, 400);
+        if (stop.aborted && attempts < MAX_ATTEMPTS) {
+          await patch("tax_documents", d.id, { summary_plain: "Ran out of time; will be tried again." }).catch(() => null);
+          continue;
+        }
         failed++;
-        await patch("tax_documents", d.id, { status: "failed", summary_plain: "Could not be read: " + String((e as Error).message || e).slice(0, 400) }).catch(() => null);
-        await patch("tax_sources", d.source_id, { last_error: (d.ref_no + ": " + String((e as Error).message || e)).slice(0, 500) }).catch(() => null);
+        await patch("tax_documents", d.id, { status: "failed", summary_plain: "Could not be read: " + why }).catch(() => null);
+        await patch("tax_sources", d.source_id, { last_error: (d.ref_no + ": " + why).slice(0, 500) }).catch(() => null);
       }
     }
     return reply(200, { ok: true, sources: sources.length, documents: done, failed, hosts: OFFICIAL_HOSTS.length });

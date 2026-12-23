@@ -4,7 +4,7 @@
 // government host, the area is known, the value is a sane number, the date is near the issue date), the first run that
 // only notes what is already listed, a failing source that does not stop the others, the 20-document bound and the
 // 10 MB cap. Made-up data, except the saved GST Council page (public).
-import { canon, gate, handler, isOfficial, parseDate, parseListing, sane, summaryLine, type Change } from "./index.ts";
+import { canon, citesNumber, gate, handler, isOfficial, parseDate, parseListing, sane, summaryLine, type Change } from "./index.ts";
 
 function assert(c: unknown, w: string): asserts c { if (!c) throw new Error(w); }
 const eq = (a: unknown, b: unknown, w: string) => assert(JSON.stringify(a) === JSON.stringify(b), w + ": got " + JSON.stringify(a) + ", expected " + JSON.stringify(b));
@@ -59,6 +59,22 @@ Deno.test("only listed government hosts", () => {
   assert(!isOfficial("https://taxguru.in/x"), "a private site");
 });
 
+Deno.test("the new number in the quoted sentence, however it is written", () => {
+  assert(citesNumber("shall be levied at 5% on namkeens", 5, "gst", "rate_pct"), "5%");
+  assert(citesNumber("at the rate of five per cent", 5, "gst", "rate_pct"), "five per cent");
+  assert(citesNumber("at the rate of twenty-eight per cent", 28, "gst", "rate_pct"), "twenty-eight");
+  assert(citesNumber("central tax at 2.5 per cent", 5, "gst", "rate_pct"), "GST: the central half");
+  assert(!citesNumber("central tax at 2.5 per cent", 5, "tds_tcs", "rate_pct"), "the half only for GST");
+  assert(citesNumber("exceeds ₹50,000 in a year", 50000, "tds_tcs", "threshold_single_inr"), "₹50,000");
+  assert(citesNumber("exceeds Rs. 50000", 50000, "tds_tcs", "threshold_single_inr"), "50000");
+  assert(citesNumber("exceeds fifty thousand rupees", 50000, "tds_tcs", "threshold_single_inr"), "fifty thousand");
+  assert(citesNumber("exceeds rupees 50 lakh", 5000000, "tds_tcs", "threshold_aggregate_inr"), "50 lakh");
+  assert(citesNumber("exceeds ₹1 crore", 10000000, "tds_tcs", "threshold_aggregate_inr"), "1 crore");
+  assert(citesNumber("exceeds Rs. 1,00,00,000", 10000000, "tds_tcs", "threshold_aggregate_inr"), "Indian commas");
+  assert(!citesNumber("at the rate of 12 per cent", 5, "gst", "rate_pct"), "another number");
+  assert(!citesNumber("notification 15/2025 dated 5th", 1.5, "gst", "rate_pct"), "pieces of other numbers");
+});
+
 Deno.test("sane values for each area", () => {
   assert(sane({ area: "gst", new_value: { rate_pct: 5 } } as unknown as Change) === "", "5% GST");
   assert(sane({ area: "gst", new_value: { rate_pct: 13 } } as unknown as Change) !== "", "13% is no GST slab");
@@ -96,6 +112,12 @@ Deno.test("the gate: agree, quoted, official, known, sane, near in time", () => 
   eq(gate([A], [B], { ...ctx, issued_on: null }).map((r) => r.status), ["needs_review"], "no issue date");
   eq(gate([], [], ctx), [], "no changes");
   eq(gate([A, A], [B], ctx).map((r) => r.status), ["proposed", "needs_review"], "a change only one read listed (twice in one)");
+  eq(gate([{ ...A, effective_to: "2026-03-31" }], [B], ctx).map((r) => r.status), ["needs_review", "needs_review"], "reads disagree on the end date");
+  const noNum = gate([{ ...A, citation: "goods of heading 2106 (namkeens) shall be levied at the rate of 5 per cent." }], [{ ...B, citation: "This notification shall come into force on the 22nd day of September, 2025." }], { ...ctx, text: ctx.text });
+  eq(noNum.map((r) => r.status), ["proposed"], "the number in one quote is enough");
+  const lost = gate([{ ...A, citation: "This notification shall come into force on the 22nd day of September, 2025." }], [B], ctx);
+  eq(lost.map((r) => r.status), ["needs_review"], "neither quote has the new number");
+  assert(/does not state the new/.test(lost[0].reason), lost[0].reason);
   // whitespace in the quote does not matter
   eq(gate([{ ...A, citation: "goods   of heading 2106\n(namkeens) shall be levied at the rate of 5 per cent." }], [B], ctx).map((r) => r.status), ["proposed"], "spaces");
 });
@@ -109,7 +131,8 @@ Deno.test("the plain-words line", () => {
 
 // ------------------------------------------------------------------ the whole run, everything stubbed
 type Row = Record<string, any>;
-function stand(opts: { firstRun?: boolean, items?: number, bigDoc?: boolean, readB?: Change[], flaky?: boolean } = {}) {
+function stand(opts: { firstRun?: boolean, items?: number, bigDoc?: boolean, readB?: Change[], flaky?: boolean,
+  redirect?: string, hang?: boolean, foreignRow?: boolean } = {}) {
   let listTries = 0;
   const S = "https://stand.test", calls: { url: string, method: string, body: any }[] = [];
   const db: Record<string, Row[]> = {
@@ -127,6 +150,7 @@ function stand(opts: { firstRun?: boolean, items?: number, bigDoc?: boolean, rea
     const rows = Array.from({ length: opts.items }, (_, i) => `<tr><td>Notification No. ${100 + i}/2025-Central Tax</td><td>01.10.2025</td><td><a href="/pdf/n${i}.pdf">x</a></td></tr>`).join("");
     listing = "<table>" + rows + "</table>";
   }
+  if (opts.foreignRow) listing = listing.replace("</tbody>", '<tr><td>Notification No. 77/2025-Central Tax</td><td>01.10.2025</td><td><a href="https://taxguru.in/n77.pdf">copy</a></td></tr></tbody>');
   const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
   const filt = (rows: Row[], q: URLSearchParams) => rows.filter((r) => [...q].every(([k, v]) => ["select", "order", "limit", "on_conflict"].includes(k) || (v.startsWith("eq.") ? String(r[k]) === v.slice(3) : v === "is.null" ? r[k] == null : true)));
   const fetch = async (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
@@ -154,12 +178,19 @@ function stand(opts: { firstRun?: boolean, items?: number, bigDoc?: boolean, rea
     if (url === "https://esic.gov.in/broken") throw new Error("connection reset");
     if (url === "https://cbic-gst.gov.in/list/notifications.html" && ++listTries === 1 && opts.flaky) return new Response("busy", { status: 503 });
     if (url === "https://cbic-gst.gov.in/list/notifications.html") return new Response(listing, { headers: { "content-type": "text/html" } });
+    if (url.startsWith("https://cbic-gst.gov.in/pdf/") && opts.redirect) {
+      assert(init.redirect === "manual", "redirects are followed by hand");
+      return new Response(null, { status: 302, headers: { location: opts.redirect } });
+    }
+    if (url === "https://egazette.gov.in/final/doc.pdf") return new Response(DOC, { headers: { "content-type": "text/html" } });
+    if (url.startsWith("https://files.example.com/")) throw new Error("a foreign host was fetched");
     if (url.startsWith("https://cbic-gst.gov.in/pdf/")) {
       if (opts.bigDoc) return new Response(new Uint8Array(11 * 1024 * 1024), { headers: { "content-type": "application/pdf" } });
       return new Response(DOC, { headers: { "content-type": "text/html" } });
     }
     if (url === "https://api.anthropic.com/v1/messages") {
       claude.push({ headers: init.headers, body });
+      if (opts.hang) return new Promise((_, no) => init.signal!.addEventListener("abort", () => no(init.signal!.reason)));
       const which = claude.length % 2 === 1 ? [A] : (opts.readB || [B]);
       return json({ content: [{ type: "text", text: "```json\n" + JSON.stringify({ changes: which }) + "\n```" }], usage: {} });
     }
@@ -167,7 +198,7 @@ function stand(opts: { firstRun?: boolean, items?: number, bigDoc?: boolean, rea
   };
   const env: Record<string, string> = { SUPABASE_URL: S, SUPABASE_SERVICE_ROLE_KEY: "service", ANTHROPIC_API_KEY: "sk-test", TAX_WATCH_MODEL: "test-model" };
   const slept: number[] = [];
-  const run = handler({ env: (k) => env[k], fetch, pdfText: async () => "", sleep: async (ms) => { slept.push(ms); } });
+  const run = handler({ env: (k) => env[k], fetch, pdfText: async () => "", sleep: async (ms) => { slept.push(ms); }, docMs: opts.hang ? 50 : undefined });
   const call = (key = "cron-ok") => run(new Request("https://fn.test/tax-watch", { method: "POST", headers: { "x-cron-key": key }, body: "{}" }));
   return { db, calls, claude, applied: () => applied, call, slept, tries: () => listTries };
 }
@@ -223,6 +254,40 @@ Deno.test("a site that answers on the second try is read", async () => {
   eq(s.db.tax_sources[1].last_status, "ok", "read");
   assert(s.slept.length >= 1 && s.slept[0] === 2000, "waited before trying again: " + s.slept.join(","));
   eq(s.applied().length, 2, "its documents read");
+});
+
+Deno.test("a document that moves: followed by hand, only to listed government hosts, the final address kept", async () => {
+  const s = stand({ redirect: "https://egazette.gov.in/final/doc.pdf" });
+  await s.call();
+  const d9 = s.db.tax_documents.find((d) => d.ref_no === "9/2025-Central Tax (Rate)")!;
+  eq(d9.url, "https://egazette.gov.in/final/doc.pdf", "the final address stored");
+  eq(d9.status, "applied", "read and applied");
+  const away = stand({ redirect: "https://files.example.com/doc.pdf" });
+  await away.call();
+  const d = away.db.tax_documents.find((x) => x.ref_no === "9/2025-Central Tax (Rate)")!;
+  eq(d.status, "failed", "moved to a site not listed");
+  assert(/not a listed government site/.test(d.summary_plain), d.summary_plain);
+  eq(away.claude.length, 0, "never read");
+  const http = stand({ redirect: "http://egazette.gov.in/final/doc.pdf" });
+  await http.call();
+  eq(http.db.tax_documents.find((x) => x.ref_no === "9/2025-Central Tax (Rate)")!.status, "failed", "moved to plain http");
+});
+
+Deno.test("a listing link to a non-government site is never kept, fetched or read", async () => {
+  const s = stand({ foreignRow: true });
+  await s.call();
+  assert(!s.db.tax_documents.some((d) => /taxguru/.test(d.url || "")), "not kept");
+  assert(!s.calls.some((c) => /taxguru/.test(c.url)), "not fetched");
+});
+
+Deno.test("a document whose reading runs out of time: tried again once, then failed with the reason", async () => {
+  const s = stand({ hang: true });
+  await s.call();
+  const d9 = () => s.db.tax_documents.find((d) => d.ref_no === "9/2025-Central Tax (Rate)")!;
+  eq([d9().status, d9().attempts], ["new", 1], "first time: waits for the next run");
+  await s.call();
+  eq([d9().status, d9().attempts], ["failed", 2], "second time: failed");
+  assert(/time/i.test(d9().summary_plain), d9().summary_plain);
 });
 
 Deno.test("disagreeing reads wait for a person", async () => {

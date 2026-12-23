@@ -62,6 +62,7 @@ create table if not exists public.tax_documents (
   url           text not null,
   file_sha256   text,
   fetched_at    timestamptz,
+  attempts      integer not null default 0,     -- reads started; a document out of time twice is failed
   status        text not null default 'new' check (status in ('new', 'read', 'applied', 'needs_review', 'ignored', 'failed')),
   summary_plain text,
   created_at    timestamptz not null default now(),
