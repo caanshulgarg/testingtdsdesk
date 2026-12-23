@@ -1,0 +1,660 @@
+{
+ "lastPage": 30,
+ "page": 1,
+ "pageSize": 50,
+ "totalCount": 1500,
+ "items": [
+  {
+   "dateCreated": "2026-12-15T09:14:54Z",
+   "dateModified": "2026-12-16T12:01:23Z",
+   "description": "Notification No. 167/2026 PDF Notification-no-167-2026.pdf 2026-12-14 2026-12-14 2026-12-15 11:00 Evidence-Notification-no-167-2026",
+   "embedded": {
+    "availableLanguages": [
+     "en-US",
+     "hi-IN"
+    ],
+    "contentFields": [
+     {
+      "contentFieldValue": {
+       "data": "Notification No. 167/2026"
+      },
+      "dataType": "string",
+      "inputControl": "text",
+      "label": "Notification Number",
+      "name": "circularNotificationNumber",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "string",
+      "inputControl": "text",
+      "label": "Summary",
+      "name": "summary",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": "PDF",
+       "value": "pdf"
+      },
+      "dataType": "string",
+      "inputControl": "radio",
+      "label": "Content Type",
+      "name": "selectType",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "string",
+      "label": "Document Content",
+      "name": "documentContent",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "string",
+      "label": "Foot Note",
+      "name": "footNote",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "document": {
+        "contentType": "Document",
+        "contentUrl": "/documents/d/guest/notification-no-167-2026-pdf",
+        "description": "",
+        "encodingFormat": "application/pdf",
+        "fileExtension": "pdf",
+        "id": 28066809,
+        "sizeInBytes": 310823,
+        "title": "Notification-no-167-2026.pdf"
+       }
+      },
+      "dataType": "document",
+      "label": "Upload PDF",
+      "name": "reportFile",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": "2026-12-14T00:00:00Z"
+      },
+      "dataType": "date",
+      "label": "Notification Date",
+      "name": "circularNotificationDate",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": "2026-12-14T00:00:00Z"
+      },
+      "dataType": "date",
+      "label": "Date of Upload",
+      "name": "uploadDate",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": "2026-12-15 11:00"
+      },
+      "dataType": "datetime",
+      "label": "Received Date",
+      "name": "receivedDate",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "document": {
+        "contentType": "Document",
+        "contentUrl": "/documents/d/guest/evidence-notification-no-167-2026",
+        "description": "",
+        "encodingFormat": "application/pdf",
+        "fileExtension": "pdf",
+        "id": 28066764,
+        "sizeInBytes": 545196,
+        "title": "Evidence-Notification-no-167-2026"
+       }
+      },
+      "dataType": "document",
+      "label": "Evidence Attachment",
+      "name": "anyExceptionInHours",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "integer",
+      "label": "Any Exception in Hours",
+      "name": "evidenceAttachment",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "string",
+      "label": "Exception Reason",
+      "name": "exceptionReason",
+      "nestedContentFields": [],
+      "repeatable": false
+     }
+    ],
+    "contentStructureId": 36057,
+    "customFields": [],
+    "dateCreated": "2026-12-15T09:14:54Z",
+    "dateModified": "2026-12-16T12:01:23Z",
+    "datePublished": "2026-12-15T09:14:00Z",
+    "description": "",
+    "externalReferenceCode": "8f6b20f9-8262-ca25-360b-15e7f2bc4596",
+    "friendlyUrlPath": "notification-no.-167/2026-f.-no.370142/38/2026-tpl-/-g.s.r.-1064-e-income-tax-twelfth-amendment-rules-2026",
+    "id": 28066835,
+    "key": "28066833",
+    "keywords": [],
+    "neverExpire": true,
+    "numberOfComments": 0,
+    "priority": 0.0,
+    "relatedContents": [
+     {
+      "contentType": "StructuredContent",
+      "id": 17376090,
+      "title": "Section 11"
+     },
+     {
+      "contentType": "StructuredContent",
+      "id": 17387150,
+      "title": "Section 533"
+     },
+     {
+      "contentType": "StructuredContent",
+      "id": 17387241,
+      "title": "Schedule IV"
+     }
+    ],
+    "renderedContents": [
+     {
+      "contentTemplateId": "2377406",
+      "contentTemplateName": "Notification Details Page Template",
+      "markedAsDefault": true,
+      "renderedContentURL": "https://www.incometaxindia.gov.in/o/headless-delivery/v1.0/structured-contents/28066835/rendered-content/2377406"
+     },
+     {
+      "contentTemplateId": "notification-details-page",
+      "contentTemplateName": "Notification Details Page",
+      "markedAsDefault": true,
+      "renderedContentURL": "https://www.incometaxindia.gov.in/o/headless-delivery/v1.0/structured-contents/28066835/rendered-content-by-display-page/notification-details-page"
+     }
+    ],
+    "siteId": 20117,
+    "structuredContentFolderId": 36061,
+    "subscribed": false,
+    "taxonomyCategoryBriefs": [
+     {
+      "taxonomyCategoryId": 37788,
+      "taxonomyCategoryName": "Notification",
+      "taxonomyCategoryReference": {
+       "externalReferenceCode": "dd45ddef-39d7-78b5-d0f7-01761cc703a2",
+       "siteKey": "Guest"
+      }
+     },
+     {
+      "taxonomyCategoryId": 13590315,
+      "taxonomyCategoryName": "2026",
+      "taxonomyCategoryReference": {
+       "externalReferenceCode": "d18b2fe1-a17a-0ac0-faa6-746a4b53a387",
+       "siteKey": "Guest"
+      }
+     }
+    ],
+    "title": "Notification No. 167/2026 [F. No.370142/38/2026-TPL] / G.S.R. 1064(E) : Income-tax (Twelfth Amendment) Rules, 2026",
+    "uuid": "c9691b65-dda5-b573-4695-92e0e05ab3c6"
+   },
+   "itemURL": "https://www.incometaxindia.gov.in/o/headless-delivery/v1.0/structured-contents/28066835",
+   "score": 0.0,
+   "title": "Notification No. 167/2026 [F. No.370142/38/2026-TPL] / G.S.R. 1064(E) : Income-tax (Twelfth Amendment) Rules, 2026"
+  },
+  {
+   "dateCreated": "2026-12-10T06:37:21Z",
+   "dateModified": "2026-12-10T06:38:31Z",
+   "description": "Notification No. 166/2026 PDF Notification-no-166-2026.pdf 2026-12-09 2026-12-09 2026-12-10 11:00 Evidence-Notification-no-166-2026",
+   "embedded": {
+    "availableLanguages": [
+     "en-US",
+     "hi-IN"
+    ],
+    "contentFields": [
+     {
+      "contentFieldValue": {
+       "data": "Notification No. 166/2026"
+      },
+      "dataType": "string",
+      "inputControl": "text",
+      "label": "Notification Number",
+      "name": "circularNotificationNumber",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "string",
+      "inputControl": "text",
+      "label": "Summary",
+      "name": "summary",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": "PDF",
+       "value": "pdf"
+      },
+      "dataType": "string",
+      "inputControl": "radio",
+      "label": "Content Type",
+      "name": "selectType",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "string",
+      "label": "Document Content",
+      "name": "documentContent",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "string",
+      "label": "Foot Note",
+      "name": "footNote",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "document": {
+        "contentType": "Document",
+        "contentUrl": "/documents/d/guest/notification-no-166-2026-pdf",
+        "description": "",
+        "encodingFormat": "application/pdf",
+        "fileExtension": "pdf",
+        "id": 28017893,
+        "sizeInBytes": 163571,
+        "title": "Notification-no-166-2026.pdf"
+       }
+      },
+      "dataType": "document",
+      "label": "Upload PDF",
+      "name": "reportFile",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": "2026-12-09T00:00:00Z"
+      },
+      "dataType": "date",
+      "label": "Notification Date",
+      "name": "circularNotificationDate",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": "2026-12-09T00:00:00Z"
+      },
+      "dataType": "date",
+      "label": "Date of Upload",
+      "name": "uploadDate",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": "2026-12-10 11:00"
+      },
+      "dataType": "datetime",
+      "label": "Received Date",
+      "name": "receivedDate",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "document": {
+        "contentType": "Document",
+        "contentUrl": "/documents/d/guest/evidence-notification-no-166-2026",
+        "description": "",
+        "encodingFormat": "application/pdf",
+        "fileExtension": "pdf",
+        "id": 28017833,
+        "sizeInBytes": 441629,
+        "title": "Evidence-Notification-no-166-2026"
+       }
+      },
+      "dataType": "document",
+      "label": "Evidence Attachment",
+      "name": "anyExceptionInHours",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "integer",
+      "label": "Any Exception in Hours",
+      "name": "evidenceAttachment",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "string",
+      "label": "Exception Reason",
+      "name": "exceptionReason",
+      "nestedContentFields": [],
+      "repeatable": false
+     }
+    ],
+    "contentStructureId": 36057,
+    "customFields": [],
+    "dateCreated": "2026-12-10T06:37:21Z",
+    "dateModified": "2026-12-10T06:38:31Z",
+    "datePublished": "2026-12-10T06:37:00Z",
+    "description": "",
+    "externalReferenceCode": "2b60f618-e759-e33d-4053-01f8a45d2c90",
+    "friendlyUrlPath": "notification-no.-166/2026-f.-no.-370142/37/2026-tpl-/-g.s.r.-1046-e-corrigendum-to-notification-bearing-g.s.r.-1011-e-dated-27.11.2026",
+    "id": 28017922,
+    "key": "28017920",
+    "keywords": [],
+    "neverExpire": true,
+    "numberOfComments": 0,
+    "priority": 0.0,
+    "relatedContents": [],
+    "renderedContents": [
+     {
+      "contentTemplateId": "2377406",
+      "contentTemplateName": "Notification Details Page Template",
+      "markedAsDefault": true,
+      "renderedContentURL": "https://www.incometaxindia.gov.in/o/headless-delivery/v1.0/structured-contents/28017922/rendered-content/2377406"
+     },
+     {
+      "contentTemplateId": "notification-details-page",
+      "contentTemplateName": "Notification Details Page",
+      "markedAsDefault": true,
+      "renderedContentURL": "https://www.incometaxindia.gov.in/o/headless-delivery/v1.0/structured-contents/28017922/rendered-content-by-display-page/notification-details-page"
+     }
+    ],
+    "siteId": 20117,
+    "structuredContentFolderId": 36061,
+    "subscribed": false,
+    "taxonomyCategoryBriefs": [
+     {
+      "taxonomyCategoryId": 37788,
+      "taxonomyCategoryName": "Notification",
+      "taxonomyCategoryReference": {
+       "externalReferenceCode": "dd45ddef-39d7-78b5-d0f7-01761cc703a2",
+       "siteKey": "Guest"
+      }
+     },
+     {
+      "taxonomyCategoryId": 13590315,
+      "taxonomyCategoryName": "2026",
+      "taxonomyCategoryReference": {
+       "externalReferenceCode": "d18b2fe1-a17a-0ac0-faa6-746a4b53a387",
+       "siteKey": "Guest"
+      }
+     }
+    ],
+    "title": "Notification No. 166/2026 [F. No. 370142/37/2026-TPL] / G.S.R. 1046(E) : Corrigendum to Notification bearing G.S.R. 1011(E) dated 27.11.2026",
+    "uuid": "2b60f618-e759-e33d-4053-01f8a45d2c90"
+   },
+   "itemURL": "https://www.incometaxindia.gov.in/o/headless-delivery/v1.0/structured-contents/28017922",
+   "score": 0.0,
+   "title": "Notification No. 166/2026 [F. No. 370142/37/2026-TPL] / G.S.R. 1046(E) : Corrigendum to Notification bearing G.S.R. 1011(E) dated 27.11.2026"
+  },
+  {
+   "dateCreated": "2026-12-09T06:38:19Z",
+   "dateModified": "2026-12-09T06:52:27Z",
+   "description": "Notification No. 165/2026 PDF Notification-no-165-2026.pdf 2026-12-08 2026-12-08 2026-12-09 11:00 Evidence-Notification-no-165-2026",
+   "embedded": {
+    "availableLanguages": [
+     "en-US",
+     "hi-IN"
+    ],
+    "contentFields": [
+     {
+      "contentFieldValue": {
+       "data": "Notification No. 165/2026"
+      },
+      "dataType": "string",
+      "inputControl": "text",
+      "label": "Notification Number",
+      "name": "circularNotificationNumber",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "string",
+      "inputControl": "text",
+      "label": "Summary",
+      "name": "summary",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": "PDF",
+       "value": "pdf"
+      },
+      "dataType": "string",
+      "inputControl": "radio",
+      "label": "Content Type",
+      "name": "selectType",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "string",
+      "label": "Document Content",
+      "name": "documentContent",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "string",
+      "label": "Foot Note",
+      "name": "footNote",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "document": {
+        "contentType": "Document",
+        "contentUrl": "/documents/d/guest/notification-no-165-2026-pdf",
+        "description": "",
+        "encodingFormat": "application/pdf",
+        "fileExtension": "pdf",
+        "id": 28008418,
+        "sizeInBytes": 289649,
+        "title": "Notification-no-165-2026.pdf"
+       }
+      },
+      "dataType": "document",
+      "label": "Upload PDF",
+      "name": "reportFile",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": "2026-12-08T00:00:00Z"
+      },
+      "dataType": "date",
+      "label": "Notification Date",
+      "name": "circularNotificationDate",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": "2026-12-08T00:00:00Z"
+      },
+      "dataType": "date",
+      "label": "Date of Upload",
+      "name": "uploadDate",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": "2026-12-09 11:00"
+      },
+      "dataType": "datetime",
+      "label": "Received Date",
+      "name": "receivedDate",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "document": {
+        "contentType": "Document",
+        "contentUrl": "/documents/d/guest/evidence-notification-no-165-2026",
+        "description": "",
+        "encodingFormat": "application/pdf",
+        "fileExtension": "pdf",
+        "id": 28008373,
+        "sizeInBytes": 977422,
+        "title": "Evidence-Notification-no-165-2026"
+       }
+      },
+      "dataType": "document",
+      "label": "Evidence Attachment",
+      "name": "anyExceptionInHours",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "integer",
+      "label": "Any Exception in Hours",
+      "name": "evidenceAttachment",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "string",
+      "label": "Exception Reason",
+      "name": "exceptionReason",
+      "nestedContentFields": [],
+      "repeatable": false
+     }
+    ],
+    "contentStructureId": 36057,
+    "customFields": [],
+    "dateCreated": "2026-12-09T06:38:19Z",
+    "dateModified": "2026-12-09T06:52:27Z",
+    "datePublished": "2026-12-09T06:38:00Z",
+    "description": "",
+    "externalReferenceCode": "aae7ead6-750c-d195-5402-23eb1d0fa567",
+    "friendlyUrlPath": "notification-no.-165/2026-f.-no.-503/1/1997-ftd-i-/-so-6663-e-rescission-of-notification-no.-s.o.-96-e-dated-7th-january-2009",
+    "id": 28008444,
+    "key": "28008442",
+    "keywords": [],
+    "neverExpire": true,
+    "numberOfComments": 0,
+    "priority": 0.0,
+    "relatedContents": [
+     {
+      "contentType": "StructuredContent",
+      "id": 17380259,
+      "title": "Section 159"
+     }
+    ],
+    "renderedContents": [
+     {
+      "contentTemplateId": "2377406",
+      "contentTemplateName": "Notification Details Page Template",
+      "markedAsDefault": true,
+      "renderedContentURL": "https://www.incometaxindia.gov.in/o/headless-delivery/v1.0/structured-contents/28008444/rendered-content/2377406"
+     },
+     {
+      "contentTemplateId": "notification-details-page",
+      "contentTemplateName": "Notification Details Page",
+      "markedAsDefault": true,
+      "renderedContentURL": "https://www.incometaxindia.gov.in/o/headless-delivery/v1.0/structured-contents/28008444/rendered-content-by-display-page/notification-details-page"
+     }
+    ],
+    "siteId": 20117,
+    "structuredContentFolderId": 36061,
+    "subscribed": false,
+    "taxonomyCategoryBriefs": [
+     {
+      "taxonomyCategoryId": 37788,
+      "taxonomyCategoryName": "Notification",
+      "taxonomyCategoryReference": {
+       "externalReferenceCode": "dd45ddef-39d7-78b5-d0f7-01761cc703a2",
+       "siteKey": "Guest"
+      }
+     },
+     {
+      "taxonomyCategoryId": 13590315,
+      "taxonomyCategoryName": "2026",
+      "taxonomyCategoryReference": {
+       "externalReferenceCode": "d18b2fe1-a17a-0ac0-faa6-746a4b53a387",
+       "siteKey": "Guest"
+      }
+     }
+    ],
+    "title": "Notification No. 165/2026 [F. No. 503/1/1997-FTD-I] / SO 6663(E) : Rescission of Notification No. S.O. 96(E) dated 7th January, 2009",
+    "uuid": "37e154d6-ac3e-614b-e15f-97ab5df42e7d"
+   },
+   "itemURL": "https://www.incometaxindia.gov.in/o/headless-delivery/v1.0/structured-contents/28008444",
+   "score": 0.0,
+   "title": "Notification No. 165/2026 [F. No. 503/1/1997-FTD-I] / SO 6663(E) : Rescission of Notification No. S.O. 96(E) dated 7th January, 2009"
+  }
+ ]
+}

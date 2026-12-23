@@ -1,7 +1,8 @@
 // deno test server/tax-watch/itindia_test.ts (run by tests/run_tax_watch.py). The Income Tax Department's lists: the page
 // (trimmed from what the probe fetched from Mumbai) gives the list's settings and its session token; the list itself is
 // a search call the page's own script makes (read from that script, /o/etds-circular-notification/assets/index-*.js).
-// The answer here is made up in the shape of Liferay's search answer.
+// it-search-notifications.json and it-search-circulars.json: the first 3 items of the real answers fetched from Mumbai
+// through the probe (23-Dec-2026); it-search-made-up.json: made up, for the edges (nested fields, no file, another host).
 import { isItList, itPageConfig, itSearchRequest, parseItSearch } from "./itindia.ts";
 
 function assert(c: unknown, w: string): asserts c { if (!c) throw new Error(w); }
@@ -36,4 +37,15 @@ Deno.test("the answer -> items", () => {
   eq(items[2].url, "https://taxguru.in/x.pdf", "kept here; the run drops hosts not listed");
   let e = ""; try { parseItSearch({ status: "FORBIDDEN" }); } catch (x) { e = (x as Error).message; }
   eq(e, "the Income Tax search sent no items", "a refusal is an error");
+});
+
+Deno.test("the real answers (trimmed): notifications and circulars", () => {
+  const n = parseItSearch(JSON.parse(fx("it-search-notifications.json")));
+  eq(n.map((i) => [i.ref_no, i.issued_on, i.url]), [
+    ["Notification No. 167/2026", "2026-12-14", "https://www.incometaxindia.gov.in/documents/d/guest/notification-no-167-2026-pdf"],
+    ["Notification No. 166/2026", "2026-12-09", "https://www.incometaxindia.gov.in/documents/d/guest/notification-no-166-2026-pdf"],
+    ["Notification No. 165/2026", "2026-12-08", "https://www.incometaxindia.gov.in/documents/d/guest/notification-no-165-2026-pdf"]], "notifications");
+  assert(n[0].title.includes("Income-tax (Twelfth Amendment) Rules, 2026"), n[0].title);
+  const c = parseItSearch(JSON.parse(fx("it-search-circulars.json")));
+  eq(c.map((i) => [i.ref_no, i.issued_on]), [["Circular No. 7/2026", "2026-09-28"], ["Circular No. 6/2026", "2026-07-02"], ["Circular No. 5/2026", "2026-05-12"]], "circulars");
 });

@@ -1,0 +1,681 @@
+{
+ "lastPage": 28,
+ "page": 1,
+ "pageSize": 50,
+ "totalCount": 1381,
+ "items": [
+  {
+   "dateCreated": "2026-09-29T01:18:07Z",
+   "dateModified": "2026-09-29T12:28:59Z",
+   "description": "Circular No. 7/2026 PDF Circular-7-2026.pdf 2026-09-28 2026-09-28 2026-09-28 22:32 Evidence-Circular7-2026",
+   "embedded": {
+    "availableLanguages": [
+     "en-US",
+     "hi-IN"
+    ],
+    "contentFields": [
+     {
+      "contentFieldValue": {
+       "data": "Circular No. 7/2026"
+      },
+      "dataType": "string",
+      "inputControl": "text",
+      "label": "Circular Number",
+      "name": "circularNotificationNumber",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "string",
+      "inputControl": "text",
+      "label": "Summary",
+      "name": "summary",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": "PDF",
+       "value": "pdf"
+      },
+      "dataType": "string",
+      "inputControl": "radio",
+      "label": "Content Type",
+      "name": "selectType",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "string",
+      "label": "Document Content",
+      "name": "documentContent",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "string",
+      "label": "Foot Note",
+      "name": "footNote",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "document": {
+        "contentType": "Document",
+        "contentUrl": "/documents/d/guest/circular-7-2026-pdf",
+        "description": "",
+        "encodingFormat": "application/pdf",
+        "fileExtension": "pdf",
+        "id": 26036932,
+        "sizeInBytes": 169428,
+        "title": "Circular-7-2026.pdf"
+       }
+      },
+      "dataType": "document",
+      "label": "Upload PDF",
+      "name": "reportFile",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": "2026-09-28T00:00:00Z"
+      },
+      "dataType": "date",
+      "label": "Circular Date",
+      "name": "circularNotificationDate",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": "2026-09-28T00:00:00Z"
+      },
+      "dataType": "date",
+      "label": "Date of Upload",
+      "name": "uploadDate",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": "2026-09-28 22:32"
+      },
+      "dataType": "datetime",
+      "label": "Received Date",
+      "name": "receivedDate",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "document": {
+        "contentType": "Document",
+        "contentUrl": "/documents/d/guest/evidence-circular7-2026",
+        "description": "",
+        "encodingFormat": "image/png",
+        "fileExtension": "png",
+        "id": 26013759,
+        "sizeInBytes": 366064,
+        "title": "Evidence-Circular7-2026"
+       }
+      },
+      "dataType": "document",
+      "label": "Evidence Attachment",
+      "name": "evidenceAttachment",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "integer",
+      "label": "Any Exception in Hours",
+      "name": "anyExceptionInHours",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "string",
+      "label": "Exception Reason",
+      "name": "exceptionReason",
+      "nestedContentFields": [],
+      "repeatable": false
+     }
+    ],
+    "contentStructureId": 36050,
+    "customFields": [],
+    "dateCreated": "2026-09-29T01:18:07Z",
+    "dateModified": "2026-09-29T12:28:59Z",
+    "datePublished": "2026-09-29T01:18:00Z",
+    "description": "",
+    "externalReferenceCode": "20609241-6aff-3d24-8504-64e810c6036f",
+    "friendlyUrlPath": "circular-no.-7/2026-extension-of-timelines-for-filing-of-various-reports-of-audit-and-income-tax-returns-itrs-for-the-assessment-year-2026-27",
+    "id": 26036947,
+    "key": "26036945",
+    "keywords": [],
+    "neverExpire": true,
+    "numberOfComments": 0,
+    "priority": 0.0,
+    "relatedContents": [
+     {
+      "contentType": "StructuredContent",
+      "id": 17387189,
+      "title": "Section 536"
+     },
+     {
+      "contentType": "StructuredContent",
+      "id": 17444753,
+      "title": "Section - 119"
+     }
+    ],
+    "renderedContents": [
+     {
+      "contentTemplateId": "2377390",
+      "contentTemplateName": "Circular Details Page Template",
+      "markedAsDefault": true,
+      "renderedContentURL": "https://www.incometaxindia.gov.in/o/headless-delivery/v1.0/structured-contents/26036947/rendered-content/2377390"
+     },
+     {
+      "contentTemplateId": "circular-details-page",
+      "contentTemplateName": "Circular Details Page",
+      "markedAsDefault": true,
+      "renderedContentURL": "https://www.incometaxindia.gov.in/o/headless-delivery/v1.0/structured-contents/26036947/rendered-content-by-display-page/circular-details-page"
+     }
+    ],
+    "siteId": 20117,
+    "structuredContentFolderId": 36054,
+    "subscribed": false,
+    "taxonomyCategoryBriefs": [
+     {
+      "taxonomyCategoryId": 37776,
+      "taxonomyCategoryName": "Circulars",
+      "taxonomyCategoryReference": {
+       "externalReferenceCode": "aaaddd9e-7071-8c09-9ba0-b700a3f1b69b",
+       "siteKey": "Guest"
+      }
+     },
+     {
+      "taxonomyCategoryId": 13590315,
+      "taxonomyCategoryName": "2026",
+      "taxonomyCategoryReference": {
+       "externalReferenceCode": "d18b2fe1-a17a-0ac0-faa6-746a4b53a387",
+       "siteKey": "Guest"
+      }
+     }
+    ],
+    "title": "Circular No. 7/2026 : Extension of timelines for filing of various reports of audit and Income Tax Returns (ITRs) for the Assessment Year 2026-27",
+    "uuid": "77c5f936-5e69-f9b1-1037-f5f22ca6441b"
+   },
+   "itemURL": "https://www.incometaxindia.gov.in/o/headless-delivery/v1.0/structured-contents/26036947",
+   "score": 0.0,
+   "title": "Circular No. 7/2026 : Extension of timelines for filing of various reports of audit and Income Tax Returns (ITRs) for the Assessment Year 2026-27"
+  },
+  {
+   "dateCreated": "2026-07-02T11:02:28Z",
+   "dateModified": "2026-07-03T07:08:06Z",
+   "description": "Circular No. 6/2026 PDF Circular-No-06-2026.pdf 2026-07-02 2026-07-02 Evidance-Circular-No-06-2026",
+   "embedded": {
+    "availableLanguages": [
+     "en-US",
+     "hi-IN"
+    ],
+    "contentFields": [
+     {
+      "contentFieldValue": {
+       "data": "Circular No. 6/2026"
+      },
+      "dataType": "string",
+      "inputControl": "text",
+      "label": "Circular Number",
+      "name": "circularNotificationNumber",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "string",
+      "inputControl": "text",
+      "label": "Summary",
+      "name": "summary",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": "PDF",
+       "value": "pdf"
+      },
+      "dataType": "string",
+      "inputControl": "radio",
+      "label": "Content Type",
+      "name": "selectType",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "string",
+      "label": "Document Content",
+      "name": "documentContent",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "string",
+      "label": "Foot Note",
+      "name": "footNote",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "document": {
+        "contentType": "Document",
+        "contentUrl": "/documents/d/guest/circular-no-06-2026-pdf",
+        "description": "",
+        "encodingFormat": "application/pdf",
+        "fileExtension": "pdf",
+        "id": 19799801,
+        "sizeInBytes": 3204618,
+        "title": "Circular-No-06-2026.pdf"
+       }
+      },
+      "dataType": "document",
+      "label": "Upload PDF",
+      "name": "reportFile",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": "2026-07-02T00:00:00Z"
+      },
+      "dataType": "date",
+      "label": "Circular Date",
+      "name": "circularNotificationDate",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": "2026-07-02T00:00:00Z"
+      },
+      "dataType": "date",
+      "label": "Date of Upload",
+      "name": "uploadDate",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "datetime",
+      "label": "Received Date",
+      "name": "receivedDate",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "document": {
+        "contentType": "Document",
+        "contentUrl": "/documents/d/guest/evidance-circular-no-06-2026",
+        "description": "",
+        "encodingFormat": "image/png",
+        "fileExtension": "png",
+        "id": 19799904,
+        "sizeInBytes": 63073,
+        "title": "Evidance-Circular-No-06-2026"
+       }
+      },
+      "dataType": "document",
+      "label": "Evidence Attachment",
+      "name": "evidenceAttachment",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "integer",
+      "label": "Any Exception in Hours",
+      "name": "anyExceptionInHours",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "string",
+      "label": "Exception Reason",
+      "name": "exceptionReason",
+      "nestedContentFields": [],
+      "repeatable": false
+     }
+    ],
+    "contentStructureId": 36050,
+    "customFields": [],
+    "dateCreated": "2026-07-02T11:02:28Z",
+    "dateModified": "2026-07-03T07:08:06Z",
+    "datePublished": "2026-07-02T11:02:00Z",
+    "description": "",
+    "externalReferenceCode": "b7ac7f6d-95e6-551a-f528-b5f2cd1c3eda",
+    "friendlyUrlPath": "circular-no.-06/2026-condonation-of-delay-in-filing-form-no.-10ab-electronically-for-approval-under-clause-ii-of-the-first-proviso-to-section-80g-5-of-the-income-tax-act-1961",
+    "id": 19800010,
+    "key": "19800008",
+    "keywords": [],
+    "neverExpire": true,
+    "numberOfComments": 0,
+    "priority": 0.0,
+    "relatedContents": [
+     {
+      "contentType": "StructuredContent",
+      "id": 17441631,
+      "title": "Section - 80G"
+     }
+    ],
+    "renderedContents": [
+     {
+      "contentTemplateId": "2377390",
+      "contentTemplateName": "Circular Details Page Template",
+      "markedAsDefault": true,
+      "renderedContentURL": "https://www.incometaxindia.gov.in/o/headless-delivery/v1.0/structured-contents/19800010/rendered-content/2377390"
+     },
+     {
+      "contentTemplateId": "circular-details-page",
+      "contentTemplateName": "Circular Details Page",
+      "markedAsDefault": true,
+      "renderedContentURL": "https://www.incometaxindia.gov.in/o/headless-delivery/v1.0/structured-contents/19800010/rendered-content-by-display-page/circular-details-page"
+     }
+    ],
+    "siteId": 20117,
+    "structuredContentFolderId": 36054,
+    "subscribed": false,
+    "taxonomyCategoryBriefs": [
+     {
+      "taxonomyCategoryId": 37776,
+      "taxonomyCategoryName": "Circulars",
+      "taxonomyCategoryReference": {
+       "externalReferenceCode": "aaaddd9e-7071-8c09-9ba0-b700a3f1b69b",
+       "siteKey": "Guest"
+      }
+     },
+     {
+      "taxonomyCategoryId": 13590315,
+      "taxonomyCategoryName": "2026",
+      "taxonomyCategoryReference": {
+       "externalReferenceCode": "d18b2fe1-a17a-0ac0-faa6-746a4b53a387",
+       "siteKey": "Guest"
+      }
+     }
+    ],
+    "title": "Circular No. 6/2026 : Condonation of delay in filing Form No. 10AB electronically for approval under clause(ii) of the first proviso to section 80G(5) of the Income-tax Act, 1961",
+    "uuid": "194643ef-919e-85ed-90a4-955dce9165a0"
+   },
+   "itemURL": "https://www.incometaxindia.gov.in/o/headless-delivery/v1.0/structured-contents/19800010",
+   "score": 0.0,
+   "title": "Circular No. 6/2026 : Condonation of delay in filing Form No. 10AB electronically for approval under clause(ii) of the first proviso to section 80G(5) of the Income-tax Act, 1961"
+  },
+  {
+   "dateCreated": "2026-07-06T09:34:55Z",
+   "dateModified": "2026-07-06T13:11:45Z",
+   "description": "Circular No. 5/2026 PDF Circular_No_5_2026.pdf 2026-05-12 2026-05-12 2026-07-06 13:28 evidence_circular_5_2026",
+   "embedded": {
+    "availableLanguages": [
+     "en-US",
+     "hi-IN"
+    ],
+    "contentFields": [
+     {
+      "contentFieldValue": {
+       "data": "Circular No. 5/2026"
+      },
+      "dataType": "string",
+      "inputControl": "text",
+      "label": "Circular Number",
+      "name": "circularNotificationNumber",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "string",
+      "inputControl": "text",
+      "label": "Summary",
+      "name": "summary",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": "PDF",
+       "value": "pdf"
+      },
+      "dataType": "string",
+      "inputControl": "radio",
+      "label": "Content Type",
+      "name": "selectType",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "string",
+      "label": "Document Content",
+      "name": "documentContent",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "string",
+      "label": "Foot Note",
+      "name": "footNote",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "document": {
+        "contentType": "Document",
+        "contentUrl": "/documents/d/guest/circular_no_5_2026-pdf",
+        "description": "",
+        "encodingFormat": "application/pdf",
+        "fileExtension": "pdf",
+        "id": 19974586,
+        "sizeInBytes": 363406,
+        "title": "Circular_No_5_2026.pdf"
+       }
+      },
+      "dataType": "document",
+      "label": "Upload PDF",
+      "name": "reportFile",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": "2026-05-12T00:00:00Z"
+      },
+      "dataType": "date",
+      "label": "Circular Date",
+      "name": "circularNotificationDate",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": "2026-05-12T00:00:00Z"
+      },
+      "dataType": "date",
+      "label": "Date of Upload",
+      "name": "uploadDate",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": "2026-07-06 13:28"
+      },
+      "dataType": "datetime",
+      "label": "Received Date",
+      "name": "receivedDate",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "document": {
+        "contentType": "Document",
+        "contentUrl": "/documents/d/guest/screenshot-2026-07-06-140042",
+        "description": "",
+        "encodingFormat": "image/png",
+        "fileExtension": "png",
+        "id": 19961742,
+        "sizeInBytes": 320555,
+        "title": "evidence_circular_5_2026"
+       }
+      },
+      "dataType": "document",
+      "label": "Evidence Attachment",
+      "name": "evidenceAttachment",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "integer",
+      "label": "Any Exception in Hours",
+      "name": "anyExceptionInHours",
+      "nestedContentFields": [],
+      "repeatable": false
+     },
+     {
+      "contentFieldValue": {
+       "data": ""
+      },
+      "dataType": "string",
+      "label": "Exception Reason",
+      "name": "exceptionReason",
+      "nestedContentFields": [],
+      "repeatable": false
+     }
+    ],
+    "contentStructureId": 36050,
+    "customFields": [],
+    "dateCreated": "2026-07-06T09:34:55Z",
+    "dateModified": "2026-07-06T13:11:45Z",
+    "datePublished": "2026-07-06T09:34:00Z",
+    "description": "",
+    "externalReferenceCode": "95fb923c-df63-a60c-d295-feaaf07cda4b",
+    "friendlyUrlPath": "circular-no.-5/2026-clarification-on-the-safe-harbour-rules-for-sale-of-rough-diamonds-in-special-notified-zones-snzs-.",
+    "id": 19974625,
+    "key": "19974623",
+    "keywords": [],
+    "neverExpire": true,
+    "numberOfComments": 0,
+    "priority": 0.0,
+    "relatedContents": [
+     {
+      "contentType": "StructuredContent",
+      "id": 17392929,
+      "title": "Section 9"
+     },
+     {
+      "contentType": "StructuredContent",
+      "id": 16681503,
+      "title": "Rule - 99"
+     },
+     {
+      "contentType": "StructuredContent",
+      "id": 16681515,
+      "title": "Rule - 100"
+     },
+     {
+      "contentType": "StructuredContent",
+      "id": 16681527,
+      "title": "Rule - 101"
+     },
+     {
+      "contentType": "StructuredContent",
+      "id": 16681539,
+      "title": "Rule - 102"
+     }
+    ],
+    "renderedContents": [
+     {
+      "contentTemplateId": "2377390",
+      "contentTemplateName": "Circular Details Page Template",
+      "markedAsDefault": true,
+      "renderedContentURL": "https://www.incometaxindia.gov.in/o/headless-delivery/v1.0/structured-contents/19974625/rendered-content/2377390"
+     },
+     {
+      "contentTemplateId": "circular-details-page",
+      "contentTemplateName": "Circular Details Page",
+      "markedAsDefault": true,
+      "renderedContentURL": "https://www.incometaxindia.gov.in/o/headless-delivery/v1.0/structured-contents/19974625/rendered-content-by-display-page/circular-details-page"
+     }
+    ],
+    "siteId": 20117,
+    "structuredContentFolderId": 36054,
+    "subscribed": false,
+    "taxonomyCategoryBriefs": [
+     {
+      "taxonomyCategoryId": 37776,
+      "taxonomyCategoryName": "Circulars",
+      "taxonomyCategoryReference": {
+       "externalReferenceCode": "aaaddd9e-7071-8c09-9ba0-b700a3f1b69b",
+       "siteKey": "Guest"
+      }
+     },
+     {
+      "taxonomyCategoryId": 13590315,
+      "taxonomyCategoryName": "2026",
+      "taxonomyCategoryReference": {
+       "externalReferenceCode": "d18b2fe1-a17a-0ac0-faa6-746a4b53a387",
+       "siteKey": "Guest"
+      }
+     }
+    ],
+    "title": "Circular No. 5/2026 : Clarification on the safe harbour rules for sale of rough diamonds in special notified zones (SNZs).",
+    "uuid": "f5d801be-49a7-e8e4-8a4f-3320a44c5e53"
+   },
+   "itemURL": "https://www.incometaxindia.gov.in/o/headless-delivery/v1.0/structured-contents/19974625",
+   "score": 0.0,
+   "title": "Circular No. 5/2026 : Clarification on the safe harbour rules for sale of rough diamonds in special notified zones (SNZs)."
+  }
+ ]
+}
