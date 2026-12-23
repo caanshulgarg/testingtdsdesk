@@ -4,8 +4,9 @@
 //      rows in the same order as the whole list; an entry without its GUID stops the read (never a page skipped);
 //      a server that does not take the filter: the rest by offset, nothing read twice;
 //   2. any other list (no GUID order, or not one book's entries) by offset, as before;
-//   3. GUIDs asked 40 to a request (the gateway's address limit), 4 requests at a time (one after another before); the
-//      answers in the chunks' order; a chunk that fails: no further chunk asked.
+//   3. GUIDs asked 40 to a request (the gateway's address limit), 2 requests at a time (next-fix-load; 4 before); the
+//      answers in the chunks' order; a chunk that fails: no further chunk asked;
+//   4. next-fix-load: many GUIDs (over 1,000, or a quarter of the book) read in 1,000-row keyset pages and picked here.
 const {load, HTML} = require("./harness");
 let fails = 0; const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
 const {ctx, x} = load(HTML, ["TCloud"]);
@@ -45,7 +46,7 @@ ctx.Cloud = {api: async (path) => {
   asked = [];
   await T.restPages("tally_vouchers?select=guid&book_id=eq.b-1&order=day.asc,guid.asc");
   ok(asked.every(a => /offset=/.test(a)), "2. entries in another order: by offset");
-  console.log("== 3. GUIDs 40 a request, 4 at a time");
+  console.log("== 3. GUIDs 40 a request, 2 at a time");
   ok(typeof T.byChunks === "function", "3. TCloud.byChunks");
   if (typeof T.byChunks === "function") {
     asked = []; most = 0;
@@ -53,14 +54,24 @@ ctx.Cloud = {api: async (path) => {
     const t0 = Date.now();
     const got = [].concat(...await T.byChunks(want, c => ctx.Cloud.api("tally_vouchers?select=guid&book_id=eq.b-1&guid=in.(" + c.map(g => '"' + g + '"').join(",") + ")&order=guid.asc&limit=1000&offset=0")));
     ok(asked.length === 8 && asked.every(a => (a.match(/"zz-/g) || []).length <= 40), "3. 300 GUIDs: 8 requests of 40 at most (" + asked.length + ")");
-    ok(most === 4, "3. 4 at a time (" + most + ")");
+    ok(most === 2, "3. 2 at a time (" + most + ")");
     ok(got.length === 300 && got.every((r, i) => r.guid === want[i]), "3. the answers in the chunks' order");
     console.log("  info 8 requests of 15 ms: " + (Date.now() - t0) + " ms (one after another: about 120 ms)");
     let n = 0, e3 = null;
     await T.byChunks(ROWS.slice(0, 2000).map(r => r.guid), async (c) => { const k = ++n; await new Promise(r => setTimeout(r, 5)); if (k === 2) throw Error("made-up refusal"); return []; }).catch(e => { e3 = e; });
     await new Promise(r => setTimeout(r, 100));
-    ok(e3 && n <= 5, "3. a chunk that fails: its error is the answer, no further chunk asked (" + n + " of 50 asked)");
+    ok(e3 && n <= 3, "3. a chunk that fails: its error is the answer, no further chunk asked (" + n + " of 50 asked)");
   }
+  console.log("== 4. many GUIDs: keyset pages");
+  const rd = (extra) => T.restPages("tally_vouchers?select=guid,alter_id&book_id=eq.b-1" + extra + "&order=guid.asc");
+  asked = [];
+  const many = ROWS.filter((_, i) => i % 2).map(r => r.guid).reverse();
+  const h4 = await T.headsOf(many, ROWS.length, rd);
+  ok(asked.length === 3 && !asked.some(a => /guid=in\./.test(a)), "4. 1,250 of 2,500: the book in 3 keyset pages, no GUID lists (" + asked.length + ")");
+  ok(h4.length === 1250 && new Set(h4.map(r => r.guid)).size === 1250 && h4.every(r => many.includes(r.guid)), "4. exactly the entries asked");
+  asked = [];
+  const few = ROWS.slice(0, 100).map(r => r.guid), h5 = await T.headsOf(few, ROWS.length, rd);
+  ok(asked.length === 3 && asked.every(a => /guid=in\./.test(a)) && h5.length === 100, "4. 100 of 2,500: by chunks of 40, as before (" + asked.length + ")");
   console.log(fails ? fails + " FAILED" : "all passed");
   process.exit(fails ? 1 : 0);
 })().catch(e => { console.log("ERROR " + (e && e.stack || e)); process.exit(1); });

@@ -24,18 +24,12 @@ export const WHY = { shown: "shown", shared: "a common pattern", filled: "filled
 
 const cloudOn = () => typeof Cloud === "object" && Cloud && typeof Cloud.api === "function" && (typeof Cloud.on !== "function" || Cloud.on()) && Cloud.st && Cloud.st.firm;
 // the query the page sends (exported: the test checks it names this firm and client)
-// (migration 256 adds a task column: a client has rows for several tasks; here only bank_ledger's. Before 256 the column
-// is not there: the read is made without it, once found missing, for the rest of the page's life)
-let noTask = false, noShared = false;
-const taskGone = (e) => /task[^\n]*does not exist|does not exist[^\n]*task/i.test(String((e && e.message) || e || ""));
-async function read(firm, cid, what, off) {
-  if (!noTask) {
-    try { return await Cloud.api(mlQuery(firm, cid, what, off, true)); } catch (e) { if (!taskGone(e)) throw e; noTask = true; }
-  }
-  return Cloud.api(mlQuery(firm, cid, what, off, false));
-}
-export function mlQuery(firm, cid, what, off, task) {
-  const f = "firm_id=eq." + encodeURIComponent(firm) + "&client_id=eq." + encodeURIComponent(cid) + (task && what !== "shared" ? "&task=eq.bank_ledger" : "");
+// (next-fix-load: ml_client_metrics and ml_predictions hold the bank's rows only and have no task column (migration 256
+// keeps the other tasks in ml_task_metrics / ml_task_predictions); a task filter here failed every page's first read)
+let noShared = false;
+const read = (firm, cid, what, off) => Cloud.api(mlQuery(firm, cid, what, off));
+export function mlQuery(firm, cid, what, off) {
+  const f = "firm_id=eq." + encodeURIComponent(firm) + "&client_id=eq." + encodeURIComponent(cid);
   if (what === "shared") return "ml_shared_predictions?select=item_ref,ledger,certainty&" + f + "&order=item_ref&limit=" + PAGE + "&offset=" + (off || 0);
   return what === "metrics" ? "ml_client_metrics?select=run_id,all_top1,threshold98,coverage98,holdout&" + f + "&status=eq.ok&order=run_id.desc&limit=1"
     : "ml_predictions?select=item_ref,ledger,certainty,top3&" + f + "&open_line=is.true&order=item_ref&limit=" + PAGE + "&offset=" + (off || 0);
@@ -147,7 +141,7 @@ export function mlStats(b) {
 }
 export function mlClient(cid) { const d = D.get(cid); return d ? { m: d.m, n: d.p.size, busy: d.busy } : null; }
 // (tests) forget what was read
-export function mlForget() { D.clear(); noTask = false; noShared = false; }
+export function mlForget() { D.clear(); noShared = false; }
 
 // a line suggested again (src/js/22 suggestAll) that has nothing else: filled again where the owner turned it on
 function wrapSuggest() {

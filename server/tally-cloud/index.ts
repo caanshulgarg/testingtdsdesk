@@ -262,6 +262,7 @@ import { packMonth, monthEnd } from "./monthpack.js";
 import { isJsonText, jsonScanner, elemXml } from "../_shared/tallyjson.js";
 import { linkDevice, beatNewOpen, cleanCompany, latestEntryDay, linkPlace, coTrim } from "./linknow.js";   // next-tally-linknow: a company open in Tally is linked at a click
 import { gateTrack, checkWindow, busyWhy, peerNear } from "./updategate.js";   // migration 139: the gated rollout of bridge updates
+import { beatWrite, SEEN_EVERY_MS } from "./beatwrite.js";   // next-fix-load: a beat's row written only when it says something new, else once a minute
 import { updateNowAnswer } from "./updatenow.js";   // bridge 2.5.31: Update now for the company pressed
 import { periodPace, speedOf, speedBooks, olderNextMax, fastOn, fastDays } from "./periodpace.js";   // next-fast-entries: 30 days an answer by day to a bridge reading windows
 import { stockPosPart } from "./stockpos.js";   // FinCom Bridge 2.5.36 (migration 254): the stock positions
@@ -617,9 +618,12 @@ const bookMemo = new Map<string, { book: string | null; t: number }>();
 // reliability audit C4 (11-Nov-2026): lookups of one beat now run side by side; two of them asking the same company's
 // book while the first call is still out share that call (bookAsk), so a company is asked once, as when they ran in turn
 const bookAsk = new Map<string, Promise<string | null>>();
-async function bookForBeat(firm: string, name: string) {
+// next-fix-load: a data call (days, masters, ...) takes the book from here too, kept at most 30 s (UPLOAD_MEMO_MS): a
+// first read sends many a minute for one company, and each tally_book_for call was a round trip of its own
+const UPLOAD_MEMO_MS = 30000;
+async function bookForBeat(firm: string, name: string, maxMs = 300000) {
   const k = firm + "|" + name, m = bookMemo.get(k);
-  if (m && Date.now() - m.t < (m.book ? 300000 : 60000)) return m.book;
+  if (m && Date.now() - m.t < Math.min(maxMs, m.book ? 300000 : 60000)) return m.book;
   let p = bookAsk.get(k);
   if (!p) {
     p = (async () => {
@@ -1167,7 +1171,7 @@ async function recorderGaps(dev: any, firm: string, bridge: string, changes: Bea
     try { book = await bookForBeat(firm, c.name); } catch (e) { beatFail("tally_book_for", c.name, e); continue; }
     if (!book) continue;
     // migration 110: a second data location of the same company records no starting point or gap
-    try { const { data: here, error: pe } = await db.rpc("tally_link_place_check", { p_firm: firm, p_book: book, p_device: dev.id, p_bridge: bridge }); if (!pe && here === false) continue; } catch { /* as before */ }
+    try { const { data: here, error: pe } = await placeCheck(firm, book, dev.id, bridge); if (!pe && here === false) continue; } catch { /* as before */ }
     await heldRerun(book);     // migration 196
     let started = false;
     const sAlt = c.start ? c.start.altvchid : c.altvchid, sMst = c.start ? c.start.altmstid : c.altmstid, key = book + "|" + c.guid;
@@ -2477,8 +2481,25 @@ function beatHistory(prev: any, beat: any) {
 // keeps the GUID: docs/tally-72-proof.md); FinCom applies data only from the place the client's link record reads
 // (tally_link_place_check: the first place after a link, or the one an owner chose). Data from another place: refused,
 // kept as "the same company in two places" for a person to choose; nothing of it applied. A cloud without 110: as before
+// next-fix-load: tally_link_place_check upserts its place row at every call; one answer per book, computer and bridge is
+// kept UPLOAD_MEMO_MS on this copy (an owner's choice of place is followed within 30 s); errors are never kept
+const placeMemo = new Map<string, { data: boolean; t: number }>();
+async function placeCheck(firm: string, book: string, device: string, bridge: string): Promise<{ data: any; error: any }> {
+  const k = [firm, book, device, bridge].join("|"), m = placeMemo.get(k);
+  if (m && Date.now() - m.t < UPLOAD_MEMO_MS) return { data: m.data, error: null };
+  const { data, error } = await db.rpc("tally_link_place_check", { p_firm: firm, p_book: book, p_device: device, p_bridge: bridge });
+  if (!error && typeof data === "boolean") { if (placeMemo.size > 5000) placeMemo.clear(); placeMemo.set(k, { data, t: Date.now() }); }
+  return { data, error };
+}
+// next-fix-load: last_seen written by this copy (per computer), beside the row's own: a call writes it once a minute at most
+const seenMemo = new Map<string, number>();
+function seenDue(dev: any, now = Date.now()) {
+  const at = Math.max(Date.parse(String(dev?.last_seen || "")) || 0, seenMemo.get(String(dev?.id)) || 0);
+  if (seenMemo.size > 5000) seenMemo.clear();
+  return now - at >= SEEN_EVERY_MS;
+}
 async function otherPlace(firm: string, book: string, dev: any, body: any) {
-  const { data, error } = await db.rpc("tally_link_place_check", { p_firm: firm, p_book: book, p_device: dev.id, p_bridge: bridgeOf(dev, body, false).id });
+  const { data, error } = await placeCheck(firm, book, dev.id, bridgeOf(dev, body, false).id);
   if (error || data !== false) return null;
   return { ok: false, otherPlace: true, error: "FinCom reads this company from another data location (the same company in two places). Nothing from here is applied until a person chooses on the Tally page." };
 }
@@ -6201,6 +6222,7 @@ Deno.serve(sentry.wrap(async (req) => {
   }
   const seen = { last_seen: new Date().toISOString() } as Record<string, unknown>;
   if (body.version) seen.version = String(body.version).slice(0, 40);
+  const verNew = !!body.version && String(body.version).slice(0, 40) !== String(dev.version || "");
   // post_ok is read only and answered within its budget: none of the writes below (the beats keep last_seen)
   // next-speed (the speed plan, #3): a beat writes them while its first look-ups (only reads, which never read them) are
   // asked, side by side (seenWrite, awaited there before anything else is written); every other call waits for them here
@@ -6208,7 +6230,7 @@ Deno.serve(sentry.wrap(async (req) => {
   if (!isPostOk) {
     seenWrite = (async () => {
       // FinCom Bridge 2.5.12 (migration 154): a computer whose bridge was updated tries every held entry of the firm again
-      if (body.version && dev.version && String(body.version).slice(0, 40) !== String(dev.version)) {
+      if (verNew && dev.version) {
         const { error } = await db.rpc("tally_period_held_release", { p_firm: firm, p_version: String(body.version).slice(0, 40) });
         if (error && !missingFn(String(error.message || ""))) fail("period_held_release", error);
       }
@@ -6227,6 +6249,10 @@ Deno.serve(sentry.wrap(async (req) => {
           seen.info.bridges = { ...bs, [boundOwn]: { at: e.at, version: e.version, computer: e.computer, user: e.user, port: e.port, mode: e.mode, runMode: e.runMode } };
         }
       }
+      // next-fix-load (staging OOM 22-Dec-2026): a beat writes last_seen with its own info (one PATCH, not two; beatWrite);
+      // any other call at most once a minute a computer unless it is a hello or a new version (the 3-minute "online" holds)
+      if (body.kind === "beat" || !(body.kind === "hello" || verNew || seenDue(dev))) return;
+      seenMemo.set(String(dev.id), Date.now());
       await db.from("tally_devices").update(seen).eq("id", dev.id);
     })();
     seenWrite.catch(() => {});     // (its error is met where it is awaited, never an unhandled one)
@@ -6367,7 +6393,13 @@ Deno.serve(sentry.wrap(async (req) => {
         const want = (dev as any).want_update_at, sent = (dev as any).want_sent_at;
         const updateNow = !!want && (!sent || Date.parse(want) > Date.parse(sent));
         const updateNowSaid = updateNow ? updateNowAnswer(want, sent, (prevInfo as any).nowFor, (prevInfo as any).nowPress) : false;
-        await db.from("tally_devices").update(updateNow ? { info, want_sent_at: want } : { info }).eq("id", dev.id);
+        // next-fix-load: the row (and last_seen) written only when the beat says something new, or before the stored one
+        // would be over a minute old at this bridge's next beat (beatWrite); the 3-minute "online" windows and the gaps
+        // the history and the update gate count (75 s at least) never see a skipped beat
+        if (updateNow || verNew || (info as any).dayFirst?.day !== (prevInfo as any).dayFirst?.day || (prevInfo as any).idRefused && !(info as any).idRefused
+          || beatWrite(prevInfo, info, me.id, Date.now(), beat.every, ctl.info)) {
+          await db.from("tally_devices").update(updateNow ? { ...seen, info, want_sent_at: want } : { ...seen, info }).eq("id", dev.id);
+        }
         // migration 155 (the owner, 10-Nov-2026: a link belongs to the company and the firm, never to a person or a bridge): a
         // linked company this bridge's own record lists open, whose link has no Tally GUID yet, takes the GUID from it (never
         // over one; never one another linked book holds), so every bridge that opens it serves it. A cloud without 155: off
@@ -7372,13 +7404,13 @@ Deno.serve(sentry.wrap(async (req) => {
         return reply(200, { ok: true, links });
       }
       case "days": {
-        const book = await bookFor(firm, String(body.company || ""));
+        const book = await bookForBeat(firm, String(body.company || ""), UPLOAD_MEMO_MS);
         if (!book) return reply(409, { ok: false, notLinked: true, error: "This Tally company is not linked to a FinCom client yet." });
         { const elsewhere = await otherPlace(firm, book, dev, body); await placeSeen(firm, book, dev, body); if (elsewhere) return reply(409, elsewhere); }
         return await ingestDays(firm, book, body.days);
       }
       case "ledgers": {
-        const book = await bookFor(firm, String(body.company || ""));
+        const book = await bookForBeat(firm, String(body.company || ""), UPLOAD_MEMO_MS);
         if (!book) return reply(409, { ok: false, notLinked: true, error: "This Tally company is not linked to a FinCom client yet." });
         { const elsewhere = await otherPlace(firm, book, dev, body); if (elsewhere) return reply(409, elsewhere); }
         const me = bridgeOf(dev, body, false);
@@ -7387,7 +7419,7 @@ Deno.serve(sentry.wrap(async (req) => {
       case "ledger_list": {
         // at most 60 ledger_list calls a minute from one computer (a rogue key cannot bloat the rounds)
         if (!ledgerListAllowed(String(dev.id))) return reply(429, { ok: false, error: "This computer has sent sixty ledger lists in the last minute; try again in a minute." });
-        const book = await bookFor(firm, String(body.company || ""));
+        const book = await bookForBeat(firm, String(body.company || ""), UPLOAD_MEMO_MS);
         if (!book) return reply(409, { ok: false, notLinked: true, error: "This Tally company is not linked to a FinCom client yet." });
         { const elsewhere = await otherPlace(firm, book, dev, body); if (elsewhere) return reply(409, elsewhere); }
         // next-book-start: before the round, so a round dated the book's wanted earlier day moves the start with its openings
@@ -7397,7 +7429,7 @@ Deno.serve(sentry.wrap(async (req) => {
       case "ledger_changes": {
         // bridge 2.3.1 (masters): the ledgers created or altered since Tally's master counter last moved, or one an entry uses
         if (!ledgerListAllowed(String(dev.id))) return reply(429, { ok: false, error: "This computer has sent sixty ledger lists in the last minute; try again in a minute." });
-        const book = await bookFor(firm, String(body.company || ""));
+        const book = await bookForBeat(firm, String(body.company || ""), UPLOAD_MEMO_MS);
         if (!book) return reply(409, { ok: false, notLinked: true, error: "This Tally company is not linked to a FinCom client yet." });
         { const elsewhere = await otherPlace(firm, book, dev, body); if (elsewhere) return reply(409, elsewhere); }
         return await applyLedgerChanges(firm, book, body);
@@ -7405,7 +7437,7 @@ Deno.serve(sentry.wrap(async (req) => {
       case "employees": {
         // bridge 2.4.4 (migration 74): the payroll's employees, read again when Tally's master counter moved; the whole list
         if (!ledgerListAllowed(String(dev.id))) return reply(429, { ok: false, error: "This computer has sent sixty ledger lists in the last minute; try again in a minute." });
-        const book = await bookFor(firm, String(body.company || ""));
+        const book = await bookForBeat(firm, String(body.company || ""), UPLOAD_MEMO_MS);
         if (!book) return reply(409, { ok: false, notLinked: true, error: "This Tally company is not linked to a FinCom client yet." });
         { const elsewhere = await otherPlace(firm, book, dev, body); if (elsewhere) return reply(409, elsewhere); }
         return await applyEmployees(book, body);
@@ -7413,7 +7445,7 @@ Deno.serve(sentry.wrap(async (req) => {
       case "period_heads": case "period_entries": case "ledger_progress": case "period_stop": case "period_day_stop": {
         // FinCom Bridge 2.4.5 (migration 98): older entries for the period the person chose; the ledger read's progress
         if (!periodAllowed(String(dev.id))) return reply(429, { ok: false, error: "This computer has sent too many older-entries calls in the last minute; try again in a minute." });
-        const book = await bookFor(firm, String(body.company || ""));
+        const book = await bookForBeat(firm, String(body.company || ""), UPLOAD_MEMO_MS);
         if (!book) return reply(409, { ok: false, notLinked: true, error: "This Tally company is not linked to a FinCom client yet." });
         { const elsewhere = await otherPlace(firm, book, dev, body); if (elsewhere) return reply(409, elsewhere); }
         if (!(await deviceNamed(dev, book, String(body.company || "")))) return reply(403, { ok: false, notMine: true, error: "This computer has not named this Tally company in its own heartbeat; FinCom answers it only for its own companies." });
@@ -7436,7 +7468,7 @@ Deno.serve(sentry.wrap(async (req) => {
         // "Tally can't list parked entries here"; from the computer that named the company in its own heartbeat, its GUID
         // the book's. Kept and logged; nothing is sent, resent or settled by it
         if (!periodAllowed(String(dev.id))) return reply(429, { ok: false, error: "This computer has sent too many calls in the last minute; try again in a minute." });
-        const book = await bookFor(firm, String(body.company || ""));
+        const book = await bookForBeat(firm, String(body.company || ""), UPLOAD_MEMO_MS);
         if (!book) return reply(409, { ok: false, notLinked: true, error: "This Tally company is not linked to a FinCom client yet." });
         { const elsewhere = await otherPlace(firm, book, dev, body); if (elsewhere) return reply(409, elsewhere); }
         if (!(await deviceNamed(dev, book, String(body.company || "")))) return reply(403, { ok: false, notMine: true, error: "This computer has not named this Tally company in its own heartbeat; FinCom answers it only for its own companies." });
@@ -7458,7 +7490,7 @@ Deno.serve(sentry.wrap(async (req) => {
         // FinCom Bridge 2.5.36 (migration 254): a part of a day's stock positions, from the computer that named the company
         // in its own heartbeat, its GUID the book's (as "stock" below)
         if (!periodAllowed(String(dev.id))) return reply(429, { ok: false, error: "This computer has sent too many calls in the last minute; try again in a minute." });
-        const book = await bookFor(firm, String(body.company || ""));
+        const book = await bookForBeat(firm, String(body.company || ""), UPLOAD_MEMO_MS);
         if (!book) return reply(409, { ok: false, notLinked: true, error: "This Tally company is not linked to a FinCom client yet." });
         { const elsewhere = await otherPlace(firm, book, dev, body); if (elsewhere) return reply(409, elsewhere); }
         if (!(await deviceNamed(dev, book, String(body.company || "")))) return reply(403, { ok: false, notMine: true, error: "This computer has not named this Tally company in its own heartbeat; FinCom answers it only for its own companies." });
@@ -7477,7 +7509,7 @@ Deno.serve(sentry.wrap(async (req) => {
       case "stock": {
         // FinCom Bridge 2.5.2 (migration 134): Tally's answer to a person's click for the stock (stockAnswer)
         if (!periodAllowed(String(dev.id))) return reply(429, { ok: false, error: "This computer has sent too many calls in the last minute; try again in a minute." });
-        const book = await bookFor(firm, String(body.company || ""));
+        const book = await bookForBeat(firm, String(body.company || ""), UPLOAD_MEMO_MS);
         if (!book) return reply(409, { ok: false, notLinked: true, error: "This Tally company is not linked to a FinCom client yet." });
         { const elsewhere = await otherPlace(firm, book, dev, body); if (elsewhere) return reply(409, elsewhere); }
         if (!(await deviceNamed(dev, book, String(body.company || "")))) return reply(403, { ok: false, notMine: true, error: "This computer has not named this Tally company in its own heartbeat; FinCom answers it only for its own companies." });
@@ -7493,7 +7525,7 @@ Deno.serve(sentry.wrap(async (req) => {
         if (!periodAllowed(String(dev.id))) return reply(429, { ok: false, error: "This computer has sent too many calls in the last minute; try again in a minute." });
         const co = String(body.company || "");   // as every other kind names its book
         if (!co) return reply(400, { ok: false, error: "No company named." });
-        const book = await bookFor(firm, co);
+        const book = await bookForBeat(firm, co, UPLOAD_MEMO_MS);
         if (!book) return reply(409, { ok: false, notLinked: true, error: "This Tally company is not linked to a FinCom client yet: link it on the Tally page, then measure again." });
         { const elsewhere = await otherPlace(firm, book, dev, body); if (elsewhere) return reply(409, elsewhere); }
         if (!(await deviceNamed(dev, book, co))) return reply(403, { ok: false, notMine: true, error: "This computer has not named this company in its own heartbeat; FinCom keeps the measurement only from the computer that has it open." });
@@ -7512,13 +7544,13 @@ Deno.serve(sentry.wrap(async (req) => {
         return reply(200, { ok: true });
       }
       case "groups": {
-        const book = await bookFor(firm, String(body.company || ""));
+        const book = await bookForBeat(firm, String(body.company || ""), UPLOAD_MEMO_MS);
         if (!book) return reply(409, { ok: false, notLinked: true, error: "This Tally company is not linked to a FinCom client yet." });
         { const elsewhere = await otherPlace(firm, book, dev, body); if (elsewhere) return reply(409, elsewhere); }
         return reply(200, { ok: true, ...(await applyGroups(firm, book, body.ledgers, body.groups)) });
       }
       case "state": {
-        const book = await bookFor(firm, String(body.company || ""));
+        const book = await bookForBeat(firm, String(body.company || ""), UPLOAD_MEMO_MS);
         if (!book) return reply(409, { ok: false, notLinked: true, error: "This Tally company is not linked to a FinCom client yet." });
         { const elsewhere = await otherPlace(firm, book, dev, body); if (elsewhere) return reply(409, elsewhere); }
         const st = cleanState(body.state && typeof body.state === "object" ? body.state : {});
@@ -7530,20 +7562,20 @@ Deno.serve(sentry.wrap(async (req) => {
         return reply(200, { ok: true });
       }
       case "selfcheck": {
-        const book = await bookFor(firm, String(body.company || ""));
+        const book = await bookForBeat(firm, String(body.company || ""), UPLOAD_MEMO_MS);
         if (!book) return reply(409, { ok: false, notLinked: true, error: "This Tally company is not linked to a FinCom client yet." });
         { const elsewhere = await otherPlace(firm, book, dev, body); if (elsewhere) return reply(409, elsewhere); }
         if (!(await deviceNamed(dev, book, String(body.company || "")))) return reply(403, { ok: false, notMine: true, error: "This computer has not named this Tally company in its own heartbeat; FinCom answers it only for its own companies." });
         return await selfCheck(dev, firm, book, body);
       }
       case "recorder_lines": case "start_point": {
-        const book = await bookFor(firm, String(body.company || ""));
+        const book = await bookForBeat(firm, String(body.company || ""), UPLOAD_MEMO_MS);
         if (!book) return reply(409, { ok: false, notLinked: true, error: "This Tally company is not linked to a FinCom client yet." });
         { const elsewhere = await otherPlace(firm, book, dev, body); if (elsewhere) return reply(409, elsewhere); }
         return body.kind === "recorder_lines" ? await recorderLines(dev, firm, book, body) : await startPoint(dev, firm, book, body);
       }
       case "renumber_list": {
-        const book = await bookFor(firm, String(body.company || ""));
+        const book = await bookForBeat(firm, String(body.company || ""), UPLOAD_MEMO_MS);
         if (!book) return reply(409, { ok: false, notLinked: true, error: "This Tally company is not linked to a FinCom client yet." });
         { const elsewhere = await otherPlace(firm, book, dev, body); if (elsewhere) return reply(409, elsewhere); }
         if (!(await deviceNamed(dev, book, String(body.company || "")))) return reply(403, { ok: false, notMine: true, error: "This computer has not named this Tally company in its own heartbeat; FinCom answers it only for its own companies." });

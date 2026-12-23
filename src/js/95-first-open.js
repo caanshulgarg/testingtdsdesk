@@ -94,8 +94,8 @@ const FirstOpen = {
       }
     };
     let heads = [];
-    // (next-speed-2: 4 chunks of 40 at a time, TCloud.byChunks)
-    heads = heads.concat(...await TCloud.byChunks(want, c => read("&guid=in.(" + c.map(x => encodeURIComponent('"' + x + '"')).join(",") + ")")));
+    // (next-fix-load: many entries in 1,000-row pages, else chunks of 40 two at a time: TCloud.headsOf)
+    heads = heads.concat(await TCloud.headsOf(want, t.rows.length, read));
     return {heads, seen: t.newest, changes: heads.length > 0, daysAt: bk.daysAt || "", fullAt: new Date().toISOString()};
   },
   // the progress line on the Books pages, changed in place (a full drawing of the TDS page for each day would cost more

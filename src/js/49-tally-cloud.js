@@ -108,16 +108,22 @@ const TCloud = {
       if (keyed){ const g = page[page.length - 1] && page[page.length - 1].guid; if (typeof g !== "string" || !g) throw Error("an entry without its GUID"); after = g; }
     }
   },
-  // next-speed-2 (the speed plan, #11): f over chunks of 40 GUIDs (the gateway's address limit), 4 chunks at a time, the
-  // answers in the chunks' order (one after another before)
+  // next-speed-2 (the speed plan, #11): f over chunks of 40 GUIDs (the gateway's address limit), the answers in the
+  // chunks' order. next-fix-load (staging OOM 22-Dec-2026: one browser's ~8 reads at once for 27 minutes): 2 at a time
   async byChunks(g, f){
     const ch = []; for (let i = 0; i < g.length; i += 40) ch.push(g.slice(i, i + 40));
     const out = new Array(ch.length);
-    await this.capped4(ch.map((c, k) => async () => { out[k] = await f(c); }));
+    await this.capped(ch.map((c, k) => async () => { out[k] = await f(c); }));
     return out;
   },
+  // next-fix-load: the heads of many entries of a book (over 1,000, or a quarter of its rows) are read in 1,000-row
+  // keyset pages (read("") orders by GUID) and picked here, not 40 GUIDs a request; fewer: by chunks, as before
+  async headsOf(want, total, read){
+    if (want.length > 1000 || (want.length > 200 && want.length * 4 > total)){ const w = new Set(want.map(String)); return (await read("")).filter(h => h && w.has(String(h.guid))); }
+    return [].concat(...await this.byChunks(want, c => read("&guid=in.(" + c.map(x => encodeURIComponent('"' + x + '"')).join(",") + ")")));
+  },
   // (a chunk that fails: no further chunk is asked, the error is the answer)
-  async capped4(jobs){ let i = 0, bad = false; await Promise.all(Array.from({length: Math.min(4, jobs.length)}, async () => { while (i < jobs.length && !bad){ try { await jobs[i++](); } catch (e){ bad = true; throw e; } } })); },
+  async capped(jobs){ let i = 0, bad = false; await Promise.all(Array.from({length: Math.min(2, jobs.length)}, async () => { while (i < jobs.length && !bad){ try { await jobs[i++](); } catch (e){ bad = true; throw e; } } })); },
   // the client's books in the cloud (one per Tally company; the latest first)
   async status(cid, force){
     const s = this.st[cid] = this.st[cid] || {};
@@ -592,7 +598,7 @@ const TCloud = {
     seen = at(seen);
     const newest = at((last[0] || {}).applied_at) || seen;
     if (c && newest && !seen) full = true;
-    const byGuids = async (g) => [].concat(...await this.byChunks(g, c => read("&guid=in.(" + c.map(x => encodeURIComponent('"' + x + '"')).join(",") + ")")));
+    const byGuids = (g) => this.headsOf(g, (b.vouchers || []).length, read);
     // next-fast-open (Leads, 20-Oct-2026: 4,414 entries' full heads, 2.8 MB, on every opening): books already here are
     // checked with each entry's GUID, AlterID and deletion; only the entries new, later, deleted, or with Tally's TDS
     // details not here yet are read in full. A cloud without the columns, or a failed read: every head, as before
@@ -600,13 +606,13 @@ const TCloud = {
       try {
         const thin = await this.restPages("tally_vouchers?select=guid,alter_id,deleted_at,tds_tally_alter_id" + B + "&order=guid.asc");
         const by = BookSrc.index(b.vouchers), list = b.vouchers, alt = x => BookSrc.alt(x);
-        heads = await byGuids(thin.filter(h => {
+        heads = await this.headsOf(thin.filter(h => {
           if (!h || !h.guid) return false;
           const v = by.has(h.guid) ? list[by.get(h.guid)] : null;
           if (h.deleted_at) return !!v;
           if (BookSrc.wins(h.alter_id, v)) return true;
           return !!v && !v.tdsx && v.alt != null && v.alt !== "" && h.tds_tally_alter_id != null && h.tds_tally_alter_id !== "" && alt(v.alt) === alt(h.alter_id) && alt(h.tds_tally_alter_id) === alt(h.alter_id);
-        }).map(h => String(h.guid)));
+        }).map(h => String(h.guid)), thin.length, read);
         checked = true;
       } catch (e){ heads = null; }
     }

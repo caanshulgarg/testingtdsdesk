@@ -7,8 +7,8 @@ Made-up firms, clients, ledgers and lines only; the cloud is a stub in the page,
   2. A rule's suggestion keeps priority (no model hint on its line, features.ml "rule"); a line with no prediction shows
      none ("none"); a line a person set is "decided".
   3. A client below the bar (60%, no 98% zone) shows none, and its suggestions are not even read.
-  3b. Migration 256 (a task column): only bank_ledger rows are read; another task's metrics are never the bank's
-     accuracy; before 256 (no column) the read goes without the task.
+  3b. next-fix-load: ml_client_metrics and ml_predictions have no task column (migration 256 keeps other tasks in
+     their own tables): no read names a task.
   4. A client at 60% whose lines at >= 98% are right: a 99% line is shown, a 90% one is not; with the owner's setting
      on, the 99% line is filled in amber ("Filled by FinCom, check"), never Ready; off by default.
   5. Another firm's suggestions are never read: every read names this firm and client (the stub hands back the other
@@ -49,17 +49,14 @@ CLOUD = r"""([FA, FB]) => {
     ml_client_metrics: [{firm_id: FA, client_id: "cGood", status: "ok", run_id: 3, all_top1: 0.85, threshold98: 0.97, coverage98: 0.4, holdout: 200},
       {firm_id: FA, client_id: "cLow", status: "ok", run_id: 3, all_top1: 0.6, threshold98: null, coverage98: 0, holdout: 50},
       {firm_id: FA, client_id: "cSure", status: "ok", run_id: 3, all_top1: 0.6, threshold98: 0.95, coverage98: 0.2, holdout: 80},
-      {firm_id: FB, client_id: "cGood", status: "ok", run_id: 3, all_top1: 0.99, threshold98: 0.5, coverage98: 1, holdout: 900},
-      // (migration 256) another task's metrics of the same client, newer and far better: never the bank's accuracy
-      {firm_id: FA, client_id: "cLow", task: "schedule3", status: "ok", run_id: 4, all_top1: 0.99, threshold98: 0.5, coverage98: 1, holdout: 300}].map((r) => Object.assign({task: "bank_ledger"}, r)),
+      {firm_id: FB, client_id: "cGood", status: "ok", run_id: 3, all_top1: 0.99, threshold98: 0.5, coverage98: 1, holdout: 900}],
     ml_predictions: [P(FA, "cGood", "fp-0", "Office Rent", 0.92, [{ledger: "Repairs and Maintenance", p: 0.05}, {ledger: "Freight Outward", p: 0.02}]),
       P(FA, "cGood", "fp-1", "Printing and Stationery", 0.7, [{ledger: "Courier Charges", p: 0.2}]),
       P(FA, "cGood", "fp-2", "Staff Welfare", 0.9),
       P(FA, "cGood", "fp-4", "Staff Welfare", 0.95),
       P(FA, "cLow", "fp-0", "Office Rent", 0.99),
       P(FA, "cSure", "fp-0", "Software Expenses", 0.99), P(FA, "cSure", "fp-1", "Office Rent", 0.9), P(FA, "cSure", "fp-3", "Office Rent", 0.99),
-      Object.assign(P(FA, "cLow", "fp-1", "Staff Welfare", 0.99), {task: "schedule3"}),
-      P(FB, "cGood", "fp-3", "Other Firm Secret Ledger", 0.99)].map((r) => Object.assign({task: "bank_ledger"}, r)),
+      P(FB, "cGood", "fp-3", "Other Firm Secret Ledger", 0.99)],
     // (migration 257) the shared model's, already mapped by the job to each client's own ledger
     ml_shared_predictions: [P(FA, "cGood", "fp-0", "Bank Charges", 0.97), P(FA, "cNew", "fp-0", "Bank Charges", 0.97), P(FA, "cNew", "fp-1", "ESIC Payable", 0.97),
       P(FA, "cNew", "fp-2", "Software Expenses", 0.97), P(FA, "cNew", "fp-3", "Office Rent", 0.995), P(FB, "cNew", "fp-1", "Other Firm Secret Ledger", 0.97)]};
@@ -74,8 +71,8 @@ CLOUD = r"""([FA, FB]) => {
     if (m[1] === "ml_shared_predictions") { if (window.__no257) throw new Error('relation "public.ml_shared_predictions" does not exist'); window.__sreads.push(path); }
     else window.__reads.push(path);
     const q = new URLSearchParams(m[2]), eq = (k) => { const v = q.get(k); return v && v.startsWith("eq.") ? v.slice(3) : null; };
-    // before migration 256: no task column (PostgREST's answer)
-    if (window.__no256 && q.get("task")) throw new Error("column " + m[1] + ".task does not exist");
+    // no task column on these tables (PostgREST's answer, as staging gave it 22-Dec-2026)
+    if (q.get("task")) throw new Error("column " + m[1] + ".task does not exist");
     let rows = window.__db[m[1]].filter((r) => (!eq("firm_id") || r.firm_id === eq("firm_id")) && (!eq("client_id") || r.client_id === eq("client_id")) && (!eq("status") || r.status === eq("status")) && (!eq("task") || r.task === eq("task")));
     if (m[1] === "ml_client_metrics") rows.sort((a, b) => b.run_id - a.run_id);
     const off = Number(q.get("offset") || 0), lim = Number(q.get("limit") || 1e9);
@@ -154,7 +151,7 @@ with sync_playwright() as p:
     ok(e2 is not None and e2["suggested_by"] == "rule" and e2["features"].get("ml") == "rule", "a rule's line confirmed: suggested_by rule, features.ml 'rule' (%r)" % ((e2 and (e2["suggested_by"], e2["features"].get("ml"))),))
     # 5a. every read names this firm and client; firm B's rows never reached the page
     reads = pg.evaluate("() => window.__reads")
-    ok(reads and all(("firm_id=eq." + FA) in r and "client_id=eq.cGood" in r and "task=eq.bank_ledger" in r for r in reads), "every read names this firm, client and the bank task (%d reads)" % len(reads))
+    ok(reads and all(("firm_id=eq." + FA) in r and "client_id=eq.cGood" in r and "task=" not in r for r in reads), "every read names this firm and client, and no task column (%d reads)" % len(reads))
     ok(pg.evaluate("() => !document.body.textContent.includes('Other Firm Secret Ledger') && !window.__mlShow.mlFor(S.bank.rows[3]).show"), "another firm's suggestion is never shown")
     # settings: the owner's switch is off by default, with the counts
     pg.evaluate("() => { bankSettingsShow(true); }"); pg.wait_for_timeout(400)
@@ -170,7 +167,6 @@ with sync_playwright() as p:
     low = pg.evaluate("() => ({st: window.__mlShow.mlStats(), hint: !!document.querySelector('[data-ml-hint]'), reads: window.__reads.slice(%d)})" % n0)
     ok(not low["hint"] and low["st"]["bar"] == 3 and low["st"]["shown"] == 0, "a client below the bar shows none, counted 'below the bar' (%s)" % low["st"])
     ok(all("ml_client_metrics" in r for r in low["reads"]) and len(low["reads"]) == 1, "   and its suggestions are not read (%s)" % low["reads"])
-    ok(not low["hint"], "   a newer schedule3 metrics row (99%%) of the same client is never taken as its bank accuracy")
 
     # 4. the 98% zone; the owner's fill-in
     pg.evaluate(SETUP, "cSure"); pg.wait_for_timeout(1200)
@@ -212,18 +208,12 @@ with sync_playwright() as p:
     # the switch is the owner's: staff cannot set it, even by the setter
     st_ = pg.evaluate("() => { S.account.me.role = 'staff'; bankOptSet('mlAutofill', true); const v = !!CO(S.bank.cid).mlAutofill; S.account.me.role = 'owner'; return v; }")
     ok(st_ is False, "a staff member cannot turn the fill-in on (bankOptSet refuses)")
-    # before migration 256 (no task column): read again without it, still shown
-    n1 = len(pg.evaluate("() => window.__reads"))
-    pg.evaluate("() => { window.__no256 = true; window.__mlShow.mlForget(); }")
+    pg.evaluate("() => { window.__mlShow.mlForget(); }")
     pg.evaluate(SETUP, "cGood"); pg.wait_for_timeout(1500)
-    old = pg.evaluate("() => ({hint: !!document.querySelector(\"[data-ml-hint='r0']\"), reads: window.__reads.slice(%d).filter((r) => r.includes('client_id=eq.cGood'))})" % n1)
-    ok(old["hint"] and len(old["reads"]) == 3 and "task=" in old["reads"][0] and all("task=" not in r for r in old["reads"][1:]),
-       "before migration 256: one read with the task fails, the rest go without it, and the hint still shows (%s)" % [r[:40] + ("+task" if "task=" in r else "") for r in old["reads"]])
     ok(pg.evaluate("() => window.__mlShow.mlFor(S.bank.rows[0]).why === 'shown' && !document.querySelector('[data-ml-shared]')"),
        "the client's own model comes first: its line's shared suggestion (Bank Charges) is not shown over its own (Office Rent)")
 
     # 6. the shared model (migration 257): a new client, no metrics, no own model
-    pg.evaluate("() => { window.__no256 = false; }")
     pg.evaluate(SETUP, "cNew"); pg.wait_for_timeout(1500)
     # (the settings closed earlier ask once whether to keep the switch's change: not saved)
     dz = pg.query_selector("#confirmBox button:has-text('Don’t save')")
