@@ -50,6 +50,17 @@ Deno.test("the e-filing portal's saved latest-news page", () => {
   assert(items.every((i) => i.issued_on), "every item dated");
 });
 
+Deno.test("EPFO's circulars page (saved from Mumbai, trimmed)", () => {
+  const items = parseListing(Deno.readTextFileSync(here("epfo-circulars.html")), "https://www.epfo.gov.in/circulars/");
+  eq(items.length, 5, "the 5 circulars, no menu links");
+  eq(items.map((i) => i.issued_on), ["2026-12-22", "2026-12-21", "2026-12-21", "2026-12-18", "2026-12-17"], "the listed date, not a date inside the title");
+  assert(items[0].title.startsWith("Draft Seniority List of Joint Director (IS)"), "the heading is the title: " + items[0].title);
+  assert(items.every((i) => !/view pdf/i.test(i.title)), "never the button's words");
+  eq(items[0].url, "https://pmvbry-cdn.epfindia.gov.in/wp-content/uploads/2026/12/Circular-JDIS-Seniority.pdf", "the PDF");
+  assert(items.every((i) => isOfficial(i.url)), "EPFO's file host is listed");
+  eq(new Set(items.map((i) => i.ref_no)).size, 5, "refs unique");
+});
+
 Deno.test("only listed government hosts", () => {
   assert(isOfficial("https://cbic-gst.gov.in/pdf/x.pdf"), "cbic-gst");
   assert(isOfficial("https://www.incometaxindia.gov.in/a"), "www. of a listed host");
@@ -290,10 +301,10 @@ Deno.test("probe: a stored source's own page as fetched from here, for writing i
   eq([miss.ok, miss.status, miss.body], [true, 404, "not here"], "an error page is shown, not thrown");
 });
 
-Deno.test("probe: at most 300 KB of the page", async () => {
-  const s = stand({ items: 3000 });
+Deno.test("probe: at most 1 MB of the page", async () => {
+  const s = stand({ items: 12000 });
   const j = await (await s.call("cron-ok", JSON.stringify({ probe: 2 }))).json();
-  eq([j.body.length <= 300 * 1024, j.truncated], [true, true], "cut at 300 KB");
+  eq([j.body.length <= 1024 * 1024, j.truncated], [true, true], "cut at 1 MB");
 });
 
 Deno.test("the first run of a source only notes what is listed", async () => {

@@ -152,6 +152,15 @@ insert into tax_rates (area, code, item, value, effective_from, effective_to, st
     check(db.rows("select list_url, active from tax_sources where name like 'EPFO%' order by name") ==
           [{"list_url": "https://www.epfindia.nic.in/site_en/circulars.php", "active": "t"}, {"list_url": "https://www.epfo.gov.in/notices/", "active": "f"}],
           "migration 273 twice: EPFO points at the NIC host, one inactive candidate")
+    for f in ["migration-274-tax-source-urls.sql", "migration-274b-epfo-switch.sql"]:
+        m = open(os.path.join(ROOT, "server/tax-watch", f)).read()
+        db.sql(m); db.sql(m)
+    check(db.rows("select name, list_url, active from tax_sources where name like 'EPFO%' or name like 'Income Tax Department%' order by name") == [
+        {"name": "EPFO: circulars", "list_url": "https://www.epfindia.nic.in/site_en/circulars.php", "active": "f"},
+        {"name": "EPFO: circulars (epfo.gov.in)", "list_url": "https://www.epfo.gov.in/circulars/", "active": "t"},
+        {"name": "Income Tax Department: circulars", "list_url": "https://www.incometaxindia.gov.in/circulars", "active": "t"},
+        {"name": "Income Tax Department: notifications", "list_url": "https://www.incometaxindia.gov.in/notifications", "active": "t"}],
+        "migrations 274 and 274b twice: new Income Tax pages; EPFO on epfo.gov.in/circulars/")
 finally:
     db.stop()
 

@@ -19,7 +19,7 @@
 //   POST (x-cron-key: the timer's key, checked by gst_cron_ok; or the service key as Bearer) -> {ok, sources, documents}
 // The Claude key: the platform's (platform_secrets "claude_api_key", service role), else the ANTHROPIC_API_KEY env
 // secret; with neither the run answers {ok: false, error: "no Claude key"} and reads nothing.
-//   POST {"probe": <source id>} (same keys) -> the first 300 KB of that stored source's listing page as fetched from here:
+//   POST {"probe": <source id>} (same keys) -> the first 1 MB of that stored source's listing page as fetched from here:
 //   {ok, source_id, status, url (final), content_type, truncated, body}; no Claude key needed, nothing written.
 import { isOfficial, OFFICIAL_HOSTS } from "./hosts.js";
 import { SONNET } from "../assistant/models.ts";
@@ -29,7 +29,7 @@ export { isOfficial };
 
 export const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
 // a run: at most 20 documents, each at most 10 MB and 90 s (download and both reads), all within 140 s
-export const PROBE_BYTES = 300 * 1024;
+export const PROBE_BYTES = 1024 * 1024;
 export const MAX_DOCS = 20, MAX_BYTES = 10 * 1024 * 1024, DOC_MS = 90_000, RUN_MS = 140_000, MAX_ATTEMPTS = 2;
 export const AREAS = ["gst", "tds_tcs", "income_tax", "payroll", "other"];
 // IGST-equivalent GST rates in use (whole rate: CGST and SGST together)
@@ -71,21 +71,29 @@ export const plain = (html: string) => String(html || "")
   .replace(/\s+/g, " ").trim();
 // the number after "Notification No." / "Circular No." / "Order No.": 9/2025-Central Tax (Rate), 250/07/2025-GST
 const REF = /\b(?:notification|circular|order|instruction)s?\s*(?:no\.?|number)?\s*[:.]?\s*(\d+(?:\s*\/\s*[0-9A-Za-z]+)+(?:\s*-\s*[A-Za-z][A-Za-z.]*(?:\s+[A-Za-z][A-Za-z.]*)?(?:\s*\([A-Za-z ]+\))?)?)/i;
-// One item a table row, list item or Drupal "views-row" block with a link and a date or a document number; menus and footers have neither.
+// One item a table row, list item, Drupal "views-row" block or WordPress "download-box" (EPFO) with a link and a date
+// or a document number; menus and footers have neither. The title is the item's heading, else the link's words (unless
+// they are only "View PDF", "Click here" ...), else the row's text; the date is the first one outside the heading (a
+// title often names another date: "as on 31.12.2025").
+const ITEM = /<(?:tr|li)[\s>]|<div[^>]*class="[^"]*\b(?:views-row|download-box)\b/i;
+const ITEM_END = /<\/(?:tr|li)>|<div[^>]*class="[^"]*\b(?:views-row|download-box)\b/i;
+const GENERIC = /^(view( pdf)?|click here|download|pdf|open|read more|details?|link)$/i;
 export function parseListing(html: string, base: string): Item[] {
   const out: Item[] = [], seen = new Set<string>();
-  for (const part of String(html || "").split(/<(?:tr|li)[\s>]|<div[^>]*class="[^"]*\bviews-row\b/i).slice(1)) {
-    const row = part.split(/<\/(?:tr|li)>|<div[^>]*class="[^"]*\bviews-row\b/i)[0];
+  for (const part of String(html || "").split(ITEM).slice(1)) {
+    const row = part.split(ITEM_END)[0];
     const a = row.match(/<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
     if (!a || /^(#|javascript:|mailto:)/i.test(a[1].trim())) continue;
     let url: string;
     try { url = new URL(a[1].trim().replace(/&amp;/g, "&").replace(/#+$/, ""), base).toString(); } catch { continue; }
-    const text = plain(row), ref = text.match(REF), issued = parseDate(text);
+    const head = row.match(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/i), heading = head ? plain(head[1]) : "";
+    const text = plain(row), ref = text.match(REF), issued = parseDate(plain(head ? row.replace(head[0], " ") : row)) || parseDate(text);
     if (!ref && !issued) continue;
     const ref_no = (ref ? ref[1].replace(/\s*\/\s*/g, "/").replace(/\s*-\s*/, "-").trim() : url).slice(0, 300);
     if (seen.has(ref_no)) continue;
     seen.add(ref_no);
-    out.push({ ref_no, title: (plain(a[2]) || text).slice(0, 500), issued_on: issued, url });
+    const words = plain(a[2]);
+    out.push({ ref_no, title: (heading || (words && !GENERIC.test(words) ? words : text)).slice(0, 500), issued_on: issued, url });
   }
   return out;
 }
@@ -437,7 +445,7 @@ export function handler(deps: Deps) {
     const inside = (SERVICE && jwt === SERVICE) || (ck && (await rpc("gst_cron_ok", { k: ck }).catch(() => false)) === true);
     if (!inside) return reply(401, { ok: false, error: "Not allowed." });
     const body = await req.json().catch(() => ({}));
-    // {probe: <source id>}: the first 300 KB of that stored source's own listing page as fetched from here (status, final
+    // {probe: <source id>}: the first 1 MB of that stored source's own listing page as fetched from here (status, final
     // address, type, body), to write its reader; never a URL from the request; nothing is written or read by Claude
     if (body && body.probe !== undefined) {
       const [src] = (await rest("tax_sources?select=id,list_url&id=eq." + encodeURIComponent(String(Number(body.probe))))) || [];
