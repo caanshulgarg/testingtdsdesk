@@ -22,7 +22,18 @@
 const TN_PERIOD = /\s*[-–—:,]?\s*[([{][^()[\]{}]*\d{2}[^()[\]{}]*[)\]}]\s*$/;
 const TN_TAIL = /\s*[-–—:,]\s*(?:from|fy|f\.y\.?|for|year)\b.*\d{2}\D*$/i;
 
-function tallyNameKey(s) {
+// the keys kept by name (next-fix-hang, FINCOM-APP-STAGING-M: autoLinkFor works out every other company's and client's key
+// for each company, and linkByGstin asks it of each company at every read): a plain function of the name, so the same
+// answer; at most 20,000 names kept for each
+const TN_KEPT = { name: new Map(), look: new Map() };
+function tnKept(m, s, f) {
+  const t = String(s == null ? "" : s);
+  let k = m.get(t);
+  if (k === undefined) { if (m.size >= 20000) m.clear(); k = f(t); m.set(t, k); }
+  return k;
+}
+function tallyNameKey(s) { return tnKept(TN_KEPT.name, s, tnNameKeyNow); }
+function tnNameKeyNow(s) {
   let t = String(s == null ? "" : s).normalize("NFKC").trim();
   // the period, at the end, repeated: "X (2024-25)", "X - (from 1-Apr-25)", "X (FY:25-26)", "X - from 1-Apr-2025"
   for (let i = 0; i < 3; i++) { const u = t.replace(TN_PERIOD, "").replace(TN_TAIL, ""); if (u === t) break; t = u; }
@@ -61,7 +72,7 @@ const tnNameOf = (c) => String((c && c.name) || "");
 // next-link-choose (11-Nov-2026; a client linked by itself to an empty copy of its company, a near-identical name, while
 // the real one was open too): the key under which Tally companies LOOK ALIKE to a person: tallyYearKey with any bracketed
 // word taken off too ("X (Depot)", "X (New)"). Never a link by itself: the lists ask a person when two share it.
-function tallyLookKey(s) { return tallyYearKey(String(s == null ? "" : s).replace(/\(\s*p\s*\)/gi, " pvt ").replace(/[([{][^()[\]{}]*[)\]}]/g, " ")); }
+function tallyLookKey(s) { return tnKept(TN_KEPT.look, s, (t) => tallyYearKey(t.replace(/\(\s*p\s*\)/gi, " pvt ").replace(/[([{][^()[\]{}]*[)\]}]/g, " "))); }
 // two companies that look alike are two candidates unless both GSTINs are known and differ (another business)
 const tnOtherGst = (g, og) => !(TN_GST.test(g) && TN_GST.test(og) && g !== og);
 const tnOtherName = (o) => String((o && (o.company || o.name)) || "");

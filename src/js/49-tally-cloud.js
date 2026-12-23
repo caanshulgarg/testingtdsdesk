@@ -2204,26 +2204,46 @@ if (typeof document === "object") document.addEventListener("pointerdown", () =>
 // Not when a person unlinked it by hand (linked_at set, no client), and not when two clients share the GSTIN:
 // those are offered in Books in the cloud with one click (gstinMatch). The server's link checks the PAN part again.
 const gstinKey = g => String(g || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
-function gstinMatch(company){
+// byG (linkByGstin's, made once a call): the live clients by GSTIN, in S.companies' order
+function gstinMatch(company, byG){
   const g = gstinKey(company && company.gstin);
   if (!GSTIN_RE.test(g)) return null;
-  const hits = Object.values(S.companies || {}).filter(c => !c.deleted && gstinKey(c.gstin) === g);
+  const hits = byG ? byG.get(g) || [] : Object.values(S.companies || {}).filter(c => !c.deleted && gstinKey(c.gstin) === g);
   return hits.length === 1 ? hits[0] : null;
 }
 const linkTried = new Set();
 // 23-Oct-2026: the one rule (server/_shared/tallyname.js autoLinkFor) with the clients linked to another company already
 // left out: a company is never moved to them, or a second one added to them, by itself
-function tallyAutoClient(company){
-  const rows = [].concat((typeof TLight === "object" && TLight.st.cos) || [], (typeof TCloud === "object" && TCloud.pane.companies) || []);
-  const taken = new Set(rows.filter(r => r && r.client_id && r.company !== company.name).map(r => String(r.client_id)));
+// ctx (tallyLinkCtx, linkByGstin's): the same rows, clients and taken ids, worked out once for every company of a call
+function tallyAutoClient(company, ctx){
+  const x = ctx || tallyLinkCtx();
   // next-link-choose: and never when another of the firm's companies looks alike or has its GSTIN (a person chooses)
-  return autoLinkFor(company, Object.values(S.companies || {}), taken, rows.map(r => ({company: r && r.company, gstin: r && r.gstin, client: r && r.client_id})));
+  return autoLinkFor(company, x.clients, x.taken(company.name), x.others);
+}
+// next-fix-hang (FINCOM-APP-STAGING-M, home/clients 23-Dec-2026: 3,981 ms in one turn after TLight's read): linkByGstin
+// built the rows, the taken ids, the others and the clients by GSTIN again for every unlinked company (each earlier year of
+// a client: same GSTIN, never linked by itself, so asked again at every read): companies x (companies + clients)
+function tallyLinkCtx(){
+  const rows = [].concat((typeof TLight === "object" && TLight.st.cos) || [], (typeof TCloud === "object" && TCloud.pane.companies) || []);
+  // a client id is taken for a company unless every linked row of that id is the company itself
+  const names = new Map();
+  rows.forEach(r => { if (r && r.client_id){ const id = String(r.client_id); (names.get(id) || names.set(id, new Set()).get(id)).add(r.company); } });
+  const all = new Set(names.keys()), only = new Map();
+  names.forEach((ns, id) => { if (ns.size === 1){ const n = [...ns][0]; (only.get(n) || only.set(n, []).get(n)).push(id); } });
+  const taken = (name) => { const drop = only.get(name); if (!drop) return all; const s = new Set(all); drop.forEach(id => s.delete(id)); return s; };
+  return {clients: Object.values(S.companies || {}), taken, others: rows.map(r => ({company: r && r.company, gstin: r && r.gstin, client: r && r.client_id}))};
 }
 function linkByGstin(cos){
   if (!TCloud.on()) return;
+  let ctx = null, byG = null;
   (cos || []).forEach(c => {
     if (c.client_id || c.linked_at || linkTried.has(c.company)) return;
-    const k = gstinMatch(c), m = k && tallyAutoClient({name: c.company, gstin: c.gstin});
+    if (!byG){ byG = new Map(); Object.values(S.companies || {}).forEach(k => { if (k.deleted) return; const g = gstinKey(k.gstin); (byG.get(g) || byG.set(g, []).get(g)).push(k); }); }
+    const k = gstinMatch(c, byG);
+    if (!k) return;
+    // (a GSTIN autoLinkFor takes as one: it looks no further than the clients of that GSTIN, here k alone)
+    if (!ctx) ctx = tallyLinkCtx();
+    const m = tallyAutoClient({name: c.company, gstin: c.gstin}, TN_GST.test(gstinKey(c.gstin)) ? Object.assign({}, ctx, {clients: [k]}) : ctx);
     if (!k || !m || m.client.id !== k.id) return;
     linkTried.add(c.company);
     TCloud.rpc("tally_company_link", {p_company: c.company, p_client: k.id})
