@@ -80,5 +80,7 @@ test("the SQL: seed rows, sources, safe twice by its form, the same each time", 
   assert.match(a, /on conflict \(name\) do nothing/);
   assert.match(a, /'seed'/);
   assert.match(a, /"conditions":"made up, with a comma"/);
+  assert.ok(SOURCES.filter((s) => s.list_url.startsWith("https://taxinformation.cbic.gov.in/api/") && s.active !== false).length === 5, "the 5 CBIC sources, active");
+  assert.ok(SOURCES.some((s) => s.list_url.endsWith("/fetchNotificationByCategory/1000001/Central%20Tax%20(Rate)")), "the category as CBIC wants it");
   assert.ok(SOURCES.length >= 9 && SOURCES.every((s) => /^https:\/\/[^/]*\.(gov|nic)\.in\//.test(s.list_url)), "government listing pages only");
 });

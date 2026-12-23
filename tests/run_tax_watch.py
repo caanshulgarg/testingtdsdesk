@@ -160,9 +160,9 @@ if not DENO:
 else:
     env = dict(os.environ, NO_COLOR="1")
     if os.path.exists("/root/.ccr/ca-bundle.crt"): env.setdefault("DENO_CERT", "/root/.ccr/ca-bundle.crt")
-    r = subprocess.run([DENO, "test", "--allow-net", "--allow-env", "--allow-read", "server/tax-watch/index_test.ts"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=300)
+    r = subprocess.run([DENO, "test", "--allow-net", "--allow-env", "--allow-read", "server/tax-watch/index_test.ts", "server/tax-watch/cbic_test.ts"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=300)
     for line in (r.stdout + r.stderr).splitlines():
         if " ... ok" in line or " ... FAILED" in line: print("   ", line.strip())
-    check(r.returncode == 0, "deno test server/tax-watch/index_test.ts" + ("" if r.returncode == 0 else "\n" + (r.stdout + r.stderr)[-4000:]))
+    check(r.returncode == 0, "deno test server/tax-watch/index_test.ts cbic_test.ts" + ("" if r.returncode == 0 else "\n" + (r.stdout + r.stderr)[-4000:]))
 print("tax-watch: " + ("all passed" if not fails else "%d FAILED" % fails))
 raise SystemExit(1 if fails else 0)

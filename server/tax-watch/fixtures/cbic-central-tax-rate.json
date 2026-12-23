@@ -1,0 +1,67 @@
+[
+ {
+  "id": 1001010,
+  "contentId": 1501001010,
+  "orderId": 201706281001,
+  "notificationNo": "1/2017-Central Tax (Rate)",
+  "notificationName": "CGST Rate Schedule notified under section 9 (1)",
+  "notificationCategory": "Central Tax (Rate)",
+  "notificationDt": "2017-06-28T05:30:00+05:30",
+  "docFileName": "",
+  "isAmended": "",
+  "isOmitted": "",
+  "parentId": null
+ },
+ {
+  "id": 1010787,
+  "contentId": 1501010787,
+  "orderId": 202610281010,
+  "notificationNo": "10/2026-Central Tax (Rate)",
+  "notificationName": "Seeks to notify a special procedure under Section 148 for payment of tax under the Toll-Operate-Transfer model.",
+  "notificationCategory": "Central Tax (Rate)",
+  "notificationDt": "2026-10-28T05:30:00+05:30",
+  "docFileName": "notfctn_10_CTR_En.pdf",
+  "isAmended": "",
+  "isOmitted": "",
+  "parentId": null
+ },
+ {
+  "id": 1009642,
+  "contentId": 1501009642,
+  "orderId": 202302281001,
+  "notificationNo": "01/2023- Central Tax (Rate)",
+  "notificationName": "Seeks to amend notification No. 12/2017- Central Tax (Rate) so as to notify change in GST with regards to services as recommended by GST Council in its 49th meeting held on 18.02.2023.",
+  "notificationCategory": "Central Tax (Rate)",
+  "notificationDt": "2023-02-28T05:30:00+05:30",
+  "docFileName": "01_2023-ctr-eng.pdf",
+  "isAmended": "",
+  "isOmitted": "",
+  "parentId": null
+ },
+ {
+  "id": 1000896,
+  "contentId": 1501000896,
+  "orderId": 202003261002,
+  "notificationNo": "02/2020- Central Tax (Rate)",
+  "notificationName": "Seeks to amend Notification No. 11/2017-Central Tax (Rate) dt. 28.06.2017 reducing CGST rate on Maintenance, Repair and Overhaul (MRO) services in respect of aircraft from 18% to 5% with full ITC",
+  "notificationCategory": "Central Tax (Rate)",
+  "notificationDt": "2020-03-26T05:30:00+05:30",
+  "docFileName": "",
+  "isAmended": "",
+  "isOmitted": "",
+  "parentId": null
+ },
+ {
+  "id": 1010786,
+  "contentId": 1501010786,
+  "orderId": 202610281009,
+  "notificationNo": "09/2026-Central Tax (Rate)",
+  "notificationName": "Seeks to amend Notification No. 17/2017-Central Tax (Rate), dated 28th June, 2017, to give effect to the recommendations made by the GST Council in its 57th meeting.",
+  "notificationCategory": "Central Tax (Rate)",
+  "notificationDt": "2026-10-28T05:30:00+05:30",
+  "docFileName": "notfctn_09_CTR_En.pdf",
+  "isAmended": "",
+  "isOmitted": "",
+  "parentId": null
+ }
+]

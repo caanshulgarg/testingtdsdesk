@@ -3,10 +3,11 @@ begin;
 set local lock_timeout = '10s';
 
 insert into public.tax_sources (name, area, kind, list_url, active) values
-  ('CBIC GST: Central Tax notifications', 'gst', 'notification', 'https://taxinformation.cbic.gov.in/content-page/explore-notification', false),
-  ('CBIC GST: Central Tax (Rate) notifications', 'gst', 'notification', 'https://taxinformation.cbic.gov.in/content-page/explore-notification', false),
-  ('CBIC GST: Integrated Tax (Rate) notifications', 'gst', 'notification', 'https://taxinformation.cbic.gov.in/content-page/explore-notification', false),
-  ('CBIC GST: circulars', 'gst', 'circular', 'https://taxinformation.cbic.gov.in/content-page/explore-circular', false),
+  ('CBIC GST: Central Tax notifications', 'gst', 'notification', 'https://taxinformation.cbic.gov.in/api/cbic-notification-msts/fetchNotificationByCategory/1000001/Central%20Tax', true),
+  ('CBIC GST: Central Tax (Rate) notifications', 'gst', 'notification', 'https://taxinformation.cbic.gov.in/api/cbic-notification-msts/fetchNotificationByCategory/1000001/Central%20Tax%20(Rate)', true),
+  ('CBIC GST: Integrated Tax (Rate) notifications', 'gst', 'notification', 'https://taxinformation.cbic.gov.in/api/cbic-notification-msts/fetchNotificationByCategory/1000001/Integrated%20Tax%20(Rate)', true),
+  ('CBIC GST: Compensation Cess notifications', 'gst', 'notification', 'https://taxinformation.cbic.gov.in/api/cbic-notification-msts/fetchNotificationByCategory/1000001/Compensation%20Cess', true),
+  ('CBIC GST: circulars', 'gst', 'circular', 'https://taxinformation.cbic.gov.in/api/cbic-circular-msts/fetchAllCircularsByTaxId/1000001', true),
   ('GST Council: press releases', 'gst', 'press', 'https://gstcouncil.gov.in/archive-press-release', true),
   ('Income Tax Department: notifications', 'income_tax', 'notification', 'https://incometaxindia.gov.in/Pages/communications/notifications.aspx', true),
   ('Income Tax Department: circulars', 'income_tax', 'circular', 'https://incometaxindia.gov.in/Pages/communications/circulars.aspx', true),

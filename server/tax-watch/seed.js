@@ -19,14 +19,16 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isGovernment } from "./hosts.js";
 
-// The official listing pages (checked from here 23-Dec-2026; see the commit message for which loaded). CBIC's are off:
-// CBIC now lists GST notifications and circulars only on taxinformation.cbic.gov.in, a page built by script (one page for
-// every kind, chosen on the page), which the table reader cannot read; turn them on once a reader for that feed exists.
+// The official listing pages (checked from here 23-Dec-2026; see the commit messages for which loaded). CBIC lists GST
+// notifications and circulars only through the JSON behind taxinformation.cbic.gov.in (cbic.ts reads it).
+const CBIC_API = "https://taxinformation.cbic.gov.in/api/";
+const cbicCategory = (c) => CBIC_API + "cbic-notification-msts/fetchNotificationByCategory/1000001/" + encodeURIComponent(c).replace(/%28/g, "(").replace(/%29/g, ")");
 export const SOURCES = [
-  { name: "CBIC GST: Central Tax notifications", area: "gst", kind: "notification", list_url: "https://taxinformation.cbic.gov.in/content-page/explore-notification", active: false },
-  { name: "CBIC GST: Central Tax (Rate) notifications", area: "gst", kind: "notification", list_url: "https://taxinformation.cbic.gov.in/content-page/explore-notification", active: false },
-  { name: "CBIC GST: Integrated Tax (Rate) notifications", area: "gst", kind: "notification", list_url: "https://taxinformation.cbic.gov.in/content-page/explore-notification", active: false },
-  { name: "CBIC GST: circulars", area: "gst", kind: "circular", list_url: "https://taxinformation.cbic.gov.in/content-page/explore-circular", active: false },
+  { name: "CBIC GST: Central Tax notifications", area: "gst", kind: "notification", list_url: cbicCategory("Central Tax") },
+  { name: "CBIC GST: Central Tax (Rate) notifications", area: "gst", kind: "notification", list_url: cbicCategory("Central Tax (Rate)") },
+  { name: "CBIC GST: Integrated Tax (Rate) notifications", area: "gst", kind: "notification", list_url: cbicCategory("Integrated Tax (Rate)") },
+  { name: "CBIC GST: Compensation Cess notifications", area: "gst", kind: "notification", list_url: cbicCategory("Compensation Cess") },
+  { name: "CBIC GST: circulars", area: "gst", kind: "circular", list_url: CBIC_API + "cbic-circular-msts/fetchAllCircularsByTaxId/1000001" },
   { name: "GST Council: press releases", area: "gst", kind: "press", list_url: "https://gstcouncil.gov.in/archive-press-release" },
   { name: "Income Tax Department: notifications", area: "income_tax", kind: "notification", list_url: "https://incometaxindia.gov.in/Pages/communications/notifications.aspx" },
   { name: "Income Tax Department: circulars", area: "income_tax", kind: "circular", list_url: "https://incometaxindia.gov.in/Pages/communications/circulars.aspx" },

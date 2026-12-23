@@ -9,8 +9,10 @@
 -- What 271 adds (add-only; nothing existing is changed):
 --   1. tax_sources: the government listing pages the watcher reads (seeded by server/tax-watch/seed.js), each with its
 --      last_status: ok | no_answer (the site did not answer after 3 tries; last_error "Site did not answer (...)") |
---      no_items (it answered, but no items were found: the page may have changed) | error.
---   2. tax_documents: each item seen on a listing page, once (unique source + number), with its sha256 once read.
+--      no_items (it answered, but no items were found: the page may have changed) | cert_problem (CBIC: the runtime
+--      could not add the site's missing intermediate certificate; nothing was fetched) | error.
+--   2. tax_documents: each item seen on a listing page, once (unique source + number), with its sha256 once read, and
+--      attempts (a document out of time, or not answered, twice is failed).
 --   3. tax_rates: the living rules. A rule is in force from effective_from to effective_to (both days included; null:
 --      open). A rule whose value->>'verified' is 'false' (a secondary or non-government source) or whose status is
 --      'undone' is never answered. Index tax_rates_lookup (area, code, effective_from) keeps the look-ups fast.
@@ -51,7 +53,7 @@ create table if not exists public.tax_sources (
   last_checked_at timestamptz,
   last_ok_at      timestamptz,
   last_error      text,
-  last_status     text check (last_status in ('ok', 'no_answer', 'no_items', 'error'))
+  last_status     text check (last_status in ('ok', 'no_answer', 'no_items', 'cert_problem', 'error'))
 );
 
 create table if not exists public.tax_documents (

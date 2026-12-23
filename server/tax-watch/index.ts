@@ -1,8 +1,10 @@
 // tax-watch: the tax law watcher. Twice a day (pg_cron in migration-271, 06:10 and 19:10 India time) it reads the
 // government listing pages in tax_sources, keeps each new notification, circular, press release or amendment in
-// tax_documents (with its sha256), has Claude read each new document twice with two different prompts, and either
-// applies the rate change to tax_rates by itself or leaves it for a person (tax_changes, status needs_review, with why).
-// What it may change by itself (gate): both reads agree exactly on area, code, new value and start date; both quoted
+// tax_documents (with its sha256; CBIC's GST notifications and circulars through its JSON, cbic.ts), has Claude read
+// each new document twice with two different prompts, and either applies the rate change to tax_rates by itself or
+// leaves it for a person (tax_changes, status needs_review, with why).
+// What it may change by itself (gate): both reads agree exactly on area, code, new value, start and end dates; a quoted
+// sentence states the new number (citesNumber); both quoted
 // sentences are in the document's own text (spaces aside); the document came over https from a listed government host
 // (hosts.js); the area already has rules in tax_rates; the value is a sane number for its area (sane); and the start date
 // is within two years of the document's issue date. Applying is tax_change_apply (migration-271): one transaction that
@@ -17,6 +19,7 @@
 //   POST (x-cron-key: the timer's key, checked by gst_cron_ok; or the service key as Bearer) -> {ok, sources, documents}
 import { isOfficial, OFFICIAL_HOSTS } from "./hosts.js";
 import { SONNET } from "../assistant/models.ts";
+import { CBIC_INTERMEDIATE_PEM, CBIC_INTERMEDIATE_SHA256, decodeDownload, downloadUrl, isCbic, isCbicApi, parseCbic, pemSha256, plainRef } from "./cbic.ts";
 export { isOfficial };
 
 export const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
@@ -29,7 +32,9 @@ export const GST_SLABS = [0, 0.1, 0.25, 1, 1.5, 3, 5, 6, 7.5, 12, 18, 28, 40];
 export type Item = { ref_no: string, title: string, issued_on: string | null, url: string };
 export type Change = { area: string, code: string, item: string, new_value: Record<string, unknown>, effective_from: string, effective_to?: string | null, citation: string };
 export type Gated = { change: Change, other: Change | null, status: "proposed" | "needs_review", reason: string };
-type Deps = { env: (k: string) => string | undefined, fetch: typeof fetch, pdfText: (bytes: Uint8Array) => Promise<string>, now?: () => number, sleep?: (ms: number) => Promise<unknown>, docMs?: number };
+type Deps = { env: (k: string) => string | undefined, fetch: typeof fetch, pdfText: (bytes: Uint8Array) => Promise<string>, now?: () => number, sleep?: (ms: number) => Promise<unknown>, docMs?: number,
+  // an HTTP client that also trusts the given certificates (Deno.createHttpClient), or null where the runtime has none
+  httpClient?: (caCerts: string[]) => unknown | null };
 // a government site that does not answer is tried 3 times, 2 s and then 5 s apart (sites block or time out now and then);
 // a listing page gets 15 s a try, a document 60 s
 export const RETRY_MS = [2_000, 5_000];
@@ -202,7 +207,8 @@ export function summaryLine(c: Change, old: Record<string, unknown> | null, ref:
 }
 
 // ------------------------------------------------------------------ the two reads
-const FORMAT = `Reply with JSON only: {"changes": [ ... ]}, or {"changes": []} when the document changes no rate, threshold or amount.
+const FORMAT = `Reply with JSON only: {"document_date": the date printed on the document as "YYYY-MM-DD", or null, "changes": [ ... ]};
+"changes" is [] when the document changes no rate, threshold or amount.
 Each change: {"area": one of "gst" | "tds_tcs" | "income_tax" | "payroll" | "other",
  "code": GST: the HSN or SAC as written, digits only (e.g. "2106"); TDS/TCS: the section (e.g. "194J"); others: the section or rule,
  "item": the goods, service or payment in a few words,
@@ -219,14 +225,15 @@ function b64(bytes: Uint8Array): string {
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(s);
 }
-function changesOf(msg: any): Change[] {
+type Read = { changes: Change[], date: string | null };
+function changesOf(msg: any): Read {
   const t = String((msg?.content || []).filter((c: any) => c.type === "text").map((c: any) => c.text).join(""));
   const j = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1));
   if (!j || !Array.isArray(j.changes)) throw new Error("the read gave no changes list");
-  return j.changes.filter((c: any) => c && typeof c === "object").map((c: any) => ({
+  return { date: isDay(j.document_date) ? j.document_date : null, changes: j.changes.filter((c: any) => c && typeof c === "object").map((c: any) => ({
     area: String(c.area || ""), code: String(c.code || "").trim(), item: String(c.item || "").slice(0, 300),
     new_value: c.new_value && typeof c.new_value === "object" && !Array.isArray(c.new_value) ? c.new_value : {},
-    effective_from: String(c.effective_from || ""), effective_to: isDay(c.effective_to) ? c.effective_to : null, citation: String(c.citation || "").slice(0, 2000) }));
+    effective_from: String(c.effective_from || ""), effective_to: isDay(c.effective_to) ? c.effective_to : null, citation: String(c.citation || "").slice(0, 2000) })) };
 }
 
 // ------------------------------------------------------------------ the run
@@ -244,15 +251,32 @@ export function handler(deps: Deps) {
   const patch = (table: string, id: number, body: unknown) => rest(table + "?id=eq." + id, { method: "PATCH", body: JSON.stringify(body) }, "return=minimal");
   const rpc = (fn: string, args: unknown) => rest("rpc/" + fn, { method: "POST", body: JSON.stringify(args) });
 
+  // CBIC's site leaves out its intermediate certificate: its requests go through a client that also trusts that
+  // certificate (cbic.ts, pinned by SHA-256); where none can be made, CBIC is not fetched and its sources say why
+  let cbicClient: Promise<{ client?: unknown, problem?: string }> | null = null;
+  const cbic = () => cbicClient ||= (async () => {
+    if (await pemSha256(CBIC_INTERMEDIATE_PEM) !== CBIC_INTERMEDIATE_SHA256) return { problem: "the kept CBIC intermediate certificate does not match its pin" };
+    const client = deps.httpClient ? deps.httpClient([CBIC_INTERMEDIATE_PEM]) : null;
+    return client ? { client } : { problem: "this runtime cannot add CBIC's missing intermediate certificate (Deno.createHttpClient is not available); CBIC sources cannot be read" };
+  })();
+  const certProblem = (why: string) => Object.assign(new Error("Certificate problem: " + why), { certProblem: true });
+
   // a page or document, at most MAX_BYTES, read as it arrives
   // Only listed government hosts over https, before every request; a move (redirect) is followed by hand, at most 3 times,
   // and only to such a host. Answers the final address.
-  async function download(url: string, ms: number, stop?: AbortSignal): Promise<{ bytes: Uint8Array, type: string, url: string }> {
+  async function download(url: string, ms: number, stop?: AbortSignal, max = MAX_BYTES): Promise<{ bytes: Uint8Array, type: string, url: string }> {
     const signal = stop ? AbortSignal.any([AbortSignal.timeout(ms), stop]) : AbortSignal.timeout(ms);
     let r: Response | null = null;
     for (let hop = 0; ; hop++) {
       if (!isOfficial(url)) throw Object.assign(new Error("not a listed government site (" + hostOf(url) + ")"), { refused: true });
-      r = await doFetch(url, { headers: { "User-Agent": "Mozilla/5.0 (FinCom tax watcher)" }, redirect: "manual", signal });
+      let client: unknown = undefined;
+      if (isCbic(url)) { const c = await cbic(); if (!c.client) throw certProblem(c.problem!); client = c.client; }
+      try {
+        r = await doFetch(url, { headers: { "User-Agent": "Mozilla/5.0 (FinCom tax watcher)" }, redirect: "manual", signal, ...(client ? { client } : {}) } as RequestInit);
+      } catch (e) {
+        if (/certificate|UnknownIssuer|invalid peer/i.test(String((e as Error).message))) throw certProblem(String((e as Error).message).slice(0, 200));
+        throw e;
+      }
       if (r.status < 300 || r.status > 399) break;
       await r.body?.cancel();
       const to = r.headers.get("location");
@@ -260,26 +284,26 @@ export function handler(deps: Deps) {
       url = new URL(to, url).toString();
     }
     if (!r.ok) { await r.body?.cancel(); throw new Error("HTTP " + r.status + " from " + new URL(url).hostname); }
-    if (Number(r.headers.get("content-length") || 0) > MAX_BYTES) { await r.body?.cancel(); throw new Error("larger than 10 MB"); }
+    if (Number(r.headers.get("content-length") || 0) > max) { await r.body?.cancel(); throw new Error("larger than 10 MB"); }
     const parts: Uint8Array[] = []; let n = 0;
-    for await (const p of r.body!) { n += p.length; if (n > MAX_BYTES) throw new Error("larger than 10 MB"); parts.push(p); }
+    for await (const p of r.body!) { n += p.length; if (n > max) throw new Error("larger than 10 MB"); parts.push(p); }
     const bytes = new Uint8Array(n); let o = 0;
     for (const p of parts) { bytes.set(p, o); o += p.length; }
     return { bytes, type: r.headers.get("content-type") || "", url };
   }
   // download with retries; a site that never answers says so in plain words ("Site did not answer (HTTP 403 ...)")
-  async function fetchRetry(url: string, ms: number, stop?: AbortSignal) {
+  async function fetchRetry(url: string, ms: number, stop?: AbortSignal, max = MAX_BYTES) {
     let last: Error = new Error("no answer");
     for (let i = 0; i <= RETRY_MS.length; i++) {
-      try { return await download(url, ms, stop); } catch (e) {
+      try { return await download(url, ms, stop, max); } catch (e) {
         last = e as Error;
-        if (/10 MB/.test(last.message) || (last as any).refused || stop?.aborted) throw last;
+        if (/10 MB/.test(last.message) || (last as any).refused || (last as any).certProblem || stop?.aborted) throw last;
         if (i < RETRY_MS.length) await sleep(RETRY_MS[i]);
       }
     }
-    throw Object.assign(new Error("Site did not answer (" + String(last.message || last).slice(0, 200) + ")"), { noAnswer: true });
+    throw Object.assign(new Error("Site did not answer (" + String(last.message || last).slice(0, 200) + ")"), { noAnswer: true, retry: true });
   }
-  async function read(system: string, content: unknown[], stop: AbortSignal): Promise<Change[]> {
+  async function read(system: string, content: unknown[], stop: AbortSignal): Promise<Read> {
     const res = await doFetch(ANTHROPIC_URL, { method: "POST", headers: { "x-api-key": KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
       body: JSON.stringify({ model: MODEL, max_tokens: 4000, system, messages: [{ role: "user", content }] }), signal: stop });
     const msg = await res.json().catch(() => null);
@@ -289,9 +313,10 @@ export function handler(deps: Deps) {
 
   async function checkSource(s: any) {
     try {
-      const page = await fetchRetry(s.list_url, 15_000);
-      // links to sites not listed are never kept: no fetch, no read
-      const items = parseListing(new TextDecoder().decode(page.bytes), page.url).filter((it) => isOfficial(it.url));
+      const page = await fetchRetry(s.list_url, isCbicApi(s.list_url) ? 45_000 : 15_000, undefined, 4 * MAX_BYTES);
+      const text = new TextDecoder().decode(page.bytes);
+      // CBIC: its JSON list; elsewhere the page's table. Links to sites not listed are never kept: no fetch, no read
+      const items = (isCbicApi(s.list_url) ? parseCbic(JSON.parse(text)) : parseListing(text, page.url)).filter((it) => isOfficial(it.url));
       if (!items.length) throw Object.assign(new Error("The page answered but no items were found on it (the page may have changed)"), { status: "no_items" });
       const first = !s.last_ok_at;   // the first read only notes what is already listed
       for (let i = 0; i < items.length; i += 200) {
@@ -301,9 +326,9 @@ export function handler(deps: Deps) {
       }
       await patch("tax_sources", s.id, { last_checked_at: new Date(now()).toISOString(), last_ok_at: new Date(now()).toISOString(), last_error: null, last_status: "ok" });
     } catch (e) {
-      const err = e as Error & { noAnswer?: boolean, status?: string };
+      const err = e as Error & { noAnswer?: boolean, status?: string, certProblem?: boolean };
       await patch("tax_sources", s.id, { last_checked_at: new Date(now()).toISOString(), last_error: String(err.message || err).slice(0, 500),
-        last_status: err.noAnswer ? "no_answer" : err.status || "error" }).catch(() => null);
+        last_status: err.certProblem ? "cert_problem" : err.noAnswer ? "no_answer" : err.status || "error" }).catch(() => null);
     }
   }
 
@@ -315,8 +340,14 @@ export function handler(deps: Deps) {
     return new Set([...areaKnown].filter(([, k]) => k).map(([a]) => a));
   }
 
-  async function readDocument(d: any, stop: AbortSignal) {
-    const got = await fetchRetry(d.url, 60_000, stop), { bytes, type } = got;
+  async function readDocument(d: any, src: any, stop: AbortSignal) {
+    // CBIC: the PDF comes as base64 inside JSON from its API; the viewer link stays the document's address
+    const api = isCbic(d.url) && src ? downloadUrl(d.url, src.list_url) : null;
+    if (api) await sleep(1000);   // CBIC asks for about a second between downloads
+    const got = api ? await fetchRetry(api, 60_000, stop, Math.ceil(MAX_BYTES * 1.4)).then((g) => ({ ...g, bytes: decodeDownload(g.bytes), type: "application/pdf", url: d.url }))
+      : await fetchRetry(d.url, 60_000, stop);
+    const { bytes, type } = got;
+    if (bytes.length > MAX_BYTES) throw new Error("larger than 10 MB");
     const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes))), (x) => x.toString(16).padStart(2, "0")).join("");
     const pdf = bytes.length > 4 && String.fromCharCode(...bytes.subarray(0, 4)) === "%PDF" || /pdf/i.test(type);
     const text = pdf ? await deps.pdfText(bytes) : plain(new TextDecoder().decode(bytes));
@@ -324,9 +355,16 @@ export function handler(deps: Deps) {
     const ask = "Document " + d.ref_no + (d.issued_on ? ", issued " + d.issued_on : "") + ", from " + got.url + ".";
     const content = pdf ? [{ type: "document", source: { type: "base64", media_type: "application/pdf", data: b64(bytes) } }, { type: "text", text: ask }]
       : [{ type: "text", text: ask + "\n\n" + text.slice(0, 150_000) }];
-    const [a, b] = await Promise.all([read(PROMPT_A, content, stop), read(PROMPT_B, content, stop)]);
-    const results = gate(a, b, { text, url: got.url, issued_on: d.issued_on, areas: await areas([...a, ...b]) });
-    const ref = (/^\d/.test(d.ref_no) ? (/circular/i.test(d.title || "") ? "Circular " : "Notification ") : "") + d.ref_no;
+    const [ra, rb] = await Promise.all([read(PROMPT_A, content, stop), read(PROMPT_B, content, stop)]);
+    const a = ra.changes, b = rb.changes;
+    // the date printed in the document is its legal date (a listing can be a day off): used when the reads give one
+    // and do not disagree; otherwise the listed date stays
+    const printed = ra.date && rb.date ? (ra.date === rb.date ? ra.date : null) : ra.date || rb.date;
+    const issued = printed || d.issued_on;
+    if (printed && printed !== d.issued_on) await patch("tax_documents", d.id, { issued_on: printed });
+    const results = gate(a, b, { text, url: got.url, issued_on: issued, areas: await areas([...a, ...b]) });
+    const num = plainRef(d.ref_no);
+    const ref = (/^\d/.test(num) ? (/circular/i.test(d.title || "") || /-GST$/.test(num) ? "Circular " : "Notification ") : "") + num;
     const lines: string[] = [];
     let review = 0;
     for (const g of results) {
@@ -355,6 +393,7 @@ export function handler(deps: Deps) {
     if (!KEY) return reply(500, { ok: false, error: "ANTHROPIC_API_KEY is not set." });
     const t0 = now();
     const sources = (await rest("tax_sources?active=eq.true&select=*&order=id")) || [];
+    const byId = new Map(sources.map((s: any) => [s.id, s]));
     await Promise.all(sources.map(checkSource));   // side by side (a slow site does not hold up the rest); each failure is kept on its source
     const docs = (await rest("tax_documents?status=eq.new&select=*&order=id&limit=" + MAX_DOCS)) || [];
     let done = 0, failed = 0;
@@ -364,10 +403,11 @@ export function handler(deps: Deps) {
       // each document its own deadline: its download and both reads stop there; twice out of time and it fails
       const stop = AbortSignal.timeout(Math.min(deps.docMs ?? DOC_MS, left)), attempts = (d.attempts || 0) + 1;
       await patch("tax_documents", d.id, { attempts });
-      try { await readDocument(d, stop); done++; } catch (e) {
+      try { await readDocument(d, byId.get(d.source_id), stop); done++; } catch (e) {
         const why = stop.aborted ? "ran out of time" + (attempts >= MAX_ATTEMPTS ? " " + attempts + " times" : "") : String((e as Error).message || e).slice(0, 400);
-        if (stop.aborted && attempts < MAX_ATTEMPTS) {
-          await patch("tax_documents", d.id, { summary_plain: "Ran out of time; will be tried again." }).catch(() => null);
+        // out of time, or a site that did not answer (CBIC answers 500 for some documents now and then): tried once more
+        if ((stop.aborted || (e as any).retry) && attempts < MAX_ATTEMPTS) {
+          await patch("tax_documents", d.id, { summary_plain: (stop.aborted ? "Ran out of time" : "The site did not answer") + "; will be tried again." }).catch(() => null);
           continue;
         }
         failed++;
@@ -388,6 +428,8 @@ async function pdfText(bytes: Uint8Array): Promise<string> {
   } catch { return ""; }
 }
 export function main() {
-  Deno.serve(handler({ env: (k) => Deno.env.get(k), fetch: (...a) => fetch(...a), pdfText }));
+  const make = (Deno as any).createHttpClient;
+  Deno.serve(handler({ env: (k) => Deno.env.get(k), fetch: (...a) => fetch(...a), pdfText,
+    httpClient: (caCerts) => typeof make === "function" ? make({ caCerts }) : null }));
 }
 if (import.meta.main) main();

@@ -140,8 +140,10 @@ Deno.test("the plain-words line", () => {
 
 // ------------------------------------------------------------------ the whole run, everything stubbed
 type Row = Record<string, any>;
+const CBIC_LIST = "https://taxinformation.cbic.gov.in/api/cbic-notification-msts/fetchNotificationByCategory/1000001/Central%20Tax%20(Rate)";
+const CLIENT = { made: "with CBIC's intermediate" };
 function stand(opts: { firstRun?: boolean, items?: number, bigDoc?: boolean, readB?: Change[], flaky?: boolean,
-  redirect?: string, hang?: boolean, foreignRow?: boolean } = {}) {
+  redirect?: string, hang?: boolean, foreignRow?: boolean, cbic?: "client" | "no-client", docDate?: [string | null, string | null] } = {}) {
   let listTries = 0;
   const S = "https://stand.test", calls: { url: string, method: string, body: any }[] = [];
   const db: Record<string, Row[]> = {
@@ -150,6 +152,7 @@ function stand(opts: { firstRun?: boolean, items?: number, bigDoc?: boolean, rea
       { id: 2, name: "CBIC rate notifications", area: "gst", list_url: "https://cbic-gst.gov.in/list/notifications.html", active: true, last_ok_at: opts.firstRun ? null : "2026-01-01T00:00:00Z" },
     ],
     tax_documents: [{ id: 1, source_id: 2, ref_no: "250/07/2025-GST", status: "read" }],
+    ...(opts.cbic ? { tax_sources: [{ id: 3, name: "CBIC GST: Central Tax (Rate) notifications", area: "gst", list_url: CBIC_LIST, active: true, last_ok_at: "2026-01-01T00:00:00Z" }] } : {}),
     tax_rates: [{ id: 1, area: "gst", code: "2106" }], tax_changes: [],
   };
   let ids = 100, applied: number[] = [];
@@ -184,6 +187,13 @@ function stand(opts: { firstRun?: boolean, items?: number, bigDoc?: boolean, rea
         return json(out, 201);
       }
     }
+    if (url.startsWith("https://taxinformation.cbic.gov.in/")) {
+      assert((init as any).client === CLIENT, "CBIC is fetched only with the client that holds its intermediate");
+      if (url === CBIC_LIST) return new Response(Deno.readTextFileSync(here("cbic-central-tax-rate.json")), { headers: { "content-type": "application/json" } });
+      const m = url.match(/\/api\/cbic-notification-msts\/download\/(\d+)\/ENG$/);
+      if (m) return json({ fileName: "n" + m[1] + ".pdf", data: btoa("%PDF-1.7 made-up " + m[1]) });
+      return json({ title: "Internal Server Error", status: 500, message: "error.http.500" }, 500);
+    }
     if (url === "https://esic.gov.in/broken") throw new Error("connection reset");
     if (url === "https://cbic-gst.gov.in/list/notifications.html" && ++listTries === 1 && opts.flaky) return new Response("busy", { status: 503 });
     if (url === "https://cbic-gst.gov.in/list/notifications.html") return new Response(listing, { headers: { "content-type": "text/html" } });
@@ -201,15 +211,17 @@ function stand(opts: { firstRun?: boolean, items?: number, bigDoc?: boolean, rea
       claude.push({ headers: init.headers, body });
       if (opts.hang) return new Promise((_, no) => init.signal!.addEventListener("abort", () => no(init.signal!.reason)));
       const which = claude.length % 2 === 1 ? [A] : (opts.readB || [B]);
-      return json({ content: [{ type: "text", text: "```json\n" + JSON.stringify({ changes: which }) + "\n```" }], usage: {} });
+      const dd = opts.docDate ? { document_date: opts.docDate[claude.length % 2 === 1 ? 0 : 1] } : {};
+      return json({ content: [{ type: "text", text: "```json\n" + JSON.stringify({ changes: which, ...dd }) + "\n```" }], usage: {} });
     }
     return new Response("not here", { status: 404 });
   };
   const env: Record<string, string> = { SUPABASE_URL: S, SUPABASE_SERVICE_ROLE_KEY: "service", ANTHROPIC_API_KEY: "sk-test", TAX_WATCH_MODEL: "test-model" };
-  const slept: number[] = [];
-  const run = handler({ env: (k) => env[k], fetch, pdfText: async () => "", sleep: async (ms) => { slept.push(ms); }, docMs: opts.hang ? 50 : undefined });
+  const slept: number[] = [], clientCerts: string[] = [];
+  const run = handler({ env: (k) => env[k], fetch, pdfText: async () => opts.cbic ? DOC.replace(/<[^>]+>/g, " ") : "",
+    httpClient: opts.cbic === "client" ? (certs: string[]) => { clientCerts.push(...certs); return CLIENT; } : undefined, sleep: async (ms) => { slept.push(ms); }, docMs: opts.hang ? 50 : undefined });
   const call = (key = "cron-ok") => run(new Request("https://fn.test/tax-watch", { method: "POST", headers: { "x-cron-key": key }, body: "{}" }));
-  return { db, calls, claude, applied: () => applied, call, slept, tries: () => listTries };
+  return { db, calls, claude, applied: () => applied, call, slept, tries: () => listTries, clientCerts };
 }
 
 Deno.test("the run: only the timer or the service key", async () => {
@@ -297,6 +309,46 @@ Deno.test("a document whose reading runs out of time: tried again once, then fai
   await s.call();
   eq([d9().status, d9().attempts], ["failed", 2], "second time: failed");
   assert(/time/i.test(d9().summary_plain), d9().summary_plain);
+});
+
+Deno.test("CBIC: listed from its JSON, fetched with its intermediate, the PDF decoded, the link for people kept", async () => {
+  const s = stand({ cbic: "client" });
+  const r = await (await s.call()).json();
+  assert(r.ok, JSON.stringify(r));
+  eq(s.db.tax_sources[0].last_status, "ok", "read");
+  assert(s.clientCerts.length === 1 && /BEGIN CERTIFICATE/.test(s.clientCerts[0]), "the client holds the intermediate");
+  const docs = s.db.tax_documents.filter((d) => d.source_id === 3);
+  eq(docs.length, 5, "every listed item kept");
+  eq(docs[0].ref_no, "1/2017-Central Tax (Rate) [1001010]", "oldest first");
+  const d10 = docs.find((d) => d.ref_no.startsWith("10/2026"))!;
+  eq(d10.url, "https://taxinformation.cbic.gov.in/view-pdf/1010787/ENG/Notifications", "the viewer link stored");
+  assert(s.calls.some((c) => c.url.endsWith("/api/cbic-notification-msts/download/1010787/ENG")), "downloaded through the API");
+  assert(/^[0-9a-f]{64}$/.test(d10.file_sha256), "the PDF's sha256");
+  const sent = s.claude.find((c) => JSON.stringify(c.body).includes(btoa("%PDF-1.7 made-up 1010787")));
+  assert(sent, "the decoded PDF goes to the reads as a document");
+  assert(/Notification 10\/2026-Central Tax \(Rate\)\)/.test(d10.summary_plain), "the summary names the number without the id: " + d10.summary_plain);
+  assert(s.slept.filter((ms) => ms === 1000).length >= 4, "a pause between CBIC downloads");
+});
+
+Deno.test("CBIC: without a way to add its intermediate the source says so, and nothing is fetched", async () => {
+  const s = stand({ cbic: "no-client" });
+  await s.call();
+  eq(s.db.tax_sources[0].last_status, "cert_problem", "status");
+  assert(/^Certificate problem: .*createHttpClient/.test(s.db.tax_sources[0].last_error), s.db.tax_sources[0].last_error);
+  assert(!s.calls.some((c) => c.url.includes("taxinformation.cbic.gov.in")), "never fetched without the intermediate");
+});
+
+Deno.test("the date printed in the document replaces the listed one when the reads give it", async () => {
+  const s = stand({ cbic: "client", docDate: ["2026-10-27", "2026-10-27"] });
+  await s.call();
+  const d10 = s.db.tax_documents.find((d) => d.ref_no.startsWith("10/2026"))!;
+  eq(d10.issued_on, "2026-10-27", "the PDF's date");
+  const t = stand({ cbic: "client", docDate: ["2026-10-27", "2026-10-26"] });
+  await t.call();
+  eq(t.db.tax_documents.find((d) => d.ref_no.startsWith("10/2026"))!.issued_on, "2026-10-28", "reads disagree: the listed date stays");
+  const u = stand({ cbic: "client", docDate: [null, null] });
+  await u.call();
+  eq(u.db.tax_documents.find((d) => d.ref_no.startsWith("10/2026"))!.issued_on, "2026-10-28", "no printed date: the listed date stays");
 });
 
 Deno.test("disagreeing reads wait for a person", async () => {
