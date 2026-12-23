@@ -1,0 +1,153 @@
+"""python3 tests/run_tax_watch.py - the tax law watcher (server/tax-watch): migration 271 on pg_stand (never a real
+database), run twice; tax_rate_at at the edges of a rule's dates, ignoring rules not verified or undone;
+tax_rates_in_force; tax_change_apply closing the rule in force the day before (and refusing what it cannot do safely);
+tax_change_undo for the console's owner or a platform admin only; who may read and write; the seed's SQL run twice
+(server/tax-watch/seed.js with made-up CSVs). Then the edge function's own tests under Deno (index_test.ts: listing
+pages, the gate, the run with Supabase, the pages and Claude stubbed) and the seed loader's under node (seed_test.mjs).
+Needs Deno for the last part (DENO, else on the PATH or /opt/deno/deno); without it that part says skipped (on CI it fails)."""
+import os, sys, shutil, subprocess, tempfile, json
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.join(HERE, "..")
+sys.path.insert(0, HERE)
+import pg_stand
+
+M271 = os.path.join(ROOT, "server", "tax-watch", "migration-271-tax-watch.sql")
+fails = 0
+def check(ok, what):
+    global fails
+    print(("  ok   " if ok else "  FAIL ") + what)
+    if not ok: fails += 1
+
+ADMIN = "aaaaaaaa-0000-4000-8000-0000000000a1"     # the console's owner (made up)
+FIRM_OWNER = "aaaaaaaa-0000-4000-8000-0000000000b1" # a firm's owner: not allowed to undo platform rules
+PRE = """
+create table if not exists console_admins (user_id uuid primary key, role text, active boolean default true);
+insert into console_admins values ('%s', 'owner', true) on conflict do nothing;
+insert into firms values ('11111111-1111-4111-8111-111111111111', 'Made-up firm') on conflict do nothing;
+insert into members (user_id, firm_id, name, role) values ('%s', '11111111-1111-4111-8111-111111111111', 'Owner', 'owner');
+do $$ begin if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role bypassrls; end if; end $$;
+grant usage on schema public to anon, authenticated, service_role;
+grant usage on schema auth to anon, authenticated, service_role;
+""" % (ADMIN, FIRM_OWNER)
+
+db = pg_stand.start(55471)
+try:
+    db.sql(PRE)
+    sql = open(M271).read()
+    db.sql(sql); db.sql(sql)
+    check(True, "migration 271 runs twice")
+    db.sql("insert into tax_sources (name, area, kind, list_url) values ('Made-up source', 'tds_tcs', 'notification', 'https://incometaxindia.gov.in/list')")
+    check(db.one("select count(*) from pg_indexes where indexname = 'tax_rates_lookup'") == "1", "the lookup index (area, code, effective_from)")
+    one = lambda q, uid=None: db.one(q, uid)
+
+    # rules: GST 2106 12% to 21 Sep 2025, 5% from 22 Sep 2025; an unverified one; an undone one
+    db.sql("""
+insert into tax_rates (area, code, item, value, effective_from, effective_to, status, created_by) values
+ ('gst', '2106', 'Namkeens', '{"rate_pct": 12, "verified": true}', '2017-07-01', '2025-09-21', 'active', 'seed'),
+ ('gst', '2106', 'Namkeens', '{"rate_pct": 5, "verified": true}', '2025-09-22', null, 'active', 'seed'),
+ ('tds_tcs', '194H', 'Commission', '{"rate_pct": 2, "verified": false}', '2025-04-01', null, 'active', 'seed'),
+ ('gst', '9999', 'Undone thing', '{"rate_pct": 18}', '2020-01-01', null, 'undone', 'seed'),
+ ('tds_tcs', '194J', 'Fees for technical services', '{"rate_pct": 10, "verified": true}', '2020-04-01', null, 'active', 'seed');
+""")
+    at = lambda a, c, d: one("select tax_rate_at('%s', '%s', '%s') -> 'value' ->> 'rate_pct'" % (a, c, d))
+    check(at("gst", "2106", "2017-06-30") in ("", None), "before the first rule: none")
+    check(at("gst", "2106", "2017-07-01") == "12", "on the first day: 12%")
+    check(at("gst", "2106", "2025-09-21") == "12", "on the last day: 12%")
+    check(at("gst", "2106", "2025-09-22") == "5", "the next day: 5%")
+    check(at("gst", "2106", "2099-01-01") == "5", "open-ended: 5%")
+    check(at("tds_tcs", "194H", "2025-06-01") in ("", None), "a rule not verified is ignored")
+    check(at("gst", "9999", "2025-06-01") in ("", None), "an undone rule is ignored")
+    check(one("select count(*) from tax_rates_in_force('gst', '2025-09-21')") == "1", "in force on a day: one GST rule")
+    check(one("select count(*) from tax_rates_in_force('tds_tcs', '2025-09-21')") == "1", "in force: the unverified one left out")
+
+    # apply: 194J 10% -> 2% from 1 Apr 2026
+    def change(code, val, frm, status="proposed", item="Fees for technical services", area="tds_tcs"):
+        return one("""insert into tax_documents (source_id, ref_no, title, url, status) values ((select id from tax_sources where name = 'Made-up source'), 'T-%s-%s', 't', 'https://incometaxindia.gov.in/x', 'new')
+          on conflict do nothing;
+          insert into tax_changes (document_id, area, code, item, new_value, effective_from, citation, agree, status)
+          values ((select id from tax_documents where ref_no = 'T-%s-%s'), '%s', '%s', '%s', '%s', '%s', 'made-up sentence', true, '%s') returning id"""
+                   % (code, frm, code, frm, area, code, item, json.dumps(val), frm, status))
+    c1 = change("194J", {"rate_pct": 2}, "2026-04-01")
+    r = json.loads(one("select tax_change_apply(%s)" % c1))
+    check(r.get("ok") is True and r.get("old_value", {}).get("rate_pct") == 10, "applied, old value returned: %s" % r)
+    check(one("select effective_to from tax_rates where code = '194J' and created_by = 'seed'") == "2026-03-31", "the old rule closes the day before")
+    check(one("select status from tax_rates where code = '194J' and created_by = 'seed'") == "superseded", "the old rule is superseded")
+    check(one("select count(*) from tax_rates where code = '194J' and created_by = 'watcher' and status = 'active' and (value->>'verified')::boolean and document_id is not null") == "1", "the new rule, by the watcher, verified")
+    check(at("tds_tcs", "194J", "2026-03-31") == "10" and at("tds_tcs", "194J", "2026-04-01") == "2", "10% to 31 Mar, 2% from 1 Apr (a future date waits for its day)")
+    check(one("select status from tax_changes where id = %s" % c1) == "applied", "the change is applied")
+    r = json.loads(one("select tax_change_apply(%s)" % c1))
+    check(r.get("ok") is False, "applying twice is refused")
+    c2 = change("194J", {"rate_pct": 1}, "2026-04-01")
+    r = json.loads(one("select tax_change_apply(%s)" % c2))
+    check(r.get("ok") is False and one("select status from tax_changes where id = %s" % c2) == "needs_review", "same start date as the rule in force: needs review (%s)" % r.get("reason"))
+    c3 = change("194J", {"rate_pct": 1}, "2025-01-01")
+    r = json.loads(one("select tax_change_apply(%s)" % c3))
+    check(r.get("ok") is False and "later" in (r.get("reason") or ""), "a later rule already exists: needs review (%s)" % r.get("reason"))
+    db.sql("""insert into tax_rates (area, code, item, value, effective_from, status, created_by) values
+      ('gst', '8703', 'Cars up to 1200 cc', '{"rate_pct": 18, "verified": true}', '2025-09-22', 'active', 'seed'),
+      ('gst', '8703', 'Cars over 1500 cc', '{"rate_pct": 40, "verified": true}', '2025-09-22', 'active', 'seed')""")
+    c4 = change("8703", {"rate_pct": 28}, "2026-06-01", area="gst", item="Cars")
+    r = json.loads(one("select tax_change_apply(%s)" % c4))
+    check(r.get("ok") is False and "several" in (r.get("reason") or ""), "several rules for one code: needs review (%s)" % r.get("reason"))
+    c5 = change("2106", {"rate_pct": 5}, "2026-01-01", area="gst", item="Namkeens")
+    r = json.loads(one("select tax_change_apply(%s)" % c5))
+    check(r.get("ok") is False and one("select status from tax_changes where id = %s" % c5) == "rejected", "the same value already in force: nothing to change (%s)" % r.get("reason"))
+    c6 = change("NEW1", {"rate_pct": 18}, "2026-01-01", area="gst", item="A new code")
+    r = json.loads(one("select tax_change_apply(%s)" % c6))
+    check(r.get("ok") is True and at("gst", "NEW1", "2026-01-01") == "18", "a new code in a known area is added")
+
+    # who may read and write
+    def as_role(role, q, uid=None):
+        try: db.sql("set role %s;\n%s" % (role, q), uid); return True
+        except RuntimeError: return False
+    check(as_role("authenticated", "select count(*) from tax_rates; select count(*) from tax_documents; select count(*) from tax_changes; select count(*) from tax_sources;", FIRM_OWNER), "a signed-in user may read")
+    check(not as_role("authenticated", "insert into tax_rates (area, code, item, value, effective_from, created_by) values ('gst','1','x','{}','2026-01-01','me')", FIRM_OWNER), "a signed-in user may not write")
+    check(not as_role("authenticated", "select tax_change_apply(%s)" % c1, FIRM_OWNER), "a signed-in user may not apply")
+    check(not as_role("anon", "select count(*) from tax_rates"), "anon may not read")
+    check(as_role("authenticated", "select tax_rate_at('gst', '2106', '2026-01-01'); select count(*) from tax_rates_in_force('gst', '2026-01-01')", FIRM_OWNER), "a signed-in user may look up rules")
+
+    # undo
+    check(not as_role("authenticated", "select tax_change_undo(%s)" % c1, FIRM_OWNER), "a firm's owner may not undo a platform rule")
+    c7 = change("194J", {"rate_pct": 3}, "2026-07-01")
+    check(json.loads(one("select tax_change_apply(%s)" % c7)).get("ok") is True, "a later change on top")
+    check(not as_role("authenticated", "select tax_change_undo(%s)" % c1, ADMIN), "undo refused while a later change sits on top")
+    check(as_role("authenticated", "select tax_change_undo(%s)" % c7, ADMIN), "the console's owner undoes the later one")
+    check(as_role("authenticated", "select tax_change_undo(%s)" % c1, ADMIN), "then the first")
+    check(at("tds_tcs", "194J", "2026-08-01") == "10", "the old rule is back in force")
+    check(one("select effective_to is null and status = 'active' from tax_rates where code = '194J' and created_by = 'seed'") == "t", "reopened as it was")
+    check(one("select string_agg(status || ':' || (undone_by is not null)::text, ',' order by id) from tax_changes where id in (%s, %s)" % (c1, c7)) == "undone:true,undone:true", "both changes undone, by whom")
+    check(one("select count(*) from tax_rates where code = '194J' and created_by = 'watcher' and status = 'undone'") == "2", "the watcher's rules are kept, marked undone")
+
+    # the seed's SQL, twice
+    with tempfile.TemporaryDirectory() as tmp:
+        mk = subprocess.run(["node", "--input-type=module", "-e",
+            "import {madeUp} from '%s'; import {buildSql} from '%s'; process.stdout.write(buildSql(madeUp()))" %
+            (os.path.join(ROOT, "server/tax-watch/fixtures/seed_csvs.mjs"), os.path.join(ROOT, "server/tax-watch/seed.js"))], capture_output=True, text=True)
+        seed = mk.stdout
+        check(mk.returncode == 0 and "commit;" in seed, "seed SQL built" + ("" if mk.returncode == 0 else ": " + mk.stderr[-500:]))
+        before = int(one("select count(*) from tax_rates"))
+        db.sql(seed)
+        n1, s1 = int(one("select count(*) from tax_rates")), int(one("select count(*) from tax_sources"))
+        db.sql(seed)
+        n2, s2 = int(one("select count(*) from tax_rates")), int(one("select count(*) from tax_sources"))
+        check(n1 > before and n1 == n2 and s1 == s2 and s1 >= 9, "seed twice: the same rows (%d rules, %d sources)" % (n1 - before, s1))
+        check(one("select count(*) from tax_rates where created_by = 'seed' and value->>'verified' = 'false' and code in ('194C', '194H')") >= "1", "seed: not verified where it should be")
+finally:
+    db.stop()
+
+# the edge function and the seed loader
+DENO = os.environ.get("DENO") or shutil.which("deno") or ("/opt/deno/deno" if os.path.exists("/opt/deno/deno") else None)
+r = subprocess.run(["node", "--test", "server/tax-watch/seed_test.mjs"], cwd=ROOT, capture_output=True, text=True, timeout=120)
+check(r.returncode == 0, "node --test server/tax-watch/seed_test.mjs" + ("" if r.returncode == 0 else "\n" + (r.stdout + r.stderr)[-3000:]))
+if not DENO:
+    print("  FAIL no Deno (CI must run this test)" if os.environ.get("GITHUB_ACTIONS") else "  skipped: deno test server/tax-watch/index_test.ts (no deno; set DENO)")
+    if os.environ.get("GITHUB_ACTIONS"): fails += 1
+else:
+    env = dict(os.environ, NO_COLOR="1")
+    if os.path.exists("/root/.ccr/ca-bundle.crt"): env.setdefault("DENO_CERT", "/root/.ccr/ca-bundle.crt")
+    r = subprocess.run([DENO, "test", "--allow-net", "--allow-env", "--allow-read", "server/tax-watch/index_test.ts"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=300)
+    for line in (r.stdout + r.stderr).splitlines():
+        if " ... ok" in line or " ... FAILED" in line: print("   ", line.strip())
+    check(r.returncode == 0, "deno test server/tax-watch/index_test.ts" + ("" if r.returncode == 0 else "\n" + (r.stdout + r.stderr)[-4000:]))
+print("tax-watch: " + ("all passed" if not fails else "%d FAILED" % fails))
+raise SystemExit(1 if fails else 0)

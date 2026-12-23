@@ -883,3 +883,6 @@ run_migration243.py                   180
 # count is read again by itself (migration 238, pg_stand); a Day Book never removes what the day's whole list names
 run_migration238.py                   300
 run_day_list_guard_ingest.py          180
+# the tax law watcher (server/tax-watch, migration 271 on pg_stand): rules by date, apply and undo, the gate, the
+# listing pages, the seed loader; Claude, Supabase and the government sites stubbed
+run_tax_watch.py                      180

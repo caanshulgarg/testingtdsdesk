@@ -1,0 +1,247 @@
+// deno test server/tax-watch/index_test.ts (run by tests/run_tax_watch.py). The tax law watcher with Supabase, the
+// government pages and the Claude call all STUBBED (one fake fetch): the listing pages read into items, the gate that
+// decides what may change by itself (both reads agree, the quoted sentence is in the document, the page is on a listed
+// government host, the area is known, the value is a sane number, the date is near the issue date), the first run that
+// only notes what is already listed, a failing source that does not stop the others, the 20-document bound and the
+// 10 MB cap. Made-up data, except the saved GST Council page (public).
+import { canon, gate, handler, isOfficial, parseDate, parseListing, sane, summaryLine, type Change } from "./index.ts";
+
+function assert(c: unknown, w: string): asserts c { if (!c) throw new Error(w); }
+const eq = (a: unknown, b: unknown, w: string) => assert(JSON.stringify(a) === JSON.stringify(b), w + ": got " + JSON.stringify(a) + ", expected " + JSON.stringify(b));
+const here = (f: string) => new URL("./fixtures/" + f, import.meta.url);
+const GC = Deno.readTextFileSync(here("gstcouncil-archive-press-release.html"));
+const CBIC = Deno.readTextFileSync(here("cbic-style-listing.html"));
+const DOC = Deno.readTextFileSync(here("notification-doc.html"));
+
+Deno.test("dates in the shapes the listing pages use", () => {
+  eq(parseDate("08-10-2026"), "2026-10-08", "dd-mm-yyyy");
+  eq(parseDate("17.09.2025"), "2025-09-17", "dd.mm.yyyy");
+  eq(parseDate("24th June, 2025"), "2025-06-24", "words");
+  eq(parseDate("22 Sep 2025"), "2025-09-22", "short month");
+  eq(parseDate("2025-09-22"), "2025-09-22", "iso");
+  eq(parseDate("31-02-2025"), null, "no such day");
+  eq(parseDate("2016"), null, "a year alone");
+});
+
+Deno.test("the GST Council's saved archive page", () => {
+  const items = parseListing(GC, "https://gstcouncil.gov.in/archive-press-release");
+  assert(items.length >= 5, "rows found: " + items.length);
+  eq(items[0].issued_on, "2026-10-08", "first date");
+  eq(items[0].url, "https://gstcouncil.gov.in/sites/default/files/2026-10/press_release.pdf", "first link");
+  assert(/57th Meeting/.test(items[0].title), "first title: " + items[0].title);
+  assert(!items.some((i) => /consti-amend-act|\/en\/|contact/i.test(i.url)), "no menu links: " + items.map((i) => i.url).join(" "));
+  assert(items.every((i) => i.ref_no && i.issued_on), "every row has a ref and a date");
+  eq(new Set(items.map((i) => i.ref_no)).size, items.length, "refs unique");
+});
+
+Deno.test("a notification table: numbers, dates and links", () => {
+  const items = parseListing(CBIC, "https://cbic-gst.gov.in/list/notifications.html");
+  eq(items.map((i) => i.ref_no), ["9/2025-Central Tax (Rate)", "15/2025-Central Tax (Rate)", "250/07/2025-GST"], "refs");
+  eq(items.map((i) => i.issued_on), ["2025-09-17", "2025-09-17", "2025-06-24"], "dates");
+  eq(items.map((i) => i.url), ["https://cbic-gst.gov.in/pdf/ct-rate-9-2025.pdf", "https://cbic-gst.gov.in/pdf/ct-rate-15-2025.pdf", "https://cbic-gst.gov.in/list/circ-250.pdf"], "links");
+});
+
+Deno.test("the e-filing portal's saved latest-news page", () => {
+  const items = parseListing(Deno.readTextFileSync(here("incometax-latest-news.html")), "https://www.incometax.gov.in/iec/foportal/latest-news");
+  const n167 = items.find((i) => i.ref_no === "167/2026");
+  assert(n167, "Notification 167/2026 found among: " + items.slice(0, 8).map((i) => i.ref_no).join(" | "));
+  eq(n167.issued_on, "2026-12-16", "its date (the row's own, not the one in its text)");
+  eq(n167.url, "https://www.incometax.gov.in/iec/foportal/sites/default/files/2026-12/Notification-no-167-2026.pdf", "its link, without the trailing #");
+  assert(items.every((i) => i.issued_on), "every item dated");
+});
+
+Deno.test("only listed government hosts", () => {
+  assert(isOfficial("https://cbic-gst.gov.in/pdf/x.pdf"), "cbic-gst");
+  assert(isOfficial("https://www.incometaxindia.gov.in/a"), "www. of a listed host");
+  assert(!isOfficial("https://pib.gov.in/x"), "a government host that is not listed");
+  assert(!isOfficial("https://cbic-gst.gov.in.evil.example/x"), "a look-alike");
+  assert(!isOfficial("http://cbic-gst.gov.in/x"), "not https");
+  assert(!isOfficial("https://taxguru.in/x"), "a private site");
+});
+
+Deno.test("sane values for each area", () => {
+  assert(sane({ area: "gst", new_value: { rate_pct: 5 } } as unknown as Change) === "", "5% GST");
+  assert(sane({ area: "gst", new_value: { rate_pct: 13 } } as unknown as Change) !== "", "13% is no GST slab");
+  assert(sane({ area: "tds_tcs", new_value: { rate_pct: 2, threshold_single_inr: 30000 } } as unknown as Change) === "", "TDS 2%");
+  assert(sane({ area: "tds_tcs", new_value: { rate_pct: 45 } } as unknown as Change) !== "", "TDS over 40%");
+  assert(sane({ area: "tds_tcs", new_value: { threshold_single_inr: 0 } } as unknown as Change) !== "", "threshold 0");
+  assert(sane({ area: "gst", new_value: { rate_pct: "5" } } as unknown as Change) !== "", "a number in words");
+  assert(sane({ area: "gst", new_value: {} } as unknown as Change) !== "", "nothing known");
+});
+
+const T = canon({ rate_pct: 5 });
+const A: Change = { area: "gst", code: "2106", item: "Namkeens", new_value: { rate_pct: 5 }, effective_from: "2025-09-22",
+  citation: "goods of heading 2106 (namkeens) shall be levied at the rate of 5 per cent." };
+const B: Change = { ...A, item: "Namkeen and bhujia", new_value: JSON.parse(T),
+  citation: "This notification shall come into force on the 22nd day of September, 2025." };
+const URL1 = "https://cbic-gst.gov.in/pdf/ct-rate-9-2025.pdf";
+const ctx = { text: DOC.replace(/<[^>]+>/g, " "), url: URL1, issued_on: "2025-09-17", areas: new Set(["gst", "tds_tcs"]) };
+
+Deno.test("the gate: agree, quoted, official, known, sane, near in time", () => {
+  const ok = gate([A], [B], ctx);
+  eq(ok.map((r) => r.status), ["proposed"], "all hold");
+  const differ = gate([A], [{ ...B, new_value: { rate_pct: 18 } }], ctx);
+  eq(differ.map((r) => r.status), ["needs_review", "needs_review"], "reads disagree on the value");
+  assert(/one read/.test(differ[0].reason), differ[0].reason);
+  eq(gate([A], [{ ...B, effective_from: "2025-10-01" }], ctx).map((r) => r.status), ["needs_review", "needs_review"], "reads disagree on the date");
+  const notQuoted = gate([{ ...A, citation: "shall be levied at the rate of 2.5 per cent on all namkeens" }], [B], ctx);
+  eq(notQuoted.map((r) => r.status), ["needs_review"], "a quote not in the text");
+  assert(/not found in the document/.test(notQuoted[0].reason), notQuoted[0].reason);
+  const pib = gate([A], [B], { ...ctx, url: "https://pib.gov.in/PressReleasePage.aspx?PRID=1" });
+  eq(pib.map((r) => r.status), ["needs_review"], "a host not listed");
+  assert(/not on a listed government site/.test(pib[0].reason), pib[0].reason);
+  eq(gate([{ ...A, area: "payroll" }], [{ ...B, area: "payroll" }], ctx).map((r) => r.status), ["needs_review"], "an area with no rules yet");
+  eq(gate([{ ...A, new_value: { rate_pct: 13 } }], [{ ...B, new_value: { rate_pct: 13 } }], ctx).map((r) => r.status), ["needs_review"], "13% GST");
+  eq(gate([{ ...A, effective_from: "2028-01-01" }], [{ ...B, effective_from: "2028-01-01" }], ctx).map((r) => r.status), ["needs_review"], "more than 2 years from the issue date");
+  eq(gate([A], [B], { ...ctx, issued_on: null }).map((r) => r.status), ["needs_review"], "no issue date");
+  eq(gate([], [], ctx), [], "no changes");
+  eq(gate([A, A], [B], ctx).map((r) => r.status), ["proposed", "needs_review"], "a change only one read listed (twice in one)");
+  // whitespace in the quote does not matter
+  eq(gate([{ ...A, citation: "goods   of heading 2106\n(namkeens) shall be levied at the rate of 5 per cent." }], [B], ctx).map((r) => r.status), ["proposed"], "spaces");
+});
+
+Deno.test("the plain-words line", () => {
+  eq(summaryLine({ ...A, item: "Namkeens" }, { rate_pct: 12 }, "Notification 9/2025-Central Tax (Rate)"),
+    "GST rate on Namkeens cut from 12% to 5% from 22 Sep 2025 (Notification 9/2025-Central Tax (Rate))", "a cut");
+  eq(summaryLine({ ...A, area: "tds_tcs", code: "194J", item: "Fees for technical services", new_value: { threshold_single_inr: 50000 } }, { threshold_single_inr: 30000 }, "Finance Act 2025"),
+    "TDS/TCS threshold on Fees for technical services (194J) raised from ₹30,000 to ₹50,000 from 22 Sep 2025 (Finance Act 2025)", "a threshold");
+});
+
+// ------------------------------------------------------------------ the whole run, everything stubbed
+type Row = Record<string, any>;
+function stand(opts: { firstRun?: boolean, items?: number, bigDoc?: boolean, readB?: Change[], flaky?: boolean } = {}) {
+  let listTries = 0;
+  const S = "https://stand.test", calls: { url: string, method: string, body: any }[] = [];
+  const db: Record<string, Row[]> = {
+    tax_sources: [
+      { id: 1, name: "Broken source", area: "gst", list_url: "https://esic.gov.in/broken", active: true, last_ok_at: "2026-01-01T00:00:00Z" },
+      { id: 2, name: "CBIC rate notifications", area: "gst", list_url: "https://cbic-gst.gov.in/list/notifications.html", active: true, last_ok_at: opts.firstRun ? null : "2026-01-01T00:00:00Z" },
+    ],
+    tax_documents: [{ id: 1, source_id: 2, ref_no: "250/07/2025-GST", status: "read" }],
+    tax_rates: [{ id: 1, area: "gst", code: "2106" }], tax_changes: [],
+  };
+  let ids = 100, applied: number[] = [];
+  const claude: any[] = [];
+  let listing = CBIC;
+  if (opts.items) {
+    const rows = Array.from({ length: opts.items }, (_, i) => `<tr><td>Notification No. ${100 + i}/2025-Central Tax</td><td>01.10.2025</td><td><a href="/pdf/n${i}.pdf">x</a></td></tr>`).join("");
+    listing = "<table>" + rows + "</table>";
+  }
+  const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
+  const filt = (rows: Row[], q: URLSearchParams) => rows.filter((r) => [...q].every(([k, v]) => ["select", "order", "limit", "on_conflict"].includes(k) || (v.startsWith("eq.") ? String(r[k]) === v.slice(3) : v === "is.null" ? r[k] == null : true)));
+  const fetch = async (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
+    const url = String(input), method = init.method || "GET";
+    const body = init.body && typeof init.body === "string" ? JSON.parse(init.body) : null;
+    calls.push({ url, method, body });
+    if (url.startsWith(S + "/rest/v1/rpc/")) {
+      const fn = url.slice((S + "/rest/v1/rpc/").length);
+      if (fn === "gst_cron_ok") return json(body.k === "cron-ok");
+      if (fn === "tax_change_apply") { applied.push(body.p_id); const c = db.tax_changes.find((r) => r.id === body.p_id)!; c.status = "applied"; return json({ ok: true, old_value: { rate_pct: 12 } }); }
+    }
+    if (url.startsWith(S + "/rest/v1/")) {
+      const u = new URL(url), t = u.pathname.split("/").pop()!, q = u.searchParams;
+      if (method === "GET") { let r = filt(db[t], q); if (q.get("limit")) r = r.slice(0, Number(q.get("limit"))); return json(r); }
+      if (method === "PATCH") { for (const r of filt(db[t], q)) Object.assign(r, body); return json([]); }
+      if (method === "POST") {
+        const out: Row[] = [];
+        for (const b of Array.isArray(body) ? body : [body]) {
+          if (t === "tax_documents" && db[t].some((r) => r.source_id === b.source_id && r.ref_no === b.ref_no)) continue;
+          const r = { id: ++ids, ...b }; db[t].push(r); out.push(r);
+        }
+        return json(out, 201);
+      }
+    }
+    if (url === "https://esic.gov.in/broken") throw new Error("connection reset");
+    if (url === "https://cbic-gst.gov.in/list/notifications.html" && ++listTries === 1 && opts.flaky) return new Response("busy", { status: 503 });
+    if (url === "https://cbic-gst.gov.in/list/notifications.html") return new Response(listing, { headers: { "content-type": "text/html" } });
+    if (url.startsWith("https://cbic-gst.gov.in/pdf/")) {
+      if (opts.bigDoc) return new Response(new Uint8Array(11 * 1024 * 1024), { headers: { "content-type": "application/pdf" } });
+      return new Response(DOC, { headers: { "content-type": "text/html" } });
+    }
+    if (url === "https://api.anthropic.com/v1/messages") {
+      claude.push({ headers: init.headers, body });
+      const which = claude.length % 2 === 1 ? [A] : (opts.readB || [B]);
+      return json({ content: [{ type: "text", text: "```json\n" + JSON.stringify({ changes: which }) + "\n```" }], usage: {} });
+    }
+    return new Response("not here", { status: 404 });
+  };
+  const env: Record<string, string> = { SUPABASE_URL: S, SUPABASE_SERVICE_ROLE_KEY: "service", ANTHROPIC_API_KEY: "sk-test", TAX_WATCH_MODEL: "test-model" };
+  const slept: number[] = [];
+  const run = handler({ env: (k) => env[k], fetch, pdfText: async () => "", sleep: async (ms) => { slept.push(ms); } });
+  const call = (key = "cron-ok") => run(new Request("https://fn.test/tax-watch", { method: "POST", headers: { "x-cron-key": key }, body: "{}" }));
+  return { db, calls, claude, applied: () => applied, call, slept, tries: () => listTries };
+}
+
+Deno.test("the run: only the timer or the service key", async () => {
+  const s = stand();
+  eq((await s.call("wrong")).status, 401, "a wrong key");
+  eq(s.claude.length, 0, "nothing read");
+});
+
+Deno.test("the first run of a source only notes what is listed", async () => {
+  const s = stand({ firstRun: true });
+  const r = await (await s.call()).json();
+  assert(r.ok, JSON.stringify(r));
+  const docs = s.db.tax_documents.filter((d) => d.source_id === 2 && d.id > 1);
+  eq(docs.map((d) => d.status), ["ignored", "ignored"], "noted, not read");
+  eq(s.claude.length, 0, "no reads");
+  assert(s.db.tax_sources[1].last_ok_at, "the source is marked read");
+});
+
+Deno.test("a new notification: read twice, gated, applied; a broken source does not stop the run", async () => {
+  const s = stand();
+  const r = await (await s.call()).json();
+  assert(r.ok, JSON.stringify(r));
+  eq(s.claude.length, 4, "two documents, two reads each");
+  const [a, b] = s.claude;
+  eq(a.headers["x-api-key"], "sk-test", "key from ANTHROPIC_API_KEY");
+  eq(a.headers["anthropic-version"], "2023-06-01", "version");
+  eq(a.body.model, "test-model", "model from config");
+  assert(a.body.system !== b.body.system, "two different prompts");
+  assert(/^Site did not answer \(.*reset/.test(s.db.tax_sources[0].last_error), "the broken source says so: " + s.db.tax_sources[0].last_error);
+  eq(s.db.tax_sources[0].last_status, "no_answer", "its status");
+  eq(s.db.tax_sources[0].last_ok_at, "2026-01-01T00:00:00Z", "its last good read is kept");
+  eq(s.db.tax_sources[1].last_status, "ok", "the other's status");
+  assert(s.db.tax_sources[1].last_ok_at !== "2026-01-01T00:00:00Z", "the other source was read");
+  eq(s.applied().length, 2, "one apply a document");
+  const d9 = s.db.tax_documents.find((d) => d.ref_no === "9/2025-Central Tax (Rate)")!;
+  eq(d9.status, "applied", "the document");
+  assert(/^[0-9a-f]{64}$/.test(d9.file_sha256), "sha256 kept");
+  eq(d9.summary_plain, "GST rate on Namkeens cut from 12% to 5% from 22 Sep 2025 (Notification 9/2025-Central Tax (Rate))", "the summary");
+  const ch = s.db.tax_changes.find((c) => c.document_id === d9.id)!;
+  eq([ch.area, ch.code, ch.agree], ["gst", "2106", true], "the change row");
+  assert(ch.read_a && ch.read_b, "both reads kept");
+  // nothing but the watcher's own tables is written
+  const writes = s.calls.filter((c) => c.method !== "GET" && c.url.includes("/rest/v1/") && !c.url.includes("/rpc/"));
+  assert(writes.every((c) => /\/rest\/v1\/tax_(sources|documents|changes)\b/.test(c.url)), "only the watcher's tables: " + writes.map((c) => c.url).join(" "));
+});
+
+Deno.test("a site that answers on the second try is read", async () => {
+  const s = stand({ flaky: true });
+  await s.call();
+  eq(s.tries(), 2, "tried twice");
+  eq(s.db.tax_sources[1].last_status, "ok", "read");
+  assert(s.slept.length >= 1 && s.slept[0] === 2000, "waited before trying again: " + s.slept.join(","));
+  eq(s.applied().length, 2, "its documents read");
+});
+
+Deno.test("disagreeing reads wait for a person", async () => {
+  const s = stand({ readB: [{ ...B, new_value: { rate_pct: 18 } }] });
+  await s.call();
+  eq(s.applied().length, 0, "nothing applied");
+  const d9 = s.db.tax_documents.find((d) => d.ref_no === "9/2025-Central Tax (Rate)")!;
+  eq(d9.status, "needs_review", "the document");
+  assert(/needs review/.test(d9.summary_plain), d9.summary_plain);
+  assert(s.db.tax_changes.every((c) => c.status === "needs_review" && c.reason), "every change has a reason");
+});
+
+Deno.test("at most 20 documents a run; a document over 10 MB fails alone", async () => {
+  const s = stand({ items: 25, bigDoc: true });
+  const r = await (await s.call()).json();
+  const done = s.db.tax_documents.filter((d) => d.id > 1 && d.status !== "new");
+  eq(done.length, 20, "20 handled");
+  eq(s.db.tax_documents.filter((d) => d.status === "new").length, 5, "5 wait for the next run");
+  assert(done.every((d) => d.status === "failed" && /10 MB/.test(d.summary_plain)), "too big: " + done[0].summary_plain);
+  eq(s.claude.length, 0, "never sent");
+  assert(r.ok, "the run itself is fine");
+});
