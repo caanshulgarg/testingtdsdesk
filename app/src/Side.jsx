@@ -45,13 +45,13 @@ function Item({ icon, label, on, count, onClick, title, bar }) {
   );
 }
 
-// next-tax-page: Tax law's badge, the changes waiting for a person (tax_changes in needs_review, migration 271): asked once
+// next-tax-page: Tax law's badge, the changes waiting for a person (tax_changes in needs_review, migration 271): one count, asked once
 // signed in; the page itself sets it again each time it loads (screens/taxlaw)
 let taxAsked = false;
 export function taxLawItem(on) {
   try {
     if (!(typeof Cloud === "object" && Cloud.on())) return null;
-    if (!taxAsked) { taxAsked = true; Cloud.api("tax_changes?select=id&status=eq.needs_review&limit=1000").then((r) => { const n = (r || []).length; if (S.taxReview !== n) { S.taxReview = n; render(); } }, () => { taxAsked = false; }); }
+    if (!taxAsked) { taxAsked = true; Cloud.api("tax_changes?select=id&status=eq.needs_review&limit=1", { headers: { Prefer: "count=exact" }, count: true }).then((r) => { const n = typeof r === "number" ? r : (r || []).length; if (S.taxReview !== n) { S.taxReview = n; render(); } }, () => { taxAsked = false; }); }
   } catch (e) { return null; }
   return { icon: "taxlaw", label: "Tax law", on, count: S.taxReview || 0, go: () => navHome("tax-law"), title: "New tax notifications and circulars, and the rates in force" };
 }

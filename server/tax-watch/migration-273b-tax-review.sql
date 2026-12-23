@@ -6,8 +6,13 @@
 -- marks the notice not relevant.
 -- What 273b adds (add-only; nothing existing is changed):
 --   1. tax_review_allowed() -> boolean: may the person signed in choose or undo (the check tax_change_undo makes)
---   2. tax_review_choose(id, 'a' | 'b'): the chosen reading's value and dates go on the change, which is applied through
---      tax_change_apply; refused there = the change stays in needs_review with the new reason
+--   2. tax_review_choose(id, 'a' | 'b'): ONLY a reading that passed every evidence check on its own (its gate, kept by
+--      the watcher: complete, quote_in_doc, code_in_quote, number_in_quote, official_host, area_known, sane, date_ok all
+--      true), on a change that waits only because the two readings disagreed or only one read found it. The owner's
+--      choice never stands in for missing evidence: anything else is refused ("this reading failed the evidence check
+--      (...); it cannot be applied"). The reading's value and dates go on the change, which is applied through
+--      tax_change_apply; refused there = the change stays in needs_review with the new reason. A scanned or unreadable
+--      notice has no reading: it can only be set aside
 --   3. tax_review_ignore(id): a change in needs_review is set rejected ("not relevant")
 -- Who: the console's owner or a platform admin only. One transaction, lock_timeout 10 s, safe twice; SECURITY DEFINER
 -- with search_path public, pg_temp; grants explicit.
@@ -40,7 +45,7 @@ grant execute on function public.tax_review_allowed() to authenticated;
 -- use reading A or B: its value and dates go on the change, then the watcher's own apply
 create or replace function public.tax_review_choose(p_id bigint, p_read text) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $function$
-declare c tax_changes; r jsonb;
+declare c tax_changes; r jsonb; failed text; other text;
 begin
   if not tax_review_allowed() then
     raise exception 'tax_review_choose: only the console''s owner or a platform admin' using errcode = '42501';
@@ -51,7 +56,26 @@ begin
   r := case p_read when 'a' then c.read_a else c.read_b end;
   if r is null or jsonb_typeof(r) <> 'object' or jsonb_typeof(r -> 'new_value') <> 'object'
      or coalesce(r ->> 'effective_from', '') !~ '^\d{4}-\d{2}-\d{2}$' then
-    raise exception 'tax_review_choose: reading % is not complete (no value or no start date)', upper(p_read);
+    raise exception 'tax_review_choose: reading % is not complete (no value or no start date); it cannot be applied', upper(p_read);
+  end if;
+  -- every check of the reading's own gate must be true (a check not recorded counts as failed)
+  select string_agg(case k when 'complete' then 'incomplete' when 'quote_in_doc' then 'the quote is not in the notice'
+           when 'code_in_quote' then 'the quote does not name the code' when 'number_in_quote' then 'the quote does not state the new number'
+           when 'official_host' then 'not an official government site' when 'area_known' then 'no rules yet for the area'
+           when 'sane' then 'the value is not sane' else 'the date is not certain' end, ', ' order by o)
+    into failed
+    from unnest(array['complete', 'quote_in_doc', 'code_in_quote', 'number_in_quote', 'official_host', 'area_known', 'sane', 'date_ok']) with ordinality as g(k, o)
+   where coalesce(r -> 'gate' -> k, 'false'::jsonb) <> 'true'::jsonb;
+  if failed is not null then
+    raise exception 'tax_review_choose: this reading failed the evidence check (%); it cannot be applied', failed;
+  end if;
+  -- the change may wait only because the readings disagreed or one read found it (a reading's own failures are named
+  -- "reading A: ..."; the chosen one has none, as checked above)
+  select string_agg(p, '; ') into other
+    from unnest(string_to_array(coalesce(c.reason, ''), '; ')) as x(p)
+   where p <> '' and p !~ '^(the two readings disagreed|only one read found this change|reading [AB]: )';
+  if other is not null then
+    raise exception 'tax_review_choose: this change waits for another reason (%); it cannot be applied', other;
   end if;
   update tax_changes set
     area = coalesce(nullif(r ->> 'area', ''), area), code = coalesce(nullif(r ->> 'code', ''), code),
