@@ -182,6 +182,28 @@ ok(near(fin.other.igst - r0.other.igst, 0) && near(tax(fin.other) - tax(r0.other
   ok(near(tax(T("202606").other), 360), "JE/3 decided Take now: June + 180");
 }
 
+// ---- 6b. 5% is not a no-ITC rate by itself: since 22-Sep-2025 (Notification 9/2025-CT(Rate)) most 5% goods carry ITC.
+// No credit only with evidence of a no-ITC service (tour operator, hotel room, beauty/wellness, passenger transport)
+{
+  const GQ = "09AABCQ3333Q1Z3";
+  const P = (id, no, led, narr, value, cg, hsn) => ({id, type: "Journal", date: "20260610", no, party: "Quill Supplies", gstin: GQ, pos: "", cmp: CMP, narr, hsn: hsn || [],
+    ent: [{l: led, a: -value}, {l: "Input CGST", a: -cg}, {l: "Input SGST", a: -cg}, {l: "Quill Supplies", a: value + 2 * cg}]});
+  const b6 = books();
+  b6.vouchers = vs.concat([P("q1", "Q/1", "Purchases", "steel rods @ 5%", 21000, 50), P("q2", "Q/2", "Purchases", "tour operator package @ 5%", 21000, 50),
+    P("q3", "Q/3", "Purchases", "@ 5%", 21000, 50, ["998552"]), P("q4", "Q/4", "Purchases", "", 40000, 90)]);
+  b6.under["Quill Supplies"] = "Sundry Creditors"; b6.map = x.Books.mapLedgers(b6.vouchers, {});
+  ["CGST", "SGST"].forEach((t) => { b6.map[t] = Object.assign(b6.map[t] || {n: 0}, {what: "gst", kind: "gst", tax: t, side: "output", reg, ok: true, byHand: true}); b6.map["Input " + t] = Object.assign(b6.map["Input " + t] || {n: 0}, {what: "gst", kind: "gst", tax: t, side: "input", reg, ok: true, byHand: true}); });
+  b6.twoBs[CMP + "|062026"] = {ym: "202606", gstin: CMP, period: "062026", rows: [row("202606", GQ, "QUILL SUPPLIES", "Q/4", "20260610", 3600, 90)]};
+  x.GST2B._memo = null; G._carry = null;
+  const d = Object.fromEntries(x.GST2B.bookDocs().filter((v) => v.party === "Quill Supplies").map((v) => [v.no, v]));
+  ok(d["Q/1"].gstRate === 5 && d["Q/1"].taxable === 2000 && !d["Q/1"].noItc && !line("Q/1").noItc, "6b. Q/1 5% goods (steel rods): ITC kept");
+  ok(d["Q/2"].gstRate === 5 && d["Q/2"].noItc && line("Q/2").noItc, "Q/2 5% tour operator: no ITC (" + d["Q/2"].noItc + ")");
+  ok(d["Q/3"].gstRate === 5 && d["Q/3"].noItc, "Q/3 5% with SAC 998552 (tour operator): no ITC");
+  const q4 = line("Q/4");
+  ok(q4.kind === "pair" && !q4.noItc && q4.e.C === "202606", "Q/4 rate only from 2B (5%), no service named: ITC taken");
+  ok(x.GST2B.rateOf({taxable: 1000, igst: 75}) === 7.5 && x.GST2B.rateOf({taxable: 1000, cgst: 37.5, sgst: 37.5}) === 7.5, "rateOf knows 7.5% (residential real estate)");
+}
+
 // ---- 7. eligibility (next-itc-excel-edit; the owner: "if I want to change .. not-to-be-taken to eligible or vice versa"):
 // each line's Eligible? (as the books have it unless a person says otherwise) moves 4(B)(1) as the books' own 17(5) does
 {

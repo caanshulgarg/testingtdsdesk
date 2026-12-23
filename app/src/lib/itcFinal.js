@@ -99,10 +99,12 @@ function build(reg) {
     r.defAmt = r.def === r.bm ? lower : full;
     r.laterAmt = p.ym > r.bm ? full : lower;
     // the GST rate (the owner, 24-Oct-2026: "if charged 5% then no ITC, if charged 18% then full ITC"): the books' own
-    // (GST2B.bookDocs), else 2B's; at 5% (a tour operator's rate) the credit is not taken unless decided; none: unknown
+    // (GST2B.bookDocs), else 2B's; at 5% for a no-ITC service named in the books (svc5: a tour operator, a hotel room..)
+    // the credit is not taken unless decided (5% goods carry ITC); none: unknown
     r.def2 = r.def;
     const rate = (docs.find((d) => d.gstRate) || {}).gstRate || (docs.some((d) => d.ru) ? GST2B.rateOf(p) : 0);
-    if (docs.some((d) => d.noItc) || (docs.some((d) => d.ru || d.gstRate) && Math.abs(rate - 5) < 0.01)) { r.noItc = "5% tour operator rate: no ITC"; r.def = ""; }
+    const nd = docs.find((d) => d.noItc) || (Math.abs(rate - 5) < 0.01 && docs.find((d) => d.ru && d.svc5));
+    if (nd) { r.noItc = nd.noItc || "5% " + nd.svc5 + ": no ITC"; r.def = ""; }
     else if (docs.some((d) => d.ru) && !rate) { r.rateUnknown = true; r.def = r.def2 = ""; }   // not taken until the rate is known (decided)
     rows.push(r);
   });
