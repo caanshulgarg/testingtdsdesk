@@ -129,6 +129,11 @@ bad("a hidden key edited", (t) => { t.b2b[0].key = "b2b|X|Y|18"; }, /hidden key 
 bad("an HSN that is not 4 to 8 digits", (t) => t.hsnb2b.push({row: 50, key: "", f: {hsn_sc: "12", uqc: "NOS", qty: 1, rt: 18, txval: 100, iamt: 0, camt: 9, samt: 9, csamt: 0}}), /HSN .* is not 4 to 8 digits/);
 const w = R1.preview(M, reg, (() => { const fl = fileOf(); fl.tables.b2b.push({row: 50, key: "", f: newB2B({idt: "25-03-2026", ctin: B.gstins.GC, pos: "09"})}); return fl; })());
 ok(!w.errors.length && w.warnings.some((x) => /outside Apr-2026/.test(x.why)) && w.warnings.some((x) => /not the recipient's state 07/.test(x.why)), "warnings, not errors: a date outside the month, the place of supply against the GSTIN's state (" + w.warnings.map((x) => x.why).join("; ") + ")");
+// next-tax-use: a GST rate not in force on the invoice's date (the live rules, TaxRates): a warning, never an error
+ctx.TaxRates = {gstSlabsOn: (d) => (d === "25-04-2026" ? [0, 0.1, 0.25, 1, 1.5, 3, 5, 12, 18, 40] : [0, 5, 12, 18, 28])};
+const w28 = R1.preview(M, reg, (() => { const fl = fileOf(); fl.tables.b2b.push({row: 50, key: "", f: newB2B({rt: 28, camt: 1400, samt: 1400, val: 12800})}); return fl; })());
+ok(!w28.errors.length && w28.warnings.some((x) => /the rate 28% is not in force on 25-04-2026/.test(x.why)), "28% on 25-04-2026: a warning, not an error (" + w28.warnings.map((x) => x.why).join("; ") + ")");
+delete ctx.TaxRates;
 ok(!R1.curOf(reg, M), "nothing was applied by a preview");
 
 console.log("6. a QRMP quarter's GSTR-1");

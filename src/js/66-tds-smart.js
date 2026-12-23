@@ -112,7 +112,19 @@ const TDSRate = {
   // the section a payment type points to (N7: rent booked on a 194H ledger is 194-I), "" when it does not say
   secOfPay(k){ return {rent_building: "194I", rent_machinery: "194I", contractor: "194C", professional: "194J", technical: "194J", director: "194J"}[k] || ""; },
   // {rate, why} where the deductee and the payment type decide it, else null
+  // next-tax-use: where the live rules (TaxRates, app/src/lib/taxRates.js) hold exactly one rule for the section on the
+  // payment's date (by the payee; a director's fees by its item), that rule's rate, named; else the built-in rate below
   expect(r){
+    const b = this.expectBuiltIn(r), TR = typeof TaxRates === "object" ? TaxRates : null;
+    const d = TDS.ymd(r.date);
+    if (!b || !TR || !d) return b;
+    const sec = TDS.sec(r.section), pk = this.panKind(r.pan);
+    const x = sec === "194C" ? TR.tdsRuleFor(sec, d, pk === "P" || pk === "H" ? "resident individual/HUF" : "resident other")
+      : sec === "194J" && r.pay === "director" ? TR.tdsRuleFor(sec, d) : null;
+    const one = x && !x.several && typeof x.rate === "number" && (sec !== "194J" || /director/i.test(x.item)) ? x : null;
+    return one ? {rate: one.rate, why: b.why.replace(/[\d.]+%$/, one.rate + "%") + " (" + one.code + ", in force on " + fmtDate(TR.isoDay(d)) + ")", rule: one} : b;
+  },
+  expectBuiltIn(r){
     const sec = TDS.sec(r.section), pk = this.panKind(r.pan), who = this.PAN_KIND[pk] || "";
     if (sec === "194C" && pk) return pk === "P" || pk === "H"
       ? {rate: 1, why: "194C to " + who + " (PAN's 4th letter " + pk + "): 1%"}

@@ -80,6 +80,23 @@ ok(!r.holds.length, "a debit note carrying the bill's number: not a duplicate");
 r = A.check([bill("d9", "INV/77", "20261110")], { clientGstin: CLIENT, billsSeen: seen, entryOf: () => ({ notDuplicate: true }) });
 ok(!r.holds.length, "a bill marked 'not a duplicate' in FinCom: not held");
 
+console.log("a. the live rules (next-tax-use): warnings by the entry's date, never a hold");
+const TR = await import(path.join(SRC, "app/src/lib/taxRates.js"));
+const liveRule = (code, rate, from, to, n) => ({ code, item: code, value: { rate_pct: rate, verified: true, notification: n }, effective_from: from, effective_to: to || null, status: "active" });
+TR.reset(); await TR.load(async (a) => a === "gst" ? [liveRule("8471", 18, "2025-09-22", null, "9/2025-CT(R)"), liveRule("8471", 18, "2017-07-01", "2025-09-21"), liveRule("2402", 28, "2025-09-22", "2026-01-31"), liveRule("2402", 40, "2026-02-01", null, "19/2025-CT(R)")] : []);
+const L = (id, date, items, lines) => A.check([{ id, xml: vch({ id, date, party: "Demo Supplier", gstin: "07AAAAA1111A1Z1", lines: lines || [["Demo Supplier", 1120], ["Purchase", -1000], ["Input CGST", -60], ["Input SGST", -60]] }) }], { clientGstin: CLIENT, entryOf: () => ({ items }) });
+r = L("l1", "20261110", [{ hsn: "84713010", rate: 12 }]);
+ok(!r.holds.length && sub(r, "l1").join() === "w:acc_gst_rate_live" && /GST on 84713010 is 18% from 22-09-2025 \(Notification 9\/2025-CT\(R\)\)/.test(r.warns[0].words), "12% on 8471 in Nov-2026: the live rate said (" + r.warns.map((w) => w.words) + ")");
+r = L("l2", "20261110", [{ hsn: "", rate: 28 }], [["Demo Supplier", 1280], ["Purchase", -1000], ["Input CGST", -140], ["Input SGST", -140]]);
+ok(!r.holds.length && sub(r, "l2").includes("w:acc_gst_rate_date") && /not in force on 10-11-2026/.test(r.warns[0].words), "28% in Nov-2026: not in force that day, a warning (" + r.warns.map((w) => w.words) + ")");
+r = L("l3", "20250901", [{ hsn: "", rate: 28 }], [["Demo Supplier", 1280], ["Purchase", -1000], ["Input CGST", -140], ["Input SGST", -140]]);
+ok(!sub(r, "l3").length, "28% in Sep-2025 (before 22-09-2025): nothing said");
+r = L("l4", "20251015", [{ hsn: "24021010", rate: 28 }], [["Demo Supplier", 1280], ["Purchase", -1000], ["Input CGST", -140], ["Input SGST", -140]]);
+ok(!sub(r, "l4").length, "28% on cigarettes in Oct-2025 (their rate to 31-01-2026): nothing said");
+r = L("l5", "20261110", [], [["Demo Supplier", 1120], ["Purchase", -1000], ["Input CGST", -60], ["Input SGST", -60]]);
+ok(sub(r, "l5").includes("w:acc_gst_rate_usual"), "GST at 12% of the taxable value, no items, Nov-2026: not a rate in force, a warning");
+TR.reset();
+
 console.log("speed");
 const many = []; for (let i = 0; i < 1000; i++) many.push(bill("s" + i, "S" + i, "20261110"));
 const t0 = performance.now(); A.check(many, { clientGstin: CLIENT, billsSeen: seen }); const ms = performance.now() - t0;

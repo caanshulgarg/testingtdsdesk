@@ -234,13 +234,21 @@ function gstStateList(){ return Object.keys(GST_STATES).sort((a, b) => num(a) - 
 // From 22-09-2025 (GST rate rationalisation) most goods and services moved from 12% to 5% and from 28% to 18%;
 // 12% and 28% remain only for a few items. Kept in the list, with a warning on later invoices (review item 10).
 const GST_RATE_CHANGE = "2025-09-22";
+// next-tax-use: with the live rules (TaxRates, app/src/lib/taxRates.js) on the invoice's date: the HSN/SAC's one rate that
+// day when the item has another (none said where the rate depends on the item), no 12% / 28% warning where it is the
+// HSN's own rate (bricks 12%), and a rate not in force that day (28% after 31-01-2026, 40% before 22-09-2025)
 function salesRateWarnings(x){
-  const out = [];
-  if (!x || !x.date || x.date < GST_RATE_CHANGE) return out;
+  const out = [], TR = typeof TaxRates === "object" ? TaxRates : null;
+  if (!x || !x.date) return out;
+  const slabs = TR ? TR.gstSlabsOn(x.date) : null;
   (x.items || []).forEach((it, i) => {
-    const r = num(it.gstRate);
-    if ((r === 12 || r === 28) && (String(it.desc || "").trim() || num(it.rate)))
-      out.push("Item " + (i + 1) + (it.hsn ? " (HSN/SAC " + it.hsn + ")" : "") + ": " + r + "% applies after 22-09-2025 only to a few items; most moved to " + (r === 12 ? "5%" : "18%") + ". Check the rate for this HSN/SAC.");
+    const r = num(it.gstRate), head = "Item " + (i + 1) + (it.hsn ? " (HSN/SAC " + it.hsn + ")" : "") + ": ";
+    if (!(String(it.desc || "").trim() || num(it.rate))) return;
+    const live = TR && it.hsn ? TR.hsnRateWarning(it.hsn, r, x.date) : "", own = TR && it.hsn && (TR.gstRateFor(it.hsn, x.date) || {}).rate === r;
+    if (live) out.push(head + live);
+    else if (x.date >= GST_RATE_CHANGE && (r === 12 || r === 28) && !own)
+      out.push(head + r + "% applies after 22-09-2025 only to a few items; most moved to " + (r === 12 ? "5%" : "18%") + ". Check the rate for this HSN/SAC.");
+    else if (slabs && !own && !slabs.includes(r)) out.push(head + r + "% is not a GST rate in force on " + fmtDate(x.date) + ".");
   });
   return out;
 }

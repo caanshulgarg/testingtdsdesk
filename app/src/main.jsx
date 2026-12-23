@@ -53,6 +53,8 @@ import { guardGst, gstPaused } from "./lib/gstWait.js";
 guardGst(typeof GSTR === "object" ? GSTR : null);
 import("./lib/gstr1Fix.js").then(() => { try { if (typeof Engine === "object" && typeof GSTR === "object") Engine.keep(GSTR, "GSTR"); } catch (e) { /* the worker is not used */ }
   try { if (typeof S === "object" && S.books) render(); } catch (e) { /* drawn later */ } }).catch((e) => { if (!staleReload(e, true)) gstPaused(e); });
+// next-tax-use: the live tax rules for the checks' warnings (TaxRates; built-in values until they are in)
+import("./lib/taxRates.js").catch(() => { /* the checks keep the built-in values */ });
 // next-24q-ready: the payroll read for the 24Q pages and TCloud.load (PayLoad, src/lib/payLoad.js)
 import "./lib/payLoad.js";
 // ux wave 2: the posting bridge off for 3 minutes, said before a posting is queued (Bridge.post asks FCOffAsk)

@@ -847,6 +847,8 @@ function freeParse(text, cid, fileName, opts){
   if (gst > 0 && taxable && !(rec && rec.mixed)){
     const rate = gst / taxable * 100;
     if (!FREE_GST_RATES.some(r => Math.abs(rate - r) <= 0.15)) why.push("GST is " + rate.toFixed(2) + "% of the taxable value, not a standard rate");
+    // next-tax-use: a rate GST has had, but not in force on the bill's date (the live rules, TaxRates: 28% after 31-01-2026)
+    else if (invoiceDate && typeof TaxRates === "object" && !TaxRates.gstSlabsOn(invoiceDate).some(r => Math.abs(rate - r) <= 0.15)) why.push("GST is " + rate.toFixed(2) + "% of the taxable value, not a GST rate in force on " + fmtDate(invoiceDate));
   }
   const bs = billToShipTo(lines);
   if (bs.bill && bs.bill !== (supplier ? supplier.gstin : "")) buyer = {gstin: bs.bill, line: -1};   // the bill-to block decides whose bill it is

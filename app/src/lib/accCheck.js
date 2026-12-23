@@ -7,7 +7,9 @@
 //
 //   check               hold (changes money or a return)                    warning (worth a look; never blocks)
 //   a. GST rate         an item's rate outside every rate GST has had         the HSN's usual rate in this client's own
-//                       (GST_RATES)                                          books differs; GST over taxable not a rate
+//                       (GST_RATES)                                          books differs; GST over taxable not a rate; the live
+//                                                                            rules (taxRates.js): the HSN's one rate that
+//                                                                            day, a rate not in force on the entry's date
 //   b. IGST / CGST+SGST a sale to a Regular party whose place of supply is    any other mismatch of the heads and the states;
 //                       the client's own state, charged IGST (never SEZ or    a purchase only ever warns: the recipient books
 //                       export)                                              what the supplier charged (as itcCheck, src/js/01)
@@ -29,6 +31,7 @@
 //   entryOf's more: hasLdc? (a lower-deduction certificate FinCom knows), notDuplicate? (the bill marked not a duplicate)
 import { readVoucher, unxml } from "./zeroExc.js";
 import { GST_STATE, nameKey } from "./preSend.js";
+import { gstSlabsOn, hsnRateWarning, isoDay } from "./taxRates.js";
 
 const S = (v) => (v == null ? "" : String(v));
 // every rate GST has had (FinCom's FREE_GST_RATES, src/js/01, and the special ones: 0.1 merchant export, 1 and 7.5 for
@@ -138,9 +141,18 @@ export function check(vouchers, f = {}) {
         if (u && u.n >= 3 && i.rate !== "" && i.rate != null && Math.abs(+i.rate - u.rate) > 0.001) { warn("acc_gst_rate_usual", "HSN/SAC " + i.hsn + " is at " + pct(+i.rate) + " here; this client's books have it at " + pct(u.rate) + " (" + u.n + " entries)."); break; }
       }
     }
-    if (!r.items.length && gst > 0 && r.taxable > 0 && (r.base === "purchase" || r.base === "sale")) {
+    // next-tax-use (warnings only): the live rules on the entry's date (taxRates.js; the built-in list until they are in)
+    const slabs = gstSlabsOn(r.date), bill = r.base === "purchase" || r.base === "sale";
+    if (!odd.length && bill) {
+      const live = r.items.map((i) => (i && i.hsn ? hsnRateWarning(i.hsn, i.rate, r.date) : ""));
+      if (live.some(Boolean)) warn("acc_gst_rate_live", live.filter(Boolean).join(" "));
+      // (an item the live rate was said for: not said twice)
+      const off = r.items.filter((i, k) => !live[k] && i && i.rate !== "" && i.rate != null && isFinite(+i.rate) && !slabs.some((x) => Math.abs(x - +i.rate) < 0.001));
+      if (off.length) warn("acc_gst_rate_date", "GST rate " + off.map((i) => pct(+i.rate) + (i.hsn ? " (HSN/SAC " + i.hsn + ")" : "")).join(", ") + " is not in force on " + isoDay(r.date).split("-").reverse().join("-") + " (" + slabs.join(", ") + "%).");
+    }
+    if (!r.items.length && gst > 0 && r.taxable > 0 && bill) {
       const eff = (gst / r.taxable) * 100;
-      if (!GST_RATES.some((x) => Math.abs(x - eff) <= 0.15)) warn("acc_gst_rate_usual", "GST is " + pct(eff) + " of the taxable value, not a GST rate (several rates on one bill can do this).");
+      if (!slabs.some((x) => Math.abs(x - eff) <= 0.15)) warn("acc_gst_rate_usual", "GST is " + pct(eff) + " of the taxable value, not a GST rate (several rates on one bill can do this).");
     }
     // b. IGST or CGST + SGST. A sale is held only when FinCom knows it all: the buyer Regular, the place of supply the client's
     // own state, never SEZ or export; a purchase never (the supplier's place of supply, its other registrations, a hotel or

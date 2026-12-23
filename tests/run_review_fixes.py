@@ -76,6 +76,15 @@ with sync_playwright() as p:
     ok(opts[:3] == ["01", "02", "03"] and opts[-2:] == ["96", "97"], "9. states in code order: 01, 02, 03 … 96, 97 (" + ",".join(opts[:3]) + "…" + ",".join(opts[-2:]) + ")")
     pg.evaluate("() => { draftItem(0, 'desc', 'Chairs'); draftItem(0, 'rate', 1000); draftItem(0, 'gstRate', 28); }"); pg.wait_for_timeout(500)
     ok("28% applies after 22-09-2025 only to a few items" in app(), "10. 28% on an invoice after 22-09-2025: a warning")
+    # next-tax-use: with the live rules (TaxRates, mocked): the HSN's one rate said; bricks at 12% (their own rate): nothing
+    sw = pg.evaluate("""async () => { const R = (code, rate, from, to, n) => ({code, item: code, value: {rate_pct: rate, verified: true, notification: n}, effective_from: from, effective_to: to, status: 'active'});
+      TaxRates.reset(); await TaxRates.load(async (a) => a === 'gst' ? [R('2402', 28, '2025-09-22', '2026-01-31', '9/2025-CT(R)'), R('2402', 40, '2026-02-01', null, '19/2025-CT(R)'), R('69041000', 12, '2025-09-22', null, '14/2025-CT(R)'), R('9403', 18, '2025-09-22', null, '9/2025-CT(R)')] : []);
+      const w = (date, hsn, r) => salesRateWarnings({date, items: [{desc: 'x', rate: 100, hsn, gstRate: r}]});
+      const out = [w('2026-11-01', '2402', 28), w('2026-11-01', '69041000', 12), w('2025-10-01', '2402', 28), w('2026-11-01', '8703', 12), w('2025-09-01', '', 12), w('2025-09-01', '', 40)]; TaxRates.reset(); return out; }""")
+    ok(len(sw[0]) == 1 and "GST on 2402 is 40% from 01-02-2026 (Notification 19/2025-CT(R))" in sw[0][0], "tax-use: 28%% on 2402 in Nov-2026: its live rate said (%s)" % sw[0])
+    ok(sw[1] == [] and sw[2] == [], "tax-use: bricks at 12% and cigarettes at 28% in Oct-2025 (their own rates that day): nothing said")
+    ok(len(sw[3]) == 1 and "only to a few items" in sw[3][0], "tax-use: 12%% on an HSN with no live rule after 22-09-2025: still warned (%s)" % sw[3])
+    ok(sw[4] == [] and len(sw[5]) == 1 and "not a GST rate in force" in sw[5][0], "tax-use: 12%% before 22-09-2025 not warned; 40%% then is (%s)" % sw[5])
     ok(pg.locator('#app input[aria-label="Cess"]').count() == 1, "10. a Cess column on the items")
     pg.evaluate("() => { draftItem(0, 'cess', 150); }"); pg.wait_for_timeout(400)
     ok(pg.evaluate("SL().draft.x.cess") == 150 and "Cess" in pg.inner_text("#app .si-tot"), "10. cess on an item goes into the invoice and its totals")

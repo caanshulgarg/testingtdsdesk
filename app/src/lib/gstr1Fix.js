@@ -369,6 +369,9 @@ function check(t, f, reg, ym) {
     const rt = N(f.rt);
     if (f.rt === "" || f.rt == null || !RATES().some((r) => Math.abs(r - rt) < 0.001)) E("the rate " + (f.rt === "" || f.rt == null ? "is empty" : rt + "% is not a GST rate") + " (" + RATES().join(", ") + ")");
     else {
+      // next-tax-use: a GST rate, but not in force on the document's date (the live rules, TaxRates; a warning only)
+      const on = DOC_DT[t] && dmyOk(f[DOC_DT[t]]) && f[DOC_DT[t]], slabs = on && typeof TaxRates === "object" ? TaxRates.gstSlabsOn(on) : null;
+      if (slabs && !slabs.some((r) => Math.abs(r - rt) < 0.001)) W("the rate " + rt + "% is not in force on " + on + " (" + slabs.join(", ") + ")");
       const want = R(N(f.txval) * rt / 100 * (N(f.diff_percent) ? N(f.diff_percent) : 1)), got = R(N(f.iamt) + N(f.camt) + N(f.samt));
       if (Math.abs(want - got) > 1) E("the tax " + money(got) + " is not the taxable value " + money(f.txval) + " × " + rt + "% = " + money(want) + " (more than ₹1 apart)");
       if (Math.abs(N(f.camt) - N(f.samt)) > 1) E("CGST " + money(f.camt) + " and SGST " + money(f.samt) + " differ");

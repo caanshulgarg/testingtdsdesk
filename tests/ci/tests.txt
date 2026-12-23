@@ -886,3 +886,5 @@ run_day_list_guard_ingest.py          180
 # the tax law watcher (server/tax-watch, migration 271 on pg_stand): rules by date, apply and undo, the gate, the
 # listing pages, the seed loader; Claude, Supabase and the government sites stubbed
 run_tax_watch.py                      180
+# next-tax-use (phase 1, warnings only): app/src/lib/taxRates.js on a mocked loader of tax_rates
+run_tax_rates.mjs                     60
