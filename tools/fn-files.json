@@ -11,5 +11,5 @@
   "gst-taxpro":        { "sha": "735de9b405541e39f909ca242cd428485d8f8003", "entry": "server/gst-taxpro/index.ts",        "call": false, "verify_jwt": false },
   "gst-run":           { "sha": "b0ec2d9e56e66cf40f81ae453c1047429153521a", "entry": "server/gst-run/index.ts",           "call": true,  "verify_jwt": false },
   "console-admin":     { "sha": "26f2550aee0b252b2d34360bed48f8de6345d586", "entry": "server/console/index.ts",          "call": false, "verify_jwt": false },
-  "tax-watch":         { "sha": "9748e3f16820edb82c799e854ac1ba5eafb4710c", "entry": "server/tax-watch/index.ts",         "call": true,  "verify_jwt": false }
+  "tax-watch":         { "sha": "71d821fd1b8421d755190c8559f6a403736bda85", "entry": "server/tax-watch/index.ts",         "call": true,  "verify_jwt": false }
 }
