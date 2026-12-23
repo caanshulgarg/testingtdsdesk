@@ -31,8 +31,11 @@ export function isoDay(d) {
 const inForce = (r, d) => r.effective_from <= d && (!r.effective_to || r.effective_to >= d) && r.status !== "undone" && (r.value || {}).verified !== false;
 const rateOf = (r) => { const v = (r.value || {}).rate_pct; return typeof v === "number" && isFinite(v) ? v : null; };
 
-// the rows of one area, every rule (FinCom's cloud: tax_rates is readable by anyone signed in)
-const fetchRows = (area) => TCloud.restPages("tax_rates?select=code,item,value,effective_from,effective_to,status&area=eq." + area + "&status=neq.undone&order=id.asc");
+// the rows of one area, every rule (FinCom's cloud: tax_rates is readable by anyone signed in), only the fields used
+// (not the whole value), put back in the shape of a row
+const VALUE = ["rate_pct", "notification", "hsn_text", "section_old", "payee_type", "verified"];
+const fetchRows = (area) => TCloud.restPages("tax_rates?select=code,item,effective_from,effective_to,status," + VALUE.map((k) => k + ":value->" + k).join(",") + "&area=eq." + area + "&status=neq.undone&order=id.asc")
+  .then((rows) => (rows || []).map((r) => ({ code: r.code, item: r.item, effective_from: r.effective_from, effective_to: r.effective_to, status: r.status, value: Object.fromEntries(VALUE.map((k) => [k, r[k]])) })));
 const canFetch = () => typeof TCloud === "object" && typeof Cloud === "object" && Cloud.on();
 
 // read every area once for the day; never throws. fetch(area) -> rows (tests pass their own)
@@ -56,9 +59,11 @@ export const source = () => (st.rows ? "live" : "built-in");
 // the GST rates in force on a day (the document's date)
 export function gstSlabsOn(date) {
   const rows = rowsOf("gst"), d = isoDay(date);
-  if (!rows) return BUILT_IN.slice();
+  const live = (rows || []).filter((r) => !/^(rcm|any):/.test(r.code) && inForce(r, d) && rateOf(r) !== null);
+  // (no rules, or none in force that day: an empty answer is no answer, the built-in list)
+  if (!live.length) return BUILT_IN.slice();
   const set = new Set(SCHEMES.concat(d < GST_RATE_CHANGE ? BEFORE : []));
-  rows.forEach((r) => { if (!/^(rcm|any):/.test(r.code) && inForce(r, d) && rateOf(r) !== null) set.add(rateOf(r)); });
+  live.forEach((r) => set.add(rateOf(r)));
   return [...set].sort((a, b) => a - b);
 }
 
@@ -115,11 +120,20 @@ export function tdsRuleFor(section, date, payeeType) {
 }
 
 // the warning on a bill's item (purchase or sale) whose HSN/SAC has exactly one live rate that day and the item another;
-// "" otherwise (no HSN, no live rule, several rules: nothing said)
+// "" otherwise: no HSN, no live rule, several rules, a nil / exempt / blank rate (the exemption lists are not all in the
+// rules), or a heading's rule for a longer HSN unless it is the heading's only rule on every date and printed as the bare
+// code (no "other than", no description qualifying it)
 const ddmmyyyy = (d) => d.slice(8, 10) + "-" + d.slice(5, 7) + "-" + d.slice(0, 4);
+const overlap = (a, b) => a.effective_from <= (b.effective_to || "9999") && b.effective_from <= (a.effective_to || "9999");
+function wholeHeading(code) {
+  const all = (rowsOf("gst") || []).filter((r) => r.code === code && r.status !== "undone" && (r.value || {}).verified !== false);
+  return all.every((r) => /^[\d\s.]+$/.test((r.value || {}).hsn_text || "") && String(r.value.hsn_text).replace(/\D/g, "") === code)
+    && all.every((a, i) => all.every((b, j) => i === j || !overlap(a, b)));
+}
 export function hsnRateWarning(hsn, rate, date) {
-  const r = Number(rate), x = rate === "" || rate == null || !isFinite(r) ? null : gstRateFor(hsn, date);
+  const r = Number(rate), x = rate === "" || rate == null || !isFinite(r) || r === 0 ? null : gstRateFor(hsn, date);
   if (!x || x.several || x.rate === null || Math.abs(x.rate - r) < 0.001) return "";
+  if (x.code.length < String(hsn).replace(/\D/g, "").length && !wholeHeading(x.code)) return "";
   return "GST on " + String(hsn).trim() + " is " + x.rate + "% from " + ddmmyyyy(x.from) + (x.notification ? " (Notification " + x.notification + ")" : "") + "; this bill has " + r + "%.";
 }
 

@@ -782,7 +782,7 @@ const TDSTallyRows = {
     if (!Certs.validPan(pan)) out.push({k: "pan", words: "no PAN for " + (r.party || "the deductee") + " (20% under 206AA)"});
     else if (w.section && !w.exempt && w.booked != null && w.tax != null){
       let e = null;
-      try { e = Certs.expectedNormal({section: w.section, pan, rate: w.booked, party: r.party, paid: w.base, pay: TDSRate.kindOf((r.nature || "") + " " + (r.ledger || ""))}); } catch (z){ e = null; }
+      try { e = Certs.expectedNormal({section: w.section, pan, rate: w.booked, party: r.party, paid: w.base, pay: TDSRate.kindOf((r.nature || "") + " " + (r.ledger || "")), date: w.day}, true); } catch (z){ e = null; }
       const std = TDS.STD[w.section] || [];
       if (e && e.rate != null && std.length && Math.abs(e.rate - w.booked) >= 0.05) out.push({k: "rate", expected: e.rate, words: w.booked + "% deducted; the law's rate is " + e.rate + "% (" + e.why + ")"});
     }

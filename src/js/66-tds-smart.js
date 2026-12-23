@@ -112,10 +112,11 @@ const TDSRate = {
   // the section a payment type points to (N7: rent booked on a 194H ledger is 194-I), "" when it does not say
   secOfPay(k){ return {rent_building: "194I", rent_machinery: "194I", contractor: "194C", professional: "194J", technical: "194J", director: "194J"}[k] || ""; },
   // {rate, why} where the deductee and the payment type decide it, else null
-  // next-tax-use: where the live rules (TaxRates, app/src/lib/taxRates.js) hold exactly one rule for the section on the
+  // next-tax-use: live (only the warnings: Certs.issues, the TDS match's problems; never rateFor / link, reports or filed
+  // figures): where the live rules (TaxRates, app/src/lib/taxRates.js) hold exactly one rule for the section on the
   // payment's date (by the payee; a director's fees by its item), that rule's rate, named; else the built-in rate below
-  expect(r){
-    const b = this.expectBuiltIn(r), TR = typeof TaxRates === "object" ? TaxRates : null;
+  expect(r, live){
+    const b = this.expectBuiltIn(r), TR = live && typeof TaxRates === "object" ? TaxRates : null;
     const d = TDS.ymd(r.date);
     if (!b || !TR || !d) return b;
     const sec = TDS.sec(r.section), pk = this.panKind(r.pan);

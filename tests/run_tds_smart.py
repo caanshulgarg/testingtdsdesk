@@ -48,11 +48,13 @@ try:
         # ---------------- next-tax-use: the short-deduction rate from the live rules (TaxRates), by date ----------------
         lv = pg.evaluate("""async () => { const R = (rate, payee) => ({code: '393(1) Sl.6(i)', item: 'Contractor', value: {rate_pct: rate, section_old: '194C', payee_type: payee, verified: true}, effective_from: '2026-04-01', effective_to: null, status: 'active'});
           TaxRates.reset(); await TaxRates.load(async (a) => a === 'tds_tcs' ? [R(1, 'resident individual/HUF'), R(2, 'resident other')] : []);
-          const e = (date, pan, pay) => TDSRate.expect({section: '194C', pan, date, pay}); const out = [e('20260501', 'ABCPP1234Q'), e('2026-05-01', 'AABFN1234Q'), e('20250501', 'ABCPP1234Q'), TDSRate.expect({section: '194J', pan: 'ABCPP1234Q', date: '20260501', pay: 'technical'})];
+          const e = (date, pan, pay) => TDSRate.expect({section: '194C', pan, date, pay}, true); const out = [e('20260501', 'ABCPP1234Q'), e('2026-05-01', 'AABFN1234Q'), e('20250501', 'ABCPP1234Q'), TDSRate.expect({section: '194J', pan: 'ABCPP1234Q', date: '20260501', pay: 'technical'}, true),
+            TDSRate.expect({section: '194C', pan: 'ABCPP1234Q', date: '20260501'}), Certs.expectedNormal({section: '194C', pan: 'ABCPP1234Q', date: '20260501', rate: 1}), Certs.expectedNormal({section: '194C', pan: 'ABCPP1234Q', date: '20260501', rate: 1}, true)];
           TaxRates.reset(); return out; }""")
         ok(lv[0]["rate"] == 1 and "393(1) Sl.6(i)" in lv[0]["why"] and lv[1]["rate"] == 2 and "393(1) Sl.6(i)" in lv[1]["why"], "194C in May-2026: the 2025 Act's rule by the payee (%s | %s)" % (lv[0]["why"], lv[1]["why"]))
         ok(lv[2]["rate"] == 1 and "393" not in lv[2]["why"], "194C in May-2025 (no live rule that day): the built-in rate (%s)" % lv[2]["why"])
         ok(lv[3]["rate"] == 2 and "393" not in lv[3]["why"], "194J technical: built-in (the live rules have no technical-fees rule)")
+        ok(all("393" not in x["why"] for x in lv[4:6]) and "393(1) Sl.6(i)" in lv[6]["why"], "without live (rateFor, link, reports, 26Q): built-in; Certs.issues' live call: the live rule (%s | %s)" % (lv[5]["why"], lv[6]["why"]))
 
         # ---------------- T-A3: certificate limits ----------------
         go(pg, "2025-26", view="certs")

@@ -16,6 +16,7 @@ const ROWS = {
     g("8517", 12, "2017-07-01", "2025-09-21"), g("8517", 18, "2025-09-22"),
     g("9999", 7, "2025-09-22", null, { v: { verified: false } }),                         // not verified: never used
     g("0910", 5, "2025-09-22", null, { v: { hsn_text: "0910 [other than 0910 11 10]" } }),
+    g("3004", 5, "2025-09-22", null, { v: { hsn_text: "3004" } }), g("8714", 18, "2025-09-22", null, { v: { hsn_text: "8714 (parts of motorcycles)" } }),
     g("rcm:9967", undefined, "2017-07-01", null, { item: "GTA services", v: { rcm: true } }),
   ],
   tds_tcs: [
@@ -68,6 +69,18 @@ ok(T.rcmOn("996791", "2026-10-01") && T.rcmOn("996791", "2026-10-01").item === "
 ok(T.hsnRateWarning("69041000", 18, "2026-10-01") === "GST on 69041000 is 12% from 22-09-2025 (Notification 14/2025-CT(R)); this bill has 18%.", "a bill's rate other than the HSN's one live rate: said (" + T.hsnRateWarning("69041000", 18, "2026-10-01") + ")");
 ok(T.hsnRateWarning("69041000", 12, "2026-10-01") === "" && T.hsnRateWarning("8703", 28, "2026-10-01") === "" && T.hsnRateWarning("1234", 5, "2026-10-01") === "" && T.hsnRateWarning("0402", "", "2026-10-01") === "", "the same rate, several rules, no rule or no rate: nothing said");
 
+console.log("nil, exempt and blank rates; a heading's rule for a longer HSN (review blocker 4)");
+ok(T.hsnRateWarning("30049099", 0, "2026-10-01") === "" && T.hsnRateWarning("30049099", "", "2026-10-01") === "" && T.hsnRateWarning("3004", 0, "2026-10-01") === "", "30049099 at 0% or blank: nothing said");
+ok(/GST on 30049099 is 5%/.test(T.hsnRateWarning("30049099", 12, "2026-10-01")), "30049099 at 12%: the heading 3004 (its only rule, printed bare) said");
+ok(T.hsnRateWarning("87149990", 5, "2026-10-01") === "" && /is 18%/.test(T.hsnRateWarning("8714", 5, "2026-10-01")), "a heading qualified by a description: not said for a longer HSN, said for the heading itself");
+ok(T.hsnRateWarning("24021010", 18, "2026-10-01") === "", "a heading with no bare HSN text (2402): not said for a longer HSN");
+
+console.log("an area with no rule that day: the built-in list (review blocker 2)");
+ok(eq(T.gstSlabsOn("2010-01-01"), [0, 0.1, 0.25, 1, 1.5, 3, 5, 6, 7.5, 12, 18, 28, 40]), "a day before every live rule: built-in");
+T.reset(); await T.load(async (a) => (a === "gst" ? [] : ROWS[a]));
+ok(T.source() === "live" && eq(T.gstSlabsOn("2026-10-01"), [0, 0.1, 0.25, 1, 1.5, 3, 5, 6, 7.5, 12, 18, 28, 40]), "loaded but no GST rows: built-in");
+T.reset(); await T.load(loader);
+
 console.log("TDS");
 ok(T.tdsRuleFor("194H", "2024-06-01").rate === 5 && T.tdsRuleFor("194-H", "2025-06-01").rate === 2 && T.tdsRuleFor("194H", "2026-06-01").code === "393(1) Sl.1(ii)", "194H by date: 5%, 2%, then the 2025 Act's section");
 ok(T.tdsRuleFor("393(1) Sl.1(ii)", "2026-06-01").rate === 2, "by the new section too");
@@ -78,6 +91,15 @@ ok(T.tdsRuleFor("194C", "2025-06-01") === null, "no live rule that day: null");
 console.log("a new day loads again");
 T.reset(); asked = []; await T.load(loader, "2026-12-23"); await T.load(loader, "2026-12-24");
 ok(asked.length === 4, "two days, two loads an area (" + asked.length + ")");
+
+console.log("the cloud read: only the fields used, put back as rows");
+T.reset(); let asks = [];
+globalThis.Cloud = { on: () => true };
+globalThis.TCloud = { restPages: async (q) => { asks.push(q); return /area=eq.gst/.test(q) ? [{ code: "0402", item: "Milk", effective_from: "2025-09-22", effective_to: null, status: "active", rate_pct: 5, notification: "9/2025-CT(R)", hsn_text: "0402", verified: true }] : []; } };
+T.gstSlabsOn("2026-10-01"); await new Promise((r) => setTimeout(r, 20));
+ok(asks.length === 2 && asks.every((q) => /select=code,item,effective_from,effective_to,status,rate_pct:value->rate_pct,/.test(q) && !/[,=]value[,&]/.test(q)), "no whole value column asked (" + asks[0] + ")");
+ok(T.source() === "live" && T.gstRateFor("0402", "2026-10-01").rate === 5 && T.gstRateFor("0402", "2026-10-01").notification === "9/2025-CT(R)", "the rows read as before");
+delete globalThis.Cloud; delete globalThis.TCloud; T.reset();
 
 console.log(fails ? "\n" + fails + " FAILED" : "\nall ok");
 process.exit(fails ? 1 : 0);

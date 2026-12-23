@@ -178,6 +178,12 @@ with sync_playwright() as p:
     put = "([cid, m, g]) => { S.data[cid].parties['p-zz'] = {id: 'p-zz', name: 'ZZ Shop Supplies', gstin: g, natureDefault: 'none', ytd: {}, mem: m}; }"
     pg.evaluate(put, [B, m47, S2]); f = pg.evaluate(FP, [T("52"), B])
     ok(f["no"] in ("52", None) and f["no"] != "12", "the next bill: 52 filled, never 12 (%s)" % f)
+    # next-tax-use (review blocker 1): a rate not in force on the bill's date is a note among the checks, never a reason
+    T28 = "\n".join(["ZZ Rate Supplies", "GSTIN: " + S2, "Invoice No: ZZ-28", "Dated 05-11-2026", "Taxable Value 1,000.00", "IGST @ 28% 280.00", "Grand Total 1,280.00"])
+    r28 = pg.evaluate("""([t, cid]) => { const go = () => { const r = freeParse(t, cid, 'zz.pdf'); return {ok: r.ok, why: r.why, checks: r.checks}; };
+      const was = window.TaxRates, a = go(); window.TaxRates = {gstSlabsOn: () => [0, 5, 18, 40]}; let b; try { b = go(); } finally { window.TaxRates = was; } return [a, b]; }""", [T28, B])
+    ok(r28[0]["ok"] == r28[1]["ok"] and r28[0]["why"] == r28[1]["why"] and not any("in force" in w for w in r28[1]["why"])
+       and (not r28[1]["ok"] or any("not a GST rate in force on" in c for c in r28[1]["checks"])), "28%% on 05-11-2026: ok and the reasons unchanged, a note only (%s)" % r28)
     ok(f["no"] != "52" or "invoiceNo" in f["unsure"], "   and the filled number is amber (%s)" % f["unsure"])
     pg.evaluate(put, [B, m12, S2]); f = pg.evaluate(FP, [T("52"), B])
     ok(f["no"] != "12", "learned nowhere: nothing filled from it, never 12 (%s)" % f["no"])

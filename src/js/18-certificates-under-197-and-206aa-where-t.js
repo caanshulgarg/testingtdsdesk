@@ -23,34 +23,36 @@ const Certs = {
     return Object.values(D().parties || {}).some(x => x && x.panInoperative && String(x.pan || "").toUpperCase() === P);
   },
   // what the rate should have been, and why
-  expected(r){
+  // live: the live tax rules may name the rate (TDSRate.expect; next-tax-use: only the rate questions, Certs.issues and the
+  // TDS match's warnings; every report and filed figure stays on the built-in rates)
+  expected(r, live){
     const cert = this.forRow(r);
     if (cert){
       // T-A3: the certificate's rate up to its amount; a payment that crosses the amount at the usual rate for the rest
       const lim = num(cert.limit), name = "certificate " + (cert.certNo || "under 197");
       if (!lim || typeof TDSLdc !== "object") return {rate: num(cert.rate), why: name, cert};
       const before = num(((TDSLdc.use()[cert.id] || {}).byRow || {})[r.id]), left = r2(Math.max(0, lim - before)), paid = num(r.paid);
-      const normal = this.afterCert(r);
+      const normal = this.afterCert(r, live);
       if (left >= paid || normal.rate == null) return {rate: num(cert.rate), why: name + " (\u20b9" + INR.format(left) + " of its \u20b9" + INR.format(lim) + " left before this)", cert};
       if (left <= 0) return {rate: normal.rate, why: name + "'s amount of \u20b9" + INR.format(lim) + " used up: " + normal.why};
       // the tax due worked out on the amounts, not on the rounded rate (the TDS review's case: ₹8,000 short, not ₹8,010)
       return {rate: r2((left * num(cert.rate) + (paid - left) * normal.rate) / paid), cert, due: r2((left * num(cert.rate) + (paid - left) * normal.rate) / 100),
         why: name + ": \u20b9" + INR.format(left) + " left at " + num(cert.rate) + "%, the other \u20b9" + INR.format(r2(paid - left)) + " at " + normal.rate + "%"};
     }
-    return this.expectedNormal(r);
+    return this.expectedNormal(r, live);
   },
   // the rate above a certificate's amount (the TDS review of 14-Oct-2026, M4): the section's own rate for what was paid for,
   // never the rate deducted (under a certificate that is the certificate's); what was paid for not known, the section's
   // higher rate, said so. No PAN: as without a certificate
-  afterCert(r){
-    if (!this.validPan(r.pan) || this.inoperative(r.pan)) return this.expectedNormal(r);
-    const by = typeof TDSRate === "object" ? TDSRate.expect(r) : null;
+  afterCert(r, live){
+    if (!this.validPan(r.pan) || this.inoperative(r.pan)) return this.expectedNormal(r, live);
+    const by = typeof TDSRate === "object" ? TDSRate.expect(r, live) : null;
     if (by) return {rate: by.rate, why: by.why};
     const std = TDS.STD[TDS.sec(r.section)] || [];
     return std.length ? {rate: Math.max(...std), why: "the section's higher rate, " + Math.max(...std) + "% (what was paid for is not known)"} : {rate: null, why: ""};
   },
   // the rate without a certificate
-  expectedNormal(r){
+  expectedNormal(r, live){
     const std = TDS.stdOn(r.section, r.date);
     const near = std.length ? std.slice().sort((a, b) => Math.abs(a - (r.rate || 0)) - Math.abs(b - (r.rate || 0)))[0] : null;
     // no PAN (or one marked inoperative under Deductees): the higher of the usual rate and 20%; 5% for 194Q and 194-O
@@ -61,7 +63,7 @@ const Certs = {
     }
     // who the deductee is (the PAN's 4th letter) and what was paid for decide the rate within a section (TDSRate, src/js/66):
     // 194C to a company 2%, to an individual 1%; 194J professional 10%, technical 2%; 194-I building 10%, machinery 2%
-    const by = typeof TDSRate === "object" ? TDSRate.expect(r) : null;
+    const by = typeof TDSRate === "object" ? TDSRate.expect(r, live) : null;
     if (by) return {rate: by.rate, why: by.why};
     if (near == null) return {rate: null, why: ""};
     return {rate: near, why: "usual rate for " + r.section};
@@ -74,7 +76,7 @@ const Certs = {
       if (r.sepShort) return;
       // N7 (Testing AAD, 01-Jul-2026: rent on "TDS 94H" at 10%): the section looks wrong, not the rate (TDSAudit says so)
       if (typeof TDSRate === "object" && TDSRate.secOfPay(r.pay) && TDSRate.secOfPay(r.pay) !== TDS.sec(r.section).slice(0, 4)) return;
-      const e = this.expected(r);
+      const e = this.expected(r, true);
       if (e.rate == null || r.rate == null) return;
       const short = e.due != null ? r2(e.due - r.tds) : r2(r.paid * (e.rate - r.rate) / 100);
       if (Math.abs(e.rate - r.rate) < 0.05 || Math.abs(short) < TDS.MIN_WARN) return;

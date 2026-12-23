@@ -82,7 +82,7 @@ ok(!r.holds.length, "a bill marked 'not a duplicate' in FinCom: not held");
 
 console.log("a. the live rules (next-tax-use): warnings by the entry's date, never a hold");
 const TR = await import(path.join(SRC, "app/src/lib/taxRates.js"));
-const liveRule = (code, rate, from, to, n) => ({ code, item: code, value: { rate_pct: rate, verified: true, notification: n }, effective_from: from, effective_to: to || null, status: "active" });
+const liveRule = (code, rate, from, to, n) => ({ code, item: code, value: { rate_pct: rate, verified: true, notification: n, hsn_text: code }, effective_from: from, effective_to: to || null, status: "active" });
 TR.reset(); await TR.load(async (a) => a === "gst" ? [liveRule("8471", 18, "2025-09-22", null, "9/2025-CT(R)"), liveRule("8471", 18, "2017-07-01", "2025-09-21"), liveRule("2402", 28, "2025-09-22", "2026-01-31"), liveRule("2402", 40, "2026-02-01", null, "19/2025-CT(R)")] : []);
 const L = (id, date, items, lines) => A.check([{ id, xml: vch({ id, date, party: "Demo Supplier", gstin: "07AAAAA1111A1Z1", lines: lines || [["Demo Supplier", 1120], ["Purchase", -1000], ["Input CGST", -60], ["Input SGST", -60]] }) }], { clientGstin: CLIENT, entryOf: () => ({ items }) });
 r = L("l1", "20261110", [{ hsn: "84713010", rate: 12 }]);
