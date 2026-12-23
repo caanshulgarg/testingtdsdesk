@@ -178,7 +178,7 @@ try:
         it = pg.evaluate("TDS.interest('2025-26', 'Q2', '27Q').map(x => [x.kind, x.rate, x.months, x.amount])")
         ok(it == [["pay", 1.5, 3, 936]], "27Q: ₹20,800 deducted 12-Aug, paid 20-Oct (due 07-Sep): 1.5%% x 3 months = ₹936 (%s)" % it)
         it = pg.evaluate("TDS.interest('2025-26', 'Q2', '27EQ').map(x => [x.kind, x.rate, x.months, x.amount])")
-        ok(it == [["pay", 1, 3, 3]], "27EQ: ₹100 TCS collected 14-Aug, paid 20-Oct: 1%% x 3 months = ₹3 (%s)" % it)
+        ok(it == [["pay", 1.5, 3, 4.5]], "27EQ: ₹100 TCS collected 14-Aug-2025, paid 20-Oct: 1.5%% x 3 months = ₹4.50 (206C(7) from 1-Apr-2025) (%s)" % it)
         ok(pg.evaluate("TDS.returnDue('2025-26', 'Q2', '27EQ')") == "20251015" and pg.evaluate("TDS.returnDue('2025-26', 'Q2', '27Q')") == "20251031", "due dates: 27EQ on the 15th (15-Oct), 27Q on 31-Oct")
         lf = pg.evaluate("TDS.lateFee('2025-26', 'Q2', '2025-10-20', '27EQ')")
         ok(lf["days"] == 5 and lf["fee"] == 100 and lf["cap"] == 100, "27EQ filed 20-Oct: 5 days late, ₹1,000 capped at the TCS of ₹100 (%s)" % lf)
@@ -194,8 +194,8 @@ try:
         ok(ch == [936, 0, "short"] and "Interest ₹936.00 due · ₹936.00 not allocated" in t, "it says what to pay with the next challan: ₹936.00 on challan 20001, not allocated (%s)" % ch)
         go(pg, "2025-26", "Q2", "27EQ", "checks"); t = app(pg); ir = int_row(pg, "Tern Traders")
         heads = [h.strip() for h in pg.locator('#app [data-int-sec="27EQ"] [data-int-table] thead th').all_inner_texts()]
-        # 206C(7): 1% a month (no 1.5% column for TCS): 3 months on ₹100 = ₹3
-        ok(pg.locator('#app [data-int-sec="27EQ"]').count() == 1 and "Months at 1%" in heads and not any("1.5%" in h for h in heads) and len(ir) == 1 and ir[0][-3:] == ["3", "₹3.00", "₹3.00"],
+        # 206C(7) from 1-Apr-2025: 1.5% a month for paying late (no 1% deducting-late column for TCS): 3 months on ₹100 = ₹4.50
+        ok(pg.locator('#app [data-int-sec="27EQ"]').count() == 1 and "Months at 1.5%" in heads and "Months at 1%" not in heads and len(ir) == 1 and ir[0][-3:] == ["3", "₹4.50", "₹4.50"],
            "27EQ's Errors to fix: interest under 206C(7) (%s; %s)" % (heads, ir))
         go(pg, "2025-26", "Q1", "24Q", "checks"); t = app(pg); fr = fee_row(pg)
         ok(pg.locator('#app [data-int-sec="24Q"]').count() == 1 and fr and fr["fee"] == 22968 and "₹22,968.00" in fr["text"] and "271H" in fr["title"],

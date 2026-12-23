@@ -87,7 +87,7 @@ for e in S["employees"]:
         hra_ex = max(D(0), min(parts["hra"], rent - b * D("0.10"), b * (D("0.5") if d.get("hraMetro") == "yes" else D("0.4"))))
     hra_ex = P(hra_ex)
     std = min(D(50000 if regime == "old" else 75000), max(D(0), gross - hra_ex))
-    ptd = min(pt, D(5000)) if regime == "old" else D(0)
+    ptd = min(pt, D(2500)) if regime == "old" else D(0)
     inc_sal = max(D(0), gross - hra_ex - std - ptd)
     hp = -min(D(str(d.get("hlInterest", 0))), D(200000)) if regime == "old" else D(0)
     gti = max(D(0), inc_sal + hp)

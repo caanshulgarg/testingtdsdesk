@@ -19,7 +19,7 @@
 // No AI here: M2B.aiLinks only reads the pairs the gst-2b-match function already stored for the year.
 // GST3B_SRC: this file's and names.js's text (this value left out), hashed (tests/run_gst_cloud.js keeps it so): a 3B the
 // cloud worked out carries it, and the 3B page uses the cloud's only when its own is the same (app/src/screens/gst/cloud3b.js)
-const GST3B_SRC = "sa19554459a374bd6";
+const GST3B_SRC = "s2c4867310b60562a";
 function num(v){ if (typeof v === "number") return isFinite(v) ? v : 0; const n = parseFloat(String(v == null ? "" : v).replace(/[^0-9.\-]/g, "")); return isFinite(n) ? n : 0; }
 function r2(n){ return Math.round((n + Number.EPSILON) * 100) / 100; }
 const INR = new Intl.NumberFormat("en-IN", {minimumFractionDigits:2, maximumFractionDigits:2});
@@ -667,9 +667,10 @@ const GST2B = {
       // "we have the tax rate — if charged 5% then no ITC, if charged 18% then full ITC"): Tally's rate on the lines (their
       // value is the value), else the rate in a tax ledger's name ("Input IGST 18%", "Input CGST 9%" is 18), else the rate
       // in the narration ("@ 18%"); the value is then the tax at that rate, the rest kept apart (other). No rate anywhere:
-      // ru (rate unknown), for 2B's own rate to settle (GST2B.run, ITCF) or to be looked at. At 5% (a tour operator's
-      // rate) the credit is not eligible: noItc.
+      // ru (rate unknown), for 2B's own rate to settle (GST2B.run, ITCF) or to be looked at. At 5% the credit is not
+      // eligible (noItc) only for a no-ITC service named in the entry (svc5); 5% goods carry ITC.
       let other = 0, gstRate = 0, ru = false, noItc = "";
+      const svc5 = this.svc5(v, party);
       const gt = r2(tax.IGST + tax.CGST + tax.SGST);
       if (taxable > 0 && gt > 0){
         const rt = gt * 100 / taxable;
@@ -685,19 +686,31 @@ const GST2B = {
           else if (named || nr){ gstRate = named || nr; base = r2(gt * 100 / gstRate); }
           else ru = true;
           if (base > 0 && base < taxable){ other = r2(taxable - base); taxable = base; }
-          if (gstRate && Math.abs(gstRate - 5) < 0.01) noItc = "5% tour operator rate: no ITC";
+          if (svc5 && Math.abs(gstRate - 5) < 0.01) noItc = "5% " + svc5 + ": no ITC";
+          else if (Math.abs(gstRate - 7.5) < 0.01) noItc = "7.5% real estate rate: no ITC";
         }
       }
       if (!reg) reg = String(v.cmp || "").slice(0, 2) || (regs.length === 1 ? regs[0] : "");
       const no = Books.supInv(v);
-      return {id: v.id, voucher: v.no || "", type: v.type, party: party || "", gstin, no: String(no), noN: this.normNo(no), core: this.coreNo(no),
+      return Object.assign({id: v.id, voucher: v.no || "", type: v.type, party: party || "", gstin, no: String(no), noN: this.normNo(no), core: this.coreNo(no),
         date: v.refDate || v.date, bookDate: v.date, ym: String(v.date).slice(0, 6), reg,
         taxable, other, gstRate, ru, noItc, blocked: !!v.ineligibleFlag, igst: tax.IGST, cgst: tax.CGST, sgst: tax.SGST, cess: tax.CESS,
-        dir: signed <= 0 ? 1 : -1, rcm: Books.isRcm(v), ineligible: inel > 0, held: hold > 0, narr: v.narr || ""};
+        dir: signed <= 0 ? 1 : -1, rcm: Books.isRcm(v), ineligible: inel > 0, held: hold > 0, narr: v.narr || ""}, ru && svc5 ? {svc5} : {});   // svc5: for 2B's rate to settle (ITCF)
     }
   },
+  // what in an entry names a service taxed at 5% without ITC (tour operators, hotel rooms up to Rs 7,500 from 22-Sep-2025,
+  // beauty and wellness, restaurants, cabs): its narration, a ledger other than the supplier's, or a SAC; else "". Since
+  // 22-Sep-2025 (Notification 9/2025-CT(Rate)) most 5% goods carry ITC, so a 5% rate alone never takes the credit away
+  // (and no bare "food", "travel", "beauty" or "room": packaged food, beauty products and cold rooms are goods)
+  svc5(v, party){
+    const m = [v.narr].concat((v.ent || []).filter(e => e.l !== party && e.l !== v.party).map(e => e.l)).join(" \n ")
+      .match(/\btour\s+(?:operators?|packages?)\b|\btours?\s*(?:&|and)\s*travels?\b|\bhotels?\b|\broom\s+(?:rent|charges|tariff)\b|\blodging\b|accommodation|\bsalon\b|\bbeauty\s+(?:parlou?r|salon|services?)\b|\bspa\s+(?:services?|charges)\b|wellness|restaurant|catering|canteen|\bmeals?\b|\bcabs?\b|\btaxi\b/i);
+    if (m) return "\u201c" + m[0] + "\u201d";
+    const c = (v.hsn || []).map(String).find(k => /^99(85|63|64|72|97)/.test(k));
+    return c ? "SAC " + c : "";
+  },
   // a 2B document's GST rate (its tax on its taxable value), when that is a GST rate; else 0
-  rateOf(p){ const t = num(p.igst) + num(p.cgst) + num(p.sgst), v = num(p.taxable); if (!(v > 0) || !(t > 0)) return 0; const r = t * 100 / v; return [0.1, 0.25, 1, 1.5, 3, 5, 6, 12, 18, 28, 40].find(x => Math.abs(r - x) < 0.05) || 0; },
+  rateOf(p){ const t = num(p.igst) + num(p.cgst) + num(p.sgst), v = num(p.taxable); if (!(v > 0) || !(t > 0)) return 0; const r = t * 100 / v; return [0.1, 0.25, 1, 1.5, 3, 5, 6, 7.5, 12, 18, 28, 40].find(x => Math.abs(r - x) < 0.05) || 0; },
   settings(){ return Object.assign({tol: 1}, (S.books && S.books.reco2b && S.books.reco2b.opt) || {}); },
   state(){ const b = S.books; b.reco2b = b.reco2b || {}; ["confirm", "link", "tag"].forEach(k => { b.reco2b[k] = b.reco2b[k] || {}; }); return b.reco2b; },
   all2b(reg){

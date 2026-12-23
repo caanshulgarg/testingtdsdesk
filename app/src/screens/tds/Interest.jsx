@@ -31,7 +31,7 @@ function Status({ due, alloc }) {
 export function InterestFee({ fy, q, form }) {
   let t = null;
   try { t = TDSMatch.interestTable(form, fy, q); } catch (e) { return null; }
-  const tcs = form === "27EQ", fee = t.fee, T = t.totals, r1 = tcs ? 1 : 1.5, sec = tcs ? "206C(7)" : "201(1A)";
+  const tcs = form === "27EQ", fee = t.fee, T = t.totals, r1 = tcs && fy < "2025-26" ? 1 : 1.5, sec = tcs ? "206C(7)" : "201(1A)";
   const who = tcs ? "Buyer" : form === "24Q" ? "Employee" : "Deductee";
   const chs = t.perChallan.filter((x) => x.due > 0 || x.allocated > 0);
   const p271 = fee && (fee.p271h ? (t.filed ? "Filed more than " + (fee.penaltyIn || "a year") + " after the due date" : "Not filed by " + day(fee.penaltyBy) + ", " + (fee.penaltyIn || "a year") + " after the due date") + ": a penalty of ₹10,000 to ₹1,00,000 can be levied under 271H."
@@ -43,7 +43,7 @@ export function InterestFee({ fy, q, form }) {
     <h4 className="vf-h">Interest &amp; fee</h4>
     {t.rows.length ? <div className="bk-tablewrap"><table className="bk-table vf-itable" data-int-table="">
       <thead><tr><th>{who}</th><th>Section</th><th className="n">Amount ({tcs ? "TCS" : "TDS"})</th>{!tcs && <th className="dt">Paid/credited on</th>}<th className="dt">{tcs ? "Collected on" : "Deducted on"}</th>
-        <th className="dt">Challan · deposited on</th>{!tcs && <th className="n">Months at 1%</th>}{!tcs && <th className="n">At 1%</th>}<th className="n">{tcs ? "Months at 1%" : "Months at 1.5%"}</th><th className="n">At {pct(r1)}</th><th className="n">Interest</th></tr></thead>
+        <th className="dt">Challan · deposited on</th>{!tcs && <th className="n">Months at 1%</th>}{!tcs && <th className="n">At 1%</th>}<th className="n">Months at {pct(r1)}</th><th className="n">At {pct(r1)}</th><th className="n">Interest</th></tr></thead>
       <tbody>{t.rows.map((r) => <tr key={r.id} data-int-row={r.id} data-amt={r.interest} data-int1={r.int1} data-int2={r.int2} title={(r.int1 ? money(r.row.tds) + " × 1% × " + r.months1 + " = " + money(r.int1) : "") + (r.int1 && r.int2 ? "; " : "") + (r.int2 ? money(r.row.tds) + " × " + pct(r.rate2 || r1) + " × " + r.months2 + " = " + money(r.int2) : "")}>
         <td>{r.row.party || r.row.employee}</td><td>{TDS.sec(r.row.section || "") || (form === "24Q" ? "192" : "")}</td><td className="n">{money(r.row.tds)}</td>
         {!tcs && <td className="dt" data-int-credit="">{day(r.from || r.row.credit || r.row.date)}</td>}<td className="dt">{day(r.row.date)}</td>
@@ -66,7 +66,7 @@ export function InterestFee({ fy, q, form }) {
       {fee && (T.feeDue > 0 || T.feeAllocated > 0) && <><dt>Late fee 234E</dt><dd data-int-feework={T.feeDue}>{fee.days > 0 ? <>{fee.days} day{fee.days === 1 ? "" : "s"} ({day(d1)} to {day(fee.filed)}) × ₹200 = {money(200 * fee.days)}{200 * fee.days > fee.cap ? <>, capped at the quarter’s {tcs ? "TCS" : "TDS"} {money(fee.cap)}</> : null}: <b>{money(T.feeDue)}</b> · allocated {money(T.feeAllocated)}</> : <>none: {t.filed ? "filed" : "due"} by {day(fee.due)}</>}</dd></>}
     </dl>
     <p className="note vf-law" data-int-law="">{tcs
-      ? "206C(7): 1% a month or part of a month, from the date the tax was collectible to the date it was paid."
+      ? "206C(7): 1% a month or part of a month from the date the tax was collectible to the date it was collected, and 1.5% from the date collected to the date paid (1% throughout before 1-Apr-2025)."
       : "201(1A): (i) 1% a month or part of a month from the date the tax was deductible (paid or credited) to the date it was deducted; (ii) 1.5% a month or part of a month from the date deducted to the date paid, when paid after its due date (the 7th of the next month; 30 April for March)."}
       {" "}Months are calendar months, a part counted whole (deducted 10-Apr, paid 12-May: 2), as TRACES works it out. 234E: ₹200 a day from the day after the statement's due date till it is filed, never more than the {tcs ? "TCS" : "TDS"} of the statement.</p>
   </div>;

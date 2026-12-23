@@ -58,6 +58,7 @@ const TDS = {
     ["2016-06-01", "6CA", 1], ["2016-06-01", "6CB", 2.5], ["2016-06-01", "6CC", 2.5], ["2016-06-01", "6CD", 2.5], ["2016-06-01", "6CE", 1],
     ["2016-06-01", "6CF", 2], ["2016-06-01", "6CG", 2], ["2016-06-01", "6CH", 2], ["2016-06-01", "6CI", 5], ["2016-06-01", "6CJ", 1], ["2016-06-01", "6CL", 1],
     ["2020-10-01", "6CO", 5],
+    ["2025-04-01", "6CB", 2], ["2025-04-01", "6CC", 2], ["2025-04-01", "6CD", 2],   // timber and forest produce: Finance Act 2025
     ["2026-04-01", "6CA", 2], ["2026-04-01", "6CE", 2], ["2026-04-01", "6CI", 2], ["2026-04-01", "6CJ", 2], ["2026-04-01", "6CO", 2]
   ],
   tcsRate(code, date){
@@ -467,16 +468,17 @@ const TDS = {
   },
   // interest under section 201(1A), for each form (T-S3, 10-Oct-2026): 1% a month (or part of one) for deducting late, from
   // the bill to the TDS entry (TDSInt, src/js/66), and 1.5% a month for paying late, from the deduction to the challan when
-  // the challan is after the due date. TCS (27EQ) is 1% a month under 206C(7). Each entry says which (kind "deduct" or "pay")
+  // the challan is after the due date. TCS (27EQ) under 206C(7): 1% a month, 1.5% if collected from 1-Apr-2025. Each entry says which (kind "deduct" or "pay")
   // (the TDS review, L1) a deduction past its due date and still on no challan: 1.5% a month to date (asOf, else today),
   // kind "unpaid"
   interest(fy, q, form, asOf){
     form = form || "26Q";
     let today = this.ymd(asOf); if (!today) try { today = istToday(); } catch (e){ today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10).replace(/-/g, ""); }
-    const ch = {}, pct = form === "27EQ" ? 1 : 1.5;
+    const ch = {};
     this.challans().forEach(c => { ch[c.id] = c; });
     const out = [];
     this.formRows(form).filter(r => (!fy || r.fy === fy) && (!q || r.q === q)).forEach(r => {
+      const pct = form === "27EQ" && this.ymd(r.date) < "20250401" ? 1 : 1.5;   // 206C(7) from 1-Apr-2025: Finance (No. 2) Act 2024 s.70(d)
       if (form !== "27EQ" && typeof TDSInt === "object"){
         const L = TDSInt.lateDeduct(r);
         if (L){ const amount = r2(r.tds * 0.01 * L.months); if (amount >= 1) out.push({kind: "deduct", rate: 1, row: r, from: L.date, bill: L.voucher, to: r.date, months: L.months, amount}); }

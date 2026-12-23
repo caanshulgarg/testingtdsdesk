@@ -39,6 +39,8 @@ eq(s.exempt, 240000, "old regime: HRA the least of received 2,40,000, rent less 
 eq(s.std, 50000, "old regime: standard deduction 50,000");
 eq(s.ptax, 2400, "old regime: professional tax");
 eq(s.income, 957600, "old regime: income from salary");
+eq(salaryHead([Object.assign({}, emp, { ptax: 3000 })], { regime: "old" }).ptax, 2500, "old regime: professional tax of 3,000 is allowed at most 2,500 (16(iii), Article 276(2))");
+eq(check({ regime: "old", salaryRows: [{ employer: "X", nature: "OTH", s171: 1000000, ptax: 3000 }] }).sal, 947500, "the second computation: 10,00,000 - 50,000 - professional tax at most 2,500");
 const two = salaryHead([emp, Object.assign({}, emp, { employer: "SECOND DEMO EMPLOYER", tan: "MUMD88888D", s171: 30000, s172: 0, hra: null, ptax: 0 })], { regime: "new" });
 eq(two.std, 75000, "two employers: one standard deduction in all");
 const small = salaryHead([{ employer: "X", s171: 40000 }], { regime: "new" });

@@ -15,7 +15,7 @@ const sum = (a, f) => (a || []).reduce((s, x) => s + N(f ? f(x) : x), 0);
 const NEW_NO = ["10(5)", "10(13A)", "10(14)(i)", "10(14)(ii)"];
 const GOVT = ["CGOV", "SGOV", "PE", "PESG"];
 export const SAL_LAW = {
-  std: { new: 75000, old: 50000 }, ent: 5000, ptaxMax: 5000, ptaxArt276: 2500,
+  std: { new: 75000, old: 50000 }, ent: 5000, ptaxMax: 2500, ptaxArt276: 2500,
   limits: { "10(10)": [2000000, Infinity], "10(10AA)": [2500000, Infinity], "10(10C)": [500000, 500000], "10(10B)(i)": [500000, 500000], "10(10B)(ii)": [500000, 500000], "10(14)(ii)(115BAC)": [38400, 38400] },
   src: "Sections 15-17; section 10 (10(5), 10(10) Rs 20 lakh (10(10)(iii)), a government employee's wholly exempt (10(10)(i)), 10(10AA) Rs 25 lakh, 10(10B), 10(10C) Rs 5 lakh, 10(13A) with rule 2A, 10(14)); section 16(ia) standard deduction Rs 75,000 in the new regime (115BAC(1A)), Rs 50,000 in the old; 16(ii) entertainment allowance (government employees, old regime); 16(iii) tax on employment (old regime); 115BAC(2)",
 };

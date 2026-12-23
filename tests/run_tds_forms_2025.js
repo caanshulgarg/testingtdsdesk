@@ -424,6 +424,10 @@ if (x.TDSMatch){
   fvuCopy("26Q", "R");
 }
 
+// ---------------- P: professional tax under 16(iii) at most 2,500 a year (Article 276(2) of the Constitution)
+const pt = (regime) => x.PayTax.compute({fy: "2026-27", regime, basic: 1000000, pt: 3000}).profTax;
+ok(pt("old") === 2500 && pt("new") === 0, "P. professional tax 3,000 entered: 2,500 deducted under the old regime, none under the new (" + pt("old") + ", " + pt("new") + ")");
+
 // ---------------- O: up to 2025-26, the old files as before
 b = books([V("o1", "20250510", "Alpha Ltd", 100000, 2000, "TDS 194C", "Contract Charges")]);
 b.challans = [{id: "oc", bsr: "0240020", serial: "00031", date: "20250607", tax: 2000}]; b.alloc = {"o1|TDS 194C": "oc"};
