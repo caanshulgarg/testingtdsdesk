@@ -21,9 +21,11 @@
 // secret; with neither the run answers {ok: false, error: "no Claude key"} and reads nothing.
 //   POST {"probe": <source id>} (same keys) -> the first 1 MB of that stored source's listing page as fetched from here:
 //   {ok, source_id, status, url (final), content_type, truncated, body}; no Claude key needed, nothing written.
+//   With "via": "reader", what the reader fetches for that list instead (Income Tax: the list search's answer).
 import { isOfficial, OFFICIAL_HOSTS } from "./hosts.js";
 import { SONNET } from "../assistant/models.ts";
 import { extractText } from "npm:unpdf@1.4.0";
+import { isItList, itPageConfig, itSearchRequest, parseItSearch } from "./itindia.ts";
 import { CBIC_INTERMEDIATE_PEM, CBIC_INTERMEDIATE_SHA256, decodeDownload, downloadUrl, isCbic, isCbicApi, parseCbic, pemSha256, plainRef } from "./cbic.ts";
 export { isOfficial };
 
@@ -312,7 +314,7 @@ export function handler(deps: Deps) {
   // Only listed government hosts over https, before every request; a move (redirect) is followed by hand, at most 3 times,
   // and only to such a host. Answers the final address.
   // probe: an error page is answered (with its status) and a long page cut at max instead of refused
-  async function download(url: string, ms: number, stop?: AbortSignal, max = MAX_BYTES, probe = false): Promise<{ bytes: Uint8Array, type: string, url: string, status: number, truncated: boolean }> {
+  async function download(url: string, ms: number, stop?: AbortSignal, max = MAX_BYTES, probe = false): Promise<{ bytes: Uint8Array, type: string, url: string, status: number, truncated: boolean, cookies: string[] }> {
     const signal = stop ? AbortSignal.any([AbortSignal.timeout(ms), stop]) : AbortSignal.timeout(ms);
     let r: Response | null = null;
     for (let hop = 0; ; hop++) {
@@ -343,7 +345,8 @@ export function handler(deps: Deps) {
     }
     const bytes = new Uint8Array(n); let o = 0;
     for (const p of parts) { bytes.set(p, o); o += p.length; }
-    return { bytes, type: r.headers.get("content-type") || "", url, status: r.status, truncated };
+    return { bytes, type: r.headers.get("content-type") || "", url, status: r.status, truncated,
+      cookies: typeof r.headers.getSetCookie === "function" ? r.headers.getSetCookie() : [] };
   }
   // download with retries; a site that never answers says so in plain words ("Site did not answer (HTTP 403 ...)")
   async function fetchRetry(url: string, ms: number, stop?: AbortSignal, max = MAX_BYTES) {
@@ -365,12 +368,33 @@ export function handler(deps: Deps) {
     return changesOf(msg);
   }
 
+  // Income Tax lists (itindia.ts): the page's session cookie and token, then the list's own search call
+  async function itSearch(listUrl: string, max: number) {
+    const page = await fetchRetry(listUrl, 20_000, undefined, 4 * MAX_BYTES);
+    const cfg = itPageConfig(new TextDecoder().decode(page.bytes));
+    if (!cfg) throw Object.assign(new Error("The page answered but its list settings were not found (the page may have changed)"), { status: "no_items" });
+    const req = itSearchRequest(cfg, 50);
+    if (!isOfficial(req.url)) throw new Error("not a listed government site (" + hostOf(req.url) + ")");
+    const cookie = page.cookies.map((c) => c.split(";")[0]).filter(Boolean).join("; ");
+    const r = await doFetch(req.url, { method: "POST", redirect: "manual", signal: AbortSignal.timeout(30_000), body: JSON.stringify(req.body),
+      headers: { "User-Agent": "Mozilla/5.0 (FinCom tax watcher)", "Content-Type": "application/json", "Accept-Language": "en-US", "x-csrf-token": cfg.authToken, ...(cookie ? { cookie } : {}) } });
+    const buf = new Uint8Array(await r.arrayBuffer());
+    return { status: r.status, url: req.url, type: r.headers.get("content-type") || "", truncated: buf.length > max, text: new TextDecoder().decode(buf.subarray(0, max)) };
+  }
+
   async function checkSource(s: any) {
     try {
-      const page = await fetchRetry(s.list_url, isCbicApi(s.list_url) ? 45_000 : 15_000, undefined, 4 * MAX_BYTES);
-      const text = new TextDecoder().decode(page.bytes);
-      // CBIC: its JSON list; elsewhere the page's table. Links to sites not listed are never kept: no fetch, no read
-      const items = (isCbicApi(s.list_url) ? parseCbic(JSON.parse(text)) : parseListing(text, page.url)).filter((it) => isOfficial(it.url));
+      let items;
+      if (isItList(s.list_url)) {
+        const r = await itSearch(s.list_url, 4 * MAX_BYTES);
+        if (r.status !== 200) throw Object.assign(new Error("Site did not answer (HTTP " + r.status + " from the Income Tax list search)"), { noAnswer: true });
+        items = parseItSearch(JSON.parse(r.text)).filter((it) => isOfficial(it.url));
+      } else {
+        const page = await fetchRetry(s.list_url, isCbicApi(s.list_url) ? 45_000 : 15_000, undefined, 4 * MAX_BYTES);
+        const text = new TextDecoder().decode(page.bytes);
+        // CBIC: its JSON list; elsewhere the page's table. Links to sites not listed are never kept: no fetch, no read
+        items = (isCbicApi(s.list_url) ? parseCbic(JSON.parse(text)) : parseListing(text, page.url)).filter((it) => isOfficial(it.url));
+      }
       if (!items.length) throw Object.assign(new Error("The page answered but no items were found on it (the page may have changed)"), { status: "no_items" });
       const first = !s.last_ok_at;   // the first read only notes what is already listed
       for (let i = 0; i < items.length; i += 200) {
@@ -451,6 +475,11 @@ export function handler(deps: Deps) {
       const [src] = (await rest("tax_sources?select=id,list_url&id=eq." + encodeURIComponent(String(Number(body.probe))))) || [];
       if (!src) return reply(404, { ok: false, error: "no such source" });
       try {
+        // via "reader": what the reader itself fetches for the list (Income Tax: the search call's answer)
+        if (body.via === "reader" && isItList(src.list_url)) {
+          const r = await itSearch(src.list_url, PROBE_BYTES);
+          return reply(200, { ok: true, source_id: src.id, status: r.status, url: r.url, content_type: r.type, truncated: r.truncated, body: r.text });
+        }
         const g = await download(src.list_url, 30_000, undefined, PROBE_BYTES, true);
         return reply(200, { ok: true, source_id: src.id, status: g.status, url: g.url, content_type: g.type, truncated: g.truncated,
           body: new TextDecoder().decode(g.bytes) });

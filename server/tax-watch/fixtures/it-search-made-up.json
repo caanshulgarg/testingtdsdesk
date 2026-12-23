@@ -1,0 +1,24 @@
+{
+  "_": "Made up, in the shape of Liferay's /o/search/v1.0/search answer with nestedFields=embedded (structured contents); not a real answer.",
+  "items": [
+    { "title": "Notification No. 167/2026", "itemURL": "https://www.incometaxindia.gov.in/o/headless-delivery/v1.0/structured-contents/900002",
+      "embedded": { "id": 900002, "title": "Notification No. 167/2026", "contentFields": [
+        { "name": "circularNotificationNumber", "contentFieldValue": { "data": "167/2026" } },
+        { "name": "circularNotificationDate", "contentFieldValue": { "data": "2026-12-14T00:00:00Z" } },
+        { "name": "summary", "contentFieldValue": { "data": "Income-tax (Twelfth Amendment) Rules, 2026" } },
+        { "name": "reportFile", "contentFieldValue": { "document": { "contentUrl": "/documents/20117/0/notification-167-2026.pdf/abc?t=1", "title": "notification-167-2026.pdf" } } }
+      ] } },
+    { "title": "Notification No. 165/2026", "itemURL": "https://www.incometaxindia.gov.in/o/headless-delivery/v1.0/structured-contents/900001",
+      "embedded": { "id": 900001, "title": "Notification No. 165/2026", "contentFields": [
+        { "name": "group", "nestedContentFields": [
+          { "name": "circularNotificationNumber", "contentFieldValue": { "data": "165/2026" } },
+          { "name": "circularNotificationDate", "contentFieldValue": { "data": "2026-12-12" } } ] },
+        { "name": "reportFile", "contentFieldValue": { "document": { "contentUrl": "https://www.incometaxindia.gov.in/documents/20117/0/notification-165-2026.pdf" } } }
+      ] } },
+    { "title": "No file", "embedded": { "id": 900003, "contentFields": [ { "name": "circularNotificationNumber", "contentFieldValue": { "data": "1/2020" } } ] } },
+    { "title": "Elsewhere", "embedded": { "id": 900004, "contentFields": [
+        { "name": "circularNotificationNumber", "contentFieldValue": { "data": "2/2020" } },
+        { "name": "reportFile", "contentFieldValue": { "document": { "contentUrl": "https://taxguru.in/x.pdf" } } } ] } }
+  ],
+  "lastPage": 1, "page": 1, "pageSize": 50, "totalCount": 4
+}

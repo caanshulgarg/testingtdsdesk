@@ -178,7 +178,7 @@ const CBIC_LIST = "https://taxinformation.cbic.gov.in/api/cbic-notification-msts
 const CLIENT = { made: "with CBIC's intermediate" };
 function stand(opts: { firstRun?: boolean, items?: number, bigDoc?: boolean, readB?: Change[], flaky?: boolean,
   redirect?: string, hang?: boolean, foreignRow?: boolean, cbic?: "client" | "no-client", docDate?: [string | null, string | null],
-  key?: "env" | "db" | "both" | "none" } = {}) {
+  key?: "env" | "db" | "both" | "none", it?: boolean } = {}) {
   let listTries = 0;
   const S = "https://stand.test", calls: { url: string, method: string, body: any }[] = [];
   const db: Record<string, Row[]> = {
@@ -187,6 +187,7 @@ function stand(opts: { firstRun?: boolean, items?: number, bigDoc?: boolean, rea
       { id: 2, name: "CBIC rate notifications", area: "gst", list_url: "https://cbic-gst.gov.in/list/notifications.html", active: true, last_ok_at: opts.firstRun ? null : "2026-01-01T00:00:00Z" },
     ],
     tax_documents: [{ id: 1, source_id: 2, ref_no: "250/07/2025-GST", status: "read" }],
+    ...(opts.it ? { tax_sources: [{ id: 7, name: "Income Tax Department: notifications", area: "income_tax", list_url: "https://www.incometaxindia.gov.in/notifications", active: true, last_ok_at: null }] } : {}),
     ...(opts.cbic ? { tax_sources: [{ id: 3, name: "CBIC GST: Central Tax (Rate) notifications", area: "gst", list_url: CBIC_LIST, active: true, last_ok_at: "2026-01-01T00:00:00Z" }] } : {}),
     tax_rates: [{ id: 1, area: "gst", code: "2106" }], tax_changes: [],
     platform_secrets: ["db", "both"].includes(opts.key || "") ? [{ name: "claude_api_key", value: "sk-from-db" }, { name: "groq_api_key", value: "gsk-other" }] : [],
@@ -230,6 +231,13 @@ function stand(opts: { firstRun?: boolean, items?: number, bigDoc?: boolean, rea
       if (m) return json({ fileName: "n" + m[1] + ".pdf", data: btoa("%PDF-1.7 made-up " + m[1]) });
       return json({ title: "Internal Server Error", status: 500, message: "error.http.500" }, 500);
     }
+    if (url === "https://www.incometaxindia.gov.in/notifications")
+      return new Response(Deno.readTextFileSync(here("it-notifications-page.html")), { headers: { "content-type": "text/html", "set-cookie": "JSESSIONID=sess1; Path=/; Secure; HttpOnly" } });
+    if (url.startsWith("https://www.incometaxindia.gov.in/o/search/v1.0/search?")) {
+      const h = new Headers(init.headers);
+      itSearches.push({ method, cookie: h.get("cookie"), token: h.get("x-csrf-token"), body });
+      return new Response(Deno.readTextFileSync(here("it-search-made-up.json")), { headers: { "content-type": "application/json" } });
+    }
     if (url === "https://esic.gov.in/broken") throw new Error("connection reset");
     if (url === "https://cbic-gst.gov.in/list/notifications.html" && ++listTries === 1 && opts.flaky) return new Response("busy", { status: 503 });
     if (url === "https://cbic-gst.gov.in/list/notifications.html") return new Response(listing, { headers: { "content-type": "text/html" } });
@@ -255,10 +263,11 @@ function stand(opts: { firstRun?: boolean, items?: number, bigDoc?: boolean, rea
   const env: Record<string, string> = { SUPABASE_URL: S, SUPABASE_SERVICE_ROLE_KEY: "service", TAX_WATCH_MODEL: "test-model",
     ...(["db", "none"].includes(opts.key || "") ? {} : { ANTHROPIC_API_KEY: "sk-test" }) };
   const slept: number[] = [], clientCerts: string[] = [];
+  const itSearches: any[] = [];
   const run = handler({ env: (k) => env[k], fetch, pdfText: async () => opts.cbic ? DOC.replace(/<[^>]+>/g, " ") : "",
     httpClient: opts.cbic === "client" ? (certs: string[]) => { clientCerts.push(...certs); return CLIENT; } : undefined, sleep: async (ms) => { slept.push(ms); }, docMs: opts.hang ? 50 : undefined });
   const call = (key = "cron-ok", body = "{}") => run(new Request("https://fn.test/tax-watch", { method: "POST", headers: { "x-cron-key": key }, body }));
-  return { db, calls, claude, applied: () => applied, call, slept, tries: () => listTries, clientCerts };
+  return { db, calls, claude, applied: () => applied, call, slept, tries: () => listTries, clientCerts, itSearches };
 }
 
 Deno.test("the run: only the timer or the service key", async () => {
@@ -305,6 +314,20 @@ Deno.test("probe: at most 1 MB of the page", async () => {
   const s = stand({ items: 12000 });
   const j = await (await s.call("cron-ok", JSON.stringify({ probe: 2 }))).json();
   eq([j.body.length <= 1024 * 1024, j.truncated], [true, true], "cut at 1 MB");
+});
+
+Deno.test("Income Tax: the page's session and token, then the list's own search call", async () => {
+  const s = stand({ it: true });
+  await s.call();
+  eq(s.db.tax_sources[0].last_status, "ok", s.db.tax_sources[0].last_error);
+  eq(s.itSearches.length, 1, "one search");
+  eq([s.itSearches[0].method, s.itSearches[0].cookie, s.itSearches[0].token], ["POST", "JSESSIONID=sess1", "madeUpTk"], "as the browser sends it");
+  eq(s.itSearches[0].body.attributes["search.experiences.structure_key"], "NOTIFICATION_KEY", "the page's settings");
+  const docs = s.db.tax_documents.filter((d) => d.source_id === 7);
+  eq(docs.map((d) => [d.ref_no, d.status]), [["167/2026", "ignored"], ["165/2026", "ignored"]], "first run: noted; a host not listed dropped");
+  const p = await (await s.call("cron-ok", JSON.stringify({ probe: 7, via: "reader" }))).json();
+  eq([p.ok, p.status, p.url], [true, 200, "https://www.incometaxindia.gov.in/o/search/v1.0/search?nestedFields=embedded&page=1&pageSize=50&restrictFields=embedded.actions%2Cembedded.creator"], "probe through the reader");
+  assert(p.body.includes("notification-167-2026.pdf"), "the search answer itself");
 });
 
 Deno.test("the first run of a source only notes what is listed", async () => {
