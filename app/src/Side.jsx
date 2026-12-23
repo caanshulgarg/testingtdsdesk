@@ -23,11 +23,11 @@ import { ArrowLeftRight, BookOpen, Building2, Scale, CalendarCheck, ChartColumn,
 
 const ICONS = { ask: Sparkles, upload: ReceiptText, today: Sun, dash: LayoutDashboard, bills: ReceiptText, bank: Landmark, sales: TrendingUp, inbox: Inbox, fromtally: CloudDownload,
   setup: SlidersHorizontal, settings: Settings, txn: ArrowLeftRight, books: BookOpen, tds: Percent, gst: FileText, reports: ChartColumn, lookup: Search,
-  audit: FileSearch, letters: Mail, mymis: LayoutDashboard, help: CircleHelp, clients: Users, compliance: CalendarCheck, more: Ellipsis, integrations: Plug, recon: Scale, meetings: Video, corp: Building2, daily: ListChecks, payroll: Wallet };
+  audit: FileSearch, letters: Mail, mymis: LayoutDashboard, help: CircleHelp, clients: Users, compliance: CalendarCheck, more: Ellipsis, integrations: Plug, recon: Scale, meetings: Video, corp: Building2, daily: ListChecks, payroll: Wallet, taxlaw: Scale };
 // each area its own colour (the owner, 09-Oct-2026: "some bright colours"), the accents of styles/arc-tokens.css
 const TONES = { ask: "violet", upload: "amber", today: "amber", dash: "indigo", bills: "amber", bank: "sky", sales: "emerald", inbox: "violet", fromtally: "teal", setup: "slate",
   settings: "slate", txn: "teal", books: "violet", tds: "rose", gst: "indigo", reports: "teal", mymis: "indigo", lookup: "sky", audit: "rose", letters: "amber",
-  help: "sky", clients: "indigo", compliance: "rose", more: "slate", integrations: "teal", recon: "emerald", meetings: "emerald", corp: "slate", daily: "violet", payroll: "amber" };
+  help: "sky", clients: "indigo", compliance: "rose", more: "slate", integrations: "teal", recon: "emerald", meetings: "emerald", corp: "slate", daily: "violet", payroll: "amber", taxlaw: "violet" };
 
 const RAIL = { Transactions: "Trans\u00ADactions", Reconciliations: "Reconcil\u00ADiations", Integrations: "Integra\u00ADtions", Compliance: "Compli\u00ADance" };
 function Item({ icon, label, on, count, onClick, title, bar }) {
@@ -43,6 +43,17 @@ function Item({ icon, label, on, count, onClick, title, bar }) {
       {count ? <span className="side-count">{count}</span> : null}
     </button>
   );
+}
+
+// next-tax-page: Tax law's badge, the changes waiting for a person (tax_changes in needs_review, migration 271): asked once
+// signed in; the page itself sets it again each time it loads (screens/taxlaw)
+let taxAsked = false;
+export function taxLawItem(on) {
+  try {
+    if (!(typeof Cloud === "object" && Cloud.on())) return null;
+    if (!taxAsked) { taxAsked = true; Cloud.api("tax_changes?select=id&status=eq.needs_review&limit=1000").then((r) => { const n = (r || []).length; if (S.taxReview !== n) { S.taxReview = n; render(); } }, () => { taxAsked = false; }); }
+  } catch (e) { return null; }
+  return { icon: "taxlaw", label: "Tax law", on, count: S.taxReview || 0, go: () => navHome("tax-law"), title: "New tax notifications and circulars, and the rates in force" };
 }
 
 const FOLD = "fincom:sideFolded";
@@ -76,6 +87,7 @@ function tree() {
       { icon: "books", label: "Tally", on: t === "tally", go: () => { S.tallyFocus = ""; navHome("tally"); }, bar: true },
       // zoho-books (13-Oct-2026): Tally, Zoho Books and what comes next, one page (src/js/74, screens/Integrations.jsx)
       ...(Cloud.on() ? [{ icon: "integrations", label: "Integrations", on: t === "integrations", go: () => goIntegrations(""), title: "Tally, Zoho Books and other books" }] : []),
+      ...[taxLawItem(t === "tax-law")].filter(Boolean),
       // People and Plan and credit are sections of Settings (and the firm menu's own items)
       { icon: "settings", label: "Settings", on: t === "rules", go: () => goSettings(null), title: "The firm's settings, people, plan and credit" },
     ]], ["sep", [help]]];

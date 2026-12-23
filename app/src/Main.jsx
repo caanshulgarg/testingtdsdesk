@@ -19,6 +19,8 @@ const SheetPanel = lazy(() => import("./parts/SheetPanel.jsx"));
 const GateBanner = lazy(() => import("./parts/GateBanner.jsx"));
 // next-assistant (phase 1 design): Daily Check, what last night's checks left, in a file of its own
 const DailyCheck = lazy(() => import("./screens/daily/DailyCheck.jsx"));
+// next-tax-page: Tax law (#/tax-law), what the tax watcher read on the government sites, in a file of its own
+const TaxLaw = lazy(() => import("./screens/taxlaw/TaxLaw.jsx"));
 // the new look's pages (newlook/flag.js): Bank with its Statements tab, the one Tally page, the row of a menu item's pages
 import { newLook } from "./newlook/flag.js";
 const NLBank = lazy(() => import("./newlook/Bank.jsx"));
@@ -67,7 +69,7 @@ function Screen() {
     return <Export />;
   }
   const t = S.homeTab;
-  return t === "help" ? <Help /> : t === "today" ? <Today /> : t === "compliance" ? (newLook() ? <NLDue /> : <Compliance />) : t === "inbox" ? <InboxAll /> : t === "tally" ? (newLook() ? <NLTally /> : <TallyHome />) : t === "integrations" ? <Integrations /> : t === "meetings" ? <Meetings /> : t === "daily" ? <DailyCheck /> : t === "link" ? <LinkPage force /> : t === "rules" ? <FirmSettings /> : <Clients />;
+  return t === "help" ? <Help /> : t === "today" ? <Today /> : t === "compliance" ? (newLook() ? <NLDue /> : <Compliance />) : t === "inbox" ? <InboxAll /> : t === "tally" ? (newLook() ? <NLTally /> : <TallyHome />) : t === "integrations" ? <Integrations /> : t === "meetings" ? <Meetings /> : t === "daily" ? <DailyCheck /> : t === "tax-law" ? <TaxLaw /> : t === "link" ? <LinkPage force /> : t === "rules" ? <FirmSettings /> : <Clients />;
 }
 
 // the new look's bank: the bar is the lines' own (not under Statements, Rules or Reconciliation; an Undo waits in b.undo
