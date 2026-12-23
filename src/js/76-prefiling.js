@@ -53,8 +53,8 @@ const PreFile = {
           // the deductions not yet paid are added below, to today (TDS.interest's "unpaid" lines, since the TDS review L1, are the same)
           const rows = TDS.interest(fy, q, form).filter(x => x.kind !== "unpaid").map(x => ({vid: x.row.voucherId || "", date: x.row.date, no: x.row.voucher || "", party: x.row.party, type: x.row.section, amount: x.amount,
             note: x.kind === "deduct" ? "deducted " + x.months + " month(s) late at 1%" : "paid " + fmtDate(tallyDate(x.challan.date)) + ", due " + fmtDate(tallyDate(x.due)) + ": " + x.months + " month(s) at " + x.rate + "%"}));
-          const pct = form === "27EQ" ? 1 : 1.5;
           TDS.formRows(form).filter(r => r.fy === fy && r.q === q && !r.challan).forEach(r => {
+            const pct = form === "27EQ" && TDS.ymd(r.date) < "20250401" ? 1 : 1.5;   // 206C(7) from 1-Apr-2025
             const due = TDS.dueDate(r.date);
             if (TDS.ymd(due) >= today) return;
             const months = TDS.monthsBetween(r.date, today), amount = r2(r.tds * pct / 100 * months);

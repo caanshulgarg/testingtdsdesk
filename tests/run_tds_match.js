@@ -293,6 +293,10 @@ ok(/salary sheet/.test(x.TDS24Q_FILE.build("2026-27", "Q1", FIRM).error || ""), 
   // (the TDS check of 22-Oct-2026, H6: the words start "Short-paid ₹x" and say a later month's challan is not used)
   ok(r5[0].step === "pay" && /^Short-paid ₹2,000: challan .* has ₹3,000 left but this needs ₹5,000\. Pay ₹2,\d{3} \(the TDS short ₹2,000 \+ interest ₹\d+ to 17-10-2026\), then split/.test(r5[0].words), "R. a challan short: " + r5[0].words);
 }
+// 206C(7) as amended by Finance (No. 2) Act 2024 s.70(d): TCS collected and paid late is 1.5% a month from 1-Apr-2025, 1% before
+{ const tcsInt = (d, today) => ((x.tmReasons([R("tc", "206C1H", d, 1000)], [], [], {fy: x.tmFyOf(d), q: "Q1", today, pct: 1})[0] || {}).words || "").match(/interest (₹[\d,]+)/);
+  const a = tcsInt("20250610", "20250901"), b = tcsInt("20250210", "20250501");
+  ok(a && a[1] === "₹60" && b && b[1] === "₹40", "R. TCS ₹1,000 unpaid 4 months: 1.5% (₹60) when collected from 1-Apr-2025, 1% (₹40) before (" + [a && a[1], b && b[1]] + ")"); }
 // round 86 (19-Oct-2026, the owner: one sentence repeated on 38 rows): the reason of the deductions with no challan is said
 // ONCE per section and month: each row carries its group ({key, sec, ym, n, tds, head, state, words}), the same object for
 // every row of it; and a TDS payment in Tally with no BSR code for that section (deposited in the month or after, this
