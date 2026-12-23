@@ -9,7 +9,7 @@ export const CENTRAL_HOSTS = [
   "incometax.gov.in",                                                 // the e-filing portal's notices (answers when incometaxindia does not)
   "indiabudget.gov.in",                                               // Budget and Finance Bill texts
   "thc.nic.in",                                                       // copies of Gazette notifications
-  "epfindia.gov.in", "epfo.gov.in",                                   // EPFO's site now answers on epfo.gov.in
+  "epfindia.gov.in", "epfo.gov.in", "epfindia.nic.in",                // EPFO: its site now answers on epfo.gov.in; NIC host
   "esic.gov.in",
   "labour.gov.in", "indiacode.nic.in",                               // the Labour Codes and their rules; the Acts as in force
 ];

@@ -246,7 +246,7 @@ function stand(opts: { firstRun?: boolean, items?: number, bigDoc?: boolean, rea
   const slept: number[] = [], clientCerts: string[] = [];
   const run = handler({ env: (k) => env[k], fetch, pdfText: async () => opts.cbic ? DOC.replace(/<[^>]+>/g, " ") : "",
     httpClient: opts.cbic === "client" ? (certs: string[]) => { clientCerts.push(...certs); return CLIENT; } : undefined, sleep: async (ms) => { slept.push(ms); }, docMs: opts.hang ? 50 : undefined });
-  const call = (key = "cron-ok") => run(new Request("https://fn.test/tax-watch", { method: "POST", headers: { "x-cron-key": key }, body: "{}" }));
+  const call = (key = "cron-ok", body = "{}") => run(new Request("https://fn.test/tax-watch", { method: "POST", headers: { "x-cron-key": key }, body }));
   return { db, calls, claude, applied: () => applied, call, slept, tries: () => listTries, clientCerts };
 }
 
@@ -271,6 +271,29 @@ Deno.test("the Claude key: the platform's (platform_secrets, service role) first
   eq([r.status, j.ok, j.error], [500, false, "no Claude key"], "the run fails");
   assert(!none.calls.some((c) => !c.url.includes("/rest/v1/")), "no page, document or Claude call");
   assert(!JSON.stringify(j).includes("sk-"), "the key is never in the answer");
+});
+
+Deno.test("probe: a stored source's own page as fetched from here, for writing its reader", async () => {
+  const s = stand({ key: "none" });
+  const r = await s.call("cron-ok", JSON.stringify({ probe: 2, url: "https://evil.example/x" }));
+  const j = await r.json();
+  eq([r.status, j.ok, j.status, j.url, j.content_type], [200, true, 200, "https://cbic-gst.gov.in/list/notifications.html", "text/html"], "the source's page");
+  eq(j.body, CBIC, "the body");
+  eq(j.truncated, false, "whole");
+  assert(!s.calls.some((c) => c.url.includes("evil")), "a URL in the request is never fetched");
+  assert(!s.calls.some((c) => c.url.includes("anthropic") || (c.method !== "GET" && c.url.includes("/rest/v1/") && !c.url.endsWith("/rpc/gst_cron_ok"))), "nothing read by Claude, nothing written");
+  eq((await s.call("wrong", JSON.stringify({ probe: 2 }))).status, 401, "the timer's key only");
+  const none = await s.call("cron-ok", JSON.stringify({ probe: 99 }));
+  eq([none.status, (await none.json()).error], [404, "no such source"], "only stored sources");
+  s.db.tax_sources[0].list_url = "https://esic.gov.in/missing";
+  const miss = await (await s.call("cron-ok", JSON.stringify({ probe: 1 }))).json();
+  eq([miss.ok, miss.status, miss.body], [true, 404, "not here"], "an error page is shown, not thrown");
+});
+
+Deno.test("probe: at most 300 KB of the page", async () => {
+  const s = stand({ items: 3000 });
+  const j = await (await s.call("cron-ok", JSON.stringify({ probe: 2 }))).json();
+  eq([j.body.length <= 300 * 1024, j.truncated], [true, true], "cut at 300 KB");
 });
 
 Deno.test("the first run of a source only notes what is listed", async () => {

@@ -19,6 +19,8 @@
 //   POST (x-cron-key: the timer's key, checked by gst_cron_ok; or the service key as Bearer) -> {ok, sources, documents}
 // The Claude key: the platform's (platform_secrets "claude_api_key", service role), else the ANTHROPIC_API_KEY env
 // secret; with neither the run answers {ok: false, error: "no Claude key"} and reads nothing.
+//   POST {"probe": <source id>} (same keys) -> the first 300 KB of that stored source's listing page as fetched from here:
+//   {ok, source_id, status, url (final), content_type, truncated, body}; no Claude key needed, nothing written.
 import { isOfficial, OFFICIAL_HOSTS } from "./hosts.js";
 import { SONNET } from "../assistant/models.ts";
 import { extractText } from "npm:unpdf@1.4.0";
@@ -27,6 +29,7 @@ export { isOfficial };
 
 export const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
 // a run: at most 20 documents, each at most 10 MB and 90 s (download and both reads), all within 140 s
+export const PROBE_BYTES = 300 * 1024;
 export const MAX_DOCS = 20, MAX_BYTES = 10 * 1024 * 1024, DOC_MS = 90_000, RUN_MS = 140_000, MAX_ATTEMPTS = 2;
 export const AREAS = ["gst", "tds_tcs", "income_tax", "payroll", "other"];
 // IGST-equivalent GST rates in use (whole rate: CGST and SGST together)
@@ -300,7 +303,8 @@ export function handler(deps: Deps) {
   // a page or document, at most MAX_BYTES, read as it arrives
   // Only listed government hosts over https, before every request; a move (redirect) is followed by hand, at most 3 times,
   // and only to such a host. Answers the final address.
-  async function download(url: string, ms: number, stop?: AbortSignal, max = MAX_BYTES): Promise<{ bytes: Uint8Array, type: string, url: string }> {
+  // probe: an error page is answered (with its status) and a long page cut at max instead of refused
+  async function download(url: string, ms: number, stop?: AbortSignal, max = MAX_BYTES, probe = false): Promise<{ bytes: Uint8Array, type: string, url: string, status: number, truncated: boolean }> {
     const signal = stop ? AbortSignal.any([AbortSignal.timeout(ms), stop]) : AbortSignal.timeout(ms);
     let r: Response | null = null;
     for (let hop = 0; ; hop++) {
@@ -319,13 +323,19 @@ export function handler(deps: Deps) {
       if (!to || hop >= 3) throw new Error(to ? "moved more than 3 times" : "moved without an address");
       url = new URL(to, url).toString();
     }
-    if (!r.ok) { await r.body?.cancel(); throw new Error("HTTP " + r.status + " from " + new URL(url).hostname); }
-    if (Number(r.headers.get("content-length") || 0) > max) { await r.body?.cancel(); throw new Error("larger than 10 MB"); }
-    const parts: Uint8Array[] = []; let n = 0;
-    for await (const p of r.body!) { n += p.length; if (n > max) throw new Error("larger than 10 MB"); parts.push(p); }
+    if (!r.ok && !probe) { await r.body?.cancel(); throw new Error("HTTP " + r.status + " from " + new URL(url).hostname); }
+    if (!probe && Number(r.headers.get("content-length") || 0) > max) { await r.body?.cancel(); throw new Error("larger than 10 MB"); }
+    const parts: Uint8Array[] = []; let n = 0, truncated = false;
+    if (r.body) for await (const p of r.body) {
+      if (n + p.length > max) {
+        if (!probe) throw new Error("larger than 10 MB");
+        parts.push(p.subarray(0, max - n)); n = max; truncated = true; break;
+      }
+      n += p.length; parts.push(p);
+    }
     const bytes = new Uint8Array(n); let o = 0;
     for (const p of parts) { bytes.set(p, o); o += p.length; }
-    return { bytes, type: r.headers.get("content-type") || "", url };
+    return { bytes, type: r.headers.get("content-type") || "", url, status: r.status, truncated };
   }
   // download with retries; a site that never answers says so in plain words ("Site did not answer (HTTP 403 ...)")
   async function fetchRetry(url: string, ms: number, stop?: AbortSignal, max = MAX_BYTES) {
@@ -426,6 +436,20 @@ export function handler(deps: Deps) {
     const jwt = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, ""), ck = req.headers.get("x-cron-key") || "";
     const inside = (SERVICE && jwt === SERVICE) || (ck && (await rpc("gst_cron_ok", { k: ck }).catch(() => false)) === true);
     if (!inside) return reply(401, { ok: false, error: "Not allowed." });
+    const body = await req.json().catch(() => ({}));
+    // {probe: <source id>}: the first 300 KB of that stored source's own listing page as fetched from here (status, final
+    // address, type, body), to write its reader; never a URL from the request; nothing is written or read by Claude
+    if (body && body.probe !== undefined) {
+      const [src] = (await rest("tax_sources?select=id,list_url&id=eq." + encodeURIComponent(String(Number(body.probe))))) || [];
+      if (!src) return reply(404, { ok: false, error: "no such source" });
+      try {
+        const g = await download(src.list_url, 30_000, undefined, PROBE_BYTES, true);
+        return reply(200, { ok: true, source_id: src.id, status: g.status, url: g.url, content_type: g.type, truncated: g.truncated,
+          body: new TextDecoder().decode(g.bytes) });
+      } catch (e) {
+        return reply(200, { ok: false, source_id: src.id, error: String((e as Error).message || e).slice(0, 500) });
+      }
+    }
     // the platform's Claude key (platform_secrets "claude_api_key", read with the service role, as fincom-assistant
     // reads it), else the ANTHROPIC_API_KEY env secret; with neither the run reads nothing
     try { const k = await rest("platform_secrets?select=value&name=eq.claude_api_key"); KEY = String((k && k[0] && k[0].value) || ""); } catch { KEY = ""; }

@@ -147,6 +147,11 @@ insert into tax_rates (area, code, item, value, effective_from, effective_to, st
     sev = json.loads(one("select tax_rate_at('gst', '8703', '2026-01-01')") or "{}")
     check(sev.get("several") is True, "seed 272: HSN 8703 has several rules in force, answered as several")
     check(one("select count(*) from tax_rates where code like 'pt:%'") >= "1", "seed 272: professional tax by state (pt:MH ...)")
+    m273 = open(os.path.join(ROOT, "server/tax-watch/migration-273-epfo-source.sql")).read()
+    db.sql(m273); db.sql(m273)
+    check(db.rows("select list_url, active from tax_sources where name like 'EPFO%' order by name") ==
+          [{"list_url": "https://www.epfindia.nic.in/site_en/circulars.php", "active": "t"}, {"list_url": "https://www.epfo.gov.in/notices/", "active": "f"}],
+          "migration 273 twice: EPFO points at the NIC host, one inactive candidate")
 finally:
     db.stop()
 
