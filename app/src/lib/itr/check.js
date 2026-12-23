@@ -227,7 +227,7 @@ function salaryAgain(rows, regime) {
     }
     if (ex > gross) ex = gross;
     net += gross - ex;
-    if (old) { if (govt) ent += rup(Math.min(n(r.ent), 5000, sal / 5)); pt += rup(Math.min(Math.max(0, n(r.ptax)), 5000)); }
+    if (old) { if (govt) ent += rup(Math.min(n(r.ent), 5000, sal / 5)); pt += rup(Math.min(Math.max(0, n(r.ptax)), 2500)); }
   }
   if (!any) return 0;
   const sd = Math.min(old ? 50000 : 75000, net);

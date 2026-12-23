@@ -414,7 +414,7 @@ const PayTax = {
     hraEx = r2(hraEx);
     const std = regime === "old" ? 50000 : 75000;
     const stdDed = r2(Math.min(std, Math.max(0, gross - hraEx)));
-    const ptDed = regime === "old" ? r2(Math.min(num(i.pt), 5000)) : 0;
+    const ptDed = regime === "old" ? r2(Math.min(num(i.pt), 2500)) : 0;
     const incSalary = r2(Math.max(0, gross - hraEx - stdDed - ptDed));
     const hp = regime === "old" ? -r2(Math.min(num(i.hlInterest), 200000)) : 0;      // loss from a self-occupied house
     const grossTotal = r2(Math.max(0, incSalary + hp));
