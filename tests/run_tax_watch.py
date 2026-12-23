@@ -12,6 +12,7 @@ sys.path.insert(0, HERE)
 import pg_stand
 
 M271 = os.path.join(ROOT, "server", "tax-watch", "migration-271-tax-watch.sql")
+M273B = os.path.join(ROOT, "server", "tax-watch", "migration-273b-tax-review.sql")
 fails = 0
 def check(ok, what):
     global fails
@@ -120,6 +121,44 @@ insert into tax_rates (area, code, item, value, effective_from, effective_to, st
     check(one("select effective_to is null and status = 'active' from tax_rates where code = '194J' and created_by = 'seed'") == "t", "reopened as it was")
     check(one("select string_agg(status || ':' || (undone_by is not null)::text, ',' order by id) from tax_changes where id in (%s, %s)" % (c1, c7)) == "undone:true,undone:true", "both changes undone, by whom")
     check(one("select count(*) from tax_rates where code = '194J' and created_by = 'watcher' and status = 'undone'") == "2", "the watcher's rules are kept, marked undone")
+
+    # migration 273b: the owner's choice between two readings, never over missing evidence
+    sql273 = open(M273B).read()
+    db.sql(sql273); db.sql(sql273)
+    check(True, "migration 273b runs twice")
+    def err(role, q, uid=None):
+        try: db.sql("set role %s;\n%s" % (role, q), uid); return ""
+        except RuntimeError as e: return str(e)
+    GOOD = {"complete": True, "quote_in_doc": True, "code_in_quote": True, "number_in_quote": True, "official_host": True, "area_known": True, "sane": True, "date_ok": True, "why": []}
+    def bad(**k): g = dict(GOOD, **k); g["why"] = ["the quoted sentence was not found in the document"] if k.get("quote_in_doc") is False else ["the document is not on a listed government site (pib.gov.in)"] if k.get("official_host") is False else ["GST rate 13% is not one of the GST rates"]; return g
+    def reading(frm, val, g): return {"area": "gst", "code": "3301", "item": "Essential oils", "new_value": val, "effective_from": frm, "effective_to": None, "citation": "made-up", "gate": g}
+    def review(a, b, reason):
+        return one("""insert into tax_documents (source_id, ref_no, title, url, status) values ((select id from tax_sources where name = 'Made-up source'), 'R-' || (select count(*) from tax_documents), 't', 'https://cbic-gst.gov.in/x', 'needs_review') returning id""") and one(
+            "insert into tax_changes (document_id, area, code, item, new_value, effective_from, read_a, read_b, agree, status, reason) values ((select max(id) from tax_documents), 'gst', '3301', 'Essential oils', %s, %s, %s, %s, false, 'needs_review', %s) returning id"
+            % tuple("$q$" + x + "$q$" if x is not None else "null" for x in (json.dumps(a["new_value"]), a["effective_from"], json.dumps(a), None if b is None else json.dumps(b), reason)))
+    db.sql("""insert into tax_rates (area, code, item, value, effective_from, status, created_by) values ('gst', '3301', 'Essential oils', '{"rate_pct": 18, "verified": true}', '2017-07-01', 'active', 'seed')""")
+    DIS = "the two readings disagreed on the start date (2026-10-01 vs 2026-11-01)"
+    r1 = review(reading("2026-10-01", {"rate_pct": 5}, bad(quote_in_doc=False)), reading("2026-11-01", {"rate_pct": 5}, GOOD), DIS + "; reading A: the quoted sentence was not found in the document")
+    e = err("authenticated", "select tax_review_choose(%s, 'a')" % r1, ADMIN)
+    check("failed the evidence check" in e and "not in the notice" in e and "cannot be applied" in e, "choosing a reading whose quote is not in the notice is refused: " + e.strip().splitlines()[0][:160] if e else "choosing a reading whose quote is not in the notice is refused (it was applied)")
+    check(one("select status from tax_changes where id = %s" % r1) == "needs_review", "and nothing changed")
+    r2 = review(reading("2026-10-01", {"rate_pct": 5}, bad(official_host=False)), reading("2026-11-01", {"rate_pct": 5}, bad(official_host=False)), DIS)
+    check("failed the evidence check" in err("authenticated", "select tax_review_choose(%s, 'b')" % r2, ADMIN), "a reading from a site that is not official is refused")
+    r3 = review(reading("2026-10-01", {"rate_pct": 13}, bad(sane=False)), reading("2026-11-01", {"rate_pct": 5}, GOOD), DIS)
+    check("failed the evidence check" in err("authenticated", "select tax_review_choose(%s, 'a')" % r3, ADMIN), "a reading whose value is not sane is refused")
+    r4 = review(reading("2026-10-01", {"rate_pct": 5}, dict(GOOD)), dict(reading("2026-11-01", {"rate_pct": 5}, GOOD), item="x"), DIS + "; the document's issue date is not known")
+    check("cannot be applied" in err("authenticated", "select tax_review_choose(%s, 'a')" % r4, ADMIN), "a change that waits for another reason than the disagreement is refused")
+    r5 = review(reading("2026-10-01", {"rate_pct": 5}, {k: v for k, v in GOOD.items() if k != "sane"}), None, "only one read found this change")
+    check("failed the evidence check" in err("authenticated", "select tax_review_choose(%s, 'a')" % r5, ADMIN), "a reading without every check recorded is refused")
+    r6 = review(reading("2026-10-01", {"rate_pct": 5}, GOOD), reading("2026-11-01", {"rate_pct": 5}, GOOD), DIS)
+    check("42501" in err("authenticated", "select tax_review_choose(%s, 'b')" % r6, FIRM_OWNER) or "only the console" in err("authenticated", "select tax_review_choose(%s, 'b')" % r6, FIRM_OWNER), "a firm's owner may not choose")
+    check(err("authenticated", "select tax_review_choose(%s, 'b')" % r6, ADMIN) == "", "two valid readings that disagree: the owner's choice applies")
+    check(one("select status from tax_changes where id = %s" % r6) == "applied" and at("gst", "3301", "2026-10-15") == "18" and at("gst", "3301", "2026-11-01") == "5", "reading B's date is used (18% to 31 Oct, 5% from 1 Nov)")
+    r7 = review(reading("2026-12-01", {"rate_pct": 12}, GOOD), None, "only one read found this change")
+    check(err("authenticated", "select tax_review_choose(%s, 'b')" % r7, ADMIN) != "", "no reading B: nothing to choose")
+    check(err("authenticated", "select tax_review_ignore(%s)" % r7, FIRM_OWNER) != "", "a firm's owner may not set a change aside")
+    check(err("authenticated", "select tax_review_ignore(%s)" % r7, ADMIN) == "" and one("select status from tax_changes where id = %s" % r7) == "rejected", "Not relevant: the change is set aside")
+    check(one("select tax_review_allowed()", ADMIN) == "t" and one("select tax_review_allowed()", FIRM_OWNER) == "f", "tax_review_allowed: the console's owner only")
 
     # the seed's SQL, twice
     with tempfile.TemporaryDirectory() as tmp:

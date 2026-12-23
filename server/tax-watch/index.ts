@@ -38,7 +38,11 @@ export const AREAS = ["gst", "tds_tcs", "income_tax", "payroll", "other"];
 export const GST_SLABS = [0, 0.1, 0.25, 1, 1.5, 3, 5, 6, 7.5, 12, 18, 28, 40];
 
 export type Item = { ref_no: string, title: string, issued_on: string | null, url: string };
-export type Change = { area: string, code: string, item: string, new_value: Record<string, unknown>, effective_from: string, effective_to?: string | null, citation: string, citations?: string[] };
+// a reading's own evidence, kept on it (read_a.gate, read_b.gate): the owner may choose a reading only when every check
+// is true (migration 273b tax_review_choose); why: the failed checks in words
+export type Gate = { complete: boolean, quote_in_doc: boolean, code_in_quote: boolean, number_in_quote: boolean, official_host: boolean,
+  area_known: boolean, sane: boolean, date_ok: boolean, why: string[] };
+export type Change = { area: string, code: string, item: string, new_value: Record<string, unknown>, effective_from: string, effective_to?: string | null, citation: string, citations?: string[], gate?: Gate };
 export type Gated = { change: Change, other: Change | null, status: "proposed" | "needs_review", reason: string };
 type Deps = { env: (k: string) => string | undefined, fetch: typeof fetch, pdfText: (bytes: Uint8Array) => Promise<string>, now?: () => number, sleep?: (ms: number) => Promise<unknown>, docMs?: number,
   // an HTTP client that also trusts the given certificates (Deno.createHttpClient), or null where the runtime has none
@@ -202,35 +206,62 @@ const quotesOf = (c: Change) => [...new Set([c.citation, ...(c.citations || [])]
 const DAY = 86_400_000;
 const isDay = (s: unknown) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 // Each change of read A is paired with an equal change of read B (area, code, new value, start and end dates); a change only one
-// read found, or any check that fails, waits for a person with the reason.
+// read found, or any check that fails, waits for a person with the reason. Two reads that both changed the same code but
+// differ (value or dates) are ONE change that waits, with both readings, so the person chooses between them.
 const hostOf = (u: string) => { try { return new URL(u).hostname; } catch { return "no host"; } };
-export function gate(a: Change[], b: Change[], ctx: { text: string, url: string, issued_on: string | null, areas: Set<string> }): Gated[] {
+type Ctx = { text: string, url: string, issued_on: string | null, areas: Set<string> };
+// the checks on some quotes for a change: [failures in words, the gate's booleans]
+function checks(c: Change, quotes: string[], text: string, ctx: Ctx): Gate {
+  const why: string[] = [], g: Gate = { complete: true, quote_in_doc: true, code_in_quote: true, number_in_quote: true, official_host: true, area_known: true, sane: true, date_ok: true, why };
+  if (!AREAS.includes(c.area) || !c.code || !isDay(c.effective_from)) { g.complete = false; why.push("the read gave an incomplete change"); }
+  if (!quotes.length || quotes.some((q) => squash(q).length < 15 || !text.includes(squash(q)))) { g.quote_in_doc = false; why.push("the quoted sentence was not found in the document"); }
+  // one quote must hold both the code and the new number: a notice that amends a schedule by serial number
+  // ("against S. No. 45, for 12% substitute 5%") leaves the reads to map the number to an item, which is not certain
+  for (const k of NUM_KEYS) {
+    const n = (c.new_value || {} as any)[k];
+    if (typeof n !== "number") continue;
+    if (!quotes.some((q) => citesNumber(q, n, c.area, k))) { g.number_in_quote = false; g.code_in_quote = quotes.some((q) => citesCode(q, c)); why.push("the quoted sentence does not state the new " + k + " (" + n + ")"); break; }
+    if (!quotes.some((q) => citesNumber(q, n, c.area, k) && citesCode(q, c))) { g.code_in_quote = false; why.push(SERIAL); break; }
+  }
+  if (!NUM_KEYS.some((k) => typeof (c.new_value || {} as any)[k] === "number")) { g.number_in_quote = false; g.code_in_quote = quotes.some((q) => citesCode(q, c)); }
+  if (!isOfficial(ctx.url)) { g.official_host = false; why.push("the document is not on a listed government site (" + hostOf(ctx.url) + ")"); }
+  if (!ctx.areas.has(c.area)) { g.area_known = false; why.push("no rules exist yet for the area " + c.area); }
+  const s = sane(c); if (s) { g.sane = false; why.push(s); }
+  if (!ctx.issued_on) { g.date_ok = false; why.push("the document's issue date is not known"); }
+  else if (isDay(c.effective_from) && Math.abs(Date.parse(c.effective_from) - Date.parse(ctx.issued_on)) > 730 * DAY) { g.date_ok = false; why.push("the start date is more than 2 years from the issue date"); }
+  return g;
+}
+const fmtVal = (v: Record<string, unknown>) => NUM_KEYS.filter((k) => typeof (v || {} as any)[k] === "number").map((k) => (v as any)[k] + (/_inr$|per_day$/.test(k) ? "" : "%")).join(" + ") || canon(v);
+function disagreement(a: Change, b: Change): string {
+  const on: string[] = [];
+  if (canon(a.new_value) !== canon(b.new_value)) on.push("the value (" + fmtVal(a.new_value) + " vs " + fmtVal(b.new_value) + ")");
+  if (a.effective_from !== b.effective_from) on.push("the start date (" + a.effective_from + " vs " + b.effective_from + ")");
+  if ((a.effective_to ?? "") !== (b.effective_to ?? "")) on.push("the end date (" + (a.effective_to || "none") + " vs " + (b.effective_to || "none") + ")");
+  return "the two readings disagreed on " + (on.join(" and ") || "the item");
+}
+export function gate(a: Change[], b: Change[], ctx: Ctx): Gated[] {
   const key = (c: Change) => [c.area, c.code, canon(c.new_value), c.effective_from, c.effective_to ?? ""].join("\u0001");
-  const text = squash(ctx.text), left = [...b], out: Gated[] = [];
+  const text = squash(ctx.text), left = [...b], out: Gated[] = [], alone: Change[] = [];
+  const own = (c: Change) => ({ ...c, gate: checks(c, quotesOf(c), text, ctx) });
   for (const c of a) {
     const i = left.findIndex((x) => key(x) === key(c));
-    const other = i >= 0 ? left.splice(i, 1)[0] : null;
-    const why: string[] = [];
-    if (!other) why.push("only one read found this change");
-    if (!AREAS.includes(c.area) || !c.code || !isDay(c.effective_from)) why.push("the read gave an incomplete change");
-    const quotes = [...quotesOf(c), ...(other ? quotesOf(other) : [])];
-    if (!quotes.length || quotes.some((q) => squash(q).length < 15 || !text.includes(squash(q)))) why.push("the quoted sentence was not found in the document");
-    // one quote must hold both the code and the new number: a notice that amends a schedule by serial number
-    // ("against S. No. 45, for 12% substitute 5%") leaves the reads to map the number to an item, which is not certain
-    for (const k of NUM_KEYS) {
-      const n = (c.new_value || {} as any)[k];
-      if (typeof n !== "number") continue;
-      if (!quotes.some((q) => citesNumber(q, n, c.area, k))) { why.push("the quoted sentence does not state the new " + k + " (" + n + ")"); break; }
-      if (!quotes.some((q) => citesNumber(q, n, c.area, k) && citesCode(q, c))) { why.push(SERIAL); break; }
-    }
-    if (!isOfficial(ctx.url)) why.push("the document is not on a listed government site (" + hostOf(ctx.url) + ")");
-    if (!ctx.areas.has(c.area)) why.push("no rules exist yet for the area " + c.area);
-    const s = sane(c); if (s) why.push(s);
-    if (!ctx.issued_on) why.push("the document's issue date is not known");
-    else if (isDay(c.effective_from) && Math.abs(Date.parse(c.effective_from) - Date.parse(ctx.issued_on)) > 730 * DAY) why.push("the start date is more than 2 years from the issue date");
-    out.push({ change: c, other, status: why.length ? "needs_review" : "proposed", reason: why.join("; ") });
+    if (i < 0) { alone.push(c); continue; }
+    const other = left.splice(i, 1)[0];
+    // both reads agree: the quotes of both count together (one may hold the number, the other the date)
+    const why = checks(c, [...quotesOf(c), ...quotesOf(other)], text, ctx).why;
+    out.push({ change: own(c), other: own(other), status: why.length ? "needs_review" : "proposed", reason: why.join("; ") });
   }
-  for (const c of left) out.push({ change: c, other: null, status: "needs_review", reason: "only one read found this change" });
+  for (const c of alone) {
+    // the same code in the other read, but not the same change: one change with both readings
+    const i = left.findIndex((x) => x.area === c.area && String(x.code) === String(c.code));
+    const other = i >= 0 ? left.splice(i, 1)[0] : null;
+    const ra = own(c), rb = other ? own(other) : null;
+    const why = [other ? disagreement(c, other) : "only one read found this change"];
+    if (ra.gate.why.length) why.push((other ? "reading A: " : "") + ra.gate.why.join(", "));
+    if (rb && rb.gate.why.length) why.push("reading B: " + rb.gate.why.join(", "));
+    out.push({ change: ra, other: rb, status: "needs_review", reason: why.join("; ") });
+  }
+  for (const c of left) { const r = own(c); out.push({ change: r, other: null, status: "needs_review", reason: ["only one read found this change", ...r.gate.why].join("; ") }); }
   return out;
 }
 

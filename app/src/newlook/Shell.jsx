@@ -16,6 +16,7 @@ import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { createPortal } from "react-dom";
 import { Plus, Search } from "lucide-react";
 import { newLook } from "./flag.js";
+import { taxLawItem } from "../Side.jsx";
 import "./newlook.css";
 
 const Entry = lazy(() => import("./Entry.jsx"));
@@ -55,6 +56,7 @@ function tree() {
       { icon: "compliance", label: "Due dates", on: t === "compliance", go: () => { S.nlDueTab = "due"; navHome("compliance"); }, bar: true, title: "Returns and payments due, every client" },
       ...(books || t === "daily" ? [{ icon: "daily", label: "Daily Check", on: t === "daily", go: () => navHome("daily"), title: "What last night's checks found" }] : []),
       { icon: "integrations", label: "Tally", on: t === "tally" || t === "integrations", go: tallyGo(""), bar: true, title: "Connect Tally and choose each client's company" },
+      ...[taxLawItem(t === "tax-law")].filter(Boolean),
     ]], ["sep", [
       { icon: "settings", label: "Settings", on: t === "rules", go: () => goSettings(null) },
       ...((books || t === "meetings") && cloud && ["owner", "staff"].includes(String((Cloud.st && Cloud.st.role) || "")) ? [{ icon: "meetings", label: "Meetings", on: t === "meetings", go: () => navHome("meetings") }] : []),

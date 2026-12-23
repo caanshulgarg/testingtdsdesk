@@ -120,6 +120,7 @@ Deno.test("sane values for each area", () => {
 });
 
 const T = canon({ rate_pct: 5 });
+const passed = (g: Record<string, unknown>) => ["complete", "quote_in_doc", "code_in_quote", "number_in_quote", "official_host", "area_known", "sane", "date_ok"].every((k) => g[k] === true);
 const A: Change = { area: "gst", code: "2106", item: "Namkeens", new_value: { rate_pct: 5 }, effective_from: "2025-09-22",
   citation: "goods of heading 2106 (namkeens) shall be levied at the rate of 5 per cent." };
 const B: Change = { ...A, item: "Namkeen and bhujia", new_value: JSON.parse(T),
@@ -131,9 +132,12 @@ Deno.test("the gate: agree, quoted, official, known, sane, near in time", () => 
   const ok = gate([A], [B], ctx);
   eq(ok.map((r) => r.status), ["proposed"], "all hold");
   const differ = gate([A], [{ ...B, new_value: { rate_pct: 18 } }], ctx);
-  eq(differ.map((r) => r.status), ["needs_review", "needs_review"], "reads disagree on the value");
-  assert(/one read/.test(differ[0].reason), differ[0].reason);
-  eq(gate([A], [{ ...B, effective_from: "2025-10-01" }], ctx).map((r) => r.status), ["needs_review", "needs_review"], "reads disagree on the date");
+  eq(differ.map((r) => r.status), ["needs_review"], "reads disagree on the value: ONE change, both readings");
+  assert(/the two readings disagreed on the value \(5% vs 18%\)/.test(differ[0].reason), differ[0].reason);
+  eq(differ[0].other?.new_value, { rate_pct: 18 }, "reading B kept with it");
+  const onDate = gate([A], [{ ...B, effective_from: "2025-10-01" }], ctx);
+  eq(onDate.map((r) => r.status), ["needs_review"], "reads disagree on the date: one change");
+  assert(/disagreed on the start date \(2025-09-22 vs 2025-10-01\)/.test(onDate[0].reason), onDate[0].reason);
   const notQuoted = gate([{ ...A, citation: "shall be levied at the rate of 2.5 per cent on all namkeens" }], [B], ctx);
   eq(notQuoted.map((r) => r.status), ["needs_review"], "a quote not in the text");
   assert(/not found in the document/.test(notQuoted[0].reason), notQuoted[0].reason);
@@ -146,7 +150,7 @@ Deno.test("the gate: agree, quoted, official, known, sane, near in time", () => 
   eq(gate([A], [B], { ...ctx, issued_on: null }).map((r) => r.status), ["needs_review"], "no issue date");
   eq(gate([], [], ctx), [], "no changes");
   eq(gate([A, A], [B], ctx).map((r) => r.status), ["proposed", "needs_review"], "a change only one read listed (twice in one)");
-  eq(gate([{ ...A, effective_to: "2026-03-31" }], [B], ctx).map((r) => r.status), ["needs_review", "needs_review"], "reads disagree on the end date");
+  eq(gate([{ ...A, effective_to: "2026-03-31" }], [B], ctx).map((r) => r.status), ["needs_review"], "reads disagree on the end date: one change");
   const noNum = gate([{ ...A, citation: "goods of heading 2106 (namkeens) shall be levied at the rate of 5 per cent." }], [{ ...B, citation: "This notification shall come into force on the 22nd day of September, 2025." }], { ...ctx, text: ctx.text });
   eq(noNum.map((r) => r.status), ["proposed"], "the number in one quote is enough");
   const lost = gate([{ ...A, citation: "This notification shall come into force on the 22nd day of September, 2025." }], [B], ctx);
@@ -161,6 +165,24 @@ Deno.test("the gate: agree, quoted, official, known, sane, near in time", () => 
     "a second quote naming the HSN with the new rate is enough");
   eq(gate([{ ...A, citation: "goods of heading 2106 (namkeens) shall be levied" }], [{ ...B, citation: "levied at the rate of 5 per cent." }], ctx).map((r) => r.status), ["needs_review"],
     "the code and the number in different quotes are not enough");
+  // each reading's own evidence, kept as data (the owner may only ever choose a reading that passed every check)
+  const ok18 = "goods of heading 2106 (namkeens) shall be levied at the rate of 18 per cent.";
+  const both = gate([A], [{ ...B, new_value: { rate_pct: 18 }, citation: ok18 }], { ...ctx, text: ctx.text + " " + ok18 });
+  eq(both.length, 1, "paired");
+  const ga = both[0].change.gate!, gb = both[0].other!.gate!;
+  eq(Object.keys(ga).sort(), ["area_known", "code_in_quote", "complete", "date_ok", "number_in_quote", "official_host", "quote_in_doc", "sane", "why"], "the gate's checks");
+  assert(passed(ga) && passed(gb), "two valid readings that disagree: both pass on their own " + JSON.stringify([ga, gb]));
+  const nq = gate([{ ...A, citation: "shall be levied at the rate of 2.5 per cent on all namkeens" }], [{ ...B, new_value: { rate_pct: 18 }, citation: ok18 }], { ...ctx, text: ctx.text + " " + ok18 });
+  eq(nq.length, 1, "paired");
+  assert(nq[0].change.gate!.quote_in_doc === false && !passed(nq[0].change.gate!) && passed(nq[0].other!.gate!), "reading A's quote is not in the notice; B's is");
+  assert(/reading A: the quoted sentence was not found/.test(nq[0].reason), nq[0].reason);
+  const off = gate([A], [{ ...B, effective_from: "2025-10-01" }], { ...ctx, url: "https://pib.gov.in/x" });
+  assert(off[0].change.gate!.official_host === false && off[0].other!.gate!.official_host === false, "not an official site: neither passes");
+  const ns = gate([{ ...A, new_value: { rate_pct: 13 } }], [B], ctx);
+  assert(ns[0].change.gate!.sane === false, "13% GST is not sane");
+  const lone = gate([A], [], ctx);
+  assert(lone[0].reason === "only one read found this change" && passed(lone[0].change.gate!), "only one read: its own checks pass " + lone[0].reason);
+  assert(gate([A], [B], ctx)[0].change.gate!.number_in_quote && !gate([A], [B], ctx)[0].other!.gate!.number_in_quote, "an agreeing pair keeps each reading's own checks");
   // whitespace in the quote does not matter
   eq(gate([{ ...A, citation: "goods   of heading 2106\n(namkeens) shall be levied at the rate of 5 per cent." }], [B], ctx).map((r) => r.status), ["proposed"], "spaces");
 });
@@ -459,6 +481,10 @@ Deno.test("disagreeing reads wait for a person", async () => {
   eq(d9.status, "needs_review", "the document");
   assert(/needs review/.test(d9.summary_plain), d9.summary_plain);
   assert(s.db.tax_changes.every((c) => c.status === "needs_review" && c.reason), "every change has a reason");
+  const docs = [...new Set(s.db.tax_changes.map((c) => c.document_id))];
+  eq(s.db.tax_changes.length, docs.length, "the two readings of one code are ONE change a document");
+  const c = s.db.tax_changes.find((x) => x.document_id === d9.id)!;
+  assert(c.read_a?.gate && c.read_b?.gate && /disagreed on the value/.test(c.reason), "both readings with their checks: " + c.reason);
 });
 
 Deno.test("at most 20 documents a run; a document over 10 MB fails alone", async () => {
