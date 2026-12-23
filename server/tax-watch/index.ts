@@ -17,8 +17,11 @@
 // last_status 'no_answer' and last_error "Site did not answer (...)" (a page with no items: 'no_items'), a document
 // status 'failed', and the run carries on. No source is ever skipped without its status saying why.
 //   POST (x-cron-key: the timer's key, checked by gst_cron_ok; or the service key as Bearer) -> {ok, sources, documents}
+// The Claude key: the platform's (platform_secrets "claude_api_key", service role), else the ANTHROPIC_API_KEY env
+// secret; with neither the run answers {ok: false, error: "no Claude key"} and reads nothing.
 import { isOfficial, OFFICIAL_HOSTS } from "./hosts.js";
 import { SONNET } from "../assistant/models.ts";
+import { extractText } from "npm:unpdf@1.4.0";
 import { CBIC_INTERMEDIATE_PEM, CBIC_INTERMEDIATE_SHA256, decodeDownload, downloadUrl, isCbic, isCbicApi, parseCbic, pemSha256, plainRef } from "./cbic.ts";
 export { isOfficial };
 
@@ -272,7 +275,8 @@ function changesOf(msg: any): Read {
 export function handler(deps: Deps) {
   const env = deps.env, doFetch = deps.fetch, now = deps.now || Date.now, sleep = deps.sleep || ((ms: number) => new Promise((r) => setTimeout(r, ms)));
   const URL_ = String(env("SUPABASE_URL") || "").replace(/\/+$/, ""), SERVICE = String(env("SUPABASE_SERVICE_ROLE_KEY") || "");
-  const KEY = String(env("ANTHROPIC_API_KEY") || ""), MODEL = String(env("TAX_WATCH_MODEL") || SONNET);
+  const MODEL = String(env("TAX_WATCH_MODEL") || SONNET);
+  let KEY = "";   // the Claude key for this run: never logged, never in an answer
   const rest = async (path: string, init: RequestInit = {}, prefer = "") => {
     const r = await doFetch(URL_ + "/rest/v1/" + path, { ...init, headers: { apikey: SERVICE, Authorization: "Bearer " + SERVICE, "Content-Type": "application/json", ...(prefer ? { Prefer: prefer } : {}) } });
     const t = await r.text();
@@ -422,7 +426,11 @@ export function handler(deps: Deps) {
     const jwt = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, ""), ck = req.headers.get("x-cron-key") || "";
     const inside = (SERVICE && jwt === SERVICE) || (ck && (await rpc("gst_cron_ok", { k: ck }).catch(() => false)) === true);
     if (!inside) return reply(401, { ok: false, error: "Not allowed." });
-    if (!KEY) return reply(500, { ok: false, error: "ANTHROPIC_API_KEY is not set." });
+    // the platform's Claude key (platform_secrets "claude_api_key", read with the service role, as fincom-assistant
+    // reads it), else the ANTHROPIC_API_KEY env secret; with neither the run reads nothing
+    try { const k = await rest("platform_secrets?select=value&name=eq.claude_api_key"); KEY = String((k && k[0] && k[0].value) || ""); } catch { KEY = ""; }
+    KEY ||= String(env("ANTHROPIC_API_KEY") || "");
+    if (!KEY) return reply(500, { ok: false, error: "no Claude key" });
     const t0 = now();
     const sources = (await rest("tax_sources?active=eq.true&select=*&order=id")) || [];
     const byId = new Map(sources.map((s: any) => [s.id, s]));
@@ -454,7 +462,6 @@ export function handler(deps: Deps) {
 // a PDF's text for the quoted-sentence check (a scanned PDF has none: its changes then wait for a person)
 async function pdfText(bytes: Uint8Array): Promise<string> {
   try {
-    const { extractText } = await import("npm:unpdf@1.4.0");
     const r = await extractText(new Uint8Array(bytes), { mergePages: true });
     return String(r.text || "");
   } catch { return ""; }

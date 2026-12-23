@@ -166,7 +166,8 @@ type Row = Record<string, any>;
 const CBIC_LIST = "https://taxinformation.cbic.gov.in/api/cbic-notification-msts/fetchNotificationByCategory/1000001/Central%20Tax%20(Rate)";
 const CLIENT = { made: "with CBIC's intermediate" };
 function stand(opts: { firstRun?: boolean, items?: number, bigDoc?: boolean, readB?: Change[], flaky?: boolean,
-  redirect?: string, hang?: boolean, foreignRow?: boolean, cbic?: "client" | "no-client", docDate?: [string | null, string | null] } = {}) {
+  redirect?: string, hang?: boolean, foreignRow?: boolean, cbic?: "client" | "no-client", docDate?: [string | null, string | null],
+  key?: "env" | "db" | "both" | "none" } = {}) {
   let listTries = 0;
   const S = "https://stand.test", calls: { url: string, method: string, body: any }[] = [];
   const db: Record<string, Row[]> = {
@@ -177,6 +178,7 @@ function stand(opts: { firstRun?: boolean, items?: number, bigDoc?: boolean, rea
     tax_documents: [{ id: 1, source_id: 2, ref_no: "250/07/2025-GST", status: "read" }],
     ...(opts.cbic ? { tax_sources: [{ id: 3, name: "CBIC GST: Central Tax (Rate) notifications", area: "gst", list_url: CBIC_LIST, active: true, last_ok_at: "2026-01-01T00:00:00Z" }] } : {}),
     tax_rates: [{ id: 1, area: "gst", code: "2106" }], tax_changes: [],
+    platform_secrets: ["db", "both"].includes(opts.key || "") ? [{ name: "claude_api_key", value: "sk-from-db" }, { name: "groq_api_key", value: "gsk-other" }] : [],
   };
   let ids = 100, applied: number[] = [];
   const claude: any[] = [];
@@ -239,7 +241,8 @@ function stand(opts: { firstRun?: boolean, items?: number, bigDoc?: boolean, rea
     }
     return new Response("not here", { status: 404 });
   };
-  const env: Record<string, string> = { SUPABASE_URL: S, SUPABASE_SERVICE_ROLE_KEY: "service", ANTHROPIC_API_KEY: "sk-test", TAX_WATCH_MODEL: "test-model" };
+  const env: Record<string, string> = { SUPABASE_URL: S, SUPABASE_SERVICE_ROLE_KEY: "service", TAX_WATCH_MODEL: "test-model",
+    ...(["db", "none"].includes(opts.key || "") ? {} : { ANTHROPIC_API_KEY: "sk-test" }) };
   const slept: number[] = [], clientCerts: string[] = [];
   const run = handler({ env: (k) => env[k], fetch, pdfText: async () => opts.cbic ? DOC.replace(/<[^>]+>/g, " ") : "",
     httpClient: opts.cbic === "client" ? (certs: string[]) => { clientCerts.push(...certs); return CLIENT; } : undefined, sleep: async (ms) => { slept.push(ms); }, docMs: opts.hang ? 50 : undefined });
@@ -251,6 +254,23 @@ Deno.test("the run: only the timer or the service key", async () => {
   const s = stand();
   eq((await s.call("wrong")).status, 401, "a wrong key");
   eq(s.claude.length, 0, "nothing read");
+});
+
+Deno.test("the Claude key: the platform's (platform_secrets, service role) first, else the env; none: nothing is read", async () => {
+  const db = stand({ key: "both" });
+  await db.call();
+  eq(db.claude[0].headers["x-api-key"], "sk-from-db", "the platform's key wins");
+  const q = db.calls.find((c) => c.url.includes("/rest/v1/platform_secrets"))!;
+  assert(/name=eq\.claude_api_key/.test(q.url), "asked by name: " + q.url);
+  const env = stand({ key: "env" });
+  await env.call();
+  eq(env.claude[0].headers["x-api-key"], "sk-test", "the env key when the platform has none");
+  const none = stand({ key: "none" });
+  const r = await none.call();
+  const j = await r.json();
+  eq([r.status, j.ok, j.error], [500, false, "no Claude key"], "the run fails");
+  assert(!none.calls.some((c) => !c.url.includes("/rest/v1/")), "no page, document or Claude call");
+  assert(!JSON.stringify(j).includes("sk-"), "the key is never in the answer");
 });
 
 Deno.test("the first run of a source only notes what is listed", async () => {
