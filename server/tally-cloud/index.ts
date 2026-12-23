@@ -7587,6 +7587,8 @@ Deno.serve(sentry.wrap(async (req) => {
         return reply(400, { ok: false, error: "unknown kind" });
     }
   } catch (e) {
+    // next-fix-load: a failed beat still keeps last_seen (once a minute, as other calls), so an overloaded database never shows a live bridge offline
+    if (body?.kind === "beat" && seenDue(dev)) { seenMemo.set(String(dev.id), Date.now()); try { await db.from("tally_devices").update(seen).eq("id", dev.id); } catch (_) { /* the beat's own error is the one said */ } }
     fail("tally_ingest", e, body?.kind, firm); console.error("tally-ingest", body?.kind, (e as Error).message);
     return reply(500, { ok: false, error: (e as Error).message });
   }

@@ -1784,7 +1784,7 @@ function devState(d, now){
   const every = beatEvery(beat);
   const seen = Math.min(now, (Date.parse(beat.at) || now) + TallyClock.skew());
   BeatSeen[d.id] = {at: beat.at, seen};
-  const age = Math.max(0, now - seen), poll = 30000;
+  const age = Math.max(0, now - seen), poll = 60000;   // next-fix-load: a 30 s bridge's stored beat can be up to ~70 s old (cloud beatWrite) plus this page's 30 s read
   const bridge = age <= (every + 15) * 1000 + poll ? "online" : age <= (3 * every + 30) * 1000 ? "reconnecting" : "offline";
   const tally = ["open", "busy", "closed"].includes(beat.tallyState) ? beat.tallyState : (beat.tally ? "open" : "closed");
   return {bridge, tally, age, every, busySince: beat.busySince || "", at: seen};
