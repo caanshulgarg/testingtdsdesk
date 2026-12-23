@@ -103,7 +103,8 @@ function build(reg) {
     // the credit is not taken unless decided (5% goods carry ITC); none: unknown
     r.def2 = r.def;
     const rate = (docs.find((d) => d.gstRate) || {}).gstRate || (docs.some((d) => d.ru) ? GST2B.rateOf(p) : 0);
-    const nd = docs.find((d) => d.noItc) || (Math.abs(rate - 5) < 0.01 && docs.find((d) => d.ru && d.svc5));
+    // 7.5% (residential real estate) carries no ITC whatever the bill says
+    const nd = docs.find((d) => d.noItc) || (Math.abs(rate - 5) < 0.01 && docs.find((d) => d.ru && d.svc5)) || (Math.abs(rate - 7.5) < 0.01 && { noItc: "7.5% real estate rate: no ITC" });
     if (nd) { r.noItc = nd.noItc || "5% " + nd.svc5 + ": no ITC"; r.def = ""; }
     else if (docs.some((d) => d.ru) && !rate) { r.rateUnknown = true; r.def = r.def2 = ""; }   // not taken until the rate is known (decided)
     rows.push(r);

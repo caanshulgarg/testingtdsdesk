@@ -201,6 +201,20 @@ ok(near(fin.other.igst - r0.other.igst, 0) && near(tax(fin.other) - tax(r0.other
   ok(d["Q/3"].gstRate === 5 && d["Q/3"].noItc, "Q/3 5% with SAC 998552 (tour operator): no ITC");
   const q4 = line("Q/4");
   ok(q4.kind === "pair" && !q4.noItc && q4.e.C === "202606", "Q/4 rate only from 2B (5%), no service named: ITC taken");
+  // the review: restaurant bills with no SAC; 7.5% (residential real estate, no ITC) held; words that only look like a service
+  const GR = "09AABCR4444R1Z4", R = (id, no, party, gstin, led, narr, value, cg) => ({id, type: "Journal", date: "20260611", no, party, gstin, pos: "", cmp: CMP, narr, hsn: [],
+    ent: [{l: led, a: -value}, {l: "Input CGST", a: -cg}, {l: "Input SGST", a: -cg}, {l: party, a: value + 2 * cg}]});
+  b6.vouchers = b6.vouchers.concat([R("r1", "R/1", "Quill Supplies", GQ, "Staff Welfare \u2013 restaurant", "@ 5%", 21000, 50),
+    R("r2", "R/2", "Quill Supplies", GQ, "Purchase \u2013 Beauty Products", "@ 5%", 21000, 50), R("r3", "R/3", "Quill Supplies", GQ, "Purchase - Cold room", "@ 5%", 21000, 50),
+    R("r4", "R/4", "Royal Tours", GR, "Purchases", "@ 5%", 21000, 50), R("r5", "R/5", "Quill Supplies", GQ, "Purchases", "", 40000, 150)]);
+  b6.under["Royal Tours"] = "Sundry Creditors"; b6.map = Object.assign(x.Books.mapLedgers(b6.vouchers, {}), Object.fromEntries(["CGST", "SGST", "Input CGST", "Input SGST"].map((k) => [k, b6.map[k]])));
+  b6.twoBs[CMP + "|062026"].rows.push(row("202606", GQ, "QUILL SUPPLIES", "R/5", "20260611", 4000, 150));
+  x.GST2B._memo = null; G._carry = null;
+  const e = Object.fromEntries(x.GST2B.bookDocs().filter((v) => v.no.startsWith("R/")).map((v) => [v.no, v]));
+  ok(e["R/1"].gstRate === 5 && e["R/1"].noItc && line("R/1").noItc, "R/1 5% \u201cStaff Welfare \u2013 restaurant\u201d: no ITC (" + e["R/1"].noItc + ")");
+  ok(!e["R/2"].noItc && !e["R/3"].noItc && !e["R/4"].noItc && e["R/4"].gstRate === 5, "R/2 Beauty Products, R/3 Cold room goods, R/4 party Royal Tours selling goods, all at 5%: ITC kept");
+  const r5 = line("R/5");
+  ok(r5.kind === "pair" && /7\.5% real estate rate: no ITC/.test(r5.noItc || "") && !r5.e.C, "R/5 in 2B at 7.5% (300 on 4,000), no rate in the books: no ITC, held for a decision (" + r5.noItc + ")");
   ok(x.GST2B.rateOf({taxable: 1000, igst: 75}) === 7.5 && x.GST2B.rateOf({taxable: 1000, cgst: 37.5, sgst: 37.5}) === 7.5, "rateOf knows 7.5% (residential real estate)");
 }
 

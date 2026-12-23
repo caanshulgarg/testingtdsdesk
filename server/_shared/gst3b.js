@@ -19,7 +19,7 @@
 // No AI here: M2B.aiLinks only reads the pairs the gst-2b-match function already stored for the year.
 // GST3B_SRC: this file's and names.js's text (this value left out), hashed (tests/run_gst_cloud.js keeps it so): a 3B the
 // cloud worked out carries it, and the 3B page uses the cloud's only when its own is the same (app/src/screens/gst/cloud3b.js)
-const GST3B_SRC = "s4dee3bc09e8b4668";
+const GST3B_SRC = "s2c4867310b60562a";
 function num(v){ if (typeof v === "number") return isFinite(v) ? v : 0; const n = parseFloat(String(v == null ? "" : v).replace(/[^0-9.\-]/g, "")); return isFinite(n) ? n : 0; }
 function r2(n){ return Math.round((n + Number.EPSILON) * 100) / 100; }
 const INR = new Intl.NumberFormat("en-IN", {minimumFractionDigits:2, maximumFractionDigits:2});
@@ -670,7 +670,7 @@ const GST2B = {
       // ru (rate unknown), for 2B's own rate to settle (GST2B.run, ITCF) or to be looked at. At 5% the credit is not
       // eligible (noItc) only for a no-ITC service named in the entry (svc5); 5% goods carry ITC.
       let other = 0, gstRate = 0, ru = false, noItc = "";
-      const svc5 = this.svc5(v);
+      const svc5 = this.svc5(v, party);
       const gt = r2(tax.IGST + tax.CGST + tax.SGST);
       if (taxable > 0 && gt > 0){
         const rt = gt * 100 / taxable;
@@ -687,6 +687,7 @@ const GST2B = {
           else ru = true;
           if (base > 0 && base < taxable){ other = r2(taxable - base); taxable = base; }
           if (svc5 && Math.abs(gstRate - 5) < 0.01) noItc = "5% " + svc5 + ": no ITC";
+          else if (Math.abs(gstRate - 7.5) < 0.01) noItc = "7.5% real estate rate: no ITC";
         }
       }
       if (!reg) reg = String(v.cmp || "").slice(0, 2) || (regs.length === 1 ? regs[0] : "");
@@ -698,10 +699,12 @@ const GST2B = {
     }
   },
   // what in an entry names a service taxed at 5% without ITC (tour operators, hotel rooms up to Rs 7,500 from 22-Sep-2025,
-  // beauty and wellness, passenger transport): its narration, a ledger, or a SAC; else "". Since 22-Sep-2025 (Notification
-  // 9/2025-CT(Rate)) most 5% goods carry ITC, so a 5% rate alone never takes the credit away
-  svc5(v){
-    const m = [v.narr].concat((v.ent || []).map(e => e.l)).join(" \n ").match(/\btour(?:\s+operator)?s?\b|\bhotels?\b|\brooms?\b|accommodation|\bsalon\b|beauty|\bspa\b|wellness/i);
+  // beauty and wellness, restaurants, cabs): its narration, a ledger other than the supplier's, or a SAC; else "". Since
+  // 22-Sep-2025 (Notification 9/2025-CT(Rate)) most 5% goods carry ITC, so a 5% rate alone never takes the credit away
+  // (and no bare "food", "travel", "beauty" or "room": packaged food, beauty products and cold rooms are goods)
+  svc5(v, party){
+    const m = [v.narr].concat((v.ent || []).filter(e => e.l !== party && e.l !== v.party).map(e => e.l)).join(" \n ")
+      .match(/\btour\s+(?:operators?|packages?)\b|\btours?\s*(?:&|and)\s*travels?\b|\bhotels?\b|\broom\s+(?:rent|charges|tariff)\b|\blodging\b|accommodation|\bsalon\b|\bbeauty\s+(?:parlou?r|salon|services?)\b|\bspa\s+(?:services?|charges)\b|wellness|restaurant|catering|canteen|\bmeals?\b|\bcabs?\b|\btaxi\b/i);
     if (m) return "\u201c" + m[0] + "\u201d";
     const c = (v.hsn || []).map(String).find(k => /^99(85|63|64|72|97)/.test(k));
     return c ? "SAC " + c : "";
