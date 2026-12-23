@@ -170,7 +170,9 @@ ok(iss.length === 1 && iss[0][0] === "20260610" && Math.abs(iss[0][2] - 8000) < 
 
 // ---------------- M5
 ok(x.TDS.tcsRate("6CA", "20260510") === 2 && x.TDS.tcsRate("6CI", "20260510") === 2 && x.TDS.tcsRate("6CE", "20260510") === 2, "M5. from 1-Apr-2026: liquor, tendu leaves and scrap at 2% (" + [x.TDS.tcsRate("6CA", "20260510"), x.TDS.tcsRate("6CI", "20260510"), x.TDS.tcsRate("6CE", "20260510")] + ")");
-ok(x.TDS.tcsRate("6CI", "20250510") === 5 && x.TDS.tcsRate("6CE", "20250510") === 1 && x.TDS.tcsRate("6CB", "20250510") === 2.5, "M5. before: tendu 5%, scrap 1%, timber 2.5%");
+ok(x.TDS.tcsRate("6CI", "20250510") === 5 && x.TDS.tcsRate("6CE", "20250510") === 1 && x.TDS.tcsRate("6CB", "20250331") === 2.5, "M5. before: tendu 5%, scrap 1%, timber 2.5% (to 31-Mar-2025)");
+const timber = (d) => ["6CB", "6CC", "6CD"].map(c => x.TDS.tcsRate(c, d)).join();
+ok(timber("20250331") === "2.5,2.5,2.5" && timber("20250401") === "2,2,2" && timber("20260510") === "2,2,2", "timber and forest produce: 2.5% to 31-Mar-2025, 2% from 1-Apr-2025 (Finance Act 2025, 206C(1)) (" + [timber("20250331"), timber("20250401"), timber("20260510")].join(" | ") + ")");
 
 // ---------------- M6
 b = books([V("v1", "20260620", "Alpha Ltd", 100000, 2000, "TDS 194C"), V("v2", "20260720", "Alpha Ltd", 100000, 2000, "TDS 194C")]);
