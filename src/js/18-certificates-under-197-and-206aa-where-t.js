@@ -69,14 +69,15 @@ const Certs = {
     return {rate: near, why: "usual rate for " + r.section};
   },
   // where the books deducted at a different rate from the one that applies
-  issues(fy, q){
+  // live: the live tax rules may name the rate (the Rate questions only); the audit's figures (77-audit, Form 3CD) never
+  issues(fy, q, live){
     const out = [];
     TDS.rows().filter(r => (!fy || r.fy === fy) && (!q || r.q === q)).forEach(r => {
       // a TDS entry of its own short of its bill (TDSSep, src/js/66) is the audit's "short deducted" (TDSWatch), said once
       if (r.sepShort) return;
       // N7 (Testing AAD, 01-Jul-2026: rent on "TDS 94H" at 10%): the section looks wrong, not the rate (TDSAudit says so)
       if (typeof TDSRate === "object" && TDSRate.secOfPay(r.pay) && TDSRate.secOfPay(r.pay) !== TDS.sec(r.section).slice(0, 4)) return;
-      const e = this.expected(r, true);
+      const e = this.expected(r, !!live);
       if (e.rate == null || r.rate == null) return;
       const short = e.due != null ? r2(e.due - r.tds) : r2(r.paid * (e.rate - r.rate) / 100);
       if (Math.abs(e.rate - r.rate) < 0.05 || Math.abs(short) < TDS.MIN_WARN) return;
@@ -98,7 +99,7 @@ const TDSYear = {
         challans: mine.length, challanTax: r2(mine.reduce((a, c) => a + num(c.tax), 0)),
         used: r2(mine.reduce((a, c) => a + (use[c.id] || 0), 0)),
         salaryEmployees: sal.length, salaryPaid: r2(sal.reduce((a, e) => a + e.paid, 0)), salaryTds: r2(sal.reduce((a, e) => a + e.tds, 0)),
-        issues: Certs.issues(fy, q).length, nr: this.other(TDS.nrRows(), fy, q), tcs: this.other(TDS.tcsRows(), fy, q)};
+        issues: Certs.issues(fy, q, true).length, nr: this.other(TDS.nrRows(), fy, q), tcs: this.other(TDS.tcsRows(), fy, q)};
     });
   },
   // a quarter of 27Q or 27EQ in the year's table
@@ -131,7 +132,7 @@ const TDSYear = {
       const ch = TDS.challans().filter(c => TDS.fyOf(c.date) === fy), use = TDS.challanUse();
       add("Challans " + fy, ["Quarter", "BSR code", "Serial", "Deposited", "Tax", "Interest", "Allocated", "Left"],
         ch.map(c => [TDS.qOf(c.date), c.bsr, c.serial, d(c.date), num(c.tax), num(c.interest), use[c.id] || 0, r2(num(c.tax) - (use[c.id] || 0))]));
-      const iss = Certs.issues(fy, "");
+      const iss = Certs.issues(fy, "", true);
       if (iss.length) add("Rate questions", ["Date", "Deductee", "PAN", "Section", "Paid", "Rate used", "Rate that applies", "Why", "Short or excess"],
         iss.map(x => [d(x.row.date), x.row.party, x.row.pan || "", x.row.section, x.row.paid, x.row.rate, x.expected, x.why, x.short]));
     }

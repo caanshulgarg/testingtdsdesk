@@ -56,6 +56,18 @@ try:
         ok(lv[3]["rate"] == 2 and "393" not in lv[3]["why"], "194J technical: built-in (the live rules have no technical-fees rule)")
         ok(all("393" not in x["why"] for x in lv[4:6]) and "393(1) Sl.6(i)" in lv[6]["why"], "without live (rateFor, link, reports, 26Q): built-in; Certs.issues' live call: the live rule (%s | %s)" % (lv[5]["why"], lv[6]["why"]))
 
+        # next-tax-use (re-check of blocker 3): a live rule other than the built-in one: the audit (3CD 34(a), the short
+        # list) and every figure stay built-in; only the Rate questions (issues(fy, q, true)) say the live rate
+        au = pg.evaluate("""async () => { const fy = '2025-26', run = {from: '20250401', to: '20260331', findings: []};
+          const c34 = () => { try { return JSON.stringify((Audit.form3cd(run).clauses || []).find(c => c.no === '34(a)') || null); } catch (e) { return 'error ' + e.message; } };
+          const was = [JSON.stringify(Certs.issues(fy, '')), c34()];
+          const R = (rate, payee) => ({code: '194C', item: 'Contractor', value: {rate_pct: rate, section_old: '194C', payee_type: payee, verified: true}, effective_from: '2025-04-01', effective_to: '2026-03-31', status: 'active'});
+          TaxRates.reset(); await TaxRates.load(async (a) => a === 'tds_tcs' ? [R(5, 'resident individual/HUF'), R(5, 'resident other')] : []);
+          const now = [JSON.stringify(Certs.issues(fy, '')), c34()], live = Certs.issues(fy, '', true).filter(x => /194C/.test(x.row.section) && /in force on/.test(x.why)).length;
+          const year = TDSYear.quarters(fy).reduce((s, x) => s + x.issues, 0); TaxRates.reset(); return {same: was[0] === now[0] && was[1] === now[1], c34: was[1].slice(0, 60), live, year}; }""")
+        ok(au["same"] and not au["c34"].startswith("error"), "a live 194C rule of 5%%: the audit's short list and 3CD 34(a) unchanged (%s)" % au["c34"])
+        ok(au["live"] > 0 and au["year"] >= au["live"], "the Rate questions (and the year's count of them) say the live 5%% (%d)" % au["live"])
+
         # ---------------- T-A3: certificate limits ----------------
         go(pg, "2025-26", view="certs")
         row = '#app tr.lt-new '
