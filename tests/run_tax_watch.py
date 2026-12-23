@@ -161,6 +161,10 @@ insert into tax_rates (area, code, item, value, effective_from, effective_to, st
         {"name": "Income Tax Department: circulars", "list_url": "https://www.incometaxindia.gov.in/circulars", "active": "t"},
         {"name": "Income Tax Department: notifications", "list_url": "https://www.incometaxindia.gov.in/notifications", "active": "t"}],
         "migrations 274 and 274b twice: new Income Tax pages; EPFO on epfo.gov.in/circulars/")
+    m275 = open(os.path.join(ROOT, "server/tax-watch/migration-275-it-probe-candidates.sql")).read()
+    db.sql(m275); db.sql(m275)
+    check(db.rows("select count(*) n, bool_or(active) a from tax_sources where name like 'probe only:%' and list_url like 'https://www.incometaxindia.gov.in/o/%'") == [{"n": "3", "a": "f"}],
+          "migration 275 twice: three probe-only Income Tax addresses, all off")
 finally:
     db.stop()
 
