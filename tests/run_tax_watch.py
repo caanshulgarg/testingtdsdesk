@@ -205,7 +205,7 @@ insert into tax_rates (area, code, item, value, effective_from, effective_to, st
     check(db.rows("select count(*) n, bool_or(active) a from tax_sources where name like 'probe only:%' and list_url like 'https://www.incometaxindia.gov.in/o/%'") == [{"n": "3", "a": "f"}],
           "migration 275 twice: three probe-only Income Tax addresses, all off")
     # seeds 279-281 after 272, each twice: 281 confirms from the third Mumbai probe (24-Dec-2026) and never deletes
-    for f in ["seed-279-tax-rates-gaps.sql", "seed-280-tax-rates-probe2.sql", "seed-281-tax-rates-probe3.sql"]:
+    for f in ["seed-279-tax-rates-gaps.sql", "seed-280-tax-rates-probe2.sql", "seed-281-tax-rates-probe3.sql", "seed-282-tax-rates-tds-chart.sql"]:
         m = open(os.path.join(ROOT, "server/tax-watch", f)).read()
         db.sql(m); db.sql(m)
     V = lambda q: db.rows("select code, effective_from::text f, coalesce(effective_to::text, '') t, status, value->>'verified' v, value->>'source_quality' q from tax_rates where " + q + " order by code, effective_from")
@@ -225,6 +225,17 @@ insert into tax_rates (area, code, item, value, effective_from, effective_to, st
           "seed 281: ESI Rs 176 exemption confirmed (esic.gov.in); pt:TG official")
     check(one("select count(*) from tax_rates where area = 'payroll' and code = 'pt:MP' and value->>'verified' = 'true'") == "0", "seed 281: MP PT not confirmed by a 2003 compilation")
     check(one("select count(*) from tax_sources where name = 'probe only: ITD TDS rates chart' and not active") == "1", "seed 281: the TDS chart page stored for the next probe")
+    # seed 282: ITD's TDS rates chart "[For Assessment year 2026-27]" confirms 18 of the 19 1961-Act TDS rows for FY 2025-26
+    CH = "https://wm.incometaxindia.gov.in/w/tds-rates-1"
+    t282 = db.rows("select code, value->>'rate_pct' r, value->>'threshold_aggregate_inr' th, value->'unconfirmed' u, value->>'source_quality' q from tax_rates where source_url = '%s' order by code, item" % CH)
+    check(len(t282) == 18 and all(r["q"] == "official" for r in t282), "seed 282: 18 verified FY 2025-26 rows from the chart (%d)" % len(t282))
+    cut = db.rows("select code, effective_to::text t, value->>'verified' v from tax_rates where area = 'tds_tcs' and effective_from = '2024-04-01' and code in ('192A', '194C', '194E', '194EE', '194-IC', '194LB', '194LBA', '194LBB', '194LC', '194LD', '194N', '194P', '194Q', '194R', '194S', '196A', '196D')")
+    check(len(cut) == 18 and all((r["t"], r["v"]) == ("2025-03-31", "false") for r in cut), "seed 282: the loaded rows cut at 31-03-2025, FY 2024-25 left unverified " + json.dumps(cut))
+    check(one("select effective_to::text || (value->>'verified') from tax_rates where area = 'tds_tcs' and code = '194J' and item like 'Director%' and effective_from = '2024-04-01'") == "2026-03-31false", "seed 282: 194J director fees (not named in the chart) untouched")
+    c194 = {(r["code"], r["r"]): r for r in t282}
+    check(("194C", "1") in c194 and ("194C", "2") in c194 and c194[("194C", "1")]["th"] in (None, "") and '"threshold_single_inr": 30000' in c194[("194C", "1")]["u"] and '"rate_no_pan_pct": 20' in c194[("194R", "10")]["u"]
+          and c194[("194R", "10")]["th"] == "20000" and c194[("194N", "2")]["th"] == "10000000" and c194[("194Q", "0.1")]["th"] == "5000000",
+          "seed 282: a threshold the chart prints is kept; one it does not (194C, no-PAN rates) moves to value.unconfirmed")
 finally:
     db.stop()
 
