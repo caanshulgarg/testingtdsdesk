@@ -6,6 +6,7 @@ export const CENTRAL_HOSTS = [
   "cbic-gst.gov.in", "taxinformation.cbic.gov.in", "cbic.gov.in",   // CBIC: its notifications moved to taxinformation
   "gstcouncil.gov.in",
   "incometaxindia.gov.in", "egazette.gov.in",
+  "wm.incometaxindia.gov.in",                                         // the department's own subdomain its /w/ pages move to
   "incometax.gov.in",                                                 // the e-filing portal's notices (answers when incometaxindia does not)
   "indiabudget.gov.in",                                               // Budget and Finance Bill texts
   "thc.nic.in",                                                       // copies of Gazette notifications

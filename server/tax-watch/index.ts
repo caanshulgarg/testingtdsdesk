@@ -26,12 +26,13 @@ import { isOfficial, OFFICIAL_HOSTS } from "./hosts.js";
 import { SONNET } from "../assistant/models.ts";
 import { extractText } from "npm:unpdf@1.4.0";
 import { isItList, itPageConfig, itSearchRequest, parseItSearch } from "./itindia.ts";
-import { CBIC_INTERMEDIATE_PEM, CBIC_INTERMEDIATE_SHA256, decodeDownload, downloadUrl, isCbic, isCbicApi, parseCbic, pemSha256, plainRef } from "./cbic.ts";
+import { decodeDownload, downloadUrl, isCbic, isCbicApi, parseCbic, pemSha256, plainRef } from "./cbic.ts";
+import { pinOf } from "./pinned.ts";
 export { isOfficial };
 
 export const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
 // a run: at most 20 documents, each at most 10 MB and 90 s (download and both reads), all within 140 s
-export const PROBE_BYTES = 1024 * 1024;
+export const PROBE_BYTES = 1024 * 1024, PROBE_FILE_BYTES = 5 * 1024 * 1024;   // probe: a page as text, a file (PDF) as base64
 export const MAX_DOCS = 20, MAX_BYTES = 10 * 1024 * 1024, DOC_MS = 90_000, RUN_MS = 140_000, MAX_ATTEMPTS = 2;
 export const AREAS = ["gst", "tds_tcs", "income_tax", "payroll", "other"];
 // IGST-equivalent GST rates in use (whole rate: CGST and SGST together)
@@ -331,14 +332,18 @@ export function handler(deps: Deps) {
   const patch = (table: string, id: number, body: unknown) => rest(table + "?id=eq." + id, { method: "PATCH", body: JSON.stringify(body) }, "return=minimal");
   const rpc = (fn: string, args: unknown) => rest("rpc/" + fn, { method: "POST", body: JSON.stringify(args) });
 
-  // CBIC's site leaves out its intermediate certificate: its requests go through a client that also trusts that
-  // certificate (cbic.ts, pinned by SHA-256); where none can be made, CBIC is not fetched and its sources say why
-  let cbicClient: Promise<{ client?: unknown, problem?: string }> | null = null;
-  const cbic = () => cbicClient ||= (async () => {
-    if (await pemSha256(CBIC_INTERMEDIATE_PEM) !== CBIC_INTERMEDIATE_SHA256) return { problem: "the kept CBIC intermediate certificate does not match its pin" };
-    const client = deps.httpClient ? deps.httpClient([CBIC_INTERMEDIATE_PEM]) : null;
-    return client ? { client } : { problem: "this runtime cannot add CBIC's missing intermediate certificate (Deno.createHttpClient is not available); CBIC sources cannot be read" };
-  })();
+  // CBIC's site (and mptax.mp.gov.in) leaves out its intermediate certificate: its requests go through a client that
+  // also trusts that certificate (pinned.ts, pinned by SHA-256), one a host; where none can be made, the host is not
+  // fetched and its sources say why
+  const pinClients = new Map<string, Promise<{ client?: unknown, problem?: string }>>();
+  const pinned = (pin: { name: string, pem: string, sha256: string }) => {
+    if (!pinClients.has(pin.name)) pinClients.set(pin.name, (async () => {
+      if (await pemSha256(pin.pem) !== pin.sha256) return { problem: "the kept " + pin.name + " intermediate certificate does not match its pin" };
+      const client = deps.httpClient ? deps.httpClient([pin.pem]) : null;
+      return client ? { client } : { problem: "this runtime cannot add " + pin.name + "'s missing intermediate certificate (Deno.createHttpClient is not available); " + pin.name + " sources cannot be read" };
+    })());
+    return pinClients.get(pin.name)!;
+  };
   const certProblem = (why: string) => Object.assign(new Error("Certificate problem: " + why), { certProblem: true });
 
   // a page or document, at most MAX_BYTES, read as it arrives
@@ -351,7 +356,8 @@ export function handler(deps: Deps) {
     for (let hop = 0; ; hop++) {
       if (!isOfficial(url)) throw Object.assign(new Error("not a listed government site (" + hostOf(url) + ")"), { refused: true });
       let client: unknown = undefined;
-      if (isCbic(url)) { const c = await cbic(); if (!c.client) throw certProblem(c.problem!); client = c.client; }
+      const pin = pinOf(url);
+      if (pin) { const c = await pinned(pin); if (!c.client) throw certProblem(c.problem!); client = c.client; }
       try {
         r = await doFetch(url, { headers: { "User-Agent": "Mozilla/5.0 (FinCom tax watcher)" }, redirect: "manual", signal, ...(client ? { client } : {}) } as RequestInit);
       } catch (e) {
@@ -500,8 +506,8 @@ export function handler(deps: Deps) {
     const inside = (SERVICE && jwt === SERVICE) || (ck && (await rpc("gst_cron_ok", { k: ck }).catch(() => false)) === true);
     if (!inside) return reply(401, { ok: false, error: "Not allowed." });
     const body = await req.json().catch(() => ({}));
-    // {probe: <source id>}: the first 1 MB of that stored source's own listing page as fetched from here (status, final
-    // address, type, body), to write its reader; never a URL from the request; nothing is written or read by Claude
+    // {probe: <source id>}: that stored source's own page as fetched from here (status, final address, type, body or
+    // body_b64), to write its reader or read a document the sandbox cannot reach; never a URL from the request; nothing is written or read by Claude
     if (body && body.probe !== undefined) {
       const [src] = (await rest("tax_sources?select=id,list_url&id=eq." + encodeURIComponent(String(Number(body.probe))))) || [];
       if (!src) return reply(404, { ok: false, error: "no such source" });
@@ -511,9 +517,14 @@ export function handler(deps: Deps) {
           const r = await itSearch(src.list_url, PROBE_BYTES);
           return reply(200, { ok: true, source_id: src.id, status: r.status, url: r.url, content_type: r.type, truncated: r.truncated, body: r.text });
         }
-        const g = await download(src.list_url, 30_000, undefined, PROBE_BYTES, true);
-        return reply(200, { ok: true, source_id: src.id, status: g.status, url: g.url, content_type: g.type, truncated: g.truncated,
-          body: new TextDecoder().decode(g.bytes) });
+        // a page (text, JSON, XML) comes back as text, at most 1 MB; anything else (a PDF) whole as base64 in body_b64,
+        // at most 5 MB, since decoding a binary file as text breaks it
+        const g = await download(src.list_url, 30_000, undefined, PROBE_FILE_BYTES, true);
+        const text = /^text\/|json|xml|javascript/i.test(g.type) && !(g.bytes[0] === 0x25 && g.bytes[1] === 0x50 && g.bytes[2] === 0x44 && g.bytes[3] === 0x46);
+        const head = { ok: true, source_id: src.id, status: g.status, url: g.url, content_type: g.type };
+        return reply(200, text
+          ? { ...head, truncated: g.truncated || g.bytes.length > PROBE_BYTES, body: new TextDecoder().decode(g.bytes.subarray(0, PROBE_BYTES)) }
+          : { ...head, truncated: g.truncated, body_b64: b64(g.bytes) });
       } catch (e) {
         return reply(200, { ok: false, source_id: src.id, error: String((e as Error).message || e).slice(0, 500) });
       }

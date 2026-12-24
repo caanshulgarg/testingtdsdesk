@@ -5,6 +5,7 @@
 // only notes what is already listed, a failing source that does not stop the others, the 20-document bound and the
 // 10 MB cap. Made-up data, except the saved GST Council page (public).
 import { canon, citesCode, citesNumber, gate, handler, isOfficial, parseDate, parseListing, sane, summaryLine, type Change } from "./index.ts";
+import { MPTAX_INTERMEDIATE_PEM } from "./pinned.ts";
 
 function assert(c: unknown, w: string): asserts c { if (!c) throw new Error(w); }
 const eq = (a: unknown, b: unknown, w: string) => assert(JSON.stringify(a) === JSON.stringify(b), w + ": got " + JSON.stringify(a) + ", expected " + JSON.stringify(b));
@@ -64,6 +65,7 @@ Deno.test("EPFO's circulars page (saved from Mumbai, trimmed)", () => {
 Deno.test("only listed government hosts", () => {
   assert(isOfficial("https://cbic-gst.gov.in/pdf/x.pdf"), "cbic-gst");
   assert(isOfficial("https://www.incometaxindia.gov.in/a"), "www. of a listed host");
+  assert(isOfficial("https://wm.incometaxindia.gov.in/w/tcs-rates") && !isOfficial("https://xx.incometaxindia.gov.in/a") && !isOfficial("https://wm.incometaxindia.gov.in.example.com/a"), "the department's wm. host exactly, no other subdomain");
   assert(!isOfficial("https://pib.gov.in/x"), "a government host that is not listed");
   assert(!isOfficial("https://cbic-gst.gov.in.evil.example/x"), "a look-alike");
   assert(!isOfficial("http://cbic-gst.gov.in/x"), "not https");
@@ -200,7 +202,7 @@ const CBIC_LIST = "https://taxinformation.cbic.gov.in/api/cbic-notification-msts
 const CLIENT = { made: "with CBIC's intermediate" };
 function stand(opts: { firstRun?: boolean, items?: number, bigDoc?: boolean, readB?: Change[], flaky?: boolean,
   redirect?: string, hang?: boolean, foreignRow?: boolean, cbic?: "client" | "no-client", docDate?: [string | null, string | null],
-  key?: "env" | "db" | "both" | "none", it?: boolean } = {}) {
+  key?: "env" | "db" | "both" | "none", it?: boolean, probes?: boolean } = {}) {
   let listTries = 0;
   const S = "https://stand.test", calls: { url: string, method: string, body: any }[] = [];
   const db: Record<string, Row[]> = {
@@ -212,6 +214,11 @@ function stand(opts: { firstRun?: boolean, items?: number, bigDoc?: boolean, rea
     ...(opts.it ? { tax_sources: [{ id: 7, name: "Income Tax Department: notifications", area: "income_tax", list_url: "https://www.incometaxindia.gov.in/notifications", active: true, last_ok_at: null }] } : {}),
     ...(opts.cbic ? { tax_sources: [{ id: 3, name: "CBIC GST: Central Tax (Rate) notifications", area: "gst", list_url: CBIC_LIST, active: true, last_ok_at: "2026-01-01T00:00:00Z" }] } : {}),
     tax_rates: [{ id: 1, area: "gst", code: "2106" }], tax_changes: [],
+    ...(opts.probes ? { tax_sources: [
+      { id: 21, name: "probe only: PT PDF", area: "payroll", list_url: "https://www.mahagst.gov.in/pt.pdf", active: false },
+      { id: 22, name: "probe only: huge PDF", area: "payroll", list_url: "https://www.mahagst.gov.in/huge.pdf", active: false },
+      { id: 23, name: "probe only: ITD TCS rates", area: "tds_tcs", list_url: "https://www.incometaxindia.gov.in/w/tcs-rates", active: false },
+      { id: 24, name: "probe only: MP PT", area: "payroll", list_url: "https://mptax.mp.gov.in/mpvatweb/download/act/pdf/PTACTRules.pdf", active: false }] } : {}),
     platform_secrets: ["db", "both"].includes(opts.key || "") ? [{ name: "claude_api_key", value: "sk-from-db" }, { name: "groq_api_key", value: "gsk-other" }] : [],
   };
   let ids = 100, applied: number[] = [];
@@ -261,6 +268,14 @@ function stand(opts: { firstRun?: boolean, items?: number, bigDoc?: boolean, rea
       return new Response(Deno.readTextFileSync(here("it-search-made-up.json")), { headers: { "content-type": "application/json" } });
     }
     if (url === "https://esic.gov.in/broken") throw new Error("connection reset");
+    if (url === "https://www.mahagst.gov.in/pt.pdf") { const b = new Uint8Array(3 * 1024 * 1024); b.set([0x25, 0x50, 0x44, 0x46, 0xff, 0x00, 0xc3]); return new Response(b, { headers: { "content-type": "application/pdf" } }); }
+    if (url === "https://www.mahagst.gov.in/huge.pdf") return new Response(new Uint8Array(6 * 1024 * 1024), { headers: { "content-type": "application/pdf" } });
+    if (url === "https://www.incometaxindia.gov.in/w/tcs-rates") return new Response(null, { status: 302, headers: { location: "https://wm.incometaxindia.gov.in/w/tcs-rates" } });
+    if (url === "https://wm.incometaxindia.gov.in/w/tcs-rates") return new Response("<p>TCS rates</p>", { headers: { "content-type": "text/html; charset=utf-8" } });
+    if (url.startsWith("https://mptax.mp.gov.in/")) {
+      assert((init as any).client === CLIENT, "mptax is fetched only with the client that holds its intermediate");
+      return new Response("<p>MP PT</p>", { headers: { "content-type": "text/html" } });
+    }
     if (url === "https://cbic-gst.gov.in/list/notifications.html" && ++listTries === 1 && opts.flaky) return new Response("busy", { status: 503 });
     if (url === "https://cbic-gst.gov.in/list/notifications.html") return new Response(listing, { headers: { "content-type": "text/html" } });
     if (url.startsWith("https://cbic-gst.gov.in/pdf/") && opts.redirect) {
@@ -287,7 +302,7 @@ function stand(opts: { firstRun?: boolean, items?: number, bigDoc?: boolean, rea
   const slept: number[] = [], clientCerts: string[] = [];
   const itSearches: any[] = [];
   const run = handler({ env: (k) => env[k], fetch, pdfText: async () => opts.cbic ? DOC.replace(/<[^>]+>/g, " ") : "",
-    httpClient: opts.cbic === "client" ? (certs: string[]) => { clientCerts.push(...certs); return CLIENT; } : undefined, sleep: async (ms) => { slept.push(ms); }, docMs: opts.hang ? 50 : undefined });
+    httpClient: opts.cbic === "client" || opts.probes ? (certs: string[]) => { clientCerts.push(...certs); return CLIENT; } : undefined, sleep: async (ms) => { slept.push(ms); }, docMs: opts.hang ? 50 : undefined });
   const call = (key = "cron-ok", body = "{}") => run(new Request("https://fn.test/tax-watch", { method: "POST", headers: { "x-cron-key": key }, body }));
   return { db, calls, claude, applied: () => applied, call, slept, tries: () => listTries, clientCerts, itSearches };
 }
@@ -336,6 +351,21 @@ Deno.test("probe: at most 1 MB of the page", async () => {
   const s = stand({ items: 12000 });
   const j = await (await s.call("cron-ok", JSON.stringify({ probe: 2 }))).json();
   eq([j.body.length <= 1024 * 1024, j.truncated], [true, true], "cut at 1 MB");
+});
+
+Deno.test("probe: a PDF comes back whole as base64 (body_b64), up to 5 MB; text stays text and at most 1 MB", async () => {
+  const s = stand({ key: "none", probes: true });
+  const pdf = await (await s.call("cron-ok", JSON.stringify({ probe: 21 }))).json();
+  eq([pdf.ok, pdf.content_type, pdf.truncated, pdf.body], [true, "application/pdf", false, undefined], "binary: no text body");
+  const b = Uint8Array.from(atob(pdf.body_b64), (c) => c.charCodeAt(0));
+  eq([b.length, b[0], b[4], b[5], b[6]], [3 * 1024 * 1024, 0x25, 0xff, 0x00, 0xc3], "every byte as sent");
+  const huge = await (await s.call("cron-ok", JSON.stringify({ probe: 22 }))).json();
+  eq([atob(huge.body_b64).length, huge.truncated], [5 * 1024 * 1024, true], "cut at 5 MB");
+  const it = await (await s.call("cron-ok", JSON.stringify({ probe: 23 }))).json();
+  eq([it.ok, it.url, it.body, it.body_b64], [true, "https://wm.incometaxindia.gov.in/w/tcs-rates", "<p>TCS rates</p>", undefined], "the department's wm. host is followed; HTML as text");
+  const mp = await (await s.call("cron-ok", JSON.stringify({ probe: 24 }))).json();
+  eq([mp.ok, mp.body], [true, "<p>MP PT</p>"], "mptax through the client that holds its pinned intermediate");
+  assert(s.clientCerts.some((c) => c === MPTAX_INTERMEDIATE_PEM), "the GeoTrust G5 intermediate given to the client");
 });
 
 Deno.test("Income Tax: the page's session and token, then the list's own search call", async () => {
