@@ -204,6 +204,27 @@ insert into tax_rates (area, code, item, value, effective_from, effective_to, st
     db.sql(m275); db.sql(m275)
     check(db.rows("select count(*) n, bool_or(active) a from tax_sources where name like 'probe only:%' and list_url like 'https://www.incometaxindia.gov.in/o/%'") == [{"n": "3", "a": "f"}],
           "migration 275 twice: three probe-only Income Tax addresses, all off")
+    # seeds 279-281 after 272, each twice: 281 confirms from the third Mumbai probe (24-Dec-2026) and never deletes
+    for f in ["seed-279-tax-rates-gaps.sql", "seed-280-tax-rates-probe2.sql", "seed-281-tax-rates-probe3.sql"]:
+        m = open(os.path.join(ROOT, "server/tax-watch", f)).read()
+        db.sql(m); db.sql(m)
+    V = lambda q: db.rows("select code, effective_from::text f, coalesce(effective_to::text, '') t, status, value->>'verified' v, value->>'source_quality' q from tax_rates where " + q + " order by code, effective_from")
+    tcs = V("area = 'tds_tcs' and code in ('206C(1) liquor', '206C(1) tendu', '206C(1) scrap', '206C(1) minerals', '206C(1C)', '206C(1G) tour')")
+    check(len(tcs) == 12 and all((r["f"], r["t"], r["v"]) in (("2024-04-01", "2025-03-31", "false"), ("2025-04-01", "2026-03-31", "true")) for r in tcs)
+          and all(r["q"] == "official" for r in tcs if r["v"] == "true"), "seed 281: the six 1961 TCS rows confirmed for FY 2025-26 (ITD TCS rates page), FY 2024-25 kept unverified " + json.dumps(tcs))
+    check(one("select value->>'rate_pct' from tax_rates where code = '206C(1) tendu' and effective_from = '2025-04-01'") == "5"
+          and one("select count(*) from tax_rates where source_url = 'https://wm.incometaxindia.gov.in/w/tcs-rates' and value ? 'rate_no_pan_pct'") == "0", "seed 281: tendu 5%; the no-PAN rate (not on the page) is not carried")
+    adv = V("area = 'income_tax' and code = 'Advance tax instalments - s.211'")
+    check(sorted((r["status"], r["v"]) for r in adv) == [("active", "true"), ("superseded", "false")], "seed 281: advance tax instalments confirmed (ITD FAQ), the old row superseded, kept " + json.dumps(adv))
+    wb = V("area = 'payroll' and code = 'pt:WB'")
+    check(sorted((r["f"], r["t"], r["status"], r["v"]) for r in wb) == [("2014-04-01", "2016-07-31", "active", "true"), ("2014-04-01", "2016-07-31", "superseded", "false"), ("2016-08-01", "", "active", "true")],
+          "seed 281: West Bengal PT corrected (Rs 90 band to 31-07-2016), the old row closed " + json.dumps(wb))
+    mh = V("area = 'payroll' and code = 'pt:MH'")
+    check([(r["f"], r["t"], r["v"]) for r in mh] == [("2023-04-01", "2025-03-31", "true"), ("2026-12-23", "", "false")], "seed 281: Maharashtra PT confirmed 01-04-2023 to 31-03-2025 (schedule as on 31.03.2025); today's row unverified " + json.dumps(mh))
+    check(V("area = 'payroll' and code in ('ESI employee share exemption - low daily wage', 'pt:TG')") and all((r["v"], r["q"]) == ("true", "official") for r in V("area = 'payroll' and code in ('ESI employee share exemption - low daily wage', 'pt:TG')")),
+          "seed 281: ESI Rs 176 exemption confirmed (esic.gov.in); pt:TG official")
+    check(one("select count(*) from tax_rates where area = 'payroll' and code = 'pt:MP' and value->>'verified' = 'true'") == "0", "seed 281: MP PT not confirmed by a 2003 compilation")
+    check(one("select count(*) from tax_sources where name = 'probe only: ITD TDS rates chart' and not active") == "1", "seed 281: the TDS chart page stored for the next probe")
 finally:
     db.stop()
 
