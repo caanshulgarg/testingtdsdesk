@@ -15,7 +15,7 @@ import { nextNote } from "../../lib/itr/law.js";   // next-tax-use2: AY 2027-28,
 import { LABEL } from "../../lib/itr/imports.js";
 import { importsOf, buildModel, buildProfile } from "../../lib/itr/model.js";
 import { ALL_FORMS, JSON_FORMS, recommendForm, chosenForm, formStatus, factsOf, resFromAnswer, resNote, setResident } from "../../lib/itr/pick.js";
-import { compute, compareRegimes, fmtDate } from "../../lib/itr/tax.js";
+import { compute, compareRegimes, fmtDate, dueDate } from "../../lib/itr/tax.js";
 import { check, differences } from "../../lib/itr/check.js";
 import { verify, gate, GROUPS, isOpen } from "../../lib/itr/verify.js";
 import { fromApp } from "../../lib/itr/books.js";
@@ -65,7 +65,7 @@ function useItr() {
   const files = store.files(), state = store.state(), imports = importsOf(files);
   const booksRev = D ? 0 : (typeof BOOKS_REV === "number" ? BOOKS_REV : 0);
   const entity = client.entity;
-  const due = state.tp ? "20261130" : (state.audit || entity === "C") ? "20261031" : "20260831";
+  const due = dueDate({ tp: state.tp, audit: state.audit, entity });   // law.js DUE (audit: 21-11-2026, Circular 7/2026)
   const books = useMemo(() => (D ? D.books : fromApp(String(+AY_KEY - 1), imports, due)), [D, booksRev, files.length, due]);
   // the form: recommended from the kind of person and the income known (pick.js), the person's own choice kept
   const facts = factsOf(client, state, books, imports), prev = store.state(String(+AY_KEY - 1));

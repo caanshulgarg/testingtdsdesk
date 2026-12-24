@@ -292,6 +292,12 @@ export function tallyPbt(movements, groupOf, stock) {
 // ------------- on the page -------------
 // fy "2025"; returns {ok, sched, adj, f, dep, findings, plTally, openingTally, pyBs, capital, dues43B, msme, tds, form3cd,
 // esiBooks, nrAsk} or {ok: false, missing: [...]}: what is not there is said ("Missing data"), never made up
+// 40(a)(ia): the year's TDS rows not deposited by the return's due date (no challan, or a challan dated after it)
+export function notDepositedByDue(rows, challans, due) {
+  const ch = {}; (challans || []).forEach((c) => { ch[c.id] = c; });
+  return (rows || []).filter((r) => !r.challan || !ch[r.challan] || String(ch[r.challan].date || "") > due).map((r) => ({ party: r.party, section: r.section, base: N(r.paid), tds: N(r.tds) }));
+}
+
 export function fromApp(fy, imports, due) {
   const G = page(), FinSt = G.FinSt, b = G.S && G.S.books;
   if (!b || !(b.vouchers || []).length) return { ok: false, missing: ["The day book is not in yet: bring the books in from Tally."] };
@@ -320,7 +326,7 @@ export function fromApp(fy, imports, due) {
     if (G.TDS && G.TDS.allRows) {
       const ch = {}; (G.TDS.challans() || []).forEach((c) => { ch[c.id] = c; });
       const fyRows = G.TDS.allRows().filter((r) => r.date >= y0 && r.date <= y1);
-      unpaid = fyRows.filter((r) => !r.challan || !ch[r.challan] || String(ch[r.challan].date || "") > due).map((r) => ({ party: r.party, section: r.section, base: N(r.paid), tds: N(r.tds) }));
+      unpaid = notDepositedByDue(fyRows, G.TDS.challans() || [], due);
       tdsRec = { ok: true, deducted: R(fyRows.reduce((a, r) => a + N(r.tds), 0)), deposited: R(fyRows.filter((r) => r.challan && ch[r.challan] && String(ch[r.challan].date || "") <= due).reduce((a, r) => a + N(r.tds), 0)),
         unpaid: unpaid.map((x) => ({ party: x.party, section: x.section, tds: x.tds })), missedBase: 0, unpaidBase: 0, nrBase: 0 };
     }

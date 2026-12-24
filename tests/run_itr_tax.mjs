@@ -3,9 +3,9 @@
 // company), 115BAA, MAT and its credit, 40(b), 44AD / 44ADA / 44AE and their thresholds, loss set-off and carry-forward,
 // Chapter VI-A limits, 234A / 234B / 234C / 234F, 43B and 36(1)(va) by their dates, rounding. Then the second computation
 // (check.js) against the first on 600 made-up returns, and a planted difference caught.
-import { compute, limit40b, presumptive, monthsAfter, interest } from "../app/src/lib/itr/tax.js";
+import { compute, limit40b, presumptive, monthsAfter, interest, dueDate } from "../app/src/lib/itr/tax.js";
 import { check, differences, KEYS } from "../app/src/lib/itr/check.js";
-import { adjustments, pf36va, dues43B } from "../app/src/lib/itr/books.js";
+import { adjustments, pf36va, dues43B, notDepositedByDue } from "../app/src/lib/itr/books.js";
 
 let fails = 0;
 const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
@@ -215,6 +215,15 @@ console.log("due date of an audit case, AY 2026-27 (CBDT Circular 7/2026: 31-10-
     eq(b.f234f > 0, late, "check.js: filed " + d + (late ? ": late fee" : ": no late fee"));
     eq(differences(a, b).length, 0, "both computations agree, filed " + d);
   }
+}
+console.log("40(a)(ia) by the return's due date of an audit case (the page passes dueDate, not a date of its own)");
+{
+  const due = dueDate({ audit: true, entity: "F" });
+  const rows = [{ party: "Builder", section: "194C", date: "20260331", paid: 500000, tds: 10000, challan: "c3" }], ch = [{ id: "c3", date: "20261110" }];
+  eq(due, "20261121", "an audited firm's due date (Circular 7/2026)");
+  eq(notDepositedByDue(rows, ch, due).length, 0, "March TDS deposited 10-11-2026: by the due date, not disallowed");
+  ok(!adjustments({ tdsUnpaid: notDepositedByDue(rows, ch, due) }).adds.some((a) => a.key === "40aia"), "no 40(a)(ia) add-back");
+  eq(notDepositedByDue(rows, ch, dueDate({ entity: "F" })).length, 1, "the same deposit for a non-audit firm (due 31-08-2026): disallowed");
 }
 const good = compute(biz(1275000)), bad = Object.assign({}, good.key, { cess: good.key.cess + 1 });
 ok(differences(bad, check(biz(1275000))).some((x) => x.key === "cess" && x.diff === 1), "a planted one-rupee difference in the cess is caught");

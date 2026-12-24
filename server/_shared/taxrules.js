@@ -36,7 +36,7 @@ export function taxRules(rowsOf) {
   // the GST rates in force on a day (the document's date)
   function gstSlabsOn(date) {
     const rows = rowsOf("gst"), d = isoDay(date);
-    const live = (rows || []).filter((r) => !/^(rcm|any):/.test(r.code) && inForce(r, d) && rateOf(r) !== null);
+    const live = (rows || []).filter((r) => !/^(rcm|any|nil):/.test(r.code) && inForce(r, d) && rateOf(r) !== null);
     // (no rules, or none in force that day: an empty answer is no answer, the built-in list)
     if (!live.length) return BUILT_IN.slice();
     const set = new Set(SCHEMES.concat(d < GST_RATE_CHANGE ? BEFORE : []));
@@ -60,7 +60,7 @@ export function taxRules(rowsOf) {
     if (cache.rows !== rows) { cache.rows = rows; cache.m = new Map(); }
     const moved = (out) => (out.length !== list.length || out.some((x, i) => !same(x, list[i]))) && !(typeof filed === "function" && filed());
     if (cache.m.has(key)) { const out = cache.m.get(key); return moved(out) ? out.slice() : list.slice(); }
-    const gst = rows.filter((r) => !/^(rcm|any):/.test(r.code) && counts(r) && rateOf(r) !== null);
+    const gst = rows.filter((r) => !/^(rcm|any|nil):/.test(r.code) && counts(r) && rateOf(r) !== null);
     const at = (x) => gst.filter((r) => same(rateOf(r), x));
     const ended = (x) => { const a = at(x); return a.length > 0 && a.every((r) => r.effective_to && r.effective_to < d); };
     const kept = list.filter((x) => SCHEMES.some((s) => same(s, x)) || (d < GST_RATE_CHANGE && BEFORE.some((s) => same(s, x))) || !ended(x));
@@ -71,7 +71,9 @@ export function taxRules(rowsOf) {
     return moved(out) ? out.slice() : list.slice();
   }
 
-  // the rules for an HSN/SAC on a day: those of the longest code (4 digits or more) the HSN starts with
+  // the rules for an HSN/SAC on a day: those of the longest code (4 digits or more) the HSN starts with. A rate-0 rule
+  // (an exemption: 12/2017-CT(R) entries are seeded as nil:<sac>, but a plain one too) holds its code's length and never
+  // answers: an exemption is for named suppliers or uses ("Fair Price Shops"), not the SAC
   function hsnRules(prefix, hsn, date) {
     const rows = rowsOf("gst"), h = String(hsn == null ? "" : hsn).replace(/\D/g, ""), d = isoDay(date);
     if (!rows || h.length < 4) return [];
@@ -82,6 +84,7 @@ export function taxRules(rowsOf) {
       if (c.length > best) { best = c.length; out = []; }
       out.push(r);
     });
+    if (prefix === "") out = out.filter((r) => rateOf(r) !== 0);
     // a heading's rule that leaves some of it out ("0910 [other than 0910 11 10]") does not answer for a longer HSN
     return out.some((r) => r.code.length - prefix.length < h.length && /other than|except/i.test((r.value || {}).hsn_text || "")) ? out.concat([null]) : out;
   }

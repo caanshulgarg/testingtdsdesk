@@ -101,5 +101,20 @@ ok(asks.length === 2 && asks.every((q) => /select=code,item,effective_from,effec
 ok(T.source() === "live" && T.gstRateFor("0402", "2026-10-01").rate === 5 && T.gstRateFor("0402", "2026-10-01").notification === "9/2025-CT(R)", "the rows read as before");
 delete globalThis.Cloud; delete globalThis.TCloud; T.reset();
 
+
+console.log("exemptions (12/2017-CT(R), seed-279) never answer a rate (review of next-tax-gaps)");
+{
+  // the reviewer's two cases on live-like rules: 9982 legal services 18% with S.45's exemption beside it; 9961 with only
+  // 11A's Fair Price Shop exemption (0%), seeded as nil: and, belt and braces, also as a plain rate-0 rule
+  const E = { gst: [g("9982", 18, "2025-09-22", null, { n: "11/2017-CT(R) S.21" }),
+    g("nil:9982", 0, "2019-10-01", null, { item: "12/2017 S.45: legal services" }), g("nil:9961", 0, "2017-11-15", null, { item: "12/2017 S.11A: Fair Price Shops" }),
+    g("9982", 0, "2019-10-01", null, { item: "12/2017 S.45 (plain code, rate 0)" }), g("9961", 0, "2017-11-15", null, { item: "12/2017 S.11A (plain code, rate 0)" })], tds_tcs: [] };
+  T.reset(); await T.load(async (a) => E[a] || []);
+  ok(/GST on 9982 is 18%/.test(T.hsnRateWarning("9982", 12, "2026-12-01")), "a 9982 bill at 12%: still warned that the rate is 18% (" + T.hsnRateWarning("9982", 12, "2026-12-01") + ")");
+  ok(T.hsnRateWarning("9961", 18, "2026-12-01") === "", "a 9961 commission bill at 18%: no 0% warning (" + T.hsnRateWarning("9961", 18, "2026-12-01") + ")");
+  ok(T.gstRateFor("9961", "2026-12-01") === null && T.gstRateFor("9982", "2026-12-01").rate === 18, "a rate-0 rule never answers gstRateFor; nil: rules are not GST rate rules");
+  ok(!T.gstSlabsOn("2026-12-01").includes(undefined), "nil: rules add no slab");
+  T.reset(); await T.load(loader);
+}
 console.log(fails ? "\n" + fails + " FAILED" : "\nall ok");
 process.exit(fails ? 1 : 0);

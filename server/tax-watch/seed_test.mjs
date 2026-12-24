@@ -84,3 +84,13 @@ test("the SQL: seed rows, sources, safe twice by its form, the same each time", 
   assert.ok(SOURCES.some((s) => s.list_url.endsWith("/fetchNotificationByCategory/1000001/Central%20Tax%20(Rate)")), "the category as CBIC wants it");
   assert.ok(SOURCES.length >= 9 && SOURCES.every((s) => /^https:\/\/[^/]*\.(gov|nic)\.in\//.test(s.list_url)), "government listing pages only");
 });
+
+test("exemptions (gst_nil.csv) are nil: rules, never a GST rate code", async () => {
+  const fs = await import("node:fs"), os = await import("node:os"), path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nil-"));
+  fs.writeFileSync(path.join(dir, "gst_nil.csv"), "kind,hsn_sac,description,rate_pct,cess_pct,conditions,rcm,effective_from,effective_to,notification,source_url,source_quality,checked_on\n" +
+    "service,Heading 9961 or Heading 9962,12/2017 S.11A: Fair Price Shops,0,0,,N,2017-11-15,,12/2017-CT(R) S.11A,https://taxinformation.cbic.gov.in/view-pdf/1000960/ENG/Notifications,official,2026-12-24\n");
+  const { rows } = rowsFrom(dir, ["gst_nil.csv"]);
+  assert.deepEqual(rows.map((r) => r.code), ["nil:9961", "nil:9962"]);
+  assert.ok(rows.every((r) => r.area === "gst" && r.value.rate_pct === 0 && r.value.verified));
+});

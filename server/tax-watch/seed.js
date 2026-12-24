@@ -4,7 +4,7 @@
 // differ only in their value (one HSN, two rates by description) are both kept; a source already there (same name) is
 // kept as it is.
 //   node server/tax-watch/seed.js <folder with the CSVs> > seed.sql      (the owner runs seed.sql, staging first)
-// Files loaded (LOAD_NOW; any missing one is skipped): tds_tcs.csv, gst_rates.csv, gst_rcm.csv, income_tax.csv,
+// Files loaded (LOAD_NOW; any missing one is skipped): tds_tcs.csv, gst_rates.csv, gst_rcm.csv, gst_nil.csv, income_tax.csv,
 // payroll_dues.csv.
 // A row is verified (value.verified true) only when its source_quality is 'official' or 'primary' and its source_url is
 // on a .gov.in or .nic.in host; anything else ('secondary', 'primary_bill': the Finance Bill as introduced) is loaded
@@ -12,7 +12,7 @@
 // verified (start_date_unknown); one with no start date but an end date (a past rule) is left out and named on stderr.
 // Codes: GST one row a code printed in the HSN/SAC cell, digits only ("0101 21 00, 0101 29" -> 01012100 and 010129;
 // "0910 [other than 0910 11 10" -> 0910, the cell kept as value.hsn_text); a cell with no code ("Any chapter") ->
-// "any:" + the description. Reverse charge: "rcm:" + the code. TDS/TCS the new section, else the old; income tax the
+// "any:" + the description. Reverse charge: "rcm:" + the code. Exemptions (gst_nil.csv): "nil:" + the code. TDS/TCS the new section, else the old; income tax the
 // item; payroll the item, professional tax "pt:<state>" (pt:MH; several slab rows a state are kept as several rules).
 import fs from "node:fs";
 import path from "node:path";
@@ -95,11 +95,13 @@ const MAP = {
   // id, kind, sl_no, hsn_sac, description, supplier, recipient, effective_from, effective_to, notification, source_url, source_quality, checked_on, notes
   "gst_rcm.csv": (r) => ({ area: "gst", codes: gstCodes(r, gstItem(r)).map((c) => "rcm:" + c), item: gstItem(r),
     value: drop({ rcm: true, supplier: r.supplier, recipient: r.recipient, kind: r.kind, notification: r.notification, notes: r.notes, research_id: r.id, hsn_text: r.hsn_sac, ...meta(r) }) }),
+  // exemptions (12/2017-CT(R)): gst_rates.csv's columns, each code "nil:" + the code, so no GST rate lookup reads them
+  "gst_nil.csv": (r) => { const x = MAP["gst_rates.csv"](r); return { ...x, codes: x.codes.map((c) => "nil:" + c) }; },
   "income_tax.csv": (r) => ({ area: "income_tax", codes: [r.item], item: r.applies_to || r.item, value: drop({ ...valueOf(r.value), applies_to: r.applies_to, ...meta(r) }) }),
   "payroll_dues.csv": (r) => ({ area: "payroll", codes: [payrollCode(r)], item: r.applies_to || r.item, value: drop({ ...valueOf(r.value), applies_to: r.applies_to, state: r.state, ...meta(r) }) }),
 };
 
-export const LOAD_NOW = ["tds_tcs.csv", "gst_rates.csv", "gst_rcm.csv", "income_tax.csv", "payroll_dues.csv"];
+export const LOAD_NOW = ["tds_tcs.csv", "gst_rates.csv", "gst_rcm.csv", "gst_nil.csv", "income_tax.csv", "payroll_dues.csv"];
 export function rowsFrom(dir, files = LOAD_NOW) {
   const rows = [], skipped = [];
   for (const file of files) {
