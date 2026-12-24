@@ -36,14 +36,15 @@ begin
     raise exception 'migration 276: tax_rate_at(text, text, date) is missing (migration 271); nothing changed';
   end if;
   for g in select * from (values
-      ('public.asst_tds_rule(text)', '9c5c1f86a4499663e2677e08c3c2bcc7'),
-      ('public.asst_tds_missed(text,date,date,text)', '8612fa77a321596c4e5b249383b0c7e8'),
-      ('public.asst_due_list(text,date,date)', '290c52d819fbec438549bd4256699412')) x(sig, m) loop
+      ('public.asst_tds_rule(text)', array['9c5c1f86a4499663e2677e08c3c2bcc7']),
+      -- 87's text as in its file, and as staging runs it (87 applied with its comment lines left out: 8f432d73...)
+      ('public.asst_tds_missed(text,date,date,text)', array['8612fa77a321596c4e5b249383b0c7e8', '8f432d733dfc7072340a69de59ce5375']),
+      ('public.asst_due_list(text,date,date)', array['290c52d819fbec438549bd4256699412'])) x(sig, m) loop
     if to_regprocedure(g.sig) is null then
       raise exception 'migration 276: % is missing (migration 77); nothing changed', g.sig;
     end if;
     if not exists (select 1 from pg_proc p where p.oid = to_regprocedure(g.sig)
-                    and (md5(p.prosrc) = g.m or coalesce(obj_description(p.oid, 'pg_proc'), '') like '%(migration 276)')) then
+                    and (md5(p.prosrc) = any (g.m) or coalesce(obj_description(p.oid, 'pg_proc'), '') like '%(migration 276)')) then
       raise exception 'migration 276: % is not the text 77 / 87 left; nothing changed', g.sig;
     end if;
   end loop;

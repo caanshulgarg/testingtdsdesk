@@ -38,6 +38,11 @@ grant usage on schema public to anon, authenticated, service_role;""")
     md5 = lambda sig: db.rows("select md5(prosrc) m from pg_proc where oid = to_regprocedure('%s')" % sig)[0]["m"]
     ok(md5("public.asst_tds_rule(text)") == "9c5c1f86a4499663e2677e08c3c2bcc7" and md5("public.asst_tds_missed(text,date,date,text)") == "8612fa77a321596c4e5b249383b0c7e8"
        and md5("public.asst_due_list(text,date,date)") == "290c52d819fbec438549bd4256699412", "the md5s 276 checks are those of 77's and 87's texts as run")
+    # staging: 87 applied with its comment lines left out (asst_tds_missed md5 8f432d73...): the copy made the same way, 276 over it
+    t87 = open(A.MIG87).read(); i87 = t87.index("create or replace function public.asst_tds_missed("); j87 = t87.index("$$", t87.index("$$", i87) + 2) + 2
+    f87 = t87[i87:j87]; hb = f87.index("$$") + 2
+    db.sql(f87[:hb] + "".join(l for l in f87[hb:-2].splitlines(True) if not l.lstrip().startswith("--")) + "$$;")
+    ok(md5("public.asst_tds_missed(text,date,date,text)") == "8f432d733dfc7072340a69de59ce5375", "asst_tds_missed as staging runs it (87 without its comment lines: 8f432d73...)")
     num = lambda x: float(x) if x not in (None, "") else None
     RULE = lambda led, day: [dict(r, ri=num(r["ri"]), ro=num(r["ro"]), sn=num(r["sn"]), lim=num(r["lim"])) for r in db.rows("select rule, section, rate_ind ri, rate_oth ro, single sn, lim, basis from asst_tds_rule(%s%s)" % (A.q(led), ", '%s'" % day if day else ""))]
     copy = {l: RULE(l, None) for l in ["Office Rent", "Legal Fees", "Technical Fees", "Commission Paid", "Freight Charges", "Interest on Loan", "Printing"]}
