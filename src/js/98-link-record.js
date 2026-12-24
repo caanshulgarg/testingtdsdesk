@@ -348,7 +348,13 @@ function tallyServe(company, o){
 // the link's as before; open in none while the firm has more than one computer key: the plain words "Open <company> in
 // Tally" (never one Windows login's computer); a company renamed in Tally is open under its new name, not "not open"
 const tallyLineOld = typeof tallyLine === "function" ? tallyLine : null;
+// next-fix-clients-fast (home/clients: each row asked it two or three times, each through every company and computer):
+// once a client within one drawing (perRender: outside a drawing afresh), a copy each time
 function tallyLineRec(co){
+  const l = co && co.id != null ? perRender(tallyLineRec, String(co.id), () => tallyLineRecNow(co)) : tallyLineRecNow(co);
+  return l && Object.assign({}, l);
+}
+function tallyLineRecNow(co){
   const row = co && typeof tallyRowOf === "function" ? tallyRowOf(co, (typeof TLight === "object" && TLight.st.cos) || []) : null;
   const name = row ? LinkRec.nameOf(row.rec) || row.company : "", sv = name ? tallyServe(name, {rec: row.rec, device: row.device_id}) : null;
   let l = tallyLineOld ? tallyLineOld(co, sv && sv.dev) : null;

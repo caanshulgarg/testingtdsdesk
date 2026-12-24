@@ -38,7 +38,16 @@ const LEVEL = { linked: "ok", waiting: "warn", needs: "bad", unlinked: "warn" };
 // paused, stopped, not answering or its port wrong (br), says the data's line, never amber or red; those are the
 // person's own bridge's only. Posting's words (src/js/97) ask without it: the real state
 const mineDev = (id) => { const b = globalThis.FCOwn && FCOwn.bridge(); return !!b && (!id || (!!b.dev && b.dev.id === id)); };
+// next-fix-clients-fast (home/clients, 400 clients): each row asked it 2-4 times (the name's note, the chip, its tip); now
+// once a client, company and show within one drawing (perRender, src/js/01: outside a drawing always afresh), a copy each
+// time (LinkWord adds to it); tests/run_hang_clients_render.py
+const PR = {};
 export function linkWord(co, company, show) {
+  if (!co || co.id == null || typeof perRender !== "function") return linkWordAll(co, company, show);
+  const w = perRender(PR, co.id + "|" + (company || "") + "|" + (show ? 1 : ""), () => linkWordAll(co, company, show));
+  return w && Object.assign({}, w);
+}
+function linkWordAll(co, company, show) {
   let w = linkWordNow(co, company);
   if (show && w && w.br && !mineDev(w.device)) { const line = farLine(lastEntry(co, tallyLinkOf(co)));
     w = Object.assign({}, w, { kind: "linked", word: WORDS.linked, level: LEVEL.linked, line, text: WORDS.linked + " — " + line, button: null, port: null, far: true }); }

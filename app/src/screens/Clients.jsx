@@ -87,7 +87,8 @@ export default function Clients() {
     <Jobs which="auto" />
     {!all.length ? <div className="pane"><p className="empty lt-empty" data-list-empty="" style={{ padding: 0 }}>No clients yet. Use <b>Add client</b> above to add the first one, with its GSTIN and Tally company name.</p><FirstRunTally /></div> : <>
       {/* the one list table (spec K6): the client, its Tally sign (the status), then the counts; the foot adds them up */}
-      <ListTable name="clients" className="data" rows={cos} rowKey={(c) => c.id} unit={["client", "clients"]} of={all.length}
+      {/* next-fix-clients-fast: heavy rows (each client's Tally status), drawn in parts above 300 clients, as the review of bills (ListTable step) */}
+      <ListTable name="clients" className="data" rows={cos} rowKey={(c) => c.id} unit={["client", "clients"]} of={all.length} step={100}
         rowProps={(c) => ({ className: "rowlink", onClick: () => openCompany(c.id) })}
         empty={<>No client matches “{q}”. Clear the search, or use <b>Add client</b> above.</>}
         cols={[

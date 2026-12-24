@@ -47,7 +47,9 @@ const AlertHub = {
   },
   // the lines still waiting, as known now: the bell's own read, each brought up to date by Sync activity's lines (read
   // later, or come in live), so a line applied there is not counted as waiting here
-  waitingRows(){
+  // (next-fix-clients-fast: the Clients page asks it of every client, through tallyLinkOf: once a drawing, perRender; a copy each time)
+  waitingRows(){ return perRender(this.waitingRowsNow, "waiting", () => this.waitingRowsNow()).slice(); },
+  waitingRowsNow(){
     // (review of 370f28773) Sync activity's lines only while they come live, or read after the bell's own
     const ra = typeof Rec === "object" && Rec.act, fresh = ra && Array.isArray(ra.rows) && ((typeof Live === "object" && Live.recorderLive) || (ra.at || 0) >= (this.held.at || 0));
     const rows = this.heldOf(), act = fresh ? ra.rows : [];

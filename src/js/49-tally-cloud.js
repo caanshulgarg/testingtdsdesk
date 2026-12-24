@@ -2319,7 +2319,8 @@ function tallyStatus(co){
   }
   let company = "";
   if (co){
-    const cloudRow = ((typeof TLight === "object" && TLight.st.cos) || []).some(r => r.client_id === co.id);
+    // (the client's rows only: tallyRowsBy, made once a drawing, next-fix-clients-fast)
+    const cloudRow = (tallyRowsBy((typeof TLight === "object" && TLight.st.cos) || []).get(String(co.id)) || []).some(r => r.client_id === co.id);
     // linked means a Tally company is this client's (in the cloud, or open in Tally through the bridge here);
     // a "Tally name" typed in Client setup alone does not link anything (review recheck: Mastercad)
     company = cloudRow || (local && !!Bridge.openFor(co)) ? "linked" : "unlinked";
@@ -2652,11 +2653,19 @@ async function tallyReleaseClient(cid){
   if (typeof TLight === "object") TLight.st.at = 0;
   return names.length;
 }
+// next-fix-clients-fast: the rows by client, made once a list within one drawing (perRender: outside a drawing afresh), in
+// the list's order: tallyRowOf went through every company for each client (home/clients: 400 clients x 1,200 companies)
+function tallyRowsBy(rows){
+  const kept = perRender(tallyRowsBy, "by", () => new WeakMap()), list = rows || [];
+  let by = kept.get(list);
+  if (!by){ by = new Map(); list.forEach(c => { if (!c) return; const k = String(c.client_id || ""); (by.get(k) || by.set(k, []).get(k)).push(c); }); kept.set(list, by); }
+  return by;
+}
 // the client's company in the cloud's link: of several (a client with a company a year), the latest seen
 function tallyRowOf(co, rows){
   // next-split-years: the client's earlier-years company (a split Tally) is never its row while another is linked
   const e = co && typeof TCloud === "object" && TCloud.st && TCloud.st[co.id] && TCloud.st[co.id].split ? TCloud.st[co.id].split.book : "";
-  const all = co ? (rows || []).filter(c => c && String(c.client_id || "") === String(co.id)) : [], mine = e ? all.filter(c => c.book_id !== e) : all;
+  const all = co ? (tallyRowsBy(rows).get(String(co.id)) || []).slice() : [], mine = e ? all.filter(c => c.book_id !== e) : all;
   return (mine.length ? mine : all).sort((a, b) => String(b.last_seen || "").localeCompare(String(a.last_seen || "")))[0] || null;
 }
 // The one link state of a client, in four words, for its Link to Tally card (app/src/parts/TallyLink.jsx), the Clients
@@ -2672,8 +2681,14 @@ function tallyRowOf(co, rows){
 // words on every chip and card; "Not linked → Link" says what to do
 const TALLY_LINK_WORDS = {unlinked: "Not linked → Link", waiting: "Waiting for Tally", reading: "Linked · reading", needs: "Needs you"};
 const TALLY_LINK_LEVEL = {unlinked: "warn", waiting: "warn", reading: "ok", needs: "bad"};
+// next-fix-clients-fast (home/clients, 400 clients: 1.4-2.3 s a drawing at a 4x slower CPU): each row asked it 3-6 times
+// (its chips, LinkWord, the link record), each time going through every Tally company; now once a client within one
+// drawing (perRender: outside a drawing always afresh), a copy each time as tallyCoState's; tests/run_hang_clients_render.py
 function tallyLinkOf(co){
   if (!co) return null;
+  return co.id == null ? tallyLinkOfNow(co) : Object.assign({}, perRender(tallyLinkOf, String(co.id), () => tallyLinkOfNow(co)));
+}
+function tallyLinkOfNow(co){
   if (typeof TLight === "object") TLight.refresh();
   const st = (typeof TLight === "object" && TLight.st) || {}, pane = (typeof TCloud === "object" && TCloud.pane) || {};
   const cloud = typeof TCloud === "object" && TCloud.on();
@@ -2689,7 +2704,9 @@ function tallyLinkOf(co){
   const dev = row && row.device_id && [].concat(st.devs || [], pane.devices || []).find(d => d.id === row.device_id);
   // 23-Oct-2026: when the company was last seen by a computer (any row of it: TLight's or the Tally page's), and whether
   // FinCom linked it by itself (linked_by empty), for the card's words and its "Not this company"
-  const seenAt = company ? [].concat(st.cos || [], pane.companies || []).filter(c => c && c.company === company).map(c => c.last_seen || "").sort().pop() || "" : "";
+  // (the latest of each company worked out once a drawing, next-fix-clients-fast)
+  const seenAt = company ? perRender(tallyLinkOfNow, "seen", () => { const m = new Map();
+    [].concat(st.cos || [], pane.companies || []).forEach(c => { if (!c) return; const v = c.last_seen || ""; if (!m.has(c.company) || v > m.get(c.company)) m.set(c.company, v); }); return m; }).get(company) || "" : "";
   const auto = !!(row && row.linked_at && "linked_by" in row && !row.linked_by);
   const out = (state, needs) => ({state, word: TALLY_LINK_WORDS[state], level: TALLY_LINK_LEVEL[state], company, computer: (l && l.computer) || (dev ? tallyPcLabel(dev) : ""), line: l, needs: needs || [], seenAt, auto});
   if (!company) return out("unlinked");
