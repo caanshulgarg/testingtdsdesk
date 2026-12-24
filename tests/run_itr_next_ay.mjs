@@ -41,7 +41,7 @@ ok(/^AY 2027-28 \(tax year 2026-27\): rates not confirmed yet for capital gains/
 
 console.log("the due date by year; AY 2026-27 unchanged");
 ok(L.dueNonAuditBusiness("2025-26") === "20250731" && L.dueNonAuditBusiness("2026-27") === "20260831" && L.dueNonAuditBusiness("2027-28") === "20270831", "non-audit business: 31 Jul to AY 2025-26, 31 Aug from AY 2026-27");
-ok(L.DUE.nonAudit === L.dueNonAuditBusiness(L.AY) && eq(L.DUE, { nonAudit: "20260831", audit: "20261031", tp: "20261130" }), "AY 2026-27's DUE as filed");
+ok(L.DUE.nonAudit === L.dueNonAuditBusiness(L.AY) && eq(L.DUE, { nonAudit: "20260831", audit: "20261121", tp: "20261130" }), "AY 2026-27's DUE as filed (audit: 21-11-2026, CBDT Circular 7/2026)");
 ok(L.CO_RATE.mat === 0.15 && L.CO_RATE.basisFy === "2023-24" && eq(L.SLABS.new, L.NEXT.slabs.new), "AY 2026-27's own figures untouched (MAT 15%, basis 2023-24)");
 
 console.log(fails ? "\n" + fails + " FAILED" : "\nall ok");

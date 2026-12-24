@@ -8,8 +8,10 @@ export const FY = { from: "20250401", to: "20260331" };
 
 // Due dates under section 139(1) for AY 2026-27, as the official schemas allow them (ItrFilingDueDate):
 // non-audit cases 31-Aug-2026 (ITR-4's schema allows only this; validation rule 234 of ITR-4: "31st August of respective
-// Assessment year unless it is extended"); audit cases (44AB) and companies 31-Oct-2026; transfer pricing (92E) 30-Nov-2026.
-export const DUE = { nonAudit: "20260831", audit: "20261031", tp: "20261130" };
+// Assessment year unless it is extended"); audit cases (44AB) and companies 31-Oct-2026, extended to 21-Nov-2026 by CBDT
+// Circular 7/2026 dt 28-09-2026 (tax audit report to 21-10-2026; incometax.gov.in .../2026-09/Circular-7-2026.pdf);
+// transfer pricing (92E) 30-Nov-2026.
+export const DUE = { nonAudit: "20260831", audit: "20261121", tp: "20261130" };
 // next-tax-use2: the due date of a non-audit return with business or profession (and their partners) is 31 August from
 // AY 2026-27 (the Finance Act 2026's amendment of 139(1), in force 01-03-2026; 31 July up to AY 2025-26); a return with
 // no business income stays 31 July. tax_rates (area income_tax), from the e-Gazette (egazette.gov.in 271439.pdf).

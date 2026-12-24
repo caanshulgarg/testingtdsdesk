@@ -205,6 +205,17 @@ for (let i = 0; i < 600; i++) {
   if (!d.length) agree++; else if (!firstDiff) firstDiff = { m, d };
 }
 ok(agree === 600, "600 made-up returns, every entity and form: the two computations agree on all " + KEYS.length + " figures" + (firstDiff ? ": " + JSON.stringify(firstDiff.d) + " " + JSON.stringify(firstDiff.m).slice(0, 400) : ""));
+console.log("due date of an audit case, AY 2026-27 (CBDT Circular 7/2026: 31-10-2026 extended to 21-11-2026)");
+{
+  const firm = (filingDate) => biz(900000, { entity: "F", regime: "firm", audit: true, filingDate, paid: { tds: [{ amt: 100000 }] } });
+  eq(compute(firm("20261121")).due, "20261121", "audited firm: due date 21-11-2026 in tax.js");
+  for (const [d, late] of [["20261115", false], ["20261121", false], ["20261122", true]]) {
+    const a = compute(firm(d)).key, b = check(firm(d));
+    eq(a.f234f > 0, late, "tax.js: filed " + d + (late ? ": late fee (after 21-11-2026)" : ": no late fee"));
+    eq(b.f234f > 0, late, "check.js: filed " + d + (late ? ": late fee" : ": no late fee"));
+    eq(differences(a, b).length, 0, "both computations agree, filed " + d);
+  }
+}
 const good = compute(biz(1275000)), bad = Object.assign({}, good.key, { cess: good.key.cess + 1 });
 ok(differences(bad, check(biz(1275000))).some((x) => x.key === "cess" && x.diff === 1), "a planted one-rupee difference in the cess is caught");
 

@@ -546,6 +546,7 @@ function itr3(X) {
   if (P.aadhaar) put(o, "PartA_GEN1/PersonalInfo/AadhaarCardNo", P.aadhaar);
   if (P.returnSec) put(o, "PartA_GEN1/FilingStatus/ReturnFileSec", +P.returnSec);
   put(o, "PartA_GEN1/FilingStatus/IncFrmBusOrProf", "Y");
+  // the schema's 139(1) date (its enum has no 2026-11-21): Circular 7/2026's extension is applied in law.js DUE, not here
   put(o, "PartA_GEN1/FilingStatus/ItrFilingDueDate", M.tp ? "2026-11-30" : M.audit ? "2026-10-31" : "2026-08-31");
   put(o, "PartA_GEN1/FilingStatus/OptOldRegimeCurrAY", M.regime === "old" ? "Y" : "N");
   // the residential status chosen on the form box (RES, NOR, NRI); not chosen: asked with the JSON, as before

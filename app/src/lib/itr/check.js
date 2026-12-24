@@ -472,8 +472,9 @@ export function check(inp) {
   return out;
 }
 function checkOne(inp, order) {
+  // audit / company due date 21-11-2026: CBDT Circular 7/2026 dt 28-09-2026 extended it from 31-10-2026
   const ent = inp.entity;
-  const dueC0 = inp.tp ? "20261130" : (inp.audit || ent === "C") ? "20261031" : "20260831";
+  const dueC0 = inp.tp ? "20261130" : (inp.audit || ent === "C") ? "20261121" : "20260831";
   const bz = business(inp);
   const sal = inp.salaryRows ? salaryAgain(inp.salaryRows, inp.regime) : inp.salary ? Math.max(0, rup(inp.salary.net != null ? inp.salary.net : n(inp.salary.gross) - n(inp.salary.std))) : 0;
   let hp = inp.houseRows ? houseAgain(inp.houseRows, inp.regime) : inp.hp != null ? rup(inp.hp) : 0;
@@ -489,7 +490,7 @@ function checkOne(inp, order) {
   const cgHead = a + b + c + o;
   // this year's losses; what is left is carried forward: up to the year's depreciation as unabsorbed depreciation
   // (32(2), carried without limit, even in a belated return), the rest as business loss (72; none in a belated return, 80)
-  const dueC = inp.tp ? "20261130" : (inp.audit || ent === "C") ? "20261031" : "20260831", lateC = !!inp.filingDate && inp.filingDate > dueC;
+  const dueC = inp.tp ? "20261130" : (inp.audit || ent === "C") ? "20261121" : "20260831", lateC = !!inp.filingDate && inp.filingDate > dueC;
   let cfBus = 0, cfUd = 0, cfHp = 0;
   let s = sal;
   const LO = inp._lo || { bus: 0, hp: 0, ud: 0 }, spent = { bus: 0, hp: 0, ud: 0 };
@@ -620,7 +621,7 @@ function checkOne(inp, order) {
   // paid
   const P = inp.paid || {};
   const tds = rup(total(P.tds) + total(P.tdsSal)), tcs = rup(total(P.tcs)), adv = rup(total(P.advance)), sat = rup(total(P.selfAssessment));
-  const due = inp.tp ? "20261130" : (inp.audit || ent === "C") ? "20261031" : "20260831";
+  const due = inp.tp ? "20261130" : (inp.audit || ent === "C") ? "20261121" : "20260831";
   const filing = inp.filingDate || due;
   const assessed = Math.max(0, liability - tds - tcs);
   const saList = P.selfAssessment || [];
