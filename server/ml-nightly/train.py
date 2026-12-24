@@ -1145,12 +1145,10 @@ class Law:
         self.gst, self.tds, self.by_code, self.by_pref, self._slabs, self._rate = [], [], {}, {}, {}, {}
         for area, code, item, v, f, t in rows or ():   # (gst rules: code, rate, from, to, its description the bare code)
             v = v or {}
-            # a GST rate rule has a bare code: rcm: / nil: (exemptions, seed-279) / any: are other kinds of rule; a rate-0
-            # rule is an exemption for named suppliers or uses, never the rate of its code
+            # a GST rate rule has a bare code: rcm: / nil: (exemptions, seed-279) / any: are other kinds of rule
             if area == "gst" and re.fullmatch(r"\d+", str(code or "")):
                 try: r = float(v.get("rate_pct"))
                 except (TypeError, ValueError): r = None   # a rate in words: an answer the job cannot read, so never one
-                if r == 0: continue
                 bare = bool(re.fullmatch(r"[\d\s.]+", str(v.get("hsn_text") or ""))) and digits(v.get("hsn_text")) == digits(code) and not QUALIFIED.search(str(item or ""))
                 x = (digits(code), r, f, t, bare)
                 self.gst.append(x)

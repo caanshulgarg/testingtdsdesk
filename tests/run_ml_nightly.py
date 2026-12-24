@@ -257,12 +257,13 @@ S = train.Law([Q("0402", "Milk powder, other than in bulk", 5), Q("0403", "Curd"
                Q("0406", "Cheese", 12), ("gst", "0406", "Cheese", {"rate_pct": 5, "verified": True, "hsn_text": "0406"}, D(2026, 1, 1), None)])
 assert all(S.gst_rate(h, D(2026, 6, 1)) is None for h in ("04021000", "0402", "0403", "04059000", "04051000", "0406")), [S.gst_rate(h, D(2026, 6, 1)) for h in ("04021000", "0402", "0403", "04059000", "04051000", "0406")]
 assert S.gst_rate("0406", D(2025, 10, 1)) is None   # the code's two rules overlap from 01-01-2026: not its only rule on every date
-# 7. exemptions (12/2017-CT(R), seed-279: nil:<sac>), reverse charge (rcm:), any: codes and rate-0 rules are no GST rate rule
+# 7. exemptions (12/2017-CT(R), seed-279: nil:<sac>), reverse charge (rcm:) and any: codes are no GST rate rule; a goods
+# nil rate (10/2025-CT(R)) is one
 X = train.Law([Q("9982", "Legal services", 18), ("gst", "nil:9982", "12/2017 S.45", {"rate_pct": 0, "verified": True, "hsn_text": "Heading 9982"}, D(2019, 10, 1), None),
-               ("gst", "nil:9961", "12/2017 S.11A", {"rate_pct": 0, "verified": True, "hsn_text": "9961"}, D(2017, 11, 15), None), Q("9961", "Fair price shops", 0),
+               ("gst", "nil:9961", "12/2017 S.11A", {"rate_pct": 0, "verified": True, "hsn_text": "9961"}, D(2017, 11, 15), None), Q("0101", "Live horses", 0),
                ("gst", "rcm:9967", "GTA", {"rcm": True, "verified": True}, D(2017, 7, 1), None), ("gst", "any:12-2017-s-48", "12/2017 S.48 9983", {"rate_pct": 0, "verified": True}, D(2017, 7, 1), None)])
 assert X.gst_rate("9982", D(2026, 6, 1)) == 18 and X.gst_rate("9961", D(2026, 6, 1)) is None and X.gst_rate("12201748", D(2026, 6, 1)) is None, (X.gst_rate("9982", D(2026, 6, 1)), X.gst_rate("9961", D(2026, 6, 1)))
-assert len(X.gst) == 1 and 0 not in X.slabs(D(2026, 6, 1)) - set(train.GST), X.gst
+assert X.gst_rate("0101", D(2026, 6, 1)) == 0 and len(X.gst) == 2, X.gst
 train.LAW = S
 F2 = [({**f, "hsn": "0402"}, l, e, t, r) for f, l, e, t, r in F]
 it2 = [("entry:9:1", dict(it[0][1], hsn="0402"))]

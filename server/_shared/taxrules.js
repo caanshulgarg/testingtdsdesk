@@ -71,9 +71,8 @@ export function taxRules(rowsOf) {
     return moved(out) ? out.slice() : list.slice();
   }
 
-  // the rules for an HSN/SAC on a day: those of the longest code (4 digits or more) the HSN starts with. A rate-0 rule
-  // (an exemption: 12/2017-CT(R) entries are seeded as nil:<sac>, but a plain one too) holds its code's length and never
-  // answers: an exemption is for named suppliers or uses ("Fair Price Shops"), not the SAC
+  // the rules for an HSN/SAC on a day: those of the longest code (4 digits or more) the HSN starts with (exemptions,
+  // 12/2017-CT(R), are seeded as nil:<sac> and never read here; a goods nil rate, 10/2025-CT(R), is a real rule)
   function hsnRules(prefix, hsn, date) {
     const rows = rowsOf("gst"), h = String(hsn == null ? "" : hsn).replace(/\D/g, ""), d = isoDay(date);
     if (!rows || h.length < 4) return [];
@@ -84,7 +83,6 @@ export function taxRules(rowsOf) {
       if (c.length > best) { best = c.length; out = []; }
       out.push(r);
     });
-    if (prefix === "") out = out.filter((r) => rateOf(r) !== 0);
     // a heading's rule that leaves some of it out ("0910 [other than 0910 11 10]") does not answer for a longer HSN
     return out.some((r) => r.code.length - prefix.length < h.length && /other than|except/i.test((r.value || {}).hsn_text || "")) ? out.concat([null]) : out;
   }
