@@ -614,12 +614,12 @@ const SheetFmt = {
   // (only when the mantissa carries every digit: 9.97E+05 stays as given, never 997000)
   hsnOf(v){ let s = String(v == null ? "" : v).trim(); const e = s.match(/^(\d)(?:\.(\d+))?e\+?(\d+)$/i); if (e && 1 + (e[2] || "").length >= +e[3] + 1 && +e[3] <= 15) s = String(Math.round(Number(s))); return s.replace(/^(\d+)\.0+$/, "$1"); },
   // a row's GST rate from its figures: the standard rate it is at (to within 0.05%), else its own to two places
-  // (next-tax-use2: date, the document's: the rates on it as the live government rules change them, salesRatesOn,
+  // (next-tax-use2: date, the document's: the rates on it with any the live government rules add, salesSnapOn,
   // src/js/25; never for a month whose GST return is filed)
   rateOf(taxable, tax, date){
     if (!taxable || !tax) return 0;
     const own = typeof SALES_RATES !== "undefined" ? SALES_RATES : [0, 0.25, 3, 5, 12, 18, 28, 40];
-    const pc = tax / taxable * 100, list = typeof salesRatesOn === "function" ? salesRatesOn(date, own) : own;
+    const pc = tax / taxable * 100, list = typeof salesSnapOn === "function" ? salesSnapOn(date, own) : own;
     const std = list.find(x => Math.abs(Math.abs(pc) - x) <= 0.05);
     return std !== undefined ? std : Math.round(Math.abs(pc) * 100) / 100;
   },

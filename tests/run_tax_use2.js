@@ -25,15 +25,16 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const NEW2 = g("1234", 2, "2026-07-01");                    // a made-up new rate, for the "added from its date" check
   const live = async (rows) => { T.reset(); await T.load(async (a) => (a === "gst" ? rows : [])); };
 
-  const NAMES = ["num", "r2", "INR", "money", "SALES_RATES", "salesRatesOn", "GST_ALL_RATES", "salesItemHeads", "salesRateFit", "salesRateSnap", "salesRateClash", "salesTotals", "Books", "GSTSet"];
+  const NAMES = ["num", "r2", "INR", "money", "SALES_RATES", "salesRatesOn", "salesSnapOn", "GST_ALL_RATES", "salesItemHeads", "salesRateFit", "salesRateSnap", "salesRateClash", "salesTotals", "Books", "GSTSet", "GSTR", "GSTF", "GSTAmend", "GSTV"];
   const h = load(HTML, NAMES), X = h.ctx, AP = h.x;
   const B = AP.Books;
   X.window = X; vm.runInContext(fs.readFileSync(path.join(ROOT, "app/src/lib/layoutKeys.js"), "utf8").replace(/^export default .*$/gm, "").replace(/^export /gm, ""), X);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "app/src/lib/registers.js"), "utf8").replace(/^import .*$/gm, ""), X);
   const F = X.SheetFmt;
   X.S.books = { vouchers: [], gstFiled: {}, filed: {} };
-  const filedMarch = () => { X.S.books.gstFiled = { "07": { "202603": { r1: "2026-04-11", r3b: "2026-04-20" } } }; };
-  const open = () => { X.S.books.gstFiled = {}; X.S.books.filed = {}; };
+  // (a new books object each time: Books.gstFiledOn keeps its answer a second for the same books)
+  const filedMarch = () => { X.S.books = { vouchers: [], gstFiled: { "07": { "202603": { r1: "2026-04-11", r3b: "2026-04-20" } } }, filed: {} }; };
+  const open = () => { X.S.books = { vouchers: [], gstFiled: {}, filed: {} }; };
 
   // every switched path, one answer each, on a set of cases
   const D = ["20250901", "20251015", "20260215", "20260315", "20260801"];   // before 22-09-2025, before 31-01-2026, after, after (March), after the new 2%
@@ -88,16 +89,15 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const p = paths();
   ok(eq(p["20250901"], base["20250901"]) && eq(p["20251015"], base["20251015"]), "rules read: documents before 01-02-2026 exactly as before (12% and 28% before 22-09-2025; 28% on tobacco to 31-01-2026)");
 
-  console.log("a dated change: 28% ends 31-01-2026");
-  const a = p["20260215"];
-  ok(!a.slabs.includes(28) && a.slabs.includes(12) && a.slabs.includes(6) && a.slabs.includes(0.1) && a.slabs.includes(1), "15-02-2026: 28% gone; 12% (bricks), 6% (no rule at it), 0.1% and 1% (schemes) kept (" + a.slabs + ")");
-  ok(a.snap[0] === 27.97 && a.snap[1] === 28 && a.snap[3] === 40, "Books.snapRate: 27.97 no longer snapped to 28; an exact 28 stays 28; 40.03 to 40");
-  ok(eq(a.check12, [false, true, false]), "the GSTR-1 check: 28% does not fit on 15-02-2026; 12% does");
-  ok(a.sales[0][0].mixed === true && a.sales[0][0].rate === 27.99 && base["20260215"].sales[0][0].rate === 28, "salesTotals: GST 279.90 on 1,000 is no rate in force (held: \"not at one standard rate\"); before, 28%");
-  ok(eq(a.snapItem[1], [null, null]) && eq(base["20260215"].snapItem[1], [28, 28]), "salesRateSnap: 27.98 not taken as 28");
-  ok(a.clash[0] === "" && base["20260215"].clash[0] === "", "salesRateClash: 28% with its own 28% tax is no clash (the rate warning says it, src/js/99)");
-  ok(!a.list.includes(28) && base["20260215"].list.includes(28), "the item-rate list (Sales.jsx): no 28% on an invoice of 15-02-2026");
-  ok(a.reg[0] === 27.98 && base["20260215"].reg[0] === 28 && a.reg[3] === 40, "SheetFmt.rateOf: 279.80 on 1,000 is 27.98%, not 28%; 400.20 still 40%");
+  console.log("a dated change: 28% ends 31-01-2026 (the lists and warnings lose it; a snap never does)");
+  const a = p["20260215"], b0 = base["20260215"];
+  ok(!a.slabs.includes(28) && a.slabs.includes(12) && a.slabs.includes(6) && a.slabs.includes(0.1) && a.slabs.includes(1), "15-02-2026 slabsOn: 28% gone; 12% (bricks), 6% (no rule at it), 0.1% and 1% (schemes) kept (" + a.slabs + ")");
+  ok(eq(a.snap, b0.snap) && a.snap[0] === 28, "Books.snapRate: as before (27.97 to 28: a note on a January 28% invoice lawfully carries 28%)");
+  ok(eq(a.sales, b0.sales) && eq(a.snapItem, b0.snapItem) && eq(a.reg, b0.reg), "salesTotals, salesRateSnap, SheetFmt.rateOf (RCM too): as before");
+  ok(B.snapRate(27.97, "20260210") === 28 && F.rateOf(1000, 279.7, "2026-02-10") === 28 && AP.salesRateSnap({ gstRate: 27.97, taxable: 1000 }, "2026-02-10") === 28, "a credit note of 10-02-2026 at 27.97%: 28 (Books.snapRate, rateOf, salesRateSnap)");
+  ok(eq(a.check12, [false, true, false]), "the GSTR-1 check \"Tax that does not fit\": 28% does not fit on 15-02-2026; 12% does");
+  ok(AP.salesRateClash({ gstRate: 28, taxable: 1000, igst: 279 }, "2026-02-15") === "" && b0.clash[0] === "", "salesRateClash: on the rates in force (28% not one on 15-02-2026: no clash said; the rate warning says it)");
+  ok(!a.list.includes(28) && b0.list.includes(28), "the item-rate list (Sales.jsx): no 28% to choose on an invoice of 15-02-2026");
 
   console.log("a rate added: only from its effective_from");
   await live(ROWS.concat([NEW2]));
@@ -108,15 +108,32 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   ok(eq(q["20250901"], base["20250901"]) && eq(q["20251015"], base["20251015"]), "documents before it: unchanged");
   ok(AP.SALES_RATES.indexOf(2) < 0 && AP.salesRatesOn("2026-08-01").includes(2) && AP.salesRatesOn("2026-08-01").indexOf(0.1) < 0, "a site's own list: the new rate added, the rates it never had (0.1%) not added");
 
-  console.log("a month with a GST return filed: never moves");
+  console.log("a month with a GST return filed: never moves (every source GSTLock.filed reads)");
   filedMarch();
   const f = paths();
-  ok(eq(f["20260315"], base["20260315"]), "March 2026 filed: every path as the built-in code (" + f["20260315"].slabs + ")");
+  ok(eq(f["20260315"], base["20260315"]), "March 2026 filed (r1 / r3b dates): every path as the built-in code (" + f["20260315"].slabs + ")");
   ok(eq(f["20260215"], q["20260215"]), "February (not filed): the live rules");
-  X.S.books.gstSet = { "07": { filing: [{ from: "202601", type: "qrmp" }] } }; X.S.books.gstFiled = { "07": { "202603": { r3b: "2026-04-22" } } };
-  ok(eq(paths()["20260215"], base["20260215"]), "QRMP: a quarter's 3B filed (March) holds February too");
-  X.S.books.gstSet = {}; X.S.books.gstFiled = {}; X.S.books.filed = { "x": { source: "portal", ym: "202602", gstin: "07AAA", notFiled: false } };
-  ok(eq(paths()["20260215"], base["20260215"]), "a GSTR-1 brought in from the portal: filed");
+  const feb = (books, why) => { open(); X.S.books = Object.assign({ vouchers: [], gstFiled: {}, filed: {} }, books); ok(eq(B.slabsOn("20260215"), B.GST_RATES) && B.gstFiledOn("20260215") === true, why); };
+  feb({ gstFiled: { "07": { "202602": { r1Arn: "AA0702260000001" } } } }, "GSTR-1's ARN only (r1Arn)");
+  feb({ gstFiled: { "07": { "202602": { r3bArn: "AB0702260000001" } } } }, "GSTR-3B's ARN only (r3bArn)");
+  feb({ gstFiled: { "07": { "202602": { snap: { r42: {} }, snapAt: "2026-03-20T10:00:00Z" } } } }, "a 3B kept as filed (snap)");
+  open(); X.S.books = { vouchers: [], gstFiled: { "07": { "202601": { iff: "2026-02-13" } } }, gstSet: { "07": { filing: [{ from: "202601", type: "qrmp" }] } } };
+  ok(B.gstFiledOn("20260110") === true && B.gstFiledOn("20260215") === false, "QRMP: January's IFF (the month's own record; the quarter's is empty) holds January, not February");
+  feb({ gstSet: { "07": { filing: [{ from: "202601", type: "qrmp" }] } }, gstFiled: { "07": { "202602": { iffArn: "AA0702260000002" } } } }, "QRMP: February's IFF ARN (iffArn)");
+  feb({ gstSet: { "07": { filing: [{ from: "202601", type: "qrmp" }] } }, gstFiled: { "07": { "202603": { r3b: "2026-04-22" } } } }, "QRMP: the quarter's 3B (at March) holds February");
+  feb({ portalFiled: { "07|r1|202602": { arn: "AA0702260000003", dof: "2026-03-11" } } }, "the portal's return status list only (portalFiled)");
+  feb({ meta: { gstins: ["07AAGCL4827M1Z3"] }, filed3b: { "07AAGCL4827M1Z3|202602": { fetchedAt: "2026-03-25T09:00:00Z" } } }, "a 3B brought back from the portal (filed3b)");
+  feb({ gstVault: [{ reg: "07", form: "r1", per: "202602", arn: "AA0702260000004", arnDate: "2026-03-11", at: "2026-03-12" }] }, "the portal's PDF in Returns filed (GSTV.copies)");
+  feb({ filed: { "07AAGCL4827M1Z3|022026": { source: "portal", ym: "202602", gstin: "07AAGCL4827M1Z3", notFiled: false } } }, "a GSTR-1 brought in from the portal (GSTAmend.filed)");
+  feb({ gstFiled: { "07": { "202602": { iff: "2026-03-13" } } } }, "GSTAmend.proof: the month's IFF date (a monthly filer's record)");
+  open(); X.S.books = { vouchers: [], gstFiled: {}, filed: {}, portalFiled: { "07|r1|202602": { arn: "AA0702260000003", dof: "2026-03-11" } } };
+  ok(B.snapRate(28.04, "20260210") === 28 && F.rateOf(1000, 280.4, "2026-02-10") === 28, "Feb-2026 GSTR-1 filed only on the portal's list: a 28.04% credit note snaps to 28");
+  open(); X.S.books = { vouchers: [], gstFiled: { "07": { "202602": { r1Via: "api" } } }, filed: { "x": { source: "downloaded", ym: "202602", gstin: "07A", notFiled: false } } };
+  ok(B.gstFiledOn("20260215") === false, "a downloaded GSTR-1 copy alone, or a record with no date or ARN: not filed");
+  X.GSTLock = { filed: (reg, ym, form) => (reg === "07" && ym === "202602" && form === "r1" ? { filed: true } : null) };
+  X.S.books = { vouchers: [], gstFiled: { "07": {} } };
+  ok(B.gstFiledOn("20260215") === true && B.gstFiledOn("20260315") === false, "in the app: GSTLock.filed answers");
+  delete X.GSTLock;
   open();
   ok(B.dayOf("15-02-2026") === "20260215" && B.dayOf("2026-02-15") === "20260215" && B.dayOf("") === "" && B.dayOf("15/02/26") === "", "dates read: Tally, ISO, dd-mm-yyyy; nothing else (no date: the list as it is)");
   ok(eq(B.slabsOn("not a date"), B.GST_RATES) && eq(AP.salesRatesOn(""), AP.SALES_RATES), "no date: the built-in list");

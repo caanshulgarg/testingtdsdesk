@@ -12,7 +12,7 @@ const fs = require("fs"), path = require("path"), vm = require("vm");
 const {load, HTML} = require("./harness");
 let fails = 0;
 const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
-const NAMES = ["num", "r2", "fpHash", "GST_STATES", "SALES_RATES", "salesRatesOn", "stateOfGstin", "GSTIN_RE", "NORM_CACHE", "normNameRaw", "normName", "normInv", "money", "INR", "MONTHS", "toIsoDate", "Market", "GST2B", "GSTAmend", "VR", "isSheetFile",
+const NAMES = ["num", "r2", "fpHash", "GST_STATES", "SALES_RATES", "salesRatesOn", "salesSnapOn", "stateOfGstin", "GSTIN_RE", "NORM_CACHE", "normNameRaw", "normName", "normInv", "money", "INR", "MONTHS", "toIsoDate", "Market", "GST2B", "GSTAmend", "VR", "isSheetFile",
   "GST_CHARS", "gstinCheckChar", "gstinValid", "GST_ALL_RATES", "salesItemHeads", "salesRateFit", "salesRateSnap", "xlsxBook", "xlsxRows"];
 const h = load(HTML, NAMES), C = h.ctx;
 C.window = C;

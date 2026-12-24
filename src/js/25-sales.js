@@ -9,6 +9,8 @@ const GST_STATES = {"01":"Jammu and Kashmir","02":"Himachal Pradesh","03":"Punja
 const SALES_RATES = [0, 0.25, 3, 5, 12, 18, 28, 40];
 // next-tax-use2: a list of rates on an invoice's date d, as the live government rules change it (Books.slabsOn,
 // server/_shared/gst3b.js: never for a month whose GST return is filed); the list itself with no date or no rules
+// the list a rate is snapped to (salesTotals, salesRateSnap, registers.js rateOf): rates added only, none taken off (Books.snapOn)
+function salesSnapOn(d, own){ const list = own || SALES_RATES; return d && typeof Books === "object" && typeof Books.snapOn === "function" ? Books.snapOn(d, list) : list.slice(); }
 function salesRatesOn(d, own){ const list = own || SALES_RATES; return d && typeof Books === "object" && typeof Books.slabsOn === "function" ? Books.slabsOn(d, list) : list.slice(); }
 function stateOfGstin(g){ return /^\d{2}[A-Z]/.test(String(g || "")) ? String(g).slice(0, 2) : ""; }
 function stateCodeFrom(text){
@@ -560,7 +562,7 @@ function salesTotals(x){
   } else {
     const gst = num(x.cgst) + num(x.sgst) + num(x.igst);
     const rate = num(x.taxable) ? Math.round(gst / num(x.taxable) * 10000) / 100 : 0;
-    const std = salesRatesOn(x.date).find(s => Math.abs(num(x.taxable) * s / 100 - gst) <= Math.max(1.5, gst * 0.002));
+    const std = salesSnapOn(x.date).find(s => Math.abs(num(x.taxable) * s / 100 - gst) <= Math.max(1.5, gst * 0.002));
     groups.set(std !== undefined ? std : rate, {rate: std !== undefined ? std : rate, taxable: r2(num(x.taxable)), mixed: std === undefined && gst > 0});
   }
   return Array.from(groups.values()).sort((a, b) => a.rate - b.rate);
@@ -637,9 +639,9 @@ function salesRateFit(it, R){
 // rate within 0.05% of its own (17.99%: 18%). One that carries its own tax: its stated rate only when that tax is the
 // rate's (1,00,000 at 17.96% with IGST 17,960 is not 18%: ₹40 short); a stated rate that is no listed rate, the listed
 // rate its tax is (a line of 1.30 with 0.12 + 0.12: 18%, not 18.46%)
-// (next-tax-use2: d, the invoice's date: the rates on it, salesRatesOn)
+// (next-tax-use2: d, the invoice's date: the rates on it, salesSnapOn: the rates added, none taken off)
 function salesRateSnap(it, d){
-  const r = num(it.gstRate), t = num(it.taxable), heads = salesItemHeads(it), own = heads.reduce((a, h) => a + num(it[h]), 0), all = salesRatesOn(d, GST_ALL_RATES);
+  const r = num(it.gstRate), t = num(it.taxable), heads = salesItemHeads(it), own = heads.reduce((a, h) => a + num(it[h]), 0), all = salesSnapOn(d, GST_ALL_RATES);
   const near = l => l.length ? l.reduce((a, b) => Math.abs(r - b) < Math.abs(r - a) ? b : a) : null;
   const listed = near(all.filter(R => Math.abs(r - R) <= 0.05));
   if (!heads.length) return listed;

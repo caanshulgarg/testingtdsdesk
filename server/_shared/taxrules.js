@@ -54,10 +54,12 @@ export function taxRules(rowsOf) {
   const cache = { rows: null, m: new Map() };
   function slabsOn(date, own, filed) {
     const rows = rowsOf("gst"), list = own || BUILT_IN;
-    if (filed || !rows || !rows.length) return list.slice();
+    // (filed: a boolean, or a function asked only when the rules change the list that day)
+    if (filed === true || !rows || !rows.length) return list.slice();
     const d = isoDay(date), key = d + "|" + list.join(",");
     if (cache.rows !== rows) { cache.rows = rows; cache.m = new Map(); }
-    if (cache.m.has(key)) return cache.m.get(key).slice();
+    const moved = (out) => (out.length !== list.length || out.some((x, i) => !same(x, list[i]))) && !(typeof filed === "function" && filed());
+    if (cache.m.has(key)) { const out = cache.m.get(key); return moved(out) ? out.slice() : list.slice(); }
     const gst = rows.filter((r) => !/^(rcm|any):/.test(r.code) && counts(r) && rateOf(r) !== null);
     const at = (x) => gst.filter((r) => same(rateOf(r), x));
     const ended = (x) => { const a = at(x); return a.length > 0 && a.every((r) => r.effective_to && r.effective_to < d); };
@@ -66,7 +68,7 @@ export function taxRules(rowsOf) {
     gst.forEach((r) => { const x = rateOf(r); if (inForce(r, d) && !BUILT_IN.some((s) => same(s, x)) && !list.some((s) => same(s, x)) && !added.some((s) => same(s, x))) added.push(x); });
     const out = added.length ? kept.concat(added).sort((a, b) => a - b) : kept;
     cache.m.set(key, out);
-    return out.slice();
+    return moved(out) ? out.slice() : list.slice();
   }
 
   // the rules for an HSN/SAC on a day: those of the longest code (4 digits or more) the HSN starts with
