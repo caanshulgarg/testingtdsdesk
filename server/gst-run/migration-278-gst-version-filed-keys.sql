@@ -1,4 +1,4 @@
--- migration-277-gst-version-filed-keys (24-Dec-2026, next-tax-use2). Written, NOT run: the owner reads it and runs it
+-- migration-278-gst-version-filed-keys (24-Dec-2026, next-tax-use2). Written, NOT run: the owner reads it and runs it
 -- after his own review. Runs after 159.
 -- Why: the GSTR-3B engine (server/_shared/gst3b.js, Books.gstFiledOn / filedLock, as GSTLock.filed in src/js/47) now reads
 -- b.portalFiled (the portal's return status list) and b.filed3b (a 3B brought back from the portal) to know a month whose
@@ -15,11 +15,11 @@ set local lock_timeout = '10s';
 
 do $guard$ begin
   if to_regprocedure('public.gst_calc_version(uuid, text)') is null then
-    raise exception 'migration 277: gst_calc_version(uuid, text) is missing (migration 153); nothing changed';
+    raise exception 'migration 278: gst_calc_version(uuid, text) is missing (migration 153); nothing changed';
   end if;
   if not exists (select 1 from pg_proc p where p.oid = to_regprocedure('public.gst_calc_version(uuid, text)')
-                  and (md5(p.prosrc) = '799698af7ef40cc1d9530a42502ab251' or coalesce(obj_description(p.oid, 'pg_proc'), '') like '%(migration 277)')) then
-    raise exception 'migration 277: gst_calc_version is not the text 159 left; nothing changed';
+                  and (md5(p.prosrc) = '799698af7ef40cc1d9530a42502ab251' or coalesce(obj_description(p.oid, 'pg_proc'), '') like '%(migration 278)')) then
+    raise exception 'migration 278: gst_calc_version is not the text 159 left; nothing changed';
   end if;
 end $guard$;
 
@@ -41,7 +41,7 @@ returns text language sql stable security definer set search_path to 'public', '
               from gst_2b_decisions d where d.firm_id = b.firm_id and d.gstin in (select gstin from g))))
     from tally_books b where b.book_id = p_book and b.client_id = p_client;
 $function$;
-comment on function public.gst_calc_version(uuid, text) is 'gst calc version, filed3b and portalFiled counted (migration 277)';
+comment on function public.gst_calc_version(uuid, text) is 'gst calc version, filed3b and portalFiled counted (migration 278)';
 
 revoke all on function public.gst_calc_version(uuid, text) from public, anon, authenticated;
 grant execute on function public.gst_calc_version(uuid, text) to service_role;
