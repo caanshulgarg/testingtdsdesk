@@ -80,6 +80,25 @@ select s.status, s.error, s.patterns, s.clients, s.holdout, round(s.coverage::nu
 commit;
 \endif
 
+-- The law (tax_rates; 24-Dec-2026): per client of the last run, its GST rate and TDS section tasks: what was read from
+-- tax_rates, the GST rate labels left out as against the one rule in force for their HSN that day, the client model's GST
+-- rates the law overruled (law_overrides), and the suggestions made from the law alone for a client with too few examples
+-- (cold_start_served, model 'law', never auto-filled). Skipped (nothing printed) until 256 is run.
+select to_regclass('public.ml_task_metrics') is not null as has_256 \gset
+\if :has_256
+begin transaction read only;
+-- section: law
+with last as (select id from public.ml_runs where finished_at is not null order by id desc limit 1)
+select t.firm_id, t.client_id, t.task, t.status, t.model ->> 'law' as law,
+       coalesce((t.model ->> 'labels_excluded_by_law')::int, 0) as labels_excluded_by_law,
+       coalesce((t.model ->> 'law_overrides')::int, 0) as law_overrides,
+       coalesce((t.model ->> 'cold_start_served')::int, 0) as cold_start_served
+  from public.ml_task_metrics t join last on t.run_id = last.id
+ where t.task in ('gst_rate', 'tds_section')
+ order by t.firm_id, t.client_id, t.task;
+commit;
+\endif
+
 -- Corrections after posting (migration 262): per client, the last 7 days: entries FinCom put in Tally, how many a person
 -- later changed or deleted in Tally (FinCom's copy of the Day Book, read by the bridge's ordinary reads; the nightly scan
 -- records them), the rate (corrected / posted), by kind (deleted, date, party, type, amount, ledger, gst, tds) and by who

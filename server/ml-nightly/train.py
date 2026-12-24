@@ -27,6 +27,12 @@ Phase 3: before training (and the shared model), clean_labels drops parking labe
 identified, a Suspense A/c ledger) and older decisions on an item, merges near-duplicate spellings into the Tally ledger,
 and weighs examples a bill / invoice / TDS link or Tally's read-back confirms (ml_bank_line_links, 257) KNOWN_W times;
 model->'labels' counts them, model->'ab_weight' the same holdout without the weights.
+The law (24-Dec-2026): the government's rules in tax_rates (migration 271; verified and active only; ml_worker reads them
+with migration 276), read once a night (Law): the trees' GST features use the slabs in force that day (40% included); a
+gst_rate label against the one rule in force for its HSN that day is left out (law_labels); a client's GST rate is
+overruled where it contradicts that rule (law_guard, flagged law_override); a client with too few examples is suggested
+the law's one answer for gst_rate and tds_section (law_cold, model 'law', at most 0.979: never auto-filled). Counted in
+ml_task_metrics.model: labels_excluded_by_law, law_overrides, cold_start_served. tax_rates unreachable: as before.
 
   python3 train.py               the nightly run (DSN from FINCOM_ML_DSN, else the file /etc/fincom-ml/env)
   python3 train.py --dry-run     reads only and prints the metrics; writes nothing (also with FINCOM_ML_DRYRUN=1)
@@ -609,7 +615,10 @@ def read_links(cur, firm, client):
 
 
 # ---------- phase 2 (20-Dec-2026, "Ok build it.."): two challengers in shadow, and which model a client is served ----------
-GST = (1.18, 1.05, 1.12, 1.28)
+# every GST slab a line may be before tax (%): the built-in list, used as is when tax_rates is unreachable; else a slab
+# counts only on a day tax_rates has a rule at that rate in force (Law.slabs)
+GST = (0.25, 1.5, 3, 5, 12, 18, 28, 40)
+NCOL = 3 + len(GST) + 4    # tfeatures' column of how often the counterparty was seen (log)
 CHANNELS = ("", "upi", "neft", "rtgs", "imps", "ach", "card", "cash", "cheque", "interest", "charges", "transfer")
 MODELS_ON = True           # measure the trees and the meaning model every night (shadow)
 SHADOW_MAX_LINES = 15000   # a client with more lines: no A/B, no challengers tonight (the linear model alone keeps it inside its time box)
@@ -640,7 +649,7 @@ def day(s):
 
 def tfeatures(F, tops, ps, H):
     """one row per line and candidate ledger (the linear model's top 3): the line's amount (log, round 100 / 1000, a whole
-    number before GST at 18 / 5 / 12 / 28%), money in, day of month, weekday, channel, how often and how long ago its
+    number before GST at a slab in force that day (GST, Law.slabs)), money in, day of month, weekday, channel, how often and how long ago its
     counterparty was seen; the candidate's rank and share, its gap to the first, and whether it is the counterparty's
     last ledger and its share of the counterparty's lines"""
     X = []
@@ -648,7 +657,8 @@ def tfeatures(F, tops, ps, H):
         amt, d = abs(float(f.get("amt") or 0)), day(f.get("date"))
         e = H.d.get(ckey(f))
         n, last = (e[0], day(e[2])) if e else (0, None)
-        base = [math.log10(amt + 1), amt > 0 and amt % 100 == 0, amt > 0 and amt % 1000 == 0] + [amt > 0 and abs(amt / r - round(amt / r)) < 0.006 for r in GST] + \
+        sl = LAW.slabs(d)
+        base = [math.log10(amt + 1), amt > 0 and amt % 100 == 0, amt > 0 and amt % 1000 == 0] + [amt > 0 and r in sl and abs(amt / (1 + r / 100) - round(amt / (1 + r / 100))) < 0.006 for r in GST] + \
                [f.get("dir") == "in", d.day if d else -1, d.weekday() if d else -1, CHANNELS.index(clean(f.get("narr"))[0]), math.log1p(n), (d - last).days if d and last else -1]
         for k, (c, p) in enumerate(zip(cs, pp)):
             X.append(base + [k, p, pp[0] - p, bool(e) and e[1] == c, e[3][c] / n if e else 0])
@@ -672,7 +682,7 @@ class Trees:
         """(order of the candidates per line, best first; the best one's score; the gate)"""
         with threadpool_limits(1):
             s = self.hgb.predict_proba(X)[:, 1].reshape(-1, k)
-        g = X[:, -1].reshape(-1, k); n = np.expm1(X[:, 11].reshape(-1, k))
+        g = X[:, -1].reshape(-1, k); n = np.expm1(X[:, NCOL].reshape(-1, k))
         o = np.argsort(-s, axis=1)
         b = o[:, 0]; r = np.arange(len(s))
         return o, s[r, b], (g[r, b] >= 0.9) & (n[r, b] >= 3)
@@ -1094,6 +1104,153 @@ class TaskModel:
         return P
 
 
+# ---------- the law (24-Dec-2026): the government's rates (tax_rates, migration 271; read by ml_worker with 276) ----------
+# Only a rule tax_rates marks verified and active counts. Where the law gives one answer (exactly one rule in force for the
+# HSN that day) a GST rate label against it is left out, a client's model is overruled, and a client with too few examples
+# is suggested it (model 'law', at most TASK_CAP: never auto-filled). Several rules, none, or tax_rates unreachable: the
+# law says nothing and everything runs as before. It reads no client's data: the same for every client.
+LAW_TASKS = ("gst_rate", "tds_section")
+TDS_STOP = set("payment payments paid payable to of for the and or by any other resident non person persons not incl on in from under with tds tcs "
+               "deduction deducted section sum sums".split())
+
+
+def digits(s):
+    return re.sub(r"\D", "", str(s or ""))
+
+
+def rate_label(r):
+    return "%g" % r   # as Tally's rate reads in the labels (trim_scale): 5, 18, 0.25, 1.5
+
+
+def sec_label(s):
+    """a section as ml_tds_section writes the labels: 194-I(b) -> 194I, 194-IB -> 194IB, 206C(1) scrap -> 206C"""
+    return re.sub(r"[^0-9A-Z]", "", re.sub(r"\(.*", "", str(s or "").upper()))
+
+
+def twords(s):
+    out = set()
+    for w in re.findall(r"[a-z]+", str(s or "").lower()):
+        w = w[:-1] if w.endswith("s") and len(w) > 3 else w
+        if len(w) > 2 and w not in TDS_STOP: out.add(w)
+    return out
+
+
+class Law:
+    """the rules of tax_rates in force (rows: (area, code, item, value, effective_from, effective_to); None: unreachable)"""
+    def __init__(self, rows=None):
+        self.gst, self.tds, self.by_code, self.by_pref, self._slabs, self._rate = [], [], {}, {}, {}, {}
+        for area, code, item, v, f, t in rows or ():
+            v = v or {}
+            if area == "gst" and digits(code):
+                try: r = float(v.get("rate_pct"))
+                except (TypeError, ValueError): r = None   # a rate in words: an answer the job cannot read, so never one
+                x = (digits(code), r, f, t)
+                self.gst.append(x)
+                self.by_code.setdefault(x[0], []).append(x)
+                for k in range(1, len(x[0]) + 1): self.by_pref.setdefault(x[0][:k], []).append(x)
+            elif area == "tds_tcs" and v.get("section_old"):
+                self.tds.append((twords(str(item or "").split(" \u2014 ")[0]), sec_label(v["section_old"]), f, t))
+        self.ok = bool(self.gst or self.tds)
+        self.status = "tax_rates: %d GST and %d TDS/TCS rules" % (len(self.gst), len(self.tds)) if self.ok else "tax_rates unreachable or empty: built-in GST slabs, no law"
+
+    def slabs(self, on):
+        """the GST slabs with a rule in force that day; none known (unreachable, no date, a day before any rule): GST"""
+        if not self.ok or on is None: return GST
+        s = self._slabs.get(on)
+        if s is None:
+            s = self._slabs[on] = frozenset(r for _, r, f, t in self.gst if r is not None and f <= on and (t is None or t >= on)) or GST
+        return s
+
+    def gst_rate(self, hsn, on):
+        """the rate when exactly one rule in force that day covers the HSN (its own code, or a shorter one it starts with)
+        and none is more specific (a longer code under it: the item may be that one); else None (several, none, unknown)"""
+        h = digits(hsn)
+        if not self.ok or len(h) < 2 or on is None: return None
+        if (h, on) not in self._rate:
+            live = lambda x: x[2] <= on and (x[3] is None or x[3] >= on)
+            rs = [x for k in range(1, len(h) + 1) for x in self.by_code.get(h[:k], []) if live(x)]
+            finer = any(live(x) and len(x[0]) > len(h) for x in self.by_pref.get(h, []))
+            self._rate[(h, on)] = rs[0][1] if len(rs) == 1 and not finer else None
+        return self._rate[(h, on)]
+
+    def tds_section(self, nature, on):
+        """the section (as the labels write it) of the rules in force whose description shares the most words with the
+        payment's nature, when they all give one section; a tie between sections, no shared word: None"""
+        w = twords(nature)
+        if not self.ok or not w or on is None: return None
+        best, secs = 0, set()
+        for iw, sec, f, t in self.tds:
+            if f <= on and (t is None or t >= on):
+                n = len(w & iw)
+                if n > best: best, secs = n, {sec}
+                elif n == best and n: secs.add(sec)
+        return next(iter(secs)) if best and len(secs) == 1 else None
+
+
+LAW = Law(None)   # set in main from tax_rates; the forked children inherit it
+
+
+def read_law(cur):
+    """tax_rates' verified, active GST and TDS / TCS rules; not there, not readable (276 not run) or failing: Law(None)"""
+    try:
+        cur.execute("select to_regclass('public.tax_rates') is not null")
+        if not cur.fetchone()[0]: return Law(None)
+        cur.execute("select area, code, item, value, effective_from, effective_to from public.tax_rates"
+                    " where area in ('gst', 'tds_tcs') and status = 'active' and value ->> 'verified' = 'true'")
+        return Law(cur.fetchall())
+    except Exception as e:   # never stops the learning: the built-in slabs, and no law
+        cur.connection.rollback()
+        log.warning("tax_rates not read (%s): built-in GST slabs, no law tonight", str(e)[:200])
+        return Law(None)
+
+
+def when(f, at=None):
+    """the day a rule must be in force for: the item's own date, else when it was decided, else today"""
+    return day(f.get("date")) or (at.date() if hasattr(at, "date") else None) or datetime.date.today()
+
+
+def law_labels(rows, law):
+    """gst_rate examples the law did not allow: (rows kept, how many left out). Left out only where tax_rates gives the
+    HSN exactly one rule in force on the entry's date and the label is another rate (12% on an item cut to 5% from
+    22-09-2025); several rules, none, an unreadable label or tax_rates unreachable: kept."""
+    out, n = [], 0
+    for r in rows:
+        f = r[0] or {}
+        legal = law.gst_rate(f.get("hsn"), when(f, r[3]))
+        try: bad = legal is not None and abs(float(r[1]) - legal) > 1e-6
+        except (TypeError, ValueError): bad = False
+        if bad: n += 1
+        else: out.append(r)
+    return out, n
+
+
+def law_cold(task, items, law):
+    """a client with too few examples of its own: the law's one answer for each open item (model 'law', TASK_CAP)"""
+    out = []
+    for ref, f in items:
+        f = f or {}
+        a = law.gst_rate(f.get("hsn"), when(f)) if task == "gst_rate" else law.tds_section(f.get("nature") or f.get("narr"), when(f))
+        if a is not None:
+            a = rate_label(a) if task == "gst_rate" else a
+            out.append((ref, a, TASK_CAP, [{"ledger": a, "p": TASK_CAP, "model": "law"}]))
+    return out
+
+
+def law_guard(preds, items, law):
+    """a client model's GST rate against the law: where its top rate is not the one rule in force for the HSN that day,
+    the legal rate replaces it, flagged law_override (what the model said kept). Returns (predictions, overrides)."""
+    out, n = [], 0
+    for (ref, l, p, top), (_, f) in zip(preds, items):
+        legal = law.gst_rate((f or {}).get("hsn"), when(f or {}))
+        try: wrong = legal is not None and abs(float(l) - legal) > 1e-6
+        except (TypeError, ValueError): wrong = legal is not None
+        if wrong:
+            n += 1; a = rate_label(legal)
+            ref, l, p, top = ref, a, TASK_CAP, [{"ledger": a, "p": TASK_CAP, "model": "law", "law_override": True, "model_said": l}] + [x for x in top if x["ledger"] != a][:2]
+        out.append((ref, l, p, top))
+    return out, n
+
+
 def learn_task(task, rows, items, version, prev=None, streak=0):
     """One client's one task, from read_task: (metrics, predictions). Touches no database; runs in run_child."""
     if task == "schedule3":   # a ledger has no date that matters: the holdout is a fixed hashed fifth, not the newest
@@ -1103,7 +1260,11 @@ def learn_task(task, rows, items, version, prev=None, streak=0):
     F, y = [r[0] or {} for r in rows], [r[1] for r in rows]
     m, suggest = {"examples": len(rows), "task": task}, SUGGEST.get(task, False)
     if len(rows) < MIN_EXAMPLES or len(set(y)) < 2:
-        return dict(m, status="skipped", error="too few examples (%d)" % len(rows) if len(rows) < MIN_EXAMPLES else "one label only"), []
+        m.update(status="skipped", error="too few examples (%d)" % len(rows) if len(rows) < MIN_EXAMPLES else "one label only")
+        preds = law_cold(task, items, LAW) if len(rows) < MIN_EXAMPLES and task in LAW_TASKS else []
+        if preds:   # cold start from the law alone (no client's data): written although the task does not suggest yet
+            m.update(predictions=len(preds), model={"version": version, "task": task, "served_model": "law", "cold_start_served": len(preds), "certainty_cap": TASK_CAP})
+        return m, preds
     try:
         cut = int(len(rows) * 0.8)
         if len(set(y[:cut])) >= 2:
@@ -1119,16 +1280,20 @@ def learn_task(task, rows, items, version, prev=None, streak=0):
         why = rollback_why(prev, m, streak, at98=False) if ROLLBACK_ON else None   # (tasks have no 98% bucket: top-1 only)
         if why:
             return dict(m, status="rolled_back", error="rolled back: " + why, model={"version": version, "task": task, "all_top1": m.get("all_top1"), "rolled_back": why}), []
-        mdl, preds = TaskModel().fit(F, y), []
-        if items and suggest:   # only where an open source exists (draft bills, open invoices); never the examples
+        mdl, preds, overrides = TaskModel().fit(F, y), [], 0
+        guard = task == "gst_rate" and LAW.ok
+        if items and (suggest or guard):   # only where an open source exists (draft bills, open invoices); never the examples
             P, cls = mdl.proba([f or {} for _, f in items]), np.array(mdl.classes)
             for (ref, _), p in zip(items, P):
                 o = [j for j in np.argsort(-p) if cls[j] != OTHER][:3]
                 preds.append((ref, str(cls[o[0]]), min(float(p[o[0]]), TASK_CAP), [{"ledger": str(cls[j]), "p": round(min(float(p[j]), TASK_CAP), 4)} for j in o]))
+            if guard: preds, overrides = law_guard(preds, items, LAW)
+            if not suggest: preds = []   # shadow: the overrides are counted (what the law would have corrected), nothing written
     except TooLarge as e:
         return dict(m, status="skipped", error=str(e)), []
     m.update(status="ok", suggest=suggest, predictions=len(preds), model={"version": version, "task": task, "labels": len(mdl.classes), "all_top1": m.get("all_top1"),
                                                            "all_top3": m.get("all_top3"), "measured_on": "Tally history (the last 20% by date)", "certainty_cap": TASK_CAP})
+    if task == "gst_rate": m["model"]["law_overrides"] = overrides
     return m, preds
 
 
@@ -1139,7 +1304,7 @@ def read_task(cur, firm, client, task):
     cur.execute("select features, label, event, decided_at, item_ref from ml_task_history_rows(%s, %s, %s)", (firm, client, task))
     rows = [r for r in rows + cur.fetchall() if r[1] and not SUSPENSE.search(r[1])]
     items = []
-    if SUGGEST.get(task):
+    if SUGGEST.get(task) or (task in LAW_TASKS and LAW.ok):   # (the law's cold start and guard need them too)
         cur.execute("select item_ref, features from ml_open_task_items(%s, %s, %s)", (firm, client, task))
         items = cur.fetchall()
     cur.execute("select threshold98, model, run_id from ml_task_metrics where firm_id = %s and client_id = %s and task = %s and status = 'ok' order by run_id desc limit 1", (firm, client, task))
@@ -1160,11 +1325,12 @@ def write_task(cur, run_id, firm, client, task, version, m, preds):
     cols = [c for c in cols if c not in ("drift", "drift_why")]   # (no drift measure for these yet)
     cur.execute("insert into ml_task_metrics (run_id, firm_id, client_id, task, suggest, model, %s) values (%%s, %%s, %%s, %%s, %%s, %%s, %s)" % (", ".join(cols), ", ".join(["%s"] * len(cols))),
                 [run_id, firm, client, task, bool(m.get("suggest")), Jsonb(m.get("model") or {})] + [m[c] if m.get(c) is not None else COLS[c] for c in cols])
-    if m["status"] != "ok": return
+    law = (m.get("model") or {}).get("served_model") == "law"   # a cold start from the law: recorded as model 'law'
+    if m["status"] != "ok" and not law: return
     cur.execute("delete from ml_task_predictions where firm_id = %s and client_id = %s and task = %s", (firm, client, task))
-    if not m.get("suggest"): return
+    if not (m.get("suggest") or law): return
     cur.executemany("insert into ml_task_predictions (firm_id, client_id, task, item_ref, ledger, certainty, top3, model_version, run_id) values (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                    [(firm, client, task, ref, l, p, Jsonb(top), version, run_id) for ref, l, p, top in preds])
+                    [(firm, client, task, ref, l, p, Jsonb(top), "law" if law else version, run_id) for ref, l, p, top in preds])
 
 
 class TimeBox(Exception):
@@ -1218,6 +1384,9 @@ def main(argv=None):
                     " to_regclass('public.ml_shared_metrics') is not null")
         HISTORY, TASKS_ON, SHARED_ON = cur.fetchone()
         ROLLBACK_ON, AB, MODELS_ON = SHARED_ON, not a.no_ab, not a.no_shadow   # 257 allows the status rolled_back
+        global LAW
+        LAW = read_law(cur); conn.commit()
+        log.info("the law: %s", LAW.status)
         # migration 262: the entries FinCom posted that a person later changed or deleted in Tally, recorded first (the ledger
         # swapped becomes a 'correct_after_post' example, so tonight's learning takes Tally's correction). Not in a dry run
         cur.execute("select to_regprocedure('public.tally_corrections_scan(integer)') is not null")
@@ -1324,8 +1493,11 @@ def main(argv=None):
                         rows, items, used, tprev, tstreak = read_task(cur, firm, client, task)
                         conn.commit()
                         rows, tst = clean_labels(rows, tled, tpark) if task in LEDGER_TASKS else (rows, None)
+                        rows, nlaw = law_labels(rows, LAW) if task == "gst_rate" else (rows, 0)
                         m, preds = run_child(learn_task, (task, rows, items, version, tprev, tstreak), a.client_mb, a.client_seconds)
                         if tst: m.setdefault("model", {})["labels"] = tst
+                        if task in LAW_TASKS:   # the morning report's counters (section: law)
+                            m["model"] = dict({"law_overrides": 0, "cold_start_served": 0}, **(m.get("model") or {}), law=LAW.status, labels_excluded_by_law=nlaw)
                         m.update(used, seconds=round(time.time() - t0, 2))
                         if not a.dry_run:
                             write_task(cur, run_id, firm, client, task, version, m, preds)
