@@ -1,0 +1,46 @@
+// The one list of sites and headers for every FinCom function a browser calls (review of 02-Oct-2026: admin and signin
+// got staging.fincom.live on 01-Oct, the gateway's own copy of the list did not, and bill reading failed on staging).
+// Imported as "../_shared/cors.ts" by every function; see README.md here for what each deploy must include.
+// Plain module: no imports, and Deno is only touched when it is there, so tests/run_cors_preflight.js loads it in Node.
+// Only TDS Desk's own pages may call the functions that check the origin.
+export const ALLOWED_ORIGINS = [
+  "https://caanshulgarg.github.io",
+  "https://staging.fincom.live",
+  "https://app.fincom.live",
+  "https://fincom.live",
+  "null",
+  "http://localhost:8000",
+  "http://127.0.0.1:8000"
+];
+// every header the app (and the Tally bridge, x-fincom-device) sends
+export const ALLOW_HEADERS = "authorization, x-client-info, apikey, content-type, x-fincom-device";
+// the fixed list, plus any set in the function's ALLOWED_ORIGINS secret (comma separated)
+export function allowedOrigins() {
+  const env = globalThis.Deno?.env;
+  const extra = String(env && env.get("ALLOWED_ORIGINS") || "").split(",").map((s)=>s.trim()).filter(Boolean);
+  return [
+    ...ALLOWED_ORIGINS,
+    ...extra
+  ];
+}
+// the CORS headers for a request. any: answer "*" (functions that authenticate every call by a token or a device key
+// and keep "*"); methods: what the function answers to
+export function corsFor(req, opts) {
+  const o = opts || {};
+  const methods = o.methods || "POST, OPTIONS";
+  if (o.any) return {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": ALLOW_HEADERS,
+    "Access-Control-Allow-Methods": methods
+  };
+  const origin = req && req.headers.get("Origin") || "";
+  const allow = allowedOrigins().includes(origin) ? origin : ALLOWED_ORIGINS[0];
+  return {
+    "Access-Control-Allow-Origin": allow,
+    "Vary": "Origin",
+    "Access-Control-Allow-Headers": ALLOW_HEADERS,
+    "Access-Control-Allow-Methods": methods
+  };
+}
+//# sourceMappingURL=data:application/json;base64,eyJ2ZXJzaW9uIjozLCJzb3VyY2VzIjpbImZpbGU6Ly8vdG1wL3d0LXRheHVzZTIvc2VydmVyL19zaGFyZWQvY29ycy50cyJdLCJzb3VyY2VzQ29udGVudCI6WyIvLyBUaGUgb25lIGxpc3Qgb2Ygc2l0ZXMgYW5kIGhlYWRlcnMgZm9yIGV2ZXJ5IEZpbkNvbSBmdW5jdGlvbiBhIGJyb3dzZXIgY2FsbHMgKHJldmlldyBvZiAwMi1PY3QtMjAyNjogYWRtaW4gYW5kIHNpZ25pblxuLy8gZ290IHN0YWdpbmcuZmluY29tLmxpdmUgb24gMDEtT2N0LCB0aGUgZ2F0ZXdheSdzIG93biBjb3B5IG9mIHRoZSBsaXN0IGRpZCBub3QsIGFuZCBiaWxsIHJlYWRpbmcgZmFpbGVkIG9uIHN0YWdpbmcpLlxuLy8gSW1wb3J0ZWQgYXMgXCIuLi9fc2hhcmVkL2NvcnMudHNcIiBieSBldmVyeSBmdW5jdGlvbjsgc2VlIFJFQURNRS5tZCBoZXJlIGZvciB3aGF0IGVhY2ggZGVwbG95IG11c3QgaW5jbHVkZS5cbi8vIFBsYWluIG1vZHVsZTogbm8gaW1wb3J0cywgYW5kIERlbm8gaXMgb25seSB0b3VjaGVkIHdoZW4gaXQgaXMgdGhlcmUsIHNvIHRlc3RzL3J1bl9jb3JzX3ByZWZsaWdodC5qcyBsb2FkcyBpdCBpbiBOb2RlLlxuXG4vLyBPbmx5IFREUyBEZXNrJ3Mgb3duIHBhZ2VzIG1heSBjYWxsIHRoZSBmdW5jdGlvbnMgdGhhdCBjaGVjayB0aGUgb3JpZ2luLlxuZXhwb3J0IGNvbnN0IEFMTE9XRURfT1JJR0lOUyA9IFtcbiAgXCJodHRwczovL2NhYW5zaHVsZ2FyZy5naXRodWIuaW9cIixcbiAgXCJodHRwczovL3N0YWdpbmcuZmluY29tLmxpdmVcIiwgXCJodHRwczovL2FwcC5maW5jb20ubGl2ZVwiLCBcImh0dHBzOi8vZmluY29tLmxpdmVcIiwgICAvLyBGaW5Db20ncyBvd24gc2l0ZXNcbiAgXCJudWxsXCIsICAgICAgICAgICAgICAgICAgICAgICAgIC8vIHRoZSBzdGFuZGFsb25lIGZpbGUgb3BlbmVkIGZyb20gZGlza1xuICBcImh0dHA6Ly9sb2NhbGhvc3Q6ODAwMFwiLCBcImh0dHA6Ly8xMjcuMC4wLjE6ODAwMFwiLFxuXTtcbi8vIGV2ZXJ5IGhlYWRlciB0aGUgYXBwIChhbmQgdGhlIFRhbGx5IGJyaWRnZSwgeC1maW5jb20tZGV2aWNlKSBzZW5kc1xuZXhwb3J0IGNvbnN0IEFMTE9XX0hFQURFUlMgPSBcImF1dGhvcml6YXRpb24sIHgtY2xpZW50LWluZm8sIGFwaWtleSwgY29udGVudC10eXBlLCB4LWZpbmNvbS1kZXZpY2VcIjtcblxuLy8gdGhlIGZpeGVkIGxpc3QsIHBsdXMgYW55IHNldCBpbiB0aGUgZnVuY3Rpb24ncyBBTExPV0VEX09SSUdJTlMgc2VjcmV0IChjb21tYSBzZXBhcmF0ZWQpXG5leHBvcnQgZnVuY3Rpb24gYWxsb3dlZE9yaWdpbnMoKTogc3RyaW5nW10ge1xuICBjb25zdCBlbnYgPSAoZ2xvYmFsVGhpcyBhcyBhbnkpLkRlbm8/LmVudjtcbiAgY29uc3QgZXh0cmEgPSBTdHJpbmcoKGVudiAmJiBlbnYuZ2V0KFwiQUxMT1dFRF9PUklHSU5TXCIpKSB8fCBcIlwiKS5zcGxpdChcIixcIikubWFwKChzKSA9PiBzLnRyaW0oKSkuZmlsdGVyKEJvb2xlYW4pO1xuICByZXR1cm4gWy4uLkFMTE9XRURfT1JJR0lOUywgLi4uZXh0cmFdO1xufVxuXG4vLyB0aGUgQ09SUyBoZWFkZXJzIGZvciBhIHJlcXVlc3QuIGFueTogYW5zd2VyIFwiKlwiIChmdW5jdGlvbnMgdGhhdCBhdXRoZW50aWNhdGUgZXZlcnkgY2FsbCBieSBhIHRva2VuIG9yIGEgZGV2aWNlIGtleVxuLy8gYW5kIGtlZXAgXCIqXCIpOyBtZXRob2RzOiB3aGF0IHRoZSBmdW5jdGlvbiBhbnN3ZXJzIHRvXG5leHBvcnQgZnVuY3Rpb24gY29yc0ZvcihyZXE6IFJlcXVlc3QgfCBudWxsLCBvcHRzPzogeyBhbnk/OiBib29sZWFuLCBtZXRob2RzPzogc3RyaW5nIH0pOiBSZWNvcmQ8c3RyaW5nLCBzdHJpbmc+IHtcbiAgY29uc3QgbyA9IG9wdHMgfHwge307XG4gIGNvbnN0IG1ldGhvZHMgPSBvLm1ldGhvZHMgfHwgXCJQT1NULCBPUFRJT05TXCI7XG4gIGlmIChvLmFueSkgcmV0dXJuIHsgXCJBY2Nlc3MtQ29udHJvbC1BbGxvdy1PcmlnaW5cIjogXCIqXCIsIFwiQWNjZXNzLUNvbnRyb2wtQWxsb3ctSGVhZGVyc1wiOiBBTExPV19IRUFERVJTLCBcIkFjY2Vzcy1Db250cm9sLUFsbG93LU1ldGhvZHNcIjogbWV0aG9kcyB9O1xuICBjb25zdCBvcmlnaW4gPSAocmVxICYmIHJlcS5oZWFkZXJzLmdldChcIk9yaWdpblwiKSkgfHwgXCJcIjtcbiAgY29uc3QgYWxsb3cgPSBhbGxvd2VkT3JpZ2lucygpLmluY2x1ZGVzKG9yaWdpbikgPyBvcmlnaW4gOiBBTExPV0VEX09SSUdJTlNbMF07XG4gIHJldHVybiB7XG4gICAgXCJBY2Nlc3MtQ29udHJvbC1BbGxvdy1PcmlnaW5cIjogYWxsb3csXG4gICAgXCJWYXJ5XCI6IFwiT3JpZ2luXCIsXG4gICAgXCJBY2Nlc3MtQ29udHJvbC1BbGxvdy1IZWFkZXJzXCI6IEFMTE9XX0hFQURFUlMsXG4gICAgXCJBY2Nlc3MtQ29udHJvbC1BbGxvdy1NZXRob2RzXCI6IG1ldGhvZHMsXG4gIH07XG59XG4iXSwibmFtZXMiOltdLCJtYXBwaW5ncyI6IkFBQUEsdUhBQXVIO0FBQ3ZILHNIQUFzSDtBQUN0SCw0R0FBNEc7QUFDNUcsd0hBQXdIO0FBRXhILDBFQUEwRTtBQUMxRSxPQUFPLE1BQU0sa0JBQWtCO0VBQzdCO0VBQ0E7RUFBK0I7RUFBMkI7RUFDMUQ7RUFDQTtFQUF5QjtDQUMxQixDQUFDO0FBQ0YscUVBQXFFO0FBQ3JFLE9BQU8sTUFBTSxnQkFBZ0Isc0VBQXNFO0FBRW5HLDBGQUEwRjtBQUMxRixPQUFPLFNBQVM7RUFDZCxNQUFNLE1BQU0sQUFBQyxXQUFtQixJQUFJLEVBQUU7RUFDdEMsTUFBTSxRQUFRLE9BQU8sQUFBQyxPQUFPLElBQUksR0FBRyxDQUFDLHNCQUF1QixJQUFJLEtBQUssQ0FBQyxLQUFLLEdBQUcsQ0FBQyxDQUFDLElBQU0sRUFBRSxJQUFJLElBQUksTUFBTSxDQUFDO0VBQ3ZHLE9BQU87T0FBSTtPQUFvQjtHQUFNO0FBQ3ZDO0FBRUEscUhBQXFIO0FBQ3JILHVEQUF1RDtBQUN2RCxPQUFPLFNBQVMsUUFBUSxHQUFtQixFQUFFLElBQTBDO0VBQ3JGLE1BQU0sSUFBSSxRQUFRLENBQUM7RUFDbkIsTUFBTSxVQUFVLEVBQUUsT0FBTyxJQUFJO0VBQzdCLElBQUksRUFBRSxHQUFHLEVBQUUsT0FBTztJQUFFLCtCQUErQjtJQUFLLGdDQUFnQztJQUFlLGdDQUFnQztFQUFRO0VBQy9JLE1BQU0sU0FBUyxBQUFDLE9BQU8sSUFBSSxPQUFPLENBQUMsR0FBRyxDQUFDLGFBQWM7RUFDckQsTUFBTSxRQUFRLGlCQUFpQixRQUFRLENBQUMsVUFBVSxTQUFTLGVBQWUsQ0FBQyxFQUFFO0VBQzdFLE9BQU87SUFDTCwrQkFBK0I7SUFDL0IsUUFBUTtJQUNSLGdDQUFnQztJQUNoQyxnQ0FBZ0M7RUFDbEM7QUFDRiJ9
+// denoCacheMetadata=11570868237985180509,15995747596577398958
