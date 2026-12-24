@@ -61,6 +61,7 @@ import { firmGate, viaRest } from "../_shared/firmgate.ts";
 // @ts-ignore plain JavaScript, shared with the Node test
 import { step, ENGINE, REV, contextOf, ctxOf, ctxDiff, shares, engineMonth, cloudSums, compare, itcMonths, engineItc, itcCompare } from "./engine.js";
 import { load, pickBook, fyOf, unpack } from "./data.ts";
+import { useTaxRates } from "../_shared/taxrates.js";   // next-tax-use2: the live tax rules, read once a run
 
 export type Deps = { env: (k: string) => string | undefined, fetch: typeof fetch, now?: () => Date, later?: (p: Promise<unknown>) => void, max?: number, ready?: number, total?: number, itcMax?: number, itcDocs?: number };
 const enc = encodeURIComponent;
@@ -108,6 +109,7 @@ export function handler(deps: Deps) {
   // one background run: one client; its first book (newest first) and registration with months not kept, a month or two
   async function warm() {
     spent = 0;
+    await useTaxRates((p: string) => rest(p));
     const job = ((await rpc("gst_calc_take", { p_n: 1 })) || [])[0];
     if (!job) return { ok: true, idle: true };
     const firm = String(job.firm_id), client = String(job.client_id);
@@ -197,6 +199,7 @@ export function handler(deps: Deps) {
   }
   async function shareSweep(id: string, limit: number, run: string) {
     spent = 0;
+    await useTaxRates((p: string) => rest(p));
     const book = await bookOf(id);
     if (!book || !book.client_id) return { ok: false, error: "no such book" };
     const gate = await firmGate(viaRest(rest, SERVICE), String(book.firm_id), String(book.client_id));
@@ -268,6 +271,7 @@ export function handler(deps: Deps) {
   // time goes (the months left said in the last row's notes)
   async function shareParity(id: string, ym: string, reg: string, run: string) {
     spent = 0;
+    await useTaxRates((p: string) => rest(p));
     const book = await bookOf(id);
     if (!book || !book.client_id) return { ok: false, error: "no such book" };
     const gate = await firmGate(viaRest(rest, SERVICE), String(book.firm_id), String(book.client_id));

@@ -38,6 +38,13 @@ export const STATES = [["01", "Jammu and Kashmir"], ["02", "Himachal Pradesh"], 
   ["31", "Lakshadweep"], ["32", "Kerala"], ["33", "Tamil Nadu"], ["34", "Puducherry"], ["35", "Andaman and Nicobar Islands"], ["36", "Telangana"],
   ["37", "Andhra Pradesh"], ["38", "Ladakh"], ["97", "Other Territory"], ["96", "Other Country"]].map(([c, n]) => c + "-" + n);
 const RATES = [0, 0.25, 3, 5, 12, 18, 28, 40];
+// next-tax-use2: the template's GST rate list. A template has no date: today's rates as the live government rules have
+// them (Books.slabsOn) added, none taken off, so a row of an earlier date keeps its rate (the upload checks each row's
+// rate on its own date: registers.js rateOf)
+export const ratesForTemplate = (day) => {
+  const on = typeof Books === "object" && Books && typeof Books.slabsOn === "function" ? Books.slabsOn(day || new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10), RATES) : RATES;
+  return [...new Set(RATES.concat(on))].sort((a, b) => a - b);
+};
 
 // ---------------------------------------------------------------- the registers' columns
 // h: the heading; f: the register engine's field (registers.js SHEET_FIELDS); ex: the example row; t: "date" | "amount" |
@@ -231,7 +238,7 @@ export function makeBook(X, kind, o = {}) {
     // the checks Excel can make as it is typed (a figure, a date, one of the list): rows 2 to 2000
     const v = c.t === "amount" ? { type: "decimal", operator: "greaterThanOrEqual", formulae: [-1e12], allowBlank: true, showErrorMessage: true, errorTitle: "A figure", error: "Type an amount in rupees, like 10000 or 10000.50." }
       : c.t === "date" ? { type: "date", operator: "greaterThan", formulae: [new Date(Date.UTC(2017, 5, 30))], allowBlank: true, showErrorMessage: true, errorTitle: "A date", error: "Type a date from 1 July 2017 on, like 05-Oct-2026." }
-      : c.t === "rate" ? { type: "list", formulae: ['"' + RATES.join(",") + '"'], allowBlank: true, showErrorMessage: true, errorTitle: "GST rate", error: "Choose a GST rate from the list." }
+      : c.t === "rate" ? { type: "list", formulae: ['"' + ratesForTemplate().join(",") + '"'], allowBlank: true, showErrorMessage: true, errorTitle: "GST rate", error: "Choose a GST rate from the list." }
       : c.list === "states" ? { type: "list", formulae: [MARK_SHEET + "!$F$1:$F$" + STATES.length], allowBlank: true, showErrorMessage: true, errorTitle: "Place of supply", error: "Choose the state from the list." }
       : Array.isArray(c.list) ? { type: "list", formulae: ['"' + c.list.join(",") + '"'], allowBlank: true, showErrorMessage: true, error: "Choose from the list: " + c.list.join(", ") + "." } : null;
     if (v) { const L = colLetter(i + 1); ws.dataValidations.add(L + "2:" + L + "2000", v); }

@@ -23,6 +23,7 @@ import { firmGate, viaRest } from "../_shared/firmgate.ts";   // the console's s
 import { m2bFrom2bJson, m2bRow2b, m2bRowBk } from "../_shared/match2b.js";
 import { AiClient, matchRun, reapply, SONNET } from "./match.ts";
 import { aiPolicy } from "../_shared/ai_policy.ts";
+import { useTaxRates } from "../_shared/taxrates.js";   // next-tax-use2: the live tax rules, read once a run
 
 export type Deps = { env: (k: string) => string | undefined, fetch: typeof fetch, anthropic: (key: string) => AiClient };
 
@@ -90,6 +91,7 @@ export function handler(deps: Deps) {
 
   // one run: the inputs, the rules, the AI (once), kept as a new row of gst_2b_runs (or the queued row it was)
   async function doRun(firm: string, gstin: string, fy: string, why: string, user: string | null, queuedId: number | null) {
+    await useTaxRates((p: string) => rest(p, SERVICE));
     const inp = await inputsOf(firm, gstin, fy);
     if (!inp.books) throw new Error("The app has not sent the purchases of " + fy + " yet: open the client's 2B page once.");
     const decisions = await decisionsOf(firm, gstin, fy);

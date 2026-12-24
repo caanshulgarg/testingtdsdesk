@@ -483,7 +483,7 @@ const SheetFmt = {
       // (review of b2a451774) SubTotal read once: every row is a part of its own rate, a row the sheet gives a rate (0% too)
       // or one charged no tax (nil), so a nil row takes what is left of SubTotal, never blended into the others
       const zGiven = !!t.zoho && ["rIg", "rCg", "rSg"].some(k => zc(r, k) !== ""), nilRow = !!t.docTaxable && !igst && !cgst && !sgst;
-      const rr = rate || zr || (nilRow ? 0 : this.rateOf(taxable, igst + cgst + sgst));
+      const rr = rate || zr || (nilRow ? 0 : this.rateOf(taxable, igst + cgst + sgst, d.date));
       if (taxable || igst || cgst || sgst || t.docTaxable){
         const pt = (d.parts = d.parts || {})[rr] || (d.parts[rr] = {rate: rr, taxable: 0, igst: 0, cgst: 0, sgst: 0, cess: 0});
         if (rate || zr || zGiven || nilRow) pt.known = true;
@@ -567,7 +567,7 @@ const SheetFmt = {
     // given, held for a person, said
     if (z.doc){
       if (z.incl) d.taxable = r2(d.taxable - r2(tx(d) + d.cess));
-      const ps = Object.values(d.parts || {}), one = () => { const o = {rate: this.rateOf(d.taxable, tx(d)), taxable: d.taxable, igst: d.igst, cgst: d.cgst, sgst: d.sgst, cess: d.cess}; d.parts = {[o.rate]: o}; };
+      const ps = Object.values(d.parts || {}), one = () => { const o = {rate: this.rateOf(d.taxable, tx(d), d.date), taxable: d.taxable, igst: d.igst, cgst: d.cgst, sgst: d.sgst, cess: d.cess}; d.parts = {[o.rate]: o}; };
       if (ps.length < 2) ps.forEach(p => { p.taxable = d.taxable; });
       else if (ps.some(p => !p.known)){ one(); d.hold = d.hold || "SubTotal cannot be split by GST rate: the rows carry tax but the sheet gives no rate. Check the invoice in Zoho"; }
       else {
@@ -591,7 +591,7 @@ const SheetFmt = {
     // a row with no rate given: its rate from its figures once the discount is off (900 and 162: 18%, not 16.2%)
     if (!z.doc && parts.some(p => !p.known)){
       const m = {};
-      parts.forEach(p => { const k = p.known ? p.rate : this.rateOf(p.taxable, tx(p)), q = m[k] || (m[k] = {rate: k, taxable: 0, igst: 0, cgst: 0, sgst: 0, cess: 0});
+      parts.forEach(p => { const k = p.known ? p.rate : this.rateOf(p.taxable, tx(p), d.date), q = m[k] || (m[k] = {rate: k, taxable: 0, igst: 0, cgst: 0, sgst: 0, cess: 0});
         ["taxable", "igst", "cgst", "sgst", "cess"].forEach(f => { q[f] = r2(q[f] + p[f]); }); });
       d.parts = m; parts = Object.values(m);
     }
@@ -601,7 +601,7 @@ const SheetFmt = {
       // (review of 4bd26c5e9: an invoice is CGST + SGST or IGST, never both) split as the items' tax is; by the charge's
       // tax type, else the place of supply, only when the items carry no tax
       const inter = d.igst ? true : d.cgst || d.sgst ? false : /igst|integrated|inter/.test(ty) ? true : /cgst|sgst|utgst|intra|group/.test(ty) ? false : !!(pos && home && pos !== home);
-      const ig = inter ? tax : 0, cg = inter ? 0 : r2(tax / 2), sg = inter ? 0 : r2(tax - cg), rr = rate || this.rateOf(z.ship, tax);
+      const ig = inter ? tax : 0, cg = inter ? 0 : r2(tax / 2), sg = inter ? 0 : r2(tax - cg), rr = rate || this.rateOf(z.ship, tax, d.date);
       d.taxable = r2(d.taxable + z.ship); d.igst = r2(d.igst + ig); d.cgst = r2(d.cgst + cg); d.sgst = r2(d.sgst + sg);
       const pt = (d.parts = d.parts || {})[rr] || (d.parts[rr] = {rate: rr, taxable: 0, igst: 0, cgst: 0, sgst: 0, cess: 0});
       pt.taxable = r2(pt.taxable + z.ship); pt.igst = r2(pt.igst + ig); pt.cgst = r2(pt.cgst + cg); pt.sgst = r2(pt.sgst + sg);
@@ -614,9 +614,12 @@ const SheetFmt = {
   // (only when the mantissa carries every digit: 9.97E+05 stays as given, never 997000)
   hsnOf(v){ let s = String(v == null ? "" : v).trim(); const e = s.match(/^(\d)(?:\.(\d+))?e\+?(\d+)$/i); if (e && 1 + (e[2] || "").length >= +e[3] + 1 && +e[3] <= 15) s = String(Math.round(Number(s))); return s.replace(/^(\d+)\.0+$/, "$1"); },
   // a row's GST rate from its figures: the standard rate it is at (to within 0.05%), else its own to two places
-  rateOf(taxable, tax){
+  // (next-tax-use2: date, the document's: the rates on it as the live government rules change them, salesRatesOn,
+  // src/js/25; never for a month whose GST return is filed)
+  rateOf(taxable, tax, date){
     if (!taxable || !tax) return 0;
-    const pc = tax / taxable * 100, list = typeof SALES_RATES !== "undefined" ? SALES_RATES : [0, 0.25, 3, 5, 12, 18, 28, 40];
+    const own = typeof SALES_RATES !== "undefined" ? SALES_RATES : [0, 0.25, 3, 5, 12, 18, 28, 40];
+    const pc = tax / taxable * 100, list = typeof salesRatesOn === "function" ? salesRatesOn(date, own) : own;
     const std = list.find(x => Math.abs(Math.abs(pc) - x) <= 0.05);
     return std !== undefined ? std : Math.round(Math.abs(pc) * 100) / 100;
   },
@@ -677,7 +680,7 @@ const SheetFmt = {
     // 1.30), rates that are then one put together
     if (typeof salesRateSnap === "function"){
       const m = {};
-      parts.forEach(p => { const R = salesRateSnap({gstRate: p.rate, taxable: p.taxable, igst: p.igst, cgst: p.cgst, sgst: p.sgst}), k = R !== null ? R : p.rate, q = m[k]; rk.set(p.rate, k);
+      parts.forEach(p => { const R = salesRateSnap({gstRate: p.rate, taxable: p.taxable, igst: p.igst, cgst: p.cgst, sgst: p.sgst}, d.date), k = R !== null ? R : p.rate, q = m[k]; rk.set(p.rate, k);
         if (!q) m[k] = Object.assign(p, {rate: k}); else ["taxable", "igst", "cgst", "sgst", "cess"].forEach(f => { q[f] = r2(q[f] + p[f]); }); });
       parts = Object.values(m);
     }
@@ -691,7 +694,7 @@ const SheetFmt = {
         F.forEach(f => { q[f] = r2(q[f] + num(h[f])); }); by.set(key, q); });
       const its = Array.from(by.values()).filter(q => q.taxable || q.igst || q.cgst || q.sgst).sort((a, b) => a.rate - b.rate).map(q => Object.assign(q, {tax: r2(q.igst + q.cgst + q.sgst)}));
       const adds = F.every(f => Math.abs(r2(its.reduce((a, q) => a + q[f], 0)) - num(d[f])) < 0.005);
-      const atRate = q => typeof salesRateClash !== "function" || (!salesRateClash({gstRate: q.rate, taxable: q.taxable, igst: q.igst, cgst: q.cgst, sgst: q.sgst, tax: q.tax}) && salesRateSnap({gstRate: q.rate, taxable: q.taxable, igst: q.igst, cgst: q.cgst, sgst: q.sgst, tax: q.tax}) !== null);
+      const atRate = q => typeof salesRateClash !== "function" || (!salesRateClash({gstRate: q.rate, taxable: q.taxable, igst: q.igst, cgst: q.cgst, sgst: q.sgst, tax: q.tax}, d.date) && salesRateSnap({gstRate: q.rate, taxable: q.taxable, igst: q.igst, cgst: q.cgst, sgst: q.sgst, tax: q.tax}, d.date) !== null);
       if (its.length > 1 && adds && its.every(atRate)) d.items = its;
     }
     d.rate = d.taxable ? Math.round((d.igst + d.cgst + d.sgst) / d.taxable * 10000) / 100 : (d.rates[0] || 0);
@@ -1073,7 +1076,7 @@ const SheetPost = {
       // the supplier is paid the taxable value; the tax at its own rate is booked payable under reverse charge, and as
       // input credit unless it is blocked (compute, src/js/01). Its rate is the 2B's tax over its taxable value
       if (d.rcm && !d.hold){
-        const tax = Math.abs(d.igst) + Math.abs(d.cgst) + Math.abs(d.sgst), rate = SheetFmt.rateOf(Math.abs(d.taxable), tax);
+        const tax = Math.abs(d.igst) + Math.abs(d.cgst) + Math.abs(d.sgst), rate = SheetFmt.rateOf(Math.abs(d.taxable), tax, d.date);
         e.rcm = {on: true, cat: "other", rate, inter: !!Math.abs(d.igst)};
         const was = e.x.total;
         Object.assign(e.x, {cgst: 0, sgst: 0, igst: 0, cess: 0, total: r2(Math.abs(d.taxable))});

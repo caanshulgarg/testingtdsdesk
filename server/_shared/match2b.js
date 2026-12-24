@@ -151,6 +151,10 @@ function m2bNotes(p, list){
   const ym = (x) => String(x.ym || String(x.date || "").slice(0, 6));
   if (ym(p) && ym(d0) && ym(p) !== ym(d0)) { const w = (v) => v.slice(4, 6) + "-" + v.slice(0, 4); out.push("timing: in 2B of " + w(ym(p)) + ", booked " + w(ym(d0))); }
   if (list.some(d => d.ru) && m2bRate(p)) out.push("GST rate " + m2bRate(p) + "% from 2B" + (m2bRate(p) === 5 ? "; 5% tour operator rate: no ITC" : ""));
+  // next-tax-use2: 2B's rate in force on none of the live government rules on the document's date (TaxRates: the app's,
+  // or a cloud run's server/_shared/taxrates.js): said, never acted on; nothing said without them
+  const T = typeof TaxRates === "object" && TaxRates && typeof TaxRates.rateNotInForce === "function" ? TaxRates : null, why = T && p.date && m2bRate(p) ? T.rateNotInForce(m2bRate(p), p.date) : "";
+  if (why) out.push(why);
   return out;
 }
 // what differs between a 2B document (or several) and the books, in plain words, from their own figures

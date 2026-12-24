@@ -668,3 +668,34 @@ export function differences(a, b) {
   for (const k of KEYS) if (n(a[k]) !== n(b[k])) out.push({ key: k, main: n(a[k]), check: n(b[k]), diff: n(a[k]) - n(b[k]) });
   return out;
 }
+
+// next-tax-use2: AY 2027-28 (tax year 2026-27), the checker's own copy: typed again from the verified rules of tax_rates
+// (area income_tax; Income-tax Act 2025 and Finance Act 2026), not copied from law.js, so the two copies are checked
+// against each other (tests/run_itr_next_ay.mjs). What no verified rule gives is left out (MISSING_2027): "rates not
+// confirmed yet", never a guess. Not used by the check of AY 2026-27.
+const L27 = 100000, CR = 10000000;
+export const NEXT_CHECK = {
+  ay: "2027-28", fy: { from: "20260401", to: "20270331" },
+  slabs: {
+    new: [[4 * L27, 0], [8 * L27, 0.05], [12 * L27, 0.1], [16 * L27, 0.15], [20 * L27, 0.2], [24 * L27, 0.25], [Infinity, 0.3]],
+    old: [[2.5 * L27, 0], [5 * L27, 0.05], [10 * L27, 0.2], [Infinity, 0.3]],
+    oldSenior: [[3 * L27, 0], [5 * L27, 0.05], [10 * L27, 0.2], [Infinity, 0.3]],
+    oldSuper: [[5 * L27, 0], [10 * L27, 0.2], [Infinity, 0.3]],
+  },
+  rebate: { old: { upto: 5 * L27, max: 12500 }, new: { upto: 12 * L27, max: 60000, marginal: true } },
+  surInd: [[0.5 * CR, 0.1], [1 * CR, 0.15], [2 * CR, 0.25], [5 * CR, 0.37]], surIndNewCap: 0.25, surSpecialCap: 0.15,
+  cess: 0.04,
+  firm: { rate: 0.3, sur: [[1 * CR, 0.12]] },
+  company: { small: 0.25, other: 0.3, smallTurnover: 400 * CR, basisFy: "2024-25", sur: [[1 * CR, 0.07], [10 * CR, 0.12]], baa: 0.22, baaSur: 0.1, mat: 0.14, matFinal: true },
+  p44AD: { limit: 2 * CR, limitLowCash: 3 * CR, cashShare: 0.05, digital: 0.06, other: 0.08 },
+  p44ADA: { limit: 50 * L27, limitLowCash: 75 * L27, cashShare: 0.05, rate: 0.5 },
+  p44AE: { perTonMonth: 1000, perVehicleMonth: 7500, maxVehicles: 10 },
+  audit44AB: { business: 1 * CR, businessLowCash: 10 * CR, profession: 50 * L27 },
+  s40b: { first: 6 * L27, firstMin: 3 * L27, firstRate: 0.9, restRate: 0.6, interest: 0.12 },
+  d40a3: { limit: 10000, transport: 35000 },
+  d40aia: 0.3,
+  interest: { rate: 0.01, advanceMin: 10000, inst: [["0615", 0.15], ["0915", 0.45], ["1215", 0.75], ["0315", 1]], safe: { "0615": 0.12, "0915": 0.36 } },
+  fee234F: { full: 5000, small: 1000, smallIncome: 5 * L27 },
+  due: { nonBusiness: "20270731", nonAudit: "20270831", audit: "20271031", tp: "20271130" },
+};
+export const MISSING_2027 = ["special", "via", "forms"];

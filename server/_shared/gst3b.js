@@ -19,7 +19,7 @@
 // No AI here: M2B.aiLinks only reads the pairs the gst-2b-match function already stored for the year.
 // GST3B_SRC: this file's and names.js's text (this value left out), hashed (tests/run_gst_cloud.js keeps it so): a 3B the
 // cloud worked out carries it, and the 3B page uses the cloud's only when its own is the same (app/src/screens/gst/cloud3b.js)
-const GST3B_SRC = "s2c4867310b60562a";
+const GST3B_SRC = "s10a0ba0e7c62a8e2";
 function num(v){ if (typeof v === "number") return isFinite(v) ? v : 0; const n = parseFloat(String(v == null ? "" : v).replace(/[^0-9.\-]/g, "")); return isFinite(n) ? n : 0; }
 function r2(n){ return Math.round((n + Number.EPSILON) * 100) / 100; }
 const INR = new Intl.NumberFormat("en-IN", {minimumFractionDigits:2, maximumFractionDigits:2});
@@ -470,8 +470,34 @@ const Books = {
     return out;
   },
   GST_RATES: [0, 0.1, 0.25, 1, 1.5, 3, 5, 6, 7.5, 12, 18, 28, 40],
-  // the nearest GST rate, when a worked-out rate is within a rounding of it
-  snapRate(r){ const n = this.GST_RATES.reduce((a, c) => Math.abs(c - r) < Math.abs(a - r) ? c : a, 0); return Math.abs(n - r) <= 0.05 ? n : r; },
+  // next-tax-use2: a GST rate list (own: GST_RATES unless the caller has its own) on a document's date, as the live
+  // rules change it (TaxRates.slabsOn: the app's app/src/lib/taxRates.js, the cloud's server/_shared/taxrates.js); the
+  // list as it is when they are not there, or when a GST return is filed for the document's month
+  slabsOn(d, own){
+    const list = own || this.GST_RATES, T = typeof TaxRates === "object" && TaxRates && typeof TaxRates.slabsOn === "function" ? TaxRates : null, ymd = this.dayOf(d);
+    return T && ymd ? T.slabsOn(ymd, list, this.gstFiledOn(ymd)) : list.slice();
+  },
+  // a document's date as yyyymmdd: Tally's 20261001, 2026-10-01, 01-10-2026 or 01/10/2026; "" for anything else
+  dayOf(d){
+    const s = String(d == null ? "" : d).trim();
+    let m = s.match(/^(\d{4})-?(\d{2})-?(\d{2})/); if (m) return m[1] + m[2] + m[3];
+    m = s.match(/^(\d{2})[-/.](\d{2})[-/.](\d{4})$/); return m ? m[3] + m[2] + m[1] : "";
+  },
+  // a GST return (GSTR-1 or 3B, of any registration; a QRMP quarter's at its last month) marked filed for a date's
+  // month, or a GSTR-1 brought in from the portal (as ClosedP.why in src/js/47 reads them)
+  gstFiledOn(d){
+    const m = this.dayOf(d).slice(0, 6), b = (typeof S === "object" && S && S.books) || {};
+    if (!/^\d{6}$/.test(m)) return false;
+    const recs = b.gstFiled || {};
+    if (Object.keys(recs).some(reg => { let qe = m; try { if (typeof GSTSet === "object" && GSTSet.typeOf(m, reg) === "qrmp") qe = GSTSet.qEnd(m); } catch (e){ /* monthly */ }
+      const r = (recs[reg] || {})[qe] || (recs[reg] || {})[m] || {}; return !!(r.r1 || r.r3b); })) return true;
+    return Object.values(b.filed || {}).some(f => f && f.source === "portal" && !f.notFiled && f.ym === m);
+  },
+  // the live rules' state, for the keys a figure worked out from them is kept by
+  rateSig(){ return typeof TaxRates === "object" && TaxRates && typeof TaxRates.sig === "function" ? TaxRates.sig() : ""; },
+  // the nearest GST rate, when a worked-out rate is within a rounding of it: of the rates on the document's date d
+  // (slabsOn), or of GST_RATES with no date
+  snapRate(r, d){ const n = this.slabsOn(d).reduce((a, c) => Math.abs(c - r) < Math.abs(a - r) ? c : a, 0); return Math.abs(n - r) <= 0.05 ? n : r; },
   // the value and tax of a voucher, rate by rate and HSN by HSN: from each item's rate where Tally has it,
   // with the tax on the voucher shared out in proportion, so the parts always add up to the voucher
   parts(vals, L, v){
@@ -491,7 +517,7 @@ const Books = {
     const expKnown = r2(known.reduce((a, q) => a + q.taxable * q.gr / 100, 0));
     const unkTaxable = r2(unknown.reduce((a, q) => a + q.taxable, 0));
     const unkTax = Math.max(0, r2(taxAll - expKnown - num(L.tax.CESS)));
-    const unkRate = unkTaxable ? this.snapRate(Math.round(unkTax / unkTaxable * 10000) / 100) : (known.length ? 0 : (L.taxable ? this.snapRate(Math.round(r2(taxAll - L.tax.CESS) / L.taxable * 10000) / 100) : 0));
+    const vd = v && v.date, unkRate = unkTaxable ? this.snapRate(Math.round(unkTax / unkTaxable * 10000) / 100, vd) : (known.length ? 0 : (L.taxable ? this.snapRate(Math.round(r2(taxAll - L.tax.CESS) / L.taxable * 10000) / 100, vd) : 0));
     unknown.forEach(q => { q.gr = unkRate; q.guessed = true; });
     // one line per rate and HSN, the voucher's tax shared by what each should carry
     const m = {};
@@ -1823,7 +1849,7 @@ const GSTR = {
     const note = /CREDIT NOTE/i.test(v.type) ? "credit" : /DEBIT NOTE/i.test(v.type) ? "debit" : "";
     const exp = /EXPORT/i.test(v.type);
     const parts = L.parts || [];
-    const rate = parts.length === 1 ? parts[0].rate : L.taxable ? Books.snapRate(Math.round(tax / L.taxable * 10000) / 100) : 0;
+    const rate = parts.length === 1 ? parts[0].rate : L.taxable ? Books.snapRate(Math.round(tax / L.taxable * 10000) / 100, v.date) : 0;
     const cls = Books.supplyClass(v);
     // a consolidated B2C entry (many B2C sales in one, e.g. through a payment gateway) is reported in B2C small, as totals,
     // even inter-state above the limit: it is not one invoice (b2cSumWhy says by which rule). next-fix-b2cs-gstin (the
@@ -2114,7 +2140,7 @@ const GSTR = {
       // it can never be in 2B
       if (!taxable && !gstin && !rcm) taxOnly = true;
       if (!taxable && rcm){ const rt = num((String(v.narr || "").match(/@\s*(\d+(?:\.\d+)?)\s*%/) || [])[1]) || 18; taxable = r2((tax - L.tax.CESS) * 100 / rt); guessed = true; }
-      const rt = taxable ? Books.snapRate(Math.round(r2(tax - L.tax.CESS) / taxable * 10000) / 100) : 0;
+      const rt = taxable ? Books.snapRate(Math.round(r2(tax - L.tax.CESS) / taxable * 10000) / 100, v.date) : 0;
       parts = [{rate: rt, hsn: parts[0] ? parts[0].hsn : "", supply: v.supply || "", taxable, igst: L.tax.IGST, cgst: L.tax.CGST, sgst: L.tax.SGST, cess: L.tax.CESS, guessed}];
     } else if (ni) parts = [Object.assign({}, parts[0] || {}, {taxable, igst: L.tax.IGST, cgst: L.tax.CGST, sgst: L.tax.SGST, cess: L.tax.CESS})];
     if (!taxable && !tax) return null;
@@ -2477,7 +2503,7 @@ const GSTR = {
   },
   // the credit carried into a month: the balance typed for the first month here, then each month's left-over
   creditIn(ym, reg){
-    const b = S.books, key = [reg, b.vouchers && b.vouchers.length, b.mapV || 0, JSON.stringify((b.gstOpen || {})[reg || ""] || {}), JSON.stringify(((b.gstFiled || {})[reg || ""]) || {}).length, JSON.stringify(b.rule37On || {}), JSON.stringify(b.gstSet || {}).length, JSON.stringify(b.gstRev || {}).length, JSON.stringify(b.gstAdv || {}).length, JSON.stringify(b.itcBasis || {}), JSON.stringify(b.gst3b || {}), Object.keys(b.twoBs || {}).join(","), JSON.stringify(((b.reco2b || {}).confirm) || {}).length, JSON.stringify(((b.reco2b || {}).link) || {}).length, typeof ITCDec === "object" ? ITCDec.sig(b) : ""].join("|");
+    const b = S.books, key = [reg, b.vouchers && b.vouchers.length, b.mapV || 0, Books.rateSig(), JSON.stringify((b.gstOpen || {})[reg || ""] || {}), JSON.stringify(((b.gstFiled || {})[reg || ""]) || {}).length, JSON.stringify(b.rule37On || {}), JSON.stringify(b.gstSet || {}).length, JSON.stringify(b.gstRev || {}).length, JSON.stringify(b.gstAdv || {}).length, JSON.stringify(b.itcBasis || {}), JSON.stringify(b.gst3b || {}), Object.keys(b.twoBs || {}).join(","), JSON.stringify(((b.reco2b || {}).confirm) || {}).length, JSON.stringify(((b.reco2b || {}).link) || {}).length, typeof ITCDec === "object" ? ITCDec.sig(b) : ""].join("|");
     if (!this._carry || this._carry.key !== key || this._carry.v !== b.vouchers) this._carry = {key, v: b.vouchers, m: {}};
     if (this._carry.m[ym]) return this._carry.m[ym];
     const months = this.months(), i = months.indexOf(ym), open = (b.gstOpen || {})[reg || ""] || {};
