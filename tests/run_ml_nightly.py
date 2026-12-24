@@ -228,9 +228,19 @@ assert n == 1 and [r[4] for r in kept] == ["b", "c", "d", "e", "f"], (n, [r[4] f
 # 3. cold start: 5% for the milk item, at most 0.979, as model 'law'; TDS from the payment's nature
 m, p = train.learn_task("gst_rate", rows[:5], [("entry:1:1", {"hsn": "04012000", "date": "2026-12-01"}), ("entry:1:2", {"hsn": "1006"})], "v")
 assert m["status"] == "skipped" and m["model"]["served_model"] == "law" and m["model"]["cold_start_served"] == 1 and p == [("entry:1:1", "5", 0.979, [{"ledger": "5", "p": 0.979, "model": "law"}])], (m, p)
-m, p = train.learn_task("tds_section", rows[:3], [("x1", {"nature": "Payment to Contractors (Single Transaction)", "date": "2026-12-01"}), ("x2", {"nature": "Rent - Land & Building", "date": "2026-12-01"}),
-                                                  ("x3", {"nature": "Lottery winnings", "date": "2026-12-01"})], "v")
-assert [(r, l) for r, l, c, _ in p] == [("x1", "194C"), ("x2", "194I")] and all(c <= 0.979 for _, _, c, _ in p), p   # no rule shares a word: nothing
+items3 = [("x1", {"nature": "Payment to Contractors (Single Transaction)", "date": "2026-12-01"}), ("x2", {"nature": "Rent - Land & Building", "date": "2026-12-01"}),
+          ("x3", {"nature": "Lottery winnings", "date": "2026-12-01"})]
+assert train.LAW_COLD_TDS is False and train.learn_task("tds_section", rows[:3], items3, "v")[1] == []   # TDS cold start off: word overlap is not strict enough
+train.LAW_COLD_TDS = True
+m, p = train.learn_task("tds_section", rows[:3], items3, "v"); train.LAW_COLD_TDS = False
+assert [(r, l) for r, l, c, _ in p] == [("x1", "194C"), ("x2", "194I")] and all(c <= 0.979 for _, _, c, _ in p), p   # (kept, off) no rule shares a word: nothing
+# the law never auto-fills, whatever TASK_CAP becomes; an override never raises the model's certainty
+train.TASK_CAP = 1.0
+m, p = train.learn_task("gst_rate", rows[:5], [("entry:1:1", {"hsn": "04012000", "date": "2026-12-01"})], "v")
+assert p and p[0][2] <= 0.979 and p[0][3][0]["p"] <= 0.979, p
+train.TASK_CAP = 0.979
+g, n = train.law_guard([("r", "12", 0.30, [{"ledger": "12", "p": 0.30}])], [("r", {"hsn": "0401", "date": "2026-12-01"})], L)
+assert n == 1 and g[0][1] == "5" and g[0][2] <= 0.30 and g[0][3][0]["p"] <= 0.30 and g[0][3][0]["law_override"], g
 # 4. the legal guard: the client's model learnt 12% for its milk (before the cut); on a bill of December 2026 the law says 5%
 F = [({"hsn": "0401", "narr": "milk", "party": "Demo Dairy", "date": "2025-0%d-1%d" % (1 + i % 8, i % 10)}, "12", "tally_history", T("2025-01-01"), "m%d" % i) for i in range(30)]
 F += [({"hsn": "8471", "narr": "laptop", "party": "Demo IT", "date": "2025-0%d-1%d" % (1 + i % 8, i % 10)}, "18", "tally_history", T("2025-01-01"), "c%d" % i) for i in range(30)]
@@ -269,7 +279,7 @@ assert not law.ok and Cur.connection.rolled and "unreachable" in law.status and 
 train.LAW = law
 assert train.law_labels(rows, law) == (rows, 0) and train.learn_task("gst_rate", rows[:5], it, "v")[1] == []
 """.replace("JOBDIR", repr(os.path.dirname(JOB)))], capture_output=True, text=True, timeout=300)
-    ok(lw.returncode == 0, "the law (made-up tax_rates): 40%% is a slab; a 12%% label after 22-09-2025 on an HSN whose only rule is 5%% is left out (several or no rule: kept); a cold start gives 5%% at <= 0.979 as model 'law' (TDS 194C / 194I from the nature); the client's 12%% is overruled and flagged law_override; an 'other than' heading, several codes or a finer rule never count; tax_rates unreachable falls back to the built-in slabs %s" % lw.stderr[-600:])
+    ok(lw.returncode == 0, "the law (made-up tax_rates): 40%% is a slab; a 12%% label after 22-09-2025 on an HSN whose only rule is 5%% is left out (several or no rule: kept); a cold start gives 5%% at <= 0.979 as model 'law' (TDS cold start off); an override never raises certainty (0.30 stays 0.30), the law's cap is 0.979 even with TASK_CAP 1.0; the client's 12%% is overruled and flagged law_override; an 'other than' heading, several codes or a finer rule never count; tax_rates unreachable falls back to the built-in slabs %s" % lw.stderr[-600:])
 
     # accuracy and calibration on realistic made-up data (tests/ml_realistic.py: Indian narrations, repeated and new payees,
     # two-ledger payees, nameless cheque deposits, 1% booked wrong): top-1 on the last 20% by date, and the >= 98% bucket

@@ -47,8 +47,9 @@ model->'labels' counts them, model->'ab_weight' the same holdout without the wei
 The law (24-Dec-2026): the government's rules in tax_rates (migration 271; verified and active only; ml_worker reads them
 with migration 277), read once a night (Law): the trees' GST features use the slabs in force that day (40% included); a
 gst_rate label against the one rule in force for its HSN that day is left out (law_labels); a client's GST rate is
-overruled where it contradicts that rule (law_guard, flagged law_override); a client with too few examples is suggested
-the law's one answer for gst_rate and tds_section (law_cold, model 'law', at most 0.979: never auto-filled). Counted in
+overruled where it contradicts that rule (law_guard, flagged law_override, never more certain than the model was); a
+client with too few examples is suggested the law's one answer for gst_rate (law_cold, model 'law', at most LAW_CAP
+0.979: never auto-filled; TDS cold start is off, LAW_COLD_TDS). Counted in
 ml_task_metrics.model: labels_excluded_by_law, law_overrides, cold_start_served. tax_rates unreachable: as before.
 
   python3 train.py               the nightly run (DSN from FINCOM_ML_DSN, else the file /etc/fincom-ml/env)
@@ -1124,9 +1125,11 @@ class TaskModel:
 # ---------- the law (24-Dec-2026): the government's rates (tax_rates, migration 271; read by ml_worker with 277) ----------
 # Only a rule tax_rates marks verified and active counts. Where the law gives one answer (exactly one rule in force for the
 # HSN that day) a GST rate label against it is left out, a client's model is overruled, and a client with too few examples
-# is suggested it (model 'law', at most TASK_CAP: never auto-filled). Several rules, none, or tax_rates unreachable: the
+# is suggested it for gst_rate (model 'law', at most LAW_CAP: never auto-filled). Several rules, none, or tax_rates unreachable: the
 # law says nothing and everything runs as before. It reads no client's data: the same for every client.
 LAW_TASKS = ("gst_rate", "tds_section")
+LAW_CAP = 0.979            # law suggestions never auto-fill, whatever TASK_CAP becomes
+LAW_COLD_TDS = False       # TDS cold start off: matching a payment's nature by shared words is not strict enough
 QUALIFIED = re.compile(r"other than|excluding|except|of a kind", re.I)   # a rule for part of its code only: never "the one rule"
 TDS_STOP = set("payment payments paid payable to of for the and or by any other resident non person persons not incl on in from under with tds tcs "
                "deduction deducted section sum sums".split())
@@ -1254,28 +1257,29 @@ def law_labels(rows, law):
 
 
 def law_cold(task, items, law):
-    """a client with too few examples of its own: the law's one answer for each open item (model 'law', TASK_CAP)"""
+    """a client with too few examples of its own: the law's one answer for each open item (model 'law', LAW_CAP)"""
     out = []
     for ref, f in items:
         f = f or {}
         a = law.gst_rate(f.get("hsn"), when(f)) if task == "gst_rate" else law.tds_section(f.get("nature") or f.get("narr"), when(f))
         if a is not None:
             a = rate_label(a) if task == "gst_rate" else a
-            out.append((ref, a, TASK_CAP, [{"ledger": a, "p": TASK_CAP, "model": "law"}]))
+            out.append((ref, a, LAW_CAP, [{"ledger": a, "p": LAW_CAP, "model": "law"}]))
     return out
 
 
 def law_guard(preds, items, law):
     """a client model's GST rate against the law: where its top rate is not the one rule in force for the HSN that day,
-    the legal rate replaces it, flagged law_override (what the model said kept). Returns (predictions, overrides)."""
+    the legal rate replaces it, flagged law_override (what the model said kept), at the model's own certainty or less
+    (never raised). Returns (predictions, overrides)."""
     out, n = [], 0
     for (ref, l, p, top), (_, f) in zip(preds, items):
         legal = law.gst_rate((f or {}).get("hsn"), when(f or {}))
         try: wrong = legal is not None and abs(float(l) - legal) > 1e-6
         except (TypeError, ValueError): wrong = legal is not None
         if wrong:
-            n += 1; a = rate_label(legal)
-            ref, l, p, top = ref, a, TASK_CAP, [{"ledger": a, "p": TASK_CAP, "model": "law", "law_override": True, "model_said": l}] + [x for x in top if x["ledger"] != a][:2]
+            n += 1; a = rate_label(legal); p = min(p, LAW_CAP)
+            ref, l, p, top = ref, a, p, [{"ledger": a, "p": p, "model": "law", "law_override": True, "model_said": l}] + [x for x in top if x["ledger"] != a][:2]
         out.append((ref, l, p, top))
     return out, n
 
@@ -1290,9 +1294,9 @@ def learn_task(task, rows, items, version, prev=None, streak=0):
     m, suggest = {"examples": len(rows), "task": task}, SUGGEST.get(task, False)
     if len(rows) < MIN_EXAMPLES or len(set(y)) < 2:
         m.update(status="skipped", error="too few examples (%d)" % len(rows) if len(rows) < MIN_EXAMPLES else "one label only")
-        preds = law_cold(task, items, LAW) if len(rows) < MIN_EXAMPLES and task in LAW_TASKS else []
+        preds = law_cold(task, items, LAW) if len(rows) < MIN_EXAMPLES and (task == "gst_rate" or (task == "tds_section" and LAW_COLD_TDS)) else []
         if preds:   # cold start from the law alone (no client's data): written although the task does not suggest yet
-            m.update(predictions=len(preds), model={"version": version, "task": task, "served_model": "law", "cold_start_served": len(preds), "certainty_cap": TASK_CAP})
+            m.update(predictions=len(preds), model={"version": version, "task": task, "served_model": "law", "cold_start_served": len(preds), "certainty_cap": LAW_CAP})
         return m, preds
     try:
         cut = int(len(rows) * 0.8)
@@ -1333,7 +1337,7 @@ def read_task(cur, firm, client, task):
     cur.execute("select features, label, event, decided_at, item_ref from ml_task_history_rows(%s, %s, %s)", (firm, client, task))
     rows = [r for r in rows + cur.fetchall() if r[1] and not SUSPENSE.search(r[1])]
     items = []
-    if SUGGEST.get(task) or (task in LAW_TASKS and LAW.ok):   # (the law's cold start and guard need them too)
+    if SUGGEST.get(task) or ((task == "gst_rate" or (task == "tds_section" and LAW_COLD_TDS)) and LAW.ok):   # (the law's cold start and guard need them too)
         cur.execute("select item_ref, features from ml_open_task_items(%s, %s, %s)", (firm, client, task))
         items = cur.fetchall()
     cur.execute("select threshold98, model, run_id from ml_task_metrics where firm_id = %s and client_id = %s and task = %s and status = 'ok' order by run_id desc limit 1", (firm, client, task))
