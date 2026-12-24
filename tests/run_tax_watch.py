@@ -236,6 +236,9 @@ insert into tax_rates (area, code, item, value, effective_from, effective_to, st
     check(("194C", "1") in c194 and ("194C", "2") in c194 and c194[("194C", "1")]["th"] in (None, "") and '"threshold_single_inr": 30000' in c194[("194C", "1")]["u"] and '"rate_no_pan_pct": 20' in c194[("194R", "10")]["u"]
           and c194[("194R", "10")]["th"] == "20000" and c194[("194N", "2")]["th"] == "10000000" and c194[("194Q", "0.1")]["th"] == "5000000",
           "seed 282: a threshold the chart prints is kept; one it does not (194C, no-PAN rates) moves to value.unconfirmed")
+    check(one("select count(*) from tax_rates where source_url = '%s' and value->>'note' like 'Chart and Act agree%%'" % CH) == "18", "seed 282: every chart row records its check against the Gazette Acts (value.note)")
+    check(one("select count(*) from tax_rates where code = '194D' and source_url = '%s'" % CH) == "0"
+          and one("select value->>'rate_pct' from tax_rates where code = '194D' and item like '%%non-company%%' and effective_from = '2025-04-01' and value->>'verified' = 'true'") == "2", "seed 282: the chart's 194D 5% is never used; FY 2025-26 non-company stays 2% (Finance Act 2025)")
 finally:
     db.stop()
 
