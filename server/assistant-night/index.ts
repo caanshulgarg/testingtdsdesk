@@ -2,4 +2,7 @@
 // handler checks the timer's x-cron-key or the service role itself. Not deployed yet (migration 206 first).
 import { handler } from "./handler.ts";
 
-if (import.meta.main) Deno.serve(handler({ env: (k) => Deno.env.get(k), fetch: (i, o) => fetch(i, o) }));
+export function main() {
+  Deno.serve(handler({ env: (k) => Deno.env.get(k), fetch: (i, o) => fetch(i, o) }));
+}
+if (import.meta.main) main();
