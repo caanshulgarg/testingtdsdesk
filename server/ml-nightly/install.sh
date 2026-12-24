@@ -45,7 +45,7 @@ identified, a Suspense A/c ledger) and older decisions on an item, merges near-d
 and weighs examples a bill / invoice / TDS link or Tally's read-back confirms (ml_bank_line_links, 257) KNOWN_W times;
 model->'labels' counts them, model->'ab_weight' the same holdout without the weights.
 The law (24-Dec-2026): the government's rules in tax_rates (migration 271; verified and active only; ml_worker reads them
-with migration 276), read once a night (Law): the trees' GST features use the slabs in force that day (40% included); a
+with migration 277), read once a night (Law): the trees' GST features use the slabs in force that day (40% included); a
 gst_rate label against the one rule in force for its HSN that day is left out (law_labels); a client's GST rate is
 overruled where it contradicts that rule (law_guard, flagged law_override); a client with too few examples is suggested
 the law's one answer for gst_rate and tds_section (law_cold, model 'law', at most 0.979: never auto-filled). Counted in
@@ -1121,12 +1121,13 @@ class TaskModel:
         return P
 
 
-# ---------- the law (24-Dec-2026): the government's rates (tax_rates, migration 271; read by ml_worker with 276) ----------
+# ---------- the law (24-Dec-2026): the government's rates (tax_rates, migration 271; read by ml_worker with 277) ----------
 # Only a rule tax_rates marks verified and active counts. Where the law gives one answer (exactly one rule in force for the
 # HSN that day) a GST rate label against it is left out, a client's model is overruled, and a client with too few examples
 # is suggested it (model 'law', at most TASK_CAP: never auto-filled). Several rules, none, or tax_rates unreachable: the
 # law says nothing and everything runs as before. It reads no client's data: the same for every client.
 LAW_TASKS = ("gst_rate", "tds_section")
+QUALIFIED = re.compile(r"other than|excluding|except|of a kind", re.I)   # a rule for part of its code only: never "the one rule"
 TDS_STOP = set("payment payments paid payable to of for the and or by any other resident non person persons not incl on in from under with tds tcs "
                "deduction deducted section sum sums".split())
 
@@ -1156,12 +1157,13 @@ class Law:
     """the rules of tax_rates in force (rows: (area, code, item, value, effective_from, effective_to); None: unreachable)"""
     def __init__(self, rows=None):
         self.gst, self.tds, self.by_code, self.by_pref, self._slabs, self._rate = [], [], {}, {}, {}, {}
-        for area, code, item, v, f, t in rows or ():
+        for area, code, item, v, f, t in rows or ():   # (gst rules: code, rate, from, to, its description the bare code)
             v = v or {}
             if area == "gst" and digits(code):
                 try: r = float(v.get("rate_pct"))
                 except (TypeError, ValueError): r = None   # a rate in words: an answer the job cannot read, so never one
-                x = (digits(code), r, f, t)
+                bare = bool(re.fullmatch(r"[\d\s.]+", str(v.get("hsn_text") or ""))) and digits(v.get("hsn_text")) == digits(code) and not QUALIFIED.search(str(item or ""))
+                x = (digits(code), r, f, t, bare)
                 self.gst.append(x)
                 self.by_code.setdefault(x[0], []).append(x)
                 for k in range(1, len(x[0]) + 1): self.by_pref.setdefault(x[0][:k], []).append(x)
@@ -1175,20 +1177,30 @@ class Law:
         if not self.ok or on is None: return GST
         s = self._slabs.get(on)
         if s is None:
-            s = self._slabs[on] = frozenset(r for _, r, f, t in self.gst if r is not None and f <= on and (t is None or t >= on)) or GST
+            s = self._slabs[on] = frozenset(r for _, r, f, t, _ in self.gst if r is not None and f <= on and (t is None or t >= on)) or GST
         return s
 
     def gst_rate(self, hsn, on):
         """the rate when exactly one rule in force that day covers the HSN (its own code, or a shorter one it starts with)
-        and none is more specific (a longer code under it: the item may be that one); else None (several, none, unknown)"""
+        and none is more specific (a longer code under it: the item may be that one), and that rule is strictly the one
+        (whole, as the app's wholeHeading); else None (several, none, unknown)"""
         h = digits(hsn)
         if not self.ok or len(h) < 2 or on is None: return None
         if (h, on) not in self._rate:
             live = lambda x: x[2] <= on and (x[3] is None or x[3] >= on)
             rs = [x for k in range(1, len(h) + 1) for x in self.by_code.get(h[:k], []) if live(x)]
             finer = any(live(x) and len(x[0]) > len(h) for x in self.by_pref.get(h, []))
-            self._rate[(h, on)] = rs[0][1] if len(rs) == 1 and not finer else None
+            self._rate[(h, on)] = rs[0][1] if len(rs) == 1 and not finer and self.whole(rs[0], h) else None
         return self._rate[(h, on)]
+
+    def whole(self, x, h):
+        """the app's wholeHeading (app/src/lib/taxRates.js), stricter: the rule's description is the bare code (no list of
+        codes, no "other than", "excluding", "of a kind"); it is its code's only rule on every date (no two overlap); and a
+        code shorter than the item's HSN has no other rule under it (the heading's only rule)"""
+        same = self.by_code[x[0]]
+        over = lambda a, b: a[2] <= (b[3] or datetime.date.max) and b[2] <= (a[3] or datetime.date.max)
+        return x[4] and not any(over(a, b) for i, a in enumerate(same) for b in same[i + 1:]) \
+            and (len(x[0]) >= len(h) or all(y[0] == x[0] for y in self.by_pref[x[0]]))
 
     def tds_section(self, nature, on):
         """the section (as the labels write it) of the rules in force whose description shares the most words with the
@@ -1208,7 +1220,7 @@ LAW = Law(None)   # set in main from tax_rates; the forked children inherit it
 
 
 def read_law(cur):
-    """tax_rates' verified, active GST and TDS / TCS rules; not there, not readable (276 not run) or failing: Law(None)"""
+    """tax_rates' verified, active GST and TDS / TCS rules; not there, not readable (277 not run) or failing: Law(None)"""
     try:
         cur.execute("select to_regclass('public.tax_rates') is not null")
         if not cur.fetchone()[0]: return Law(None)

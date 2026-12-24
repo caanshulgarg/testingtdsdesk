@@ -207,6 +207,7 @@ rules = [("gst", "0401", "Milk", V(5), D(2025, 9, 22), None), ("gst", "2402", "C
          ("tds_tcs", "393(1) Sl.6(i)", "Payment to contractor for work (incl. labour/manpower supply) — resident other", {"section_old": "194C", "rate_pct": 2, "verified": True}, D(2026, 4, 1), None),
          ("tds_tcs", "393(1) Sl.2(ii)(b)", "Rent for land, building (incl. factory), appurtenant land, furniture or fittings — resident (any)", {"section_old": "194-I(b)", "rate_pct": 10, "verified": True}, D(2026, 4, 1), None),
          ("tds_tcs", "393(1) Sl.2(ii)(a)", "Rent for machinery, plant or equipment — resident (any)", {"section_old": "194-I(a)", "rate_pct": 2, "verified": True}, D(2026, 4, 1), None)]
+for x in rules: x[0] == "gst" and x[3].setdefault("hsn_text", x[1])   # each rule's description the bare code (strict matching)
 L = train.Law(rules); assert L.ok, L.status
 # 1. 40% is a slab; the built-in list has 40, 0.25, 1.5 and 3; a slab with no rule in force that day does not count
 assert {40, 0.25, 1.5, 3} <= set(train.GST) and 40 in L.slabs(D(2026, 1, 10)) and 12 not in L.slabs(D(2026, 1, 10)), L.slabs(D(2026, 1, 10))
@@ -239,7 +240,22 @@ assert m["status"] == "ok" and m["model"]["law_overrides"] == 1 and p == [] and 
 train.SUGGEST["gst_rate"] = True
 m, p = train.learn_task("gst_rate", F, it, "v"); del train.SUGGEST["gst_rate"]
 assert p[0][1] == "5" and p[0][2] <= 0.979 and p[0][3][0]["law_override"] is True and p[0][3][0]["model_said"] == "12" and p[1][1] == "18" and "law_override" not in p[1][3][0], p
-# 5. tax_rates unreachable (permission denied, no 276): rolled back, the built-in slabs, no law, every label kept
+# 6. strict matching, as the app's wholeHeading: a rule whose description says "other than X", names several codes, or
+# whose heading has a finer rule under it is never "the one rule": no label left out, no cold start, no override
+Q = lambda c, item, r, t=None: ("gst", c, item, {"rate_pct": r, "verified": True, "hsn_text": t or c}, D(2025, 9, 22), None)
+S = train.Law([Q("0402", "Milk powder, other than in bulk", 5), Q("0403", "Curd", 5, "0403, 0404"), Q("0405", "Butter", 12), Q("04051000", "Butter, table", 5),
+               Q("0406", "Cheese", 12), ("gst", "0406", "Cheese", {"rate_pct": 5, "verified": True, "hsn_text": "0406"}, D(2026, 1, 1), None)])
+assert all(S.gst_rate(h, D(2026, 6, 1)) is None for h in ("04021000", "0402", "0403", "04059000", "04051000", "0406")), [S.gst_rate(h, D(2026, 6, 1)) for h in ("04021000", "0402", "0403", "04059000", "04051000", "0406")]
+assert S.gst_rate("0406", D(2025, 10, 1)) is None   # the code's two rules overlap from 01-01-2026: not its only rule on every date
+train.LAW = S
+F2 = [({**f, "hsn": "0402"}, l, e, t, r) for f, l, e, t, r in F]
+it2 = [("entry:9:1", dict(it[0][1], hsn="0402"))]
+assert train.law_labels([({"hsn": "04021000", "date": "2025-10-01"}, "12", "tally_history", T("2025-10-01"), "a")], S)[1] == 0
+assert train.learn_task("gst_rate", F2[:5], it2, "v")[1] == []                      # no cold start
+train.SUGGEST["gst_rate"] = True
+m, p = train.learn_task("gst_rate", F2, it2, "v"); del train.SUGGEST["gst_rate"]
+assert m["model"]["law_overrides"] == 0 and p[0][1] == "12" and "law_override" not in p[0][3][0], (m, p)   # the model's own rate stands
+# 5. tax_rates unreachable (permission denied, no 277): rolled back, the built-in slabs, no law, every label kept
 class Cur:
     class connection:
         rolled = False
@@ -253,7 +269,7 @@ assert not law.ok and Cur.connection.rolled and "unreachable" in law.status and 
 train.LAW = law
 assert train.law_labels(rows, law) == (rows, 0) and train.learn_task("gst_rate", rows[:5], it, "v")[1] == []
 """.replace("JOBDIR", repr(os.path.dirname(JOB)))], capture_output=True, text=True, timeout=300)
-    ok(lw.returncode == 0, "the law (made-up tax_rates): 40%% is a slab; a 12%% label after 22-09-2025 on an HSN whose only rule is 5%% is left out (several or no rule: kept); a cold start gives 5%% at <= 0.979 as model 'law' (TDS 194C / 194I from the nature); the client's 12%% is overruled and flagged law_override; tax_rates unreachable falls back to the built-in slabs %s" % lw.stderr[-600:])
+    ok(lw.returncode == 0, "the law (made-up tax_rates): 40%% is a slab; a 12%% label after 22-09-2025 on an HSN whose only rule is 5%% is left out (several or no rule: kept); a cold start gives 5%% at <= 0.979 as model 'law' (TDS 194C / 194I from the nature); the client's 12%% is overruled and flagged law_override; an 'other than' heading, several codes or a finer rule never count; tax_rates unreachable falls back to the built-in slabs %s" % lw.stderr[-600:])
 
     # accuracy and calibration on realistic made-up data (tests/ml_realistic.py: Indian narrations, repeated and new payees,
     # two-ledger payees, nameless cheque deposits, 1% booked wrong): top-1 on the last 20% by date, and the >= 98% bucket
@@ -591,24 +607,24 @@ c = train.connect(%r, True); print(train.read_client(c.cursor(), %r, "cA")[1])
 
     # the law in the nightly run: made-up tax_rates rules (271's table, its RLS on) for the fixture's HSNs: 8471 18%; 1006
     # 12% from 01-09-2026 (made up: so client All's 5% labels from then on are against it); rules not verified, undone or
-    # superseded never count. Before 276 ml_worker cannot read tax_rates: the run goes on with the built-in slabs
-    M276 = os.path.join(ROOT, "server", "ml-nightly", "migration-276-ml-tax-rates.sql")
-    db.sql(open(M276).read())   # 271 not run yet: a notice, nothing changed
+    # superseded never count. Before 277 ml_worker cannot read tax_rates: the run goes on with the built-in slabs
+    M277 = os.path.join(ROOT, "server", "ml-nightly", "migration-277-ml-tax-rates.sql")
+    db.sql(open(M277).read())   # 271 not run yet: a notice, nothing changed
     db.sql("""create table tax_rates (id bigint generated by default as identity primary key, area text not null, code text not null, item text not null,
         value jsonb not null default '{}', effective_from date not null, effective_to date, status text not null default 'active', created_by text not null default 'seed');
       alter table tax_rates enable row level security;
       insert into tax_rates (area, code, item, value, effective_from, effective_to, status) values
-        ('gst', '8471', 'Computers', '{"rate_pct": 18, "verified": true}', '2025-09-22', null, 'active'),
+        ('gst', '8471', 'Computers', '{"rate_pct": 18, "verified": true, "hsn_text": "8471"}', '2025-09-22', null, 'active'),
         ('gst', '8471', 'Computers (a secondary source)', '{"rate_pct": 28, "verified": false}', '2025-09-22', null, 'active'),
         ('gst', '8471', 'Computers (undone)', '{"rate_pct": 40, "verified": true}', '2025-09-22', null, 'undone'),
-        ('gst', '1006', 'Rice (made up)', '{"rate_pct": 5, "verified": true}', '2025-09-22', '2026-08-31', 'superseded'),
-        ('gst', '1006', 'Rice (made-up rise)', '{"rate_pct": 12, "verified": true}', '2026-09-01', null, 'active');""")
+        ('gst', '1006', 'Rice (made up)', '{"rate_pct": 5, "verified": true, "hsn_text": "1006"}', '2025-09-22', '2026-08-31', 'superseded'),
+        ('gst', '1006', 'Rice (made-up rise)', '{"rate_pct": 12, "verified": true, "hsn_text": "1006"}', '2026-09-01', null, 'active');""")
     r = job("--dry-run")
-    ok(r.returncode == 0 and "tax_rates not read" in r.stdout and "built-in GST slabs" in r.stdout, "before 276: ml_worker cannot read tax_rates; the run goes on with the built-in slabs and no law %s" % (r.stderr[-300:] or r.stdout[-300:]))
-    for _ in range(2): db.sql(open(M276).read())
+    ok(r.returncode == 0 and "tax_rates not read" in r.stdout and "built-in GST slabs" in r.stdout, "before 277: ml_worker cannot read tax_rates; the run goes on with the built-in slabs and no law %s" % (r.stderr[-300:] or r.stdout[-300:]))
+    for _ in range(2): db.sql(open(M277).read())
     ok(db.one("select has_table_privilege('ml_worker', 'public.tax_rates', 'select')::text || has_table_privilege('ml_worker', 'public.tax_rates', 'insert')::text") == "truefalse"
        and db.one("set role ml_worker; select string_agg(code || '=' || (value->>'rate_pct'), ',' order by code) from tax_rates") == "1006=12,8471=18",
-       "276 twice (idempotent): ml_worker reads tax_rates, only its verified, active rules, and writes nothing")
+       "277 twice (idempotent): ml_worker reads tax_rates, only its verified, active rules, and writes nothing")
     FX.open_items(db, FB, "cAll")   # firm B's client All (too few examples): a draft bill of 8471 and an invoice of 1006
     r = job()
     run8 = db.one("select max(id) from ml_runs")
