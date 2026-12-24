@@ -646,6 +646,15 @@ function titleOf(f) {
 
 // ---------------------------------------------------------------- the entries FinCom prepares, and their checks
 export const GST_RATES = [0.1, 0.25, 1, 1.5, 3, 5, 6, 12, 18, 28, 40];
+// next-tax-use2: what the live government rules (TaxRates: the app's app/src/lib/taxRates.js, a cloud run's
+// server/_shared/taxrates.js) say against a GST rate on a date: the rate is in force on none of the rules that day, or a
+// bill item's HSN has one rate that day and the item another (never at 0% or blank, a heading's rule only for its bare
+// code: as the app's checks). "" when they say nothing or are not there. Validation only: no figure is made from it
+export function gstLiveWhy(rate, date, items) {
+  const T = typeof TaxRates === "object" && TaxRates ? TaxRates : null;
+  if (!T || !date || typeof T.rateNotInForce !== "function") return "";
+  return T.rateNotInForce(rate, date) || (items || []).map((it) => T.hsnRateWarning(it.hsn, it.rate, date)).find(Boolean) || "";
+}
 export function checkEntry(e, inp) {
   const v = e.voucher || {}, lines = v.lines || [], led = new Set(inp.ledgers || []), out = [];
   const dr = r2(lines.reduce((s, l) => s + num(l.dr), 0)), cr = r2(lines.reduce((s, l) => s + num(l.cr), 0));
@@ -664,10 +673,14 @@ export function checkEntry(e, inp) {
     const split = num(g.igst) ? !num(g.cgst) && !num(g.sgst) : Math.abs(num(g.cgst) - num(g.sgst)) <= 0.01;
     const ok = !tax || (split && std != null && Math.abs(g.taxable * std / 100 - tax) <= TOL);
     out.push({ k: "gst", ok, why: ok ? "" : !split ? "CGST and SGST differ, or IGST with them" : "Tax is not a GST rate of the taxable value" });
+    // (only said when the live rules find something: an entry's checks are as before without them)
+    const bill = ok && tax && e.source === "twob_inbox_bill" ? (inp.bills || []).find((b) => b.id === e.work_ref) : null;
+    const live = ok && tax ? gstLiveWhy(std, d, bill ? (bill.x.items || []).map((it) => ({ hsn: it.hsn, rate: it.gstRate })) : []) : "";
+    if (live) out.push({ k: "gstlive", ok: false, why: live });
   }
   return out;
 }
-export const CHECK_WORDS = { drcr: "Dr = Cr", ledgers: "Ledgers in Tally", period: "Not in a closed period", duplicate: "No duplicate", gst: "GST adds up" };
+export const CHECK_WORDS = { drcr: "Dr = Cr", ledgers: "Ledgers in Tally", period: "Not in a closed period", duplicate: "No duplicate", gst: "GST adds up", gstlive: "GST rate in force" };
 
 export function entriesFor(findings, inp) {
   const out = [], lf = inp.ledgersFor || {}, bills = inp.bills || [];

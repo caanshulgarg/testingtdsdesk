@@ -315,6 +315,10 @@ function SettingsPanel() {
   );
 }
 
+// next-tax-use2: the item's GST rate list on the invoice's date, as the live government rules have it (salesRatesOn,
+// src/js/25); the item's own rate kept in it, so a rate chosen is never shown as another
+const ratesOn = (date, cur) => { const l = salesRatesOn(date); return l.includes(cur) ? l : l.concat([cur]).sort((a, b) => a - b); };
+
 // a new GST invoice (or an uploaded one given its items): printed and posted in one go
 function Create() {
   const s = SL(), d = s.draft, x = d.x, co = CO(s.cid), probs = d.showErrors ? draftProblems() : [];
@@ -360,7 +364,7 @@ function Create() {
               <td className="n"><input type="number" step="any" min="0" className="w100 n" value={it.rate} aria-label="Rate" onChange={set("rate")} /></td>
               <td className="n"><input type="number" step="any" min="0" max="100" className="w60 n" value={it.disc || 0} aria-label="Discount %" onChange={set("disc")} /></td>
               <td className="n">{money(it.taxable)}</td>
-              <td className="n"><select value={num(it.gstRate)} aria-label="GST rate" onChange={set("gstRate")}>{SALES_RATES.map((r) => <option key={r} value={r}>{r}%</option>)}</select></td>
+              <td className="n"><select value={num(it.gstRate)} aria-label="GST rate" onChange={set("gstRate")}>{ratesOn(x.date, num(it.gstRate)).map((r) => <option key={r} value={r}>{r}%</option>)}</select></td>
               <td className="n">{d.noState ? "—" : money(r2((it.taxable * num(it.gstRate)) / 100))}</td>
               <td className="n"><input type="number" step="any" min="0" className="w90 n" value={it.cess === undefined ? "" : it.cess} placeholder="—" aria-label="Cess" onChange={set("cess")} /></td>
               <td className="ac"><button className="icon" aria-label="Remove item" title="Remove item" onClick={() => draftItemRemove(i)}>✕</button></td>

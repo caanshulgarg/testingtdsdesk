@@ -243,8 +243,8 @@ const near0 = o => !o || H.every(h => Math.abs(Number(o[h]) || 0) < 0.005);
   const read = new Set(); for (const mm of eng3b.matchAll(/\b(?:b|S\.books|\(S\.books \|\| \{\}\)|\(\(S\.books \|\| \{\}\)|\(S\.books && S\.books)\s*\.\s*([A-Za-z_]\w*)/g)) read.add(mm[1]);
   const reads = BK.filter(k => read.has(k) && !["vouchers", "meta"].includes(k));
   ok(reads.every(k => GST3B_KEYS.includes(k)), "every work key the engine reads is one the version counts (" + reads.length + " read: " + reads.filter(k => !GST3B_KEYS.includes(k)).join(", ") + ")");
-  // the version's keys as the latest migration has them (159 added gstPosFix to 153's)
-  const sql = fs.readFileSync(path.join(ROOT, "server", "gst-run", "migration-159-gst-posfix.sql"), "utf8"), arr = (sql.match(/i\.key = any \(array\[([^\]]*)\]/) || ["", ""])[1].split(",").map(x => x.trim().replace(/^'|'$/g, "")).filter(Boolean);
+  // the version's keys as the latest migration has them (159 added gstPosFix to 153's; 278 filed3b and portalFiled)
+  const sql = fs.readFileSync(path.join(ROOT, "server", "gst-run", "migration-278-gst-version-filed-keys.sql"), "utf8"), arr = (sql.match(/i\.key = any \(array\[([^\]]*)\]/) || ["", ""])[1].split(",").map(x => x.trim().replace(/^'|'$/g, "")).filter(Boolean);
   ok(JSON.stringify(arr) === JSON.stringify(GST3B_KEYS), "gst_calc_version counts exactly gst3bprint.js's GST3B_KEYS (" + arr.length + ")");
   const poke = (fs.readFileSync(path.join(ROOT, "src", "js", "54-live-sync.js"), "utf8").match(/send\.some\(x => (\/\^\([^/]*\/)\.test\(x\[2\]\.k\)\)\) Cloud\.api\("rpc\/gst_calc_poke"/) || [])[1];
   const pre = poke ? new RegExp(poke.slice(1, -1)) : null;

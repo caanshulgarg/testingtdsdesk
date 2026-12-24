@@ -24,7 +24,7 @@
 // The input is nightchecks' input (server/assistant-night/nightinput.js) plus:
 //   gst        gstMonths' rows      drafts  Daily Check's journals already approved ([{dedupe, state, removed}])
 //   picks      a person's ledger choices ({role: ledger}), from prior ledger_pick findings
-import { r2, num, ymd, ledgerKey, groupsOf, inr, dmon, monYear, checkEntry, sheetMonth, sheetNet, salaryClass, salaryEntries, earningHead, notSalaryHeadName } from "./nightchecks.js";
+import { r2, num, ymd, ledgerKey, groupsOf, inr, dmon, monYear, checkEntry, gstLiveWhy, sheetMonth, sheetNet, salaryClass, salaryEntries, earningHead, notSalaryHeadName } from "./nightchecks.js";
 import { voucherId } from "./dailytrust.js";
 import { partsIn, tpIdRe } from "./tpparts.js";
 import { leftOutOf, keyOf as loKey } from "./payrollleftout.js";
@@ -819,6 +819,9 @@ export function recurringAll(inp) {
     checks.push({ k: "duplicate", ok: true, why: "" });
     const g = gstOfLines(voucher.lines, map);
     if (g) checks.push({ k: "gst", ok: g.ok, why: g.ok ? "" : "The GST on these lines is not a GST rate" });
+    // next-tax-use2: a rate the live government rules have in force on none of their rules that day (said only then)
+    const liveWhy = g && g.ok && g.rate ? gstLiveWhy(g.rate, voucher.date, []) : "";
+    if (liveWhy) checks.push({ k: "gstlive", ok: false, why: liveWhy });
     checks.push({ k: "pattern", ok: sameLines(voucher.lines, lines) && P(totalDr(voucher.lines)) === P(amt(last)), why: "" });
     const f = finding("recurring_due", key, "resolved", Object.assign({}, base, { amt: amt(last), short: party + " " + label.split(" ")[0] }), ev);
     const e = entryOf(f, "recurring", dedupe, voucher, "Monthly", ev, checks);
@@ -838,7 +841,7 @@ function gstOfLines(lines, map) {
   const t = head("IGST") + head("CGST") + head("SGST"), rate = base ? t * 100 / base : 0;
   const split = head("IGST") ? !head("CGST") && !head("SGST") : head("CGST") === head("SGST");
   const std = [0.1, 0.25, 1, 1.5, 3, 5, 6, 12, 18, 28, 40].find((x) => Math.abs(rate - x) < 0.05);
-  return { ok: split && std != null && Math.abs(base * std / 100 - t) <= 100 };
+  return { ok: split && std != null && Math.abs(base * std / 100 - t) <= 100, rate: std };
 }
 
 // ---------------------------------------------------------------- all of them, for one client's night

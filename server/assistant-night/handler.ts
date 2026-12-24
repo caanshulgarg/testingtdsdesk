@@ -36,6 +36,7 @@ import { plan, mail } from "../_shared/sendguard.js";
 import { run } from "../_shared/nightchecks.js";
 // @ts-ignore plain JavaScript, shared with the Node tests
 import { ENGINE } from "../gst-run/engine.js";
+import { useTaxRates } from "../_shared/taxrates.js";   // next-tax-use2: the live tax rules, read once a run
 
 export type Deps = { env: (k: string) => string | undefined; fetch: typeof fetch; now?: () => Date; ready?: number; total?: number;
   // (tests) the books of a client for payroll_now, read and made into the month's result; the night's own reading otherwise
@@ -285,7 +286,7 @@ export function handler(deps: Deps) {
     if (body.action === "post_sweep") { const s = await swept(); return reply(s.ok ? 200 : 500, s); }
     if (body.action === "remind") { const postSweep = await swept(); try { return reply(200, Object.assign(await remind(one), { postSweep })); } catch (e) { return reply(500, { ok: false, error: String((e as Error)?.message || e).slice(0, 300), postSweep }); } }
     if (body.action !== "client" || !UUID.test(String(body.firm_id || "")) || !/^[\w.:-]{1,80}$/.test(String(body.client_id || ""))) return reply(400, { ok: false, error: "Say which client." });
-    try { return reply(200, await client(String(body.firm_id), String(body.client_id), one)); }
+    try { await useTaxRates((p: string) => one.rest(p, SERVICE)); return reply(200, await client(String(body.firm_id), String(body.client_id), one)); }
     catch (e) {
       const why = String((e as Error)?.message || e).slice(0, 300);
       await rpc("night_fail", { p_firm: body.firm_id, p_client: body.client_id, p_night: istDay(now()), p_status: "failed", p_why: why }).catch(() => null);

@@ -11,6 +11,7 @@ import "../../lib/finGlobals.js";
 import "../../../../src/js/69-tds-26as.js";
 import "../../../../src/js/77-audit.js";
 import { makeStore, appDeps, fileIn, AY_KEY } from "../../lib/itr/store.js";
+import { nextNote } from "../../lib/itr/law.js";   // next-tax-use2: AY 2027-28, what is not confirmed yet
 import { LABEL } from "../../lib/itr/imports.js";
 import { importsOf, buildModel, buildProfile } from "../../lib/itr/model.js";
 import { ALL_FORMS, JSON_FORMS, recommendForm, chosenForm, formStatus, factsOf, resFromAnswer, resNote, setResident } from "../../lib/itr/pick.js";
@@ -119,6 +120,7 @@ export default function ITR() {
       <div>
         <div className="itr-eyebrow">AY 2026-27 · FY 2025-26</div>
         <h1>{X.rec.code || X.state.formSet ? X.form : "ITR form not picked"}{sub && <span className="itr-sub" data-itr-kind={X.rec.code || ""}>{" " + sub}</span>}</h1>
+        <div className="itr-note" data-itr-next="">{nextNote()}</div>
       </div>
       <div className="itr-head-r">
         {g.ok ? <span className="itr-chip" data-tone="ok" data-itr-ready="">JSON ready</span> : <span className="itr-chip" data-tone="warn" data-itr-open={open.length}>{open.length ? open.length + " to look at" : "Not ready"}</span>}

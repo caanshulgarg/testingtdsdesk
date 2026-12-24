@@ -7,6 +7,11 @@ const GST_STATES = {"01":"Jammu and Kashmir","02":"Himachal Pradesh","03":"Punja
   "29":"Karnataka","30":"Goa","31":"Lakshadweep","32":"Kerala","33":"Tamil Nadu","34":"Puducherry","35":"Andaman and Nicobar Islands","36":"Telangana","37":"Andhra Pradesh",
   "38":"Ladakh","97":"Other Territory","96":"Other Country"};
 const SALES_RATES = [0, 0.25, 3, 5, 12, 18, 28, 40];
+// next-tax-use2: a list of rates on an invoice's date d, as the live government rules change it (Books.slabsOn,
+// server/_shared/gst3b.js: never for a month whose GST return is filed); the list itself with no date or no rules
+// the list a rate is snapped to (salesTotals, salesRateSnap, registers.js rateOf): rates added only, none taken off (Books.snapOn)
+function salesSnapOn(d, own){ const list = own || SALES_RATES; return d && typeof Books === "object" && typeof Books.snapOn === "function" ? Books.snapOn(d, list) : list.slice(); }
+function salesRatesOn(d, own){ const list = own || SALES_RATES; return d && typeof Books === "object" && typeof Books.slabsOn === "function" ? Books.slabsOn(d, list) : list.slice(); }
 function stateOfGstin(g){ return /^\d{2}[A-Z]/.test(String(g || "")) ? String(g).slice(0, 2) : ""; }
 function stateCodeFrom(text){
   const t = String(text || "").trim();
@@ -557,7 +562,7 @@ function salesTotals(x){
   } else {
     const gst = num(x.cgst) + num(x.sgst) + num(x.igst);
     const rate = num(x.taxable) ? Math.round(gst / num(x.taxable) * 10000) / 100 : 0;
-    const std = SALES_RATES.find(s => Math.abs(num(x.taxable) * s / 100 - gst) <= Math.max(1.5, gst * 0.002));
+    const std = salesSnapOn(x.date).find(s => Math.abs(num(x.taxable) * s / 100 - gst) <= Math.max(1.5, gst * 0.002));
     groups.set(std !== undefined ? std : rate, {rate: std !== undefined ? std : rate, taxable: r2(num(x.taxable)), mixed: std === undefined && gst > 0});
   }
   return Array.from(groups.values()).sort((a, b) => a.rate - b.rate);
@@ -634,21 +639,22 @@ function salesRateFit(it, R){
 // rate within 0.05% of its own (17.99%: 18%). One that carries its own tax: its stated rate only when that tax is the
 // rate's (1,00,000 at 17.96% with IGST 17,960 is not 18%: ₹40 short); a stated rate that is no listed rate, the listed
 // rate its tax is (a line of 1.30 with 0.12 + 0.12: 18%, not 18.46%)
-function salesRateSnap(it){
-  const r = num(it.gstRate), t = num(it.taxable), heads = salesItemHeads(it), own = heads.reduce((a, h) => a + num(it[h]), 0);
+// (next-tax-use2: d, the invoice's date: the rates on it, salesSnapOn: the rates added, none taken off)
+function salesRateSnap(it, d){
+  const r = num(it.gstRate), t = num(it.taxable), heads = salesItemHeads(it), own = heads.reduce((a, h) => a + num(it[h]), 0), all = salesSnapOn(d, GST_ALL_RATES);
   const near = l => l.length ? l.reduce((a, b) => Math.abs(r - b) < Math.abs(r - a) ? b : a) : null;
-  const listed = near(GST_ALL_RATES.filter(R => Math.abs(r - R) <= 0.05));
+  const listed = near(all.filter(R => Math.abs(r - R) <= 0.05));
   if (!heads.length) return listed;
   if (listed !== null) return salesRateFit(it, listed) ? listed : null;
-  const fit = GST_ALL_RATES.filter(R => salesRateFit(it, R));
+  const fit = all.filter(R => salesRateFit(it, R));
   return fit.length ? fit.reduce((a, b) => Math.abs(own - t * b / 100) < Math.abs(own - t * a / 100) ? b : a) : null;
 }
 // (H, review of c48ce8de8) an item at a listed rate whose own tax is not that rate's: said, with the rate its tax is
-function salesRateClash(it){
-  const r = num(it.gstRate), t = num(it.taxable), heads = salesItemHeads(it);
-  const listed = GST_ALL_RATES.find(R => Math.abs(r - R) <= 0.05);
+function salesRateClash(it, d){
+  const r = num(it.gstRate), t = num(it.taxable), heads = salesItemHeads(it), all = salesRatesOn(d, GST_ALL_RATES);
+  const listed = all.find(R => Math.abs(r - R) <= 0.05);
   if (!heads.length || listed === undefined || salesRateFit(it, listed)) return "";
-  const own = r2(heads.reduce((a, h) => a + num(it[h]), 0)), fit = GST_ALL_RATES.filter(R => salesRateFit(it, R));
+  const own = r2(heads.reduce((a, h) => a + num(it[h]), 0)), fit = all.filter(R => salesRateFit(it, R));
   const is = fit.length ? fit.reduce((a, b) => Math.abs(own - t * b / 100) < Math.abs(own - t * a / 100) ? b : a) : null;
   return "Item at " + r + "% carries " + money(own) + " tax, which is " + (is !== null ? is + "%" : "not " + listed + "%") + ": check the rate on the sheet";
 }
@@ -702,9 +708,9 @@ function invoiceProblems(v){
   // (review of 1352e5dfb) an item at a rate that is no GST rate (a sheet's rates read wrong) is never posted. (Review of
   // b2a451774) every GST rate counts, not only the usual list; an item within 0.05% of one (17.99%), or whose own tax is
   // that rate's to two paise a head (a line of 1.30), is at it
-  const its = (x.items || []).filter(it => num(it.taxable) || num(it.qty)), clash = its.map(salesRateClash).filter(Boolean);
+  const its = (x.items || []).filter(it => num(it.taxable) || num(it.qty)), clash = its.map(it => salesRateClash(it, x.date)).filter(Boolean);
   Array.from(new Set(clash)).forEach(m => p.push(m));
-  const odd = Array.from(new Set(its.filter(it => !salesRateClash(it) && salesRateSnap(it) === null).map(it => num(it.gstRate)))).sort((a, b) => a - b);
+  const odd = Array.from(new Set(its.filter(it => !salesRateClash(it, x.date) && salesRateSnap(it, x.date) === null).map(it => num(it.gstRate)))).sort((a, b) => a - b);
   if (odd.length) p.push("GST at " + odd.map(r => r + "%").join(" and ") + (odd.length > 1 ? " are not usual rates" : " is not a usual rate") + ": check the rates on the sheet or the items");
   if (x.sellerGstin && co.gstin && !salesIsOwn(x.sellerGstin, co)) p.push("the seller GSTIN on the invoice is not " + co.name + "\u2019s");
   // (two not yet posted of one number and year: one is a mistake; one already posted or In Tally holds nothing)
@@ -819,7 +825,7 @@ function mapInvoice(v, keep){
   if (["posted", "intally", "ignored"].includes(v.status)) return;
   // (after 0c6f35677) an item of a sheet, PDF or marketplace invoice is kept at the GST rate it is at, so its ledger and
   // its posting are at 18%, never the 18.46% its rounded figures give; an invoice made here keeps its own rate
-  if (["upload", "sheet", "market"].includes(v.source)) (v.x.items || []).forEach(it => { const R = salesRateSnap(it); if (R !== null && R !== num(it.gstRate)) it.gstRate = R; });
+  if (["upload", "sheet", "market"].includes(v.source)) (v.x.items || []).forEach(it => { const R = salesRateSnap(it, v.x.date); if (R !== null && R !== num(it.gstRate)) it.gstRate = R; });
   if (v.status === "ready") delete v.heldBack;
   if (!(keep && v.customerLedger) && (!v.userLedger || !exactLedger(v.customerLedger))){
     const c = hasLedgerList() ? customerLedgerFor(v) : {ledger: "", sure: false, label: ""};

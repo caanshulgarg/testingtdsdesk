@@ -10,6 +10,11 @@ export const FY = { from: "20250401", to: "20260331" };
 // non-audit cases 31-Aug-2026 (ITR-4's schema allows only this; validation rule 234 of ITR-4: "31st August of respective
 // Assessment year unless it is extended"); audit cases (44AB) and companies 31-Oct-2026; transfer pricing (92E) 30-Nov-2026.
 export const DUE = { nonAudit: "20260831", audit: "20261031", tp: "20261130" };
+// next-tax-use2: the due date of a non-audit return with business or profession (and their partners) is 31 August from
+// AY 2026-27 (the Finance Act 2026's amendment of 139(1), in force 01-03-2026; 31 July up to AY 2025-26); a return with
+// no business income stays 31 July. tax_rates (area income_tax), from the e-Gazette (egazette.gov.in 271439.pdf).
+// AY "2026-27" -> "20260831"
+export const dueNonAuditBusiness = (ay) => { const y = +String(ay || AY).slice(0, 4); return y + (y >= 2026 ? "0831" : "0731"); };
 export const SRC_DUE = "Section 139(1) read with the AY 2026-27 schemas (ItrFilingDueDate: ITR-3 2026-08-31 / 2026-10-31 / 2026-11-30; ITR-4 2026-08-31; ITR-6 2026-10-31 / 2026-11-30) and ITR-4 validation rule 234";
 
 // Slab rates (individual, HUF). Finance Act 2025, First Schedule Part I (old regime) and section 115BAC(1A) as amended.
@@ -143,3 +148,51 @@ export const ROUND = { income: "Section 288A: total income rounded to the neares
 
 // which return: by the PAN's fourth letter (or the entity set in Client setup)
 export const FORM_OF = { P: ["ITR-3", "ITR-4"], H: ["ITR-3", "ITR-4"], F: ["ITR-5", "ITR-4"], C: ["ITR-6"], A: ["ITR-5"], B: ["ITR-5"], J: ["ITR-5"], L: ["ITR-5"] };
+
+// ---------------------------------------------------------------- next-tax-use2: AY 2027-28 (tax year 2026-27)
+// The figures of tax year 2026-27 (the Income-tax Act 2025, in force 01-04-2026, and the Finance Act 2026), each one taken
+// from a verified rule of tax_rates (area income_tax, migration 271: the government's own pages, egazette.gov.in and
+// indiabudget.gov.in, checked 23-12-2026). A figure no verified rule gives is NOT here: NEXT_MISSING names it, and the
+// page says "rates not confirmed yet" for it. Never filled from AY 2026-27's. FinCom files AY 2026-27 only: these are
+// not used by the computation (tax.js) until AY 2027-28's forms are out. check.js carries its own copy, typed apart.
+export const NEXT = {
+  ay: "2027-28", fy: { from: "20260401", to: "20270331" },
+  slabs: {
+    new: [[400000, 0], [800000, 0.05], [1200000, 0.1], [1600000, 0.15], [2000000, 0.2], [2400000, 0.25], [Infinity, 0.3]],   // s.202 (FA 2026: no change)
+    old: [[250000, 0], [500000, 0.05], [1000000, 0.2], [Infinity, 0.3]],
+    oldSenior: [[300000, 0], [500000, 0.05], [1000000, 0.2], [Infinity, 0.3]],
+    oldSuper: [[500000, 0], [1000000, 0.2], [Infinity, 0.3]],
+  },
+  rebate: { old: { upto: 500000, max: 12500 }, new: { upto: 1200000, max: 60000, marginal: true } },          // s.156
+  surInd: [[5000000, 0.1], [10000000, 0.15], [20000000, 0.25], [50000000, 0.37]], surIndNewCap: 0.25, surSpecialCap: 0.15,
+  cess: 0.04,
+  firm: { rate: 0.3, sur: [[10000000, 0.12]] },
+  company: { small: 0.25, other: 0.3, smallTurnover: 4000000000, basisFy: "2024-25", sur: [[10000000, 0.07], [100000000, 0.12]], baa: 0.22, baaSur: 0.1, mat: 0.14, matFinal: true },   // s.200, s.206(1)
+  p44AD: { limit: 20000000, limitLowCash: 30000000, cashShare: 0.05, digital: 0.06, other: 0.08 },              // s.58(2) Sl.1
+  p44ADA: { limit: 5000000, limitLowCash: 7500000, cashShare: 0.05, rate: 0.5 },                                // s.58(2) Sl.3
+  p44AE: { perTonMonth: 1000, perVehicleMonth: 7500, maxVehicles: 10 },                                          // s.58(2) Sl.2
+  audit44AB: { business: 10000000, businessLowCash: 100000000, profession: 5000000 },                           // s.63
+  s40b: { first: 600000, firstMin: 300000, firstRate: 0.9, restRate: 0.6, interest: 0.12 },                     // s.35(e)
+  d40a3: { limit: 10000, transport: 35000 },                                                                     // s.36(4)
+  d40aia: 0.3,                                                                                                   // s.35(b)(i)
+  interest: { rate: 0.01, advanceMin: 10000, inst: [["0615", 0.15], ["0915", 0.45], ["1215", 0.75], ["0315", 1]], safe: { "0615": 0.12, "0915": 0.36 } },   // s.404, 408, 423-425
+  fee234F: { full: 5000, small: 1000, smallIncome: 500000 },                                                     // s.428(a)
+  due: { nonBusiness: "20270731", nonAudit: "20270831", audit: "20271031", tp: "20271130" },                    // s.263(1)
+  src: "tax_rates, area income_tax, verified rules effective from 01-04-2026 (Income-tax Act 2025; Finance Act 2026)",
+};
+// what no verified rule gives yet: left out, never guessed
+export const NEXT_MISSING = [
+  ["special", "capital gains and other special rates (the 2025 Act's 111A / 112 / 112A rates and the 1.25 lakh exemption)"],
+  ["via", "Chapter VI-A deduction limits and the standard deduction"],
+  ["forms", "the ITR forms, their schemas and who may file ITR-1 / ITR-4"],
+];
+export const NOT_CONFIRMED = "rates not confirmed yet";
+// a part of AY 2027-28's figures: {value, note: ""}, or {value: null, note: "rates not confirmed yet: ..."} for one no
+// verified rule gives (or FinCom does not have)
+export function nextLaw(part) {
+  const miss = NEXT_MISSING.find((m) => m[0] === part);
+  if (miss || !Object.prototype.hasOwnProperty.call(NEXT, part)) return { value: null, note: NOT_CONFIRMED + ": " + (miss ? miss[1] : part) };
+  return { value: NEXT[part], note: "" };
+}
+// the page's line on the next year
+export const nextNote = () => "AY " + NEXT.ay + " (tax year 2026-27): " + NOT_CONFIRMED + " for " + NEXT_MISSING.map((m) => m[1]).join("; ") + ".";

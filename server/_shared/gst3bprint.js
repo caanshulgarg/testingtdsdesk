@@ -18,8 +18,8 @@
 // the items of a client's work the 3B engine reads (server/_shared/gst3b.js: S.books.<key>), the ledger list (map) with
 // them; gst_calc_version (migration 153, its keys as migration 159 has them: gstPosFix added) counts exactly these keys,
 // and tests/run_gst_cloud.js checks the engine reads no other and tests/run_migration153.py that each one moves the version
-const GST3B_KEYS = ["advFix", "amendFix", "assets", "filed", "filed1a", "gone", "groups", "gst3b", "gstAato", "gstApi", "gstCashLedger", "gstContacts", "gstFiled",
-  "gstOpen", "gstPosFix", "gstRegs", "gstSet", "gstVault", "gstins", "itcBasis", "itcDec", "itcTrack", "ledCheck", "ledInfo", "ledInfoAt", "map", "outRej", "pans", "reco2b",
+const GST3B_KEYS = ["advFix", "amendFix", "assets", "filed", "filed1a", "filed3b", "gone", "groups", "gst3b", "gstAato", "gstApi", "gstCashLedger", "gstContacts", "gstFiled",
+  "gstOpen", "gstPosFix", "gstRegs", "gstSet", "gstVault", "gstins", "itcBasis", "itcDec", "itcTrack", "ledCheck", "ledInfo", "ledInfoAt", "map", "outRej", "pans", "portalFiled", "reco2b",
   "rev", "rule37On", "states", "twoBs", "under"];
 const WORK = GST3B_KEYS.filter((k) => k !== "map");
 function gst3bHash(s) {

@@ -28,7 +28,8 @@ Object.assign(GSTR, {
     // worked out from the books (GSTF.aato; this month's checks are kept until its entries change); neither known: none
     const fy = GSTF.fyOf(ym), sh = (num((S.books.gstAato || {})[fy]) || num(GSTF.aato(fy).v)) > 5e7 ? 6 : 0;
     add("Outward invoices with no HSN", out.filter(r => r.cls !== "nongst" && (r.parts || [r]).some(q => !q.hsn || q.hsn.length < sh)), "HSN is needed in the GSTR-1 summary.");
-    add("Tax that does not fit the taxable value", out.filter(r => r.taxable && this.partsOf([r]).some(q => !Books.GST_RATES.includes(q.rate))), "Check the rate on these invoices.");
+    // (next-tax-use2: the rates on the invoice's date, as the live rules have them; never moved for a filed month, Books.slabsOn)
+    add("Tax that does not fit the taxable value", out.filter(r => r.taxable && this.partsOf([r]).some(q => !Books.slabsOn(r.date).includes(q.rate))), "Check the rate on these invoices.");
     if (typeof GSTF === "object" && (!h || h.cn !== false)) add("Credit notes issued after 30 November following the invoice\u2019s year", GSTF.lateCn(ym, reg).map(x => ({no: x.no + " (for " + x.orig + ")", party: x.party, doc: x})), "Section 34(2): these cannot reduce your tax. Keep them out of 3.1(a) or issue them as financial credit notes without GST.");
     if (typeof GSTF === "object" && (!h || h.irn !== false)){ const e = GSTF.einv(ym, reg);
       if (e.uses){ add("Invoices to registered customers without an e-invoice (IRN)", e.missing, "Generate the IRN before reporting; GSTR-1 is filled from e-invoices and an invoice without one is not a valid tax invoice where e-invoicing applies.");

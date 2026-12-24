@@ -13,7 +13,7 @@ let fails = 0;
 const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
 const tryOk = (f, w) => { let v = false; try { v = f(); } catch (e){ console.log("       (" + String(e && e.message || e).slice(0, 160) + ")"); } ok(v, w); };
 const PAGE = fs.readFileSync(HTML, "utf8"), has = n => new RegExp("\\n(?:const|let|(?:async )?function) " + n.replace(/\$/g, "\\$") + "\\b").test(PAGE);
-const want = ["num", "r2", "money", "INR", "fpHash", "GST_STATES", "SALES_RATES", "stateOfGstin", "GSTIN_RE", "NORM_CACHE", "normNameRaw", "normName", "normInv", "normInvNo",
+const want = ["num", "r2", "money", "INR", "fpHash", "GST_STATES", "SALES_RATES", "salesRatesOn", "salesSnapOn", "stateOfGstin", "GSTIN_RE", "NORM_CACHE", "normNameRaw", "normName", "normInv", "normInvNo",
   "MONTHS", "toIsoDate", "Market", "GST2B", "GSTAmend", "VR", "isSheetFile", "GST_CHARS", "gstinCheckChar", "gstinValid", "cellText", "bankAmount", "bankDate", "rowsFromCells",
   "xlsxBook", "xlsxRows", "gridsFromSheet", "TDSCH", "TDS24Q", "FinPyBs", "GSTX", "RCM_CATS", "BLOCK_CATS", "gstText", "suggestRcm", "billCodes", "blockRule", "suggestBlock", "gstDecision", "rcmTaxOf",
   "catLabel", "TALLY_GROUPS", "importLedgerList", "needRare", "rareSay", "rarePartsIn", "ledgerListRead", "TDSPanFix", "STATE_CODES", "GSTR",

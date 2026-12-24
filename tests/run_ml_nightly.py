@@ -195,6 +195,92 @@ assert m["status"] == "skipped" and "too large" in m["error"], m
 """.replace("JOBDIR", repr(os.path.dirname(JOB)))], capture_output=True, text=True, timeout=300)
     ok(pc.returncode == 0, "narration parsing (UPI, NEFT, cheque, ACH, months), the calibrator's gate (a two-way payee or 60 lines never reach 98%%), too large is skipped; uncalibrated or below 98%%: no 98%% bucket, no threshold98; only the most recent MAX_LINES train %s" % pc.stderr[-400:])
 
+    # the law (tax_rates, made-up rules): 40% recognised, a 12% label after 22-09-2025 on an HSN whose only rule is 5% left
+    # out, a cold start at <= 0.979 as model 'law', the client's model overruled and flagged, tax_rates unreachable: as before
+    lw = subprocess.run([os.environ.get("FINCOM_ML_PY") or sys.executable, "-W", "ignore", "-c", """
+import sys, datetime, numpy as np; sys.path.insert(0, JOBDIR); import train
+D = datetime.date; T = lambda s: datetime.datetime.fromisoformat(s + "T10:00:00")
+V = lambda r, ok=True: {"rate_pct": r, "verified": ok}
+rules = [("gst", "0401", "Milk", V(5), D(2025, 9, 22), None), ("gst", "2402", "Cigarettes", V(40), D(2025, 9, 22), None),
+         ("gst", "1006", "Rice, pre-packaged", V(5), D(2025, 9, 22), None), ("gst", "1006", "Rice, other", V(18), D(2025, 9, 22), None),
+         ("gst", "8471", "Computers", V(18), D(2025, 9, 22), None),
+         ("tds_tcs", "393(1) Sl.6(i)", "Payment to contractor for work (incl. labour/manpower supply) — resident other", {"section_old": "194C", "rate_pct": 2, "verified": True}, D(2026, 4, 1), None),
+         ("tds_tcs", "393(1) Sl.2(ii)(b)", "Rent for land, building (incl. factory), appurtenant land, furniture or fittings — resident (any)", {"section_old": "194-I(b)", "rate_pct": 10, "verified": True}, D(2026, 4, 1), None),
+         ("tds_tcs", "393(1) Sl.2(ii)(a)", "Rent for machinery, plant or equipment — resident (any)", {"section_old": "194-I(a)", "rate_pct": 2, "verified": True}, D(2026, 4, 1), None)]
+for x in rules: x[0] == "gst" and x[3].setdefault("hsn_text", x[1])   # each rule's description the bare code (strict matching)
+L = train.Law(rules); assert L.ok, L.status
+# 1. 40% is a slab; the built-in list has 40, 0.25, 1.5 and 3; a slab with no rule in force that day does not count
+assert {40, 0.25, 1.5, 3} <= set(train.GST) and 40 in L.slabs(D(2026, 1, 10)) and 12 not in L.slabs(D(2026, 1, 10)), L.slabs(D(2026, 1, 10))
+assert L.slabs(D(2024, 1, 1)) == train.GST and L.slabs(None) == train.GST   # before any rule: the built-in list
+train.LAW = L
+X = train.tfeatures([{"amt": 1400, "date": "2026-01-10", "narr": "x"}, {"amt": 1120, "date": "2026-01-10", "narr": "x"}], np.array([["a"], ["a"]]), np.array([[1.0], [1.0]]), train.Hist([], []))
+g = dict(zip(train.GST, range(3, 3 + len(train.GST))))
+assert X[0, g[40]] == 1 and X[1, g[12]] == 0 and X.shape[1] == train.NCOL + 2 + 5, X   # 1400 = 1000 + 40%; 1120 = 1000 + 12%, no 12% rule that day
+# 2. label hygiene: the only rule is 5% from 22-09-2025
+rows = [({"hsn": "04011000", "date": "2025-10-01"}, "12", "tally_history", T("2025-10-01"), "a"),   # against the law: out
+        ({"hsn": "04011000", "date": "2025-09-01"}, "12", "tally_history", T("2025-09-01"), "b"),   # before the cut: kept
+        ({"hsn": "1006", "date": "2025-10-01"}, "12", "tally_history", T("2025-10-01"), "c"),       # several rules: kept
+        ({"hsn": "0401", "date": "2025-10-01"}, "5", "tally_history", T("2025-10-01"), "d"),        # the law's rate: kept
+        ({"hsn": "9999", "date": "2025-10-01"}, "12", "tally_history", T("2025-10-01"), "e"),       # no rule: kept
+        ({"hsn": "04", "date": "2025-10-01"}, "12", "tally_history", T("2025-10-01"), "f")]          # HSN 04 could be any 04xx, not only 0401: kept
+kept, n = train.law_labels(rows, L)
+assert n == 1 and [r[4] for r in kept] == ["b", "c", "d", "e", "f"], (n, [r[4] for r in kept])
+# 3. cold start: 5% for the milk item, at most 0.979, as model 'law'; TDS from the payment's nature
+m, p = train.learn_task("gst_rate", rows[:5], [("entry:1:1", {"hsn": "04012000", "date": "2026-12-01"}), ("entry:1:2", {"hsn": "1006"})], "v")
+assert m["status"] == "skipped" and m["model"]["served_model"] == "law" and m["model"]["cold_start_served"] == 1 and p == [("entry:1:1", "5", 0.979, [{"ledger": "5", "p": 0.979, "model": "law"}])], (m, p)
+items3 = [("x1", {"nature": "Payment to Contractors (Single Transaction)", "date": "2026-12-01"}), ("x2", {"nature": "Rent - Land & Building", "date": "2026-12-01"}),
+          ("x3", {"nature": "Lottery winnings", "date": "2026-12-01"})]
+assert train.LAW_COLD_TDS is False and train.learn_task("tds_section", rows[:3], items3, "v")[1] == []   # TDS cold start off: word overlap is not strict enough
+train.LAW_COLD_TDS = True
+m, p = train.learn_task("tds_section", rows[:3], items3, "v"); train.LAW_COLD_TDS = False
+assert [(r, l) for r, l, c, _ in p] == [("x1", "194C"), ("x2", "194I")] and all(c <= 0.979 for _, _, c, _ in p), p   # (kept, off) no rule shares a word: nothing
+# the law never auto-fills, whatever TASK_CAP becomes; an override never raises the model's certainty
+train.TASK_CAP = 1.0
+m, p = train.learn_task("gst_rate", rows[:5], [("entry:1:1", {"hsn": "04012000", "date": "2026-12-01"})], "v")
+assert p and p[0][2] <= 0.979 and p[0][3][0]["p"] <= 0.979, p
+train.TASK_CAP = 0.979
+g, n = train.law_guard([("r", "12", 0.30, [{"ledger": "12", "p": 0.30}])], [("r", {"hsn": "0401", "date": "2026-12-01"})], L)
+assert n == 1 and g[0][1] == "5" and g[0][2] <= 0.30 and g[0][3][0]["p"] <= 0.30 and g[0][3][0]["law_override"], g
+# 4. the legal guard: the client's model learnt 12% for its milk (before the cut); on a bill of December 2026 the law says 5%
+F = [({"hsn": "0401", "narr": "milk", "party": "Demo Dairy", "date": "2025-0%d-1%d" % (1 + i % 8, i % 10)}, "12", "tally_history", T("2025-01-01"), "m%d" % i) for i in range(30)]
+F += [({"hsn": "8471", "narr": "laptop", "party": "Demo IT", "date": "2025-0%d-1%d" % (1 + i % 8, i % 10)}, "18", "tally_history", T("2025-01-01"), "c%d" % i) for i in range(30)]
+it = [("entry:9:1", {"hsn": "0401", "narr": "milk", "party": "Demo Dairy", "date": "2026-12-01"}), ("entry:9:2", {"hsn": "8471", "narr": "laptop", "party": "Demo IT", "date": "2026-12-01"})]
+m, p = train.learn_task("gst_rate", F, it, "v")
+assert m["status"] == "ok" and m["model"]["law_overrides"] == 1 and p == [] and m["predictions"] == 0, m   # shadow: counted, nothing written
+train.SUGGEST["gst_rate"] = True
+m, p = train.learn_task("gst_rate", F, it, "v"); del train.SUGGEST["gst_rate"]
+assert p[0][1] == "5" and p[0][2] <= 0.979 and p[0][3][0]["law_override"] is True and p[0][3][0]["model_said"] == "12" and p[1][1] == "18" and "law_override" not in p[1][3][0], p
+# 6. strict matching, as the app's wholeHeading: a rule whose description says "other than X", names several codes, or
+# whose heading has a finer rule under it is never "the one rule": no label left out, no cold start, no override
+Q = lambda c, item, r, t=None: ("gst", c, item, {"rate_pct": r, "verified": True, "hsn_text": t or c}, D(2025, 9, 22), None)
+S = train.Law([Q("0402", "Milk powder, other than in bulk", 5), Q("0403", "Curd", 5, "0403, 0404"), Q("0405", "Butter", 12), Q("04051000", "Butter, table", 5),
+               Q("0406", "Cheese", 12), ("gst", "0406", "Cheese", {"rate_pct": 5, "verified": True, "hsn_text": "0406"}, D(2026, 1, 1), None)])
+assert all(S.gst_rate(h, D(2026, 6, 1)) is None for h in ("04021000", "0402", "0403", "04059000", "04051000", "0406")), [S.gst_rate(h, D(2026, 6, 1)) for h in ("04021000", "0402", "0403", "04059000", "04051000", "0406")]
+assert S.gst_rate("0406", D(2025, 10, 1)) is None   # the code's two rules overlap from 01-01-2026: not its only rule on every date
+train.LAW = S
+F2 = [({**f, "hsn": "0402"}, l, e, t, r) for f, l, e, t, r in F]
+it2 = [("entry:9:1", dict(it[0][1], hsn="0402"))]
+assert train.law_labels([({"hsn": "04021000", "date": "2025-10-01"}, "12", "tally_history", T("2025-10-01"), "a")], S)[1] == 0
+assert train.learn_task("gst_rate", F2[:5], it2, "v")[1] == []                      # no cold start
+train.SUGGEST["gst_rate"] = True
+m, p = train.learn_task("gst_rate", F2, it2, "v"); del train.SUGGEST["gst_rate"]
+assert m["model"]["law_overrides"] == 0 and p[0][1] == "12" and "law_override" not in p[0][3][0], (m, p)   # the model's own rate stands
+# 5. tax_rates unreachable (permission denied, no 277): rolled back, the built-in slabs, no law, every label kept
+class Cur:
+    class connection:
+        rolled = False
+        @classmethod
+        def rollback(c): c.rolled = True
+    def execute(self, q, *a):
+        if "from public.tax_rates" in q: raise Exception("permission denied for table tax_rates")
+    def fetchone(self): return (True,)
+law = train.read_law(Cur())
+assert not law.ok and Cur.connection.rolled and "unreachable" in law.status and law.slabs(D(2026, 1, 1)) == train.GST and law.gst_rate("0401", D(2026, 1, 1)) is None
+train.LAW = law
+assert train.law_labels(rows, law) == (rows, 0) and train.learn_task("gst_rate", rows[:5], it, "v")[1] == []
+""".replace("JOBDIR", repr(os.path.dirname(JOB)))], capture_output=True, text=True, timeout=300)
+    ok(lw.returncode == 0, "the law (made-up tax_rates): 40%% is a slab; a 12%% label after 22-09-2025 on an HSN whose only rule is 5%% is left out (several or no rule: kept); a cold start gives 5%% at <= 0.979 as model 'law' (TDS cold start off); an override never raises certainty (0.30 stays 0.30), the law's cap is 0.979 even with TASK_CAP 1.0; the client's 12%% is overruled and flagged law_override; an 'other than' heading, several codes or a finer rule never count; tax_rates unreachable falls back to the built-in slabs %s" % lw.stderr[-600:])
+
     # accuracy and calibration on realistic made-up data (tests/ml_realistic.py: Indian narrations, repeated and new payees,
     # two-ledger payees, nameless cheque deposits, 1% booked wrong): top-1 on the last 20% by date, and the >= 98% bucket
     # (calibrated on earlier lines only) really >= 98% right, for every client
@@ -528,6 +614,44 @@ c = train.connect(%r, True); print(train.read_client(c.cursor(), %r, "cA")[1])
     whole = db._psql(["-f", os.path.join(ROOT, "server", "ml-nightly", "morning-report.sql")])
     ok("rolled back" in whole and "cold_served" in whole, "morning-report.sql runs whole with psql -f (all sections, 257 in place)")
     ok(any(x["model"] == "client" and x["client_id"] == "cA" for x in rs) and any(x["model"] == "task" for x in rs), "morning report, rolled back: client and task models with why (%s)" % rs[:3])
+
+    # the law in the nightly run: made-up tax_rates rules (271's table, its RLS on) for the fixture's HSNs: 8471 18%; 1006
+    # 12% from 01-09-2026 (made up: so client All's 5% labels from then on are against it); rules not verified, undone or
+    # superseded never count. Before 277 ml_worker cannot read tax_rates: the run goes on with the built-in slabs
+    M277 = os.path.join(ROOT, "server", "ml-nightly", "migration-277-ml-tax-rates.sql")
+    db.sql(open(M277).read())   # 271 not run yet: a notice, nothing changed
+    db.sql("""create table tax_rates (id bigint generated by default as identity primary key, area text not null, code text not null, item text not null,
+        value jsonb not null default '{}', effective_from date not null, effective_to date, status text not null default 'active', created_by text not null default 'seed');
+      alter table tax_rates enable row level security;
+      insert into tax_rates (area, code, item, value, effective_from, effective_to, status) values
+        ('gst', '8471', 'Computers', '{"rate_pct": 18, "verified": true, "hsn_text": "8471"}', '2025-09-22', null, 'active'),
+        ('gst', '8471', 'Computers (a secondary source)', '{"rate_pct": 28, "verified": false}', '2025-09-22', null, 'active'),
+        ('gst', '8471', 'Computers (undone)', '{"rate_pct": 40, "verified": true}', '2025-09-22', null, 'undone'),
+        ('gst', '1006', 'Rice (made up)', '{"rate_pct": 5, "verified": true, "hsn_text": "1006"}', '2025-09-22', '2026-08-31', 'superseded'),
+        ('gst', '1006', 'Rice (made-up rise)', '{"rate_pct": 12, "verified": true, "hsn_text": "1006"}', '2026-09-01', null, 'active');""")
+    r = job("--dry-run")
+    ok(r.returncode == 0 and "tax_rates not read" in r.stdout and "built-in GST slabs" in r.stdout, "before 277: ml_worker cannot read tax_rates; the run goes on with the built-in slabs and no law %s" % (r.stderr[-300:] or r.stdout[-300:]))
+    for _ in range(2): db.sql(open(M277).read())
+    ok(db.one("select has_table_privilege('ml_worker', 'public.tax_rates', 'select')::text || has_table_privilege('ml_worker', 'public.tax_rates', 'insert')::text") == "truefalse"
+       and db.one("set role ml_worker; select string_agg(code || '=' || (value->>'rate_pct'), ',' order by code) from tax_rates") == "1006=12,8471=18",
+       "277 twice (idempotent): ml_worker reads tax_rates, only its verified, active rules, and writes nothing")
+    FX.open_items(db, FB, "cAll")   # firm B's client All (too few examples): a draft bill of 8471 and an invoice of 1006
+    r = job()
+    run8 = db.one("select max(id) from ml_runs")
+    lm = {(x["firm_id"] == FA, x["task"]): json.loads(x["model"]) for x in db.rows("select firm_id, task, model from ml_task_metrics where run_id = %s and client_id = 'cAll' and task in ('gst_rate', 'tds_section')" % run8)}
+    against = db.one("set role ml_worker; select count(*) from ml_task_history_rows('%s', 'cAll', 'gst_rate') where features->>'hsn' = '1006' and (features->>'date')::date >= '2026-09-01' and label <> '12'" % FA)
+    a, b = lm.get((True, "gst_rate"), {}), lm.get((False, "gst_rate"), {})
+    ok(r.returncode == 0 and "the law: tax_rates: 2 GST" in r.stdout and int(against) > 0 and a.get("labels_excluded_by_law") == int(against),
+       "the nightly run reads the law (2 rules); client All's 5%% labels on 1006 from 01-09-2026 are left out: %s of %s (%s)" % (a.get("labels_excluded_by_law"), against, r.stderr[-300:]))
+    ok(a.get("law_overrides") == 1 and db.one("select count(*) from ml_task_predictions where task = 'gst_rate' and firm_id = '%s'" % FA) == "0",
+       "   its model's 5%% for the open 1006 invoice contradicts the one rule (12%%): counted in law_overrides (%s), nothing written while gst_rate is in shadow" % a.get("law_overrides"))
+    lp = {x["item_ref"]: x for x in db.rows("select item_ref, ledger, certainty, model_version, top3 from ml_task_predictions where task = 'gst_rate' and firm_id = '%s' and client_id = 'cAll'" % FB)}
+    ok(b.get("served_model") == "law" and b.get("cold_start_served") == 2 and {k: (v["ledger"], v["model_version"]) for k, v in lp.items()} == {"entry:e1:1": ("18", "law"), "sales:v1:1": ("12", "law")}
+       and all(float(v["certainty"]) <= 0.979 for v in lp.values()),
+       "firm B's client All (too few examples): the law's rate for its open items, as model 'law', at most 0.979 (%s; %s)" % (b, lp))
+    lr = db.rows("set role ml_worker;\nbegin read only;\n" + MR[3])
+    ok(any(x["task"] == "gst_rate" and x["labels_excluded_by_law"] == against for x in lr) and sum(int(x["law_overrides"]) for x in lr) == 1 and sum(int(x["cold_start_served"]) for x in lr) == 2,
+       "morning report, the law: labels_excluded_by_law, law_overrides, cold_start_served per client (%s)" % [x for x in lr if x["client_id"] == "cAll"])
 
     # install.sh carries train.py unchanged
     b = subprocess.run([sys.executable, os.path.join(ROOT, "server", "ml-nightly", "build_install.py"), "--check"], capture_output=True, text=True)
