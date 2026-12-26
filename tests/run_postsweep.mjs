@@ -29,7 +29,7 @@ const job = (o) => Object.assign({ id: "00000000-0000-4000-8000-" + String(++seq
 
 // ---- the stand: PostgREST's filters, as the sweep writes them, judged on each row
 function stand(rows, o = {}) {
-  const db = { jobs: rows.map((r) => Object.assign({}, r)), alerts: [], calls: [], beats: o.beats || { [D1]: iso(NOW - 40 * H) }, clients: o.clients || { [F1 + "|c-sample"]: "Sample Traders", [F1 + "|c-other"]: "Other Sample Co", [F2 + "|c-sample"]: "Second Firm Client" } };
+  const db = { jobs: rows.map((r) => Object.assign({}, r)), alerts: [], calls: [], patches: [], beats: o.beats || { [D1]: iso(NOW - 40 * H) }, clients: o.clients || { [F1 + "|c-sample"]: "Sample Traders", [F1 + "|c-other"]: "Other Sample Co", [F2 + "|c-sample"]: "Second Firm Client" } };
   const val = (v) => decodeURIComponent(v).replace(/^"|"$/g, "");
   const cond = (row, k, op) => {
     const [o1, ...rest] = op.split("."), v = val(rest.join("."));
@@ -67,6 +67,7 @@ function stand(rows, o = {}) {
     }
     if (p === "/rest/v1/tally_post_jobs" && m === "PATCH") {
       const b = JSON.parse(init.body), hit = db.jobs.filter((r) => match(r, q));
+      db.patches.push(b);
       hit.forEach((r) => Object.assign(r, b));
       return hit.map((r) => ({ id: r.id }));
     }
@@ -218,7 +219,10 @@ ok(st(s10.db, K5.id).status === "failed", "the register short of the posting's i
 ok(st(s10.db, K6.id).status === "waiting", "an entry being checked: left to the checks");
 ok(st(s10.db, K7.id).status === "waiting" && st(s10.db, K8.id).status === "waiting", "stopped, or a person's Post now 2 days ago: left");
 // (the register's own judge, tally_post_register_apply, is called: it reads the evidence; no row is written here)
-ok(!s10.db.calls.some((c) => /^(PATCH|POST) \/rest\/v1\/(tally_post_ids|tally_post_register|rpc\/tally_post_enqueue|rpc\/tally_post_register_(put|mark_posted|confirm))$/.test(c)), "no entry marked posted, nothing sent again");
+// an allowlist: every write is one of these, and every job PATCH only fails or settles
+const WRITES10 = ["PATCH /rest/v1/tally_post_jobs", "POST /rest/v1/tally_alerts", "POST /rest/v1/rpc/tally_post_link_guid", "POST /rest/v1/rpc/tally_post_link_paused", "POST /rest/v1/rpc/tally_post_register_apply"];
+const odd10 = s10.db.calls.filter((c) => !c.startsWith("GET ") && !WRITES10.includes(c));
+ok(odd10.length === 0 && s10.db.patches.length > 0 && s10.db.patches.every((b) => b.status === "failed" || b.status === "done"), "no entry marked posted, nothing sent again: only allowed writes (" + JSON.stringify(odd10) + "), every PATCH failed or done (" + JSON.stringify(s10.db.patches.map((b) => b.status)) + ")");
 ok(r10.settled === 1 && r10.stuck === 3, "the answer counts them: " + JSON.stringify(r10));
 ok(isQuiet(K3, [], NOW) === false && isQuiet(K4, [], NOW) === true && STUCK_MS === 7 * D, "the 7-day rule");
 const before10 = JSON.stringify(s10.db.jobs); await sweep({ rest: s10.rest, now: NOW + 60000 });
