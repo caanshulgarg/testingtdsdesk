@@ -375,3 +375,11 @@
 #app .tpt-pick-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 #app .tpt-pick-bank, #app .tpt-pick-ask { display: block; margin-top: 6px; color: var(--text-primary, inherit); }
 #app .tpt-pick-btn { white-space: normal; text-align: left; height: auto; line-height: 1.35; padding-top: 6px; padding-bottom: 6px; }
+/* TALLY-14 (audit 26-Dec-2026): while a company waits to be chosen, the State column is wider and each choice is one
+   full-width button under the other, so the two companies read side by side (they wrapped to 4 lines at about 190 px) */
+@media (min-width: 761px) {
+  #app .tpt-grid:has([data-tpt-pick]) > thead th:nth-child(1) { width: 16%; } #app .tpt-grid:has([data-tpt-pick]) > thead th:nth-child(2) { width: 30%; }
+  #app .tpt-grid:has([data-tpt-pick]) > thead th:nth-child(4), #app .tpt-grid:has([data-tpt-pick]) > thead th:nth-child(5) { width: 11%; }
+  #app .tpt-grid:has([data-tpt-pick]) > thead th:nth-child(6) { width: 8%; }
+  #app [data-tpt-pick] .tpt-pick-btns:has(.tpt-pick-btn) { flex-direction: column; align-items: stretch; }
+}

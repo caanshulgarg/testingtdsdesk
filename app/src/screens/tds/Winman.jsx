@@ -279,7 +279,7 @@ export function DedByChallan({ form, fy, q, rows, m, issueOf, probs, locked, too
     {/* next-tds-tidy2 (the owner: "this should not be here"): no banner of deductions on a challan dated before them; the
         row's chip and Validate & file's error say it */}
     {!c ? <p className="note" data-wd-nochallan="">No challan on this return yet: add one on the Challans step. {un.length > 0 && <button type="button" className="linkbtn" onClick={() => openDedRegister("pending")}>{un.length} {un.length === 1 ? unit[0] : unit[1]} pending</button>}</p>
-      : <><div className="bk-tablewrap wd-wrap"><table className="bk-table wd-table gf-off" data-wd-table={c.id}>
+      : <><div className="bk-tablewrap wd-wrap"><table className="bk-table wd-table gf-off" data-wd-table={c.id} data-card-amt={form === "27EQ" ? "TCS" : "TDS"}>
         <thead><tr><th className="ck">{!locked && on.length > 0 ? <input type="checkbox" checked={rAll} data-wd-rtickall="" aria-label="Select all shown" onChange={(ev) => rtickAll(ev.target.checked)} /> : <span className="sr-only">Tick</span>}</th>
           <Th cf={cf} k="name">Name</Th><th className="wd-flags"><span className="sr-only">Check</span></th><Th cf={cf} k="pan" cls="pan">PAN</Th><Th cf={cf} k="paid" cls="n">Amount paid</Th><Th cf={cf} k="credit" cls="dt">Paid date</Th><Th cf={cf} k="date" cls="dt">Deduction date</Th>
           <Th cf={cf} k="tds" cls="n">{form === "27EQ" ? "TCS" : "TDS"}</Th><Th cf={cf} k="rate" cls="n">Rate</Th><th>Reason lower/higher</th><Th cf={cf} k="sec">Section</Th><th className="n">Shortfall/Excess</th><th className="ck"><span className="sr-only">Take off</span></th></tr></thead>

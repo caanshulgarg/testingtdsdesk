@@ -94,7 +94,7 @@ export default function R3bPortal({ b, t, cloud }) {
     {nlsDone && <p className="note" data-r3b-nls-done="">You confirmed the portal’s Negative Liability Statement shows the negative liability set off here. <button type="button" className="linkbtn" onClick={() => nlsTo(false)}>Undo</button></p>}
     {tables.map((tb) => {
       return <section key={tb.id} className="r3b-t" data-r3b-table={tb.id}>
-        <div className="bk-tablewrap"><table className="bk-table tg-fit gf-off" data-statement="">
+        <div className="bk-tablewrap"><table className="bk-table tg-fit gf-off" data-statement="" data-card-amt={tb.id === "6.1" ? "Tax paid in cash" : undefined}>
           <thead><tr><th className="r3b-title" colSpan={tb.head.length}>{tb.title}</th></tr>
             {tb.groups && <tr className="r3b-groups">{tb.groups.map(([g, n], i) => <th key={i} colSpan={n} className={g ? "r3b-grp" : undefined}>{g}</th>)}</tr>}
             <tr className="r3b-heads">{tb.head.map((h, i) => <th key={i} className={i ? "n" : undefined}>{h}</th>)}</tr></thead>

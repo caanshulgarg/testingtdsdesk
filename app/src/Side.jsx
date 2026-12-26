@@ -18,16 +18,17 @@ import { isNative } from "./native.jsx";
 //           BOOKS Reports · MIS · Statements (the Financial statements page) · Audit · Look up · Letters / then Client setup · All clients · Help
 // On a phone the bar along the bottom keeps five: Overview · Purchase · Bank · Sales · More (Today · Compliance ·
 // Clients · Tally · More on the firm's pages); More opens a sheet with everything else.
-import { ArrowLeftRight, BookOpen, Building2, Scale, CalendarCheck, ChartColumn, CircleHelp, CloudDownload, Ellipsis, FileSearch, FileText, Inbox,
+import { ArrowLeftRight, BookOpen, Building2, Cable, Calculator, ChartPie, FileSpreadsheet, LayoutTemplate, Scale, CalendarCheck, ChartColumn, CircleHelp, CloudDownload, Ellipsis, FileSearch, FileText, Inbox,
   Landmark, LayoutDashboard, Sparkles, ListChecks, Mail, PanelLeftClose, PanelLeftOpen, Percent, Plug, ReceiptText, Search, Settings, SlidersHorizontal, Sun,
   TrendingUp, Users, Video, Wallet, X } from "lucide-react";
 
+// SHELL-10 (audit 26-Dec-2026): no two entries of one menu share an icon (Payroll, MIS, My MIS, Statements, ITR, Tally have their own)
 const ICONS = { ask: Sparkles, upload: ReceiptText, today: Sun, dash: LayoutDashboard, bills: ReceiptText, bank: Landmark, sales: TrendingUp, inbox: Inbox, fromtally: CloudDownload,
   setup: SlidersHorizontal, settings: Settings, txn: ArrowLeftRight, books: BookOpen, tds: Percent, gst: FileText, reports: ChartColumn, lookup: Search,
-  audit: FileSearch, letters: Mail, mymis: LayoutDashboard, help: CircleHelp, clients: Users, compliance: CalendarCheck, more: Ellipsis, integrations: Plug, recon: Scale, meetings: Video, corp: Building2, daily: ListChecks, payroll: Wallet, taxlaw: Scale };
+  audit: FileSearch, letters: Mail, mymis: LayoutTemplate, mis: ChartPie, fs: FileSpreadsheet, itr: Calculator, tally: Cable, help: CircleHelp, clients: Users, compliance: CalendarCheck, more: Ellipsis, integrations: Plug, recon: Scale, meetings: Video, corp: Building2, daily: ListChecks, payroll: Wallet, taxlaw: Scale };
 // each area its own colour (the owner, 09-Oct-2026: "some bright colours"), the accents of styles/arc-tokens.css
 const TONES = { ask: "violet", upload: "amber", today: "amber", dash: "indigo", bills: "amber", bank: "sky", sales: "emerald", inbox: "violet", fromtally: "teal", setup: "slate",
-  settings: "slate", txn: "teal", books: "violet", tds: "rose", gst: "indigo", reports: "teal", mymis: "indigo", lookup: "sky", audit: "rose", letters: "amber",
+  settings: "slate", txn: "teal", books: "violet", tds: "rose", gst: "indigo", reports: "teal", mymis: "indigo", mis: "teal", fs: "violet", itr: "rose", tally: "teal", lookup: "sky", audit: "rose", letters: "amber",
   help: "sky", clients: "indigo", compliance: "rose", more: "slate", integrations: "teal", recon: "emerald", meetings: "emerald", corp: "slate", daily: "violet", payroll: "amber", taxlaw: "violet" };
 
 const RAIL = { Transactions: "Trans\u00ADactions", Reconciliations: "Reconcil\u00ADiations", Integrations: "Integra\u00ADtions", Compliance: "Compli\u00ADance" };
@@ -85,7 +86,7 @@ function tree() {
       // next-calls-meet (23-Oct-2026; the owner: "a proper system like Meet/Zoom"): video calls and meetings, for the
       // firm's owner and staff signed in (a look-only member joins by link or code, from Today or the bell)
       ...(meetOn() ? [{ icon: "meetings", label: "Meetings", on: t === "meetings", go: () => navHome("meetings"), title: "Video calls: start one, share a link or a code, join with a code" }] : []),
-      { icon: "books", label: "Tally", on: t === "tally", go: () => { S.tallyFocus = ""; navHome("tally"); }, bar: true },
+      { icon: "tally", label: "Tally", on: t === "tally", go: () => { S.tallyFocus = ""; navHome("tally"); }, bar: true },
       // zoho-books (13-Oct-2026): Tally, Zoho Books and what comes next, one page (src/js/74, screens/Integrations.jsx)
       ...(Cloud.on() ? [{ icon: "integrations", label: "Integrations", on: t === "integrations", go: () => goIntegrations(""), title: "Tally, Zoho Books and other books" }] : []),
       ...[taxLawItem(t === "tax-law")].filter(Boolean),
@@ -108,7 +109,7 @@ function tree() {
         count: S.bank && S.bank.cid === open.id && !S.cardTab ? tabCounts(S.bank.rows).review : 0 },
       { icon: "sales", label: "Sales", on: work && mod === "sales", go: () => goClient("sales") },
       { icon: "txn", label: "Transactions", on: inCo && S.tab === "txn", go: () => goClient("txn"), title: "One register: purchase, sales and bank" },
-      { icon: "txn", label: "Payroll", on: bt === "payroll", go: () => goClient("books:payroll"), title: "Salary: any sheet, or typed in" },
+      { icon: "payroll", label: "Payroll", on: bt === "payroll", go: () => goClient("books:payroll"), title: "Salary: any sheet, or typed in" },
     ]],
     ["Returns", [
       { icon: "tds", label: "TDS", on: bt === "tds", go: () => goClient("books:tds"), title: "TDS returns and the challan register" },
@@ -123,13 +124,13 @@ function tree() {
       // FinCom Books (next-books-p1): one set of books for every client, read from fb_* (screens/fbooks)
       { icon: "books", label: "FinCom Books", on: bt === "fb", go: () => goClient("books:fb"), title: "Trial balance, ledgers and day book from FinCom Books" },
       { icon: "reports", label: "Reports", on: bt === "reports", go: () => goClient("books:reports") },
-      { icon: "reports", label: "MIS", on: bt === "mis", go: () => goClient("books:mis"), title: "Management reports from the books" },
+      { icon: "mis", label: "MIS", on: bt === "mis", go: () => goClient("books:mis"), title: "Management reports from the books" },
       // ROUND 105: the person's own MIS (templates, charts, describe in words, save and share, Excel and PDF)
       { icon: "mymis", label: "My MIS", on: bt === "mymis", go: () => goClient("books:mymis"), title: "Build your own MIS: choose the figures, add charts, save and share" },
-      { icon: "books", label: "Statements", on: bt === "fs", go: () => { S.fsTab = ""; goClient("books:fs"); }, title: "Financial statements: balance sheet, P&L, cash flow, notes and computation, linked to the trial balance" },
+      { icon: "fs", label: "Statements", on: bt === "fs", go: () => { S.fsTab = ""; goClient("books:fs"); }, title: "Financial statements: balance sheet, P&L, cash flow, notes and computation, linked to the trial balance" },
       // corporate (07-Nov-2026): a company's profile, e-Forms, resolutions and minutes (screens/corp, its own file)
       // Income Tax Return (next-itr): AY 2026-27, ITR-3/4/5/6 (screens/itr, its own file)
-      { icon: "reports", label: "Income tax return", on: /^itr/.test(bt), go: () => goClient("books:itr"), title: "AY 2026-27: computation from the books, the CA checks, the official ITR JSON" },
+      { icon: "itr", label: "Income tax return", on: /^itr/.test(bt), go: () => goClient("books:itr"), title: "AY 2026-27: computation from the books, the CA checks, the official ITR JSON" },
       ...(FS.entityOf(open).code === "C" ? [{ icon: "corp", label: "Corporate", on: /^corp/.test(bt), go: () => goClient("books:corp") }] : []),
       // the tie-out with Tally is a tab of Audit
       { icon: "audit", label: "Audit", on: bt === "audit" || bt === "tieout", go: () => goClient("books:audit"), title: "Checks over the books, and the tie-out with Tally" },

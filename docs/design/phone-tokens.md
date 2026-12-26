@@ -1,6 +1,6 @@
-# FinCom design tokens — proposal (next-design-phone)
+# FinCom design tokens (next-design-phone)
 
-Status: **proposal for the owner's approval. Not released.** Prototype branch `next-design-phone`, file
+Status: **approved by the owner (26-Dec-2026), finished for release** on branch `next-design-phone`, file
 `app/src/styles/phone.css` (tokens + phone pattern) and `src/js/53-phone.js` (names the card cells).
 Built from what the app already uses (arc-tokens.css, app.css). No new brand, no new colours.
 
@@ -50,13 +50,22 @@ BANK-08 (tap targets), BANK-09 (footer totals no longer clipped on desktop), GST
 scroll), GST-06 (33 px tabs → 44 px), BOOKS-04 (statement numbers no longer cut, previous year visible), TDS-06/07
 (deductions show name + amount + PAN/date; tap for TDS, rate, section), TALLY-18 (touch heights).
 
-## Not done in this prototype (next steps if approved)
+## Finished for release (26-Dec-2026, after the owner's approval)
 
-- Button heights on **desktop** are left as they are (30/36 px); moving them to 32/36/40 goes through `parts/Button.jsx`.
-- Page and card heading sizes are defined but not yet applied app-wide.
-- A table can't yet choose its key column: the key amount is the first figure in the row (TDS: *Amount paid*, not
-  *TDS*; 3B 6.1: *Total tax payable*, not *Tax paid in cash*). A `data-card-amt` per table would fix that.
-- BOOKS-08 (Purchase review cards), TDS-08 (payroll name column), TALLY-14 were not prototyped; the same card rule
-  covers them once their tables opt in.
-- Bank first screen: with the "Which Tally ledger" question still open, the first line starts just below the fold;
-  once the ledger is confirmed the first lines are visible.
+- Every page, not only the five of the prototype: 40 px on every button, box, select, fold and tab on a phone (text links
+  keep their line and get a 40 px tap area); Inter only (the Windows dialog pictures on the Tally page and code stay as
+  they are); numeric headings right-aligned.
+- Headings: the page's title 22 px (the header's and a page's own: GST's month, TDS, the return, settings), a card's or
+  section's title 16 px; both 600.
+- A table names its key amount: `data-card-amt="<column heading>"` on the `<table>` (TDS deductions: *TDS* or *TCS*;
+  3B 6.1: *Tax paid in cash*). Without it, the first figure. The key label is the column that names the row (Particulars,
+  Supplier, Employee, Name…); the two facts are the date and the status first.
+- BOOKS-08: a supplier's name (two lines), its GSTIN and ledger stacked in the card; the bottom bar's buttons wrap two to
+  a line. TDS-08: Payroll's employees are cards (the name first); its three figures in one row. TALLY-14: while a company
+  waits to be chosen the State column is wider and the choices sit one under the other. TALLY-18: covered by the 40 px
+  rule. SHELL-07: Overview's tile titles wrap beside their icon; on a phone the header's title has its own line (it was
+  under the search button). SHELL-09: Help's guide grows with the page; "TDS: all years" / "TDS: this year". SHELL-10:
+  Payroll, MIS, My MIS, Statements, Income tax return and Tally have their own icons.
+- Bank on a phone with "Which Tally ledger is this bank account?" open: the question compact, the statement's card
+  shorter (More beside the bank's name; the client's name is in the header), so the first line shows on the first screen.
+- Desktop button heights are left as they are (30/36 px): moving them to 32/36/40 goes through `parts/Button.jsx`.
