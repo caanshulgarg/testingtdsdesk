@@ -292,6 +292,15 @@ def main():
         E("""([id]) => { const f = (b) => { b.tallyWhy = ''; }; %s; if (window.tfxRefresh) window.tfxRefresh(); render(); }""" % BEATS, [dA["id"]]); pg.wait_for_timeout(1200)
         ew = txt(R(KES) + " [data-tpg-ewait]")
         ok(ew.startswith("Waiting for Tally to be free"), "3 (2.5.11). Tally reachable, only busy: 'Waiting for Tally to be free' as before (%s)" % ew)
+        # (the owner, 24-Dec-2026) the company open in no Tally of the firm: "Paused — open <company> in Tally to continue", never "Bringing now" / "Waiting for Tally to be free"
+        E("""() => { const sm = window.__sum.find(x => x.pull); sm.pull.x = 3197; sm.pull.y = 3197; window.__open0 = [];
+          [window.__devs, TLight.st.devs, TCloud.pane.devices].forEach(L => (L || []).forEach(d => { const i = (d && d.info) || {}; [i.beat || {}].concat(Object.values(i.bridges || {})).forEach(b => { if (Array.isArray(b.open)) { window.__open0.push([b, b.open]); b.open = b.open.filter(c => c !== 'KESTREL TEXTILES'); } }); }));
+          if (window.tfxRefresh) window.tfxRefresh(); render(); }"""); pg.wait_for_timeout(1500)
+        pw = [txt(R(KES) + " [data-tpg-ew]"), n(R(KES) + " [data-tpg-ewait]")]
+        ok(pw[0] == "Paused — open KESTREL TEXTILES in Tally to continue (3,197 of 3,197 read)" and pw[1] == 0, "3 (24-Dec). not open anywhere: Paused, open it to continue, no 'Waiting for Tally to be free' (%s)" % pw)
+        if SHOTS: shot("tally-status-paused.png", 1440, 900)
+        E("""() => { (window.__open0 || []).forEach(([b, o]) => { b.open = o; }); if (window.tfxRefresh) window.tfxRefresh(); render(); }"""); pg.wait_for_timeout(1500)
+        ok(txt(R(KES) + " [data-tpg-ew]") == "Bringing now", "3 (24-Dec). open again: Bringing now (%s)" % txt(R(KES) + " [data-tpg-ew]"))
         E("""() => { const sm = window.__sum.find(x => x.pull); Object.assign(sm, window.__pull0); if (window.__kSync) S.tcoSync[sm.client] = window.__kSync; if (window.tfxRefresh) window.tfxRefresh(); }"""); pg.wait_for_timeout(1500)
         # Kestrel's: Bring books paused, the bridge's wait, in its history
         E("() => { window.__sum.find(x => x.pull).pull.state = 'paused'; if (window.tfxRefresh) window.tfxRefresh(); }"); pg.wait_for_timeout(1500)

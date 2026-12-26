@@ -352,10 +352,12 @@ export function EntriesCell({ row }) {
   const ref = useRef(row), [, tick] = useState(0); ref.current = row;
   useEffect(() => (ur ? rowWatch({ row: () => ref.current, sigOf: (r) => unreadOf(r.cid, r.company), tick: () => tick((k) => k + 1) }) : undefined), [!!ur, row.cid]);
   const xy = p && Number(p.y) ? nf(Math.min(Number(p.x || 0), Number(p.y))) + " of " + nf(p.y) : p && p.counting ? "counting the year in Tally" : "";
-  let head, sub = "", cls = "";
+  let head, sub = "", cls = "", idle = false;
   // (with 224, the owner's plain words: "Updated up to <date>", when FinCom last brought a day under it; no warning colour)
   if (e.st === "behind") { head = e.words; cls = e.now ? "" : " warn"; sub = e.sub; }
   else if (e.run === "days") { head = "Reading from Tally now"; cls = " read"; sub = e.sub; }
+  // (the owner, 24-Dec-2026: "Bringing now" beside "Not open" read as stuck; no Tally of the firm has it open, so nothing moves)
+  else if (e.st === "going" && !openNow(row.company)) { head = "Paused — open " + row.company + " in Tally to continue" + (p && Number(p.y) ? " (" + xy + " read)" : ""); cls = " warn"; idle = true; }
   else if (e.st === "after" || e.st === "going") { head = e.st === "after" ? "Next, after masters" : "Bringing now"; cls = e.st === "going" ? " read" : " muted";
     sub = e.mastersFirst ? "Starts once the masters are in" : [xy, p.state === "going" && Number(p.etaMin) > 0 ? etaWords(p.etaMin) : ""].filter(Boolean).join(" · "); }
   else if (e.st === "paused" || e.st === "stopped") { head = e.st === "paused" ? "Paused" : "Stopped"; cls = " warn"; sub = [partWords(p), xy].filter(Boolean).join(" · "); }
@@ -366,13 +368,13 @@ export function EntriesCell({ row }) {
   // (Bring books asked, not moving: why, in the words of Books › From Tally: the computer, reading of older entries off,
   // Tally busy, stopped. Not while it waits for the masters, which the head says)
   if (ur && (e.st === "uptodate" || e.st === "done")) { head = "Not all read"; cls = " warn"; }     // next-auto-read: never "Up to date" above the line
-  const wait = p && !p.done && e.st !== "after" ? whyWords(p, e.b) : "";
+  const wait = p && !p.done && e.st !== "after" && !idle ? whyWords(p, e.b) : "";
   let as; [head, cls, as] = known(head, cls, ["light", "sum"]); if (as) sub = [sub, as].filter(Boolean).join(" · ");
   return <div className="tpg-cell" data-tpg-entries={e.st} data-tpg-stale={as ? "" : undefined}>
     {/* (a date never broken over two lines: "12-" / "Oct-2026") */}
     <span className={"tpg-words" + cls} data-tpg-ew="">{e.date && head.includes(e.date) ? <>{head.slice(0, head.indexOf(e.date))}<span className="tpg-date" style={{ whiteSpace: "nowrap" }}>{e.date}</span>{head.slice(head.indexOf(e.date) + e.date.length)}</> : head}</span>
     {e.run === "days" && <Bar pct={e.indet ? null : e.pct} kind="read" label={"Entries of " + row.client} />}
-    {p && !p.done && (e.st === "going" || (e.st === "after" && !e.mastersFirst) || e.st === "paused") && <Bar pct={e.pct} kind={e.st === "going" ? "read" : "wait"} label={"Entries of " + row.client} />}
+    {p && !p.done && (e.st === "going" || (e.st === "after" && !e.mastersFirst) || e.st === "paused") && <Bar pct={e.pct} kind={e.st === "going" && !idle ? "read" : "wait"} label={"Entries of " + row.client} />}
     {sub && <span className="tpg-sub" data-tpg-es="">{sub}</span>}
     {cu && <span className="tpg-sub" data-tpg-catchup="" role="status">{cu}</span>}
     {ur && <span className="tpg-sub2 warn" data-tpg-unread="" role="status">{ur}</span>}
