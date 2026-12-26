@@ -285,17 +285,20 @@ export function ValidatePanel({ fy, q, form, val, reviews = {}, year = [], file,
   const list = (l, level, upto) => l.map((it, i) => all ? [line(it, level), <li key={it.k + ":d"} className="vf-line vf-inline">{(it.review || it.list || it.leftOut || it.dups) && it.k !== "interest" && it.k !== "fee" ? <Detail it={it} form={form} fy={fy} q={q} reviews={reviews} /> : null}</li>] : line(it, level, upto != null && i >= upto));
   // at most MAX_LINES lines: the rest under "N more" (in the page, hidden till Show)
   const W = val.warnings, nShow = moreW || all || W.length <= MAX_LINES ? W.length : MAX_LINES - 1, restW = W.length - nShow;
-  const moreOpen = all || !!ySel || sel === "intwork";
+  const moreOpen = all || !!ySel || sel === "intwork", clean = !val.errors.length && !W.length;
+  const counts = <div className="vf-counts" data-val-counts="" data-val-errors={val.errors.length} data-val-warnings={val.warnings.length}>
+    {clean ? <span className="ok" data-val-passed={val.passed}>✓ {s_(val.passed, "check passed", "checks passed")}</span>
+      : <small data-val-passed={val.passed}>{s_(val.passed, "other check passed", "other checks passed")}</small>}
+  </div>;
   return <section className="vf" data-validate={form} data-to-fix={sel || "all"}>
-    {/* round 94: the number to fix is the header's ("N to fix"), not said again here; the lists say what each is */}
-    <div className="vf-counts" data-val-counts="" data-val-errors={val.errors.length} data-val-warnings={val.warnings.length}>
-      <span className="ok" data-val-passed={val.passed}>✓ {s_(val.passed, "check passed", "checks passed")}</span>
-    </div>
+    {/* round 94: the number to fix is the header's ("N to fix"), not said again here; the lists say what each is. The TDS
+        audit of 26-Dec-2026, TDS-03: the green "N checks passed" only with nothing to fix; else, plain, after the lists */}
+    {clean && counts}
     {val.errors.length > 0 && <><h4 className="vf-h">Errors · block the file</h4><ul className="vf-list" data-val-list="errors">{list(val.errors, "error")}</ul></>}
     {W.length > 0 && <><h4 className="vf-h">Warnings</h4><ul className="vf-list" data-val-list="warnings">{list(W, "warn", nShow)}
       {restW > 0 && <li className="vf-line warn" data-val-more-warn={restW}><div className="vf-row"><span className="vf-ic" aria-hidden="true">!</span><span className="vf-w">{s_(restW, "more warning", "more warnings")}</span>
         <span className="vf-act"><button type="button" className="linkbtn" data-val-more-show="" onClick={() => setMoreW(true)}>Show</button></span></div></li>}</ul></>}
-    {!val.errors.length && !W.length && <p className="ok-line" data-fix-none="" data-cm-checks="ok">Nothing to fix in this return.</p>}
+    {!val.errors.length && !W.length ? <p className="ok-line" data-fix-none="" data-cm-checks="ok">Nothing to fix in this return.</p> : counts}
     {val.info.length > 0 && <details className="vf-year vf-sugg" data-val-sugg={val.info.length} open={all || val.info.some((x) => x.k === sel)}>
       <summary>Suggestions ({val.info.length})</summary>
       <ul className="vf-list" data-val-list="info">{list(val.info, "info")}</ul>
