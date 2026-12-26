@@ -37,7 +37,12 @@ ml_task_metrics.model: labels_excluded_by_law, law_overrides, cold_start_served.
 
   python3 train.py               the nightly run (DSN from FINCOM_ML_DSN, else the file /etc/fincom-ml/env)
   python3 train.py --dry-run     reads only and prints the metrics; writes nothing (also with FINCOM_ML_DRYRUN=1)
-Exit code: 0 when every client ran (or was skipped for too few examples), 1 when any failed, 2 with no database address.
+  python3 train.py --nightly     as the timer starts it (install.sh): 02:30 IST, then hourly to 06:30 and at 07:00 (nightly):
+                                 one copy at a time, nothing more once a run finished; the database unreachable at the start or
+                                 lost mid-run: tried again at the next firing; at 07:00 still not run: ml_runs gets a failed row
+                                 'database unreachable since HH:MM'; a retry that runs notes 'ran on retry at HH:MM' in its error
+Exit code: 0 when every client ran (or was skipped for too few examples), 1 when any failed, 2 with no database address,
+75 (--nightly) the database unreachable: tried again at the next firing.
 """
 import argparse, datetime, hashlib, json, logging, math, multiprocessing, os, re, resource, signal, sys, time
 from collections import Counter
@@ -1372,6 +1377,98 @@ def close(conn):
     except Exception: pass
 
 
+IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+CUTOFF = datetime.time(7, 0)   # the owner's rule: no learning starts at or after 07:00 IST; the failure is recorded then
+
+
+def db_down(e):
+    """the database could not be reached or the connection was lost (not an error the server answered with, such as a
+    statement timeout): 08xxx connection errors, 57P0x the server shutting down, or none (the client's own)"""
+    sqlstate = getattr(e, "sqlstate", None) or "08"
+    return isinstance(e, (psycopg.OperationalError, psycopg.InterfaceError)) and (sqlstate.startswith("08") or sqlstate.startswith("57P"))
+
+
+def read_dsn(env):
+    dsn = os.environ.get("FINCOM_ML_DSN")
+    if not dsn and os.path.exists(env):   # read here, not by systemd, so a password with quotes or $ needs no escaping
+        for line in open(env):
+            if line.startswith("FINCOM_ML_DSN="): dsn = line.split("=", 1)[1].strip()
+    return dsn
+
+
+def record_unreachable(dsn, since, at):
+    """the night's failure, for the morning report: a run left 'running' closed, and one failed ml_runs row (since, at: ISO, IST)"""
+    conn = connect(dsn, False)
+    try:
+        cur = conn.cursor()
+        cur.execute("update ml_runs set status = 'failed', finished_at = now(), error = 'stopped without finishing' where status = 'running'")
+        cur.execute("insert into ml_runs (started_at, finished_at, status, error) values (%s, %s, 'failed', %s)", (since, at, "database unreachable since " + since[11:16]))
+        conn.commit()
+    finally:
+        close(conn)
+
+
+def nightly(argv, clock=lambda: datetime.datetime.now(IST)):
+    """the timer's entry (--nightly): the hourly retries, the lock, the 'done for tonight' marker and the 07:00 cutoff, kept in
+    STATE_DIR/nightly.json. Without --nightly (a run by hand) or in a dry run: main as before."""
+    import fcntl
+    if "--nightly" not in argv or "--dry-run" in argv or os.environ.get("FINCOM_ML_DRYRUN") == "1":
+        return main([x for x in argv if x != "--nightly"])
+    argv = [x for x in argv if x != "--nightly"]
+    os.makedirs(STATE_DIR, exist_ok=True)
+    lock = os.open(os.path.join(STATE_DIR, "nightly.lock"), os.O_RDONLY | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        log.info("another copy of the job is running: this one stops"); os.close(lock); return 0
+    try:
+        path, t = os.path.join(STATE_DIR, "nightly.json"), clock()
+        try: st = json.load(open(path))
+        except (OSError, ValueError): st = {}
+        if st.get("night") != t.date().isoformat():   # a new night; a failure row not yet written is kept
+            st = {"night": t.date().isoformat(), "pending": st.get("pending")}
+
+        def save():
+            with open(path + ".tmp", "w") as f: json.dump(st, f)
+            os.replace(path + ".tmp", path)
+
+        def flush():   # a failure row waiting for the database: written as soon as it answers
+            if not st.get("pending"): return
+            try:
+                record_unreachable(read_dsn(argv[argv.index("--env") + 1] if "--env" in argv else "/etc/fincom-ml/env"), st["pending"]["since"], st["pending"]["at"])
+                log.info("recorded: database unreachable since %s", st["pending"]["since"][11:16]); st["pending"] = None
+            except Exception as e:
+                log.error("the failure row is not written yet (it will be at the next firing): %s", str(e)[:300])
+            save()
+
+        def cutoff(now):   # 07:00 reached and the night not run: stop retrying, record why
+            st["done"] = True
+            if st.get("down_since"): st["pending"] = {"since": st["down_since"], "at": now.isoformat()}
+            save(); flush()
+            return 1 if st.get("down_since") else 0
+
+        if st.get("done"):
+            log.info("tonight's run already finished: nothing to do"); flush(); return 0
+        if t.time() >= CUTOFF:
+            return cutoff(t)
+        flush()
+        note = "ran on retry at %s (database unreachable since %s)" % (t.strftime("%H:%M"), st["down_since"][11:16]) if st.get("down_since") else None
+        try:
+            code = main(argv + (["--note", note] if note else []))
+        except Exception as e:
+            if not db_down(e):
+                st["done"] = True; save(); raise
+            now = clock()
+            st["down_since"] = st.get("down_since") or now.isoformat()
+            log.error("database unreachable (%s): %s", str(e)[:200], "no retry after 07:00" if now.time() >= CUTOFF else "tried again at the next hourly firing")
+            if now.time() >= CUTOFF: return cutoff(now)
+            save(); return 75
+        st["done"] = True; save()
+        return code
+    finally:
+        os.close(lock)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--dry-run", action="store_true", help="read only and print the metrics; write nothing")
@@ -1380,13 +1477,11 @@ def main(argv=None):
     ap.add_argument("--env", default="/etc/fincom-ml/env")
     ap.add_argument("--no-ab", action="store_true", help="do not also score the model without the cleaned counterparty (model->'ab')")
     ap.add_argument("--no-shadow", action="store_true", help="do not measure the trees and the meaning model (the linear model only)")
+    ap.add_argument("--note", help=argparse.SUPPRESS)   # nightly: 'ran on retry at HH:MM (...)', kept in ml_runs.error
     a = ap.parse_args(argv)
     a.dry_run = a.dry_run or os.environ.get("FINCOM_ML_DRYRUN") == "1"   # install.sh: a dry run inside the real unit's sandbox
     logging.basicConfig(stream=sys.stdout, level=logging.INFO, format="%(levelname)s %(message)s")   # journald under systemd
-    dsn = os.environ.get("FINCOM_ML_DSN")
-    if not dsn and os.path.exists(a.env):   # read here, not by systemd, so a password with quotes or $ needs no escaping
-        for line in open(a.env):
-            if line.startswith("FINCOM_ML_DSN="): dsn = line.split("=", 1)[1].strip()
+    dsn = read_dsn(a.env)
     if not dsn:
         log.error("no database address: set FINCOM_ML_DSN, or put FINCOM_ML_DSN=postgresql://... in %s (paste install.sh again)", a.env)
         return 2
@@ -1540,7 +1635,7 @@ def main(argv=None):
                                 log.error("client %s %s: could not record the failure: %s", client, task, e2)
                                 close(conn); conn = connect(dsn, a.dry_run); cur = conn.cursor()
         status = "ok" if not failed and not tfailed else "partial" if ok or tasks_ok else "failed"
-        reason = "; ".join(([("%d client(s) failed; see ml_client_metrics" % failed)] if failed else []) + ([("%d task(s) failed; see ml_task_metrics" % tfailed)] if tfailed else [])) or None
+        reason = "; ".join(([("%d client(s) failed; see ml_client_metrics" % failed)] if failed else []) + ([("%d task(s) failed; see ml_task_metrics" % tfailed)] if tfailed else []) + ([a.note] if a.note else [])) or None
     except BaseException as e:
         reason = "%s: %s" % (type(e).__name__, str(e)[:300])
         log.error("run %s stopped: %s", run_id, reason)
@@ -1563,4 +1658,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(nightly(sys.argv[1:]))
