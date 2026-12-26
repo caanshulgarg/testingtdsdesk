@@ -197,7 +197,7 @@ const near0 = o => !o || H.every(h => Math.abs(Number(o[h]) || 0) < 0.005);
   ok(nz(T["202603"].pmt), "QRMP: PMT-06 paid in January used first in the quarter's 3B");
   ok(["202506", "202507", "202508", "202509"].some(m => nz(T[m].r42)), "rule 42: common credit reversed on the exempt share");
   ok(["202506", "202507", "202508"].some(m => nz(T[m].r43)), "rule 43: the capital good in common use");
-  ok(nz(T["202510"].r37 && T["202510"].r37.rev) && nz(T["202512"].r37 && T["202512"].r37.re), "rule 37: April's unpaid bill reversed in October, taken back in December");
+  ok(nz(T["202511"].r37 && T["202511"].r37.rev) && near0(T["202510"].r37 && T["202510"].r37.rev) && nz(T["202512"].r37 && T["202512"].r37.re), "rule 37: April's unpaid bill reversed in November (the month after day 180's, October), taken back in December");
   ok(T["202507"].amend.rows.length > 0 && nz(T["202507"].amend.out), "an amendment: June's invoice changed after its GSTR-1, the difference in July's 3.1(a)");
   ok(nz(T["202508"].adv) && nz(T["202510"].adv) && T["202508"].adv.igst > 0 && T["202510"].adv.igst < 0, "an advance: 11A in August, 11B in October");
   const carried = ASKS.map(a => a.ym).filter(m => !T[m].quarter && nz(T[m].opening) && nz(T[m].pay.carry));

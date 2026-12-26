@@ -44,7 +44,7 @@ Object.assign(GSTR, {
     // from Sales (once), and said, so a person checks it was not deleted in Tally
     add("Posted to Tally but not in the books read since \u2014 check it wasn't deleted", this.goneFromBooks(ym), "FinCom posted these invoices to Tally, but the books read since have no entry of them. They are counted from Sales meanwhile. Look in Tally's Day Book: if the entry was deleted, post it again or ignore the invoice in Sales.");
     list.push(null);                              // (the document numbers' checks: checksJoin puts them here)
-    add("Purchases with no supplier GSTIN", inn.filter(r => !r.gstin && !r.fromHold && (r.cgst || r.sgst || r.igst)), "Needed to match against 2B.");
+    add("Purchases with no supplier GSTIN", inn.filter(r => !r.gstin && !r.fromHold && !r.rcm && !r.import && (r.cgst || r.sgst || r.igst)), "Needed to match against 2B.");
     add("Supplier GSTINs that are not valid", inn.filter(r => r.gstin && !gstinValid(r.gstin)).map(r => ({no: r.gstin, party: r.party, doc: r})), "The check digit or the form of the GSTIN is wrong: the bill can never match 2B. Correct the GSTIN on the supplier's ledger in Tally.");
     add("Purchases marked ITC not to be taken", inn.filter(r => r.blocked), "These are kept out of the credit claimed.");
     add("Inward supplies under reverse charge", inn.filter(r => r.rcm), "Tax on these is payable by you and shown in 3.1(d).");
@@ -335,25 +335,30 @@ Object.assign(GSTR, {
       if (p.rows.length) add("Amendments", ["Month filed", "Document", "GSTIN", "Number", "Date", "Taxable now", "What differs", "Reported as"],
         p.rows.map(r => { const x = r.now || r.was; return [GSTR.label(r.P), x.kind, x.ctin || "", x.num, d(x.date), r.now ? r.now.txval : 0, r.changes.join("; "), r.act]; }));
     }
+    // the same figures as the screen and the JSON (GSTR.threeBJson): its tables, row for row; the cash to pay as 6.1 has it
+    // (a quarter's after its PMT-06 deposits)
+    const j = this.threeBJson(ym, reg, t), sp = j.sup_details, e = j.itc_elg, ty = (l, k) => (l || []).find(z => z.ty === k) || {}, cash = t.quarter ? t.cashAfter : t.pay.cash;
+    const row = (label, o, tx) => [label, tx === undefined ? o.txval : tx, o.iamt, o.camt, o.samt, o.csamt], un = ((j.inter_sup || {}).unreg_details || []), i5 = j.inward_sup.isup_details;
     add("GSTR-3B", ["", "Taxable", "IGST", "CGST", "SGST", "Cess"], [
-      ["3.1(a) Outward taxable supplies", t.sale.taxable, t.sale.igst, t.sale.cgst, t.sale.sgst, t.sale.cess],
-      ["Add: tax on advances, 11A less 11B", t.adv.taxable, t.adv.igst, t.adv.cgst, t.adv.sgst, t.adv.cess],
-      ["Less: credit notes", -t.cn.taxable, -t.cn.igst, -t.cn.cgst, -t.cn.sgst, -t.cn.cess],
-      ["3.1(b) Zero rated: exports and SEZ", t.zero.taxable, t.zero.igst, t.zero.cgst, t.zero.sgst, t.zero.cess],
-      ["3.1(c) Nil rated and exempt", t.nil.taxable, "", "", "", ""],
-      ["3.1(d) Inward on reverse charge", t.rcmOut.taxable, t.rcmOut.igst, t.rcmOut.cgst, t.rcmOut.sgst, t.rcmOut.cess],
-      ["3.1(e) Non-GST outward", t.nongst.taxable, "", "", "", ""],
-      ["3.2 Inter-state to unregistered", t.toUnreg.taxable, t.toUnreg.igst, "", "", ""],
-      [], ["4(A)(1) Import of goods", t.impGoods.taxable, t.impGoods.igst, t.impGoods.cgst, t.impGoods.sgst, t.impGoods.cess],
-      ["4(A)(2) Import of services", t.impServ.taxable, t.impServ.igst, t.impServ.cgst, t.impServ.sgst, t.impServ.cess],
-      ["4(A)(3) Inward on reverse charge", t.rcmIn.taxable, t.rcmIn.igst, t.rcmIn.cgst, t.rcmIn.sgst, t.rcmIn.cess],
-      ["4(A)(4) Inward supplies from ISD", num((t.isd || {}).taxable), num((t.isd || {}).igst), num((t.isd || {}).cgst), num((t.isd || {}).sgst), num((t.isd || {}).cess)],
-      ["4(A)(5) All other ITC", t.other.taxable, t.other.igst, t.other.cgst, t.other.sgst, t.other.cess],
-      ["4(B)(1) Reversed: rule 42", "", t.r42.igst, t.r42.cgst, t.r42.sgst, t.r42.cess],
-      ["4(B)(1) Reversed: rule 43", "", t.r43.igst, t.r43.cgst, t.r43.sgst, t.r43.cess],
-      ["4(B)(2) Reversed: ITC not to be taken", t.blocked.taxable, t.reversal.igst, t.reversal.cgst, t.reversal.sgst, t.reversal.cess],
-      ["4(C) Net ITC available", "", t.netItc.igst, t.netItc.cgst, t.netItc.sgst, t.netItc.cess],
-      [], ["Tax payable", "", t.payable.igst, t.payable.cgst, t.payable.sgst, t.payable.cess]]);
+      row("3.1(a) Outward taxable supplies", sp.osup_det),
+      row("3.1(b) Zero rated: exports and SEZ", sp.osup_zero),
+      ["3.1(c) Nil rated and exempt", sp.osup_nil_exmp.txval, "", "", "", ""],
+      row("3.1(d) Inward on reverse charge", sp.isup_rev),
+      ["3.1(e) Non-GST outward", sp.osup_nongst.txval, "", "", "", ""],
+      ["3.2 Inter-state to unregistered", r2(un.reduce((a, z) => a + z.txval, 0)), r2(un.reduce((a, z) => a + z.iamt, 0)), "", "", ""],
+      [], row("4(A)(1) Import of goods", ty(e.itc_avl, "IMPG"), ""),
+      row("4(A)(2) Import of services", ty(e.itc_avl, "IMPS"), ""),
+      row("4(A)(3) Inward on reverse charge", ty(e.itc_avl, "ISRC"), ""),
+      row("4(A)(4) Inward supplies from ISD", ty(e.itc_avl, "ISD"), ""),
+      row("4(A)(5) All other ITC", ty(e.itc_avl, "OTH"), ""),
+      row("4(B)(1) Reversed: rules 38, 42, 43 and section 17(5)", ty(e.itc_rev, "RUL"), ""),
+      row("4(B)(2) Reversed: others (rule 37 and as typed)", ty(e.itc_rev, "OTH"), ""),
+      row("4(C) Net ITC available", e.itc_net, ""),
+      row("4(D)(1) ITC reclaimed, reversed earlier", ty(e.itc_inelg, "RUL"), ""),
+      row("4(D)(2) Ineligible: section 16(4) and place of supply", ty(e.itc_inelg, "OTH"), ""),
+      [], ["5 GST (composition, exempt, nil): inter-state, intra-state", i5[0].inter, i5[0].intra, "", "", ""],
+      ["5 non-GST (inter-state, intra-state)", i5[1].inter, i5[1].intra, "", "", ""],
+      [], ["Tax payable in cash", "", r2(num(cash.igst)), r2(num(cash.cgst)), r2(num(cash.sgst)), r2(num(cash.cess))]]);
     const outBin = XLSX.write(wb, {bookType: "xlsx", type: "array"});
     saveFile(CO().name.replace(/[^A-Za-z0-9]+/g, "-") + "-GSTR1-3B-" + (ym || "all") + (reg ? "-" + reg : "") + ".xlsx",
       new Blob([outBin], {type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));

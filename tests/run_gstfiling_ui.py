@@ -1,6 +1,6 @@
 """python3 run_gstfiling_ui.py - 3B: filed dates, late fee, interest, portal checks, rule 37, kept copy, set-off journal.
 On a real client's export (tests/data with Master.xml) it checks VMS's October 2025 as before; with the made-up books
-(tests/fixtures/books, books_data.FIXTURE) Delhi's November 2025, where Nightjar's bill NSL/112 reaches 180 days unpaid
+(tests/fixtures/books, books_data.FIXTURE) Delhi's December 2025, the month after Nightjar's bill NSL/112 reaches 180 days unpaid (rule 37(2) as amended by 19/2022-CT)
 (EXPECTED.md, "GST: the Delhi registration's returns")."""
 import json, os, sys, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -8,7 +8,7 @@ from playwright.sync_api import sync_playwright
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from books_data import DATA, CACHE, FIXTURE, GSTIN, COMPANY
 # the month, the GSTIN and a supplier whose bill rule 37 reverses: VMS's, or the fixture's worked out by hand
-YM, GST07, R37 = ("202511", GSTIN, "NSL/112") if FIXTURE else ("202510", "07AADCV3366N1ZU", "BRANDALIVE")
+YM, GST07, R37 = ("202512", GSTIN, "NSL/112") if FIXTURE else ("202511", "07AADCV3366N1ZU", "BRANDALIVE")
 H = functools.partial(http.server.SimpleHTTPRequestHandler, directory=os.environ.get("TDSDESK_SITE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "site-test"))); H.log_message = lambda *a: None
 srv = http.server.ThreadingHTTPServer(("localhost", 8144), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
 OUT = os.environ.get("TDSDESK_OUT", "out"); books = json.load(open(CACHE)); fails, errors = [], []
@@ -33,12 +33,12 @@ with sync_playwright() as p:
     pg.evaluate("S.tab = 'books'; render()"); pg.wait_for_timeout(4000); t = pg.inner_text("#app")
     ok(R37 in t and "4(B)(2) reversed" in t and pg.evaluate("S.books.rule37On['07']") is True, "switched on for the GSTIN: the month's unpaid bills listed, reversed in 4(B)(2)")
     if FIXTURE:   # EXPECTED.md: NSL/112, billed twice (2,32,000, tax 36,000), 1,16,000 paid; half unpaid 180 days after 08-May-2025
-        rv = pg.evaluate("(() => { const r = GSTR.threeB('202511', '07').r37.rev; return [r.igst, r.cgst, r.sgst, r.list.map(x => [x.party, x.ref, x.share])]; })()")
-        ok(rv == [0, 9000, 9000, [["Nightjar Sound & Light Co", "NSL/112", 0.5]]], "fixture: Nov-2025 reverses CGST 9,000 and SGST 9,000 on NSL/112, as worked out by hand (%s)" % rv)
+        rv = pg.evaluate("(() => { const r = GSTR.threeB('202512', '07').r37.rev; return [r.igst, r.cgst, r.sgst, r.list.map(x => [x.party, x.ref, x.share])]; })()")
+        ok(rv == [0, 9000, 9000, [["Nightjar Sound & Light Co", "NSL/112", 0.5]]], "fixture: Dec-2025 reverses CGST 9,000 and SGST 9,000 on NSL/112, as worked out by hand (%s)" % rv)
     ok("are the portal\u2019s own figures" in t, "says late fee and interest are the portal's own figures")
-    pg.fill('input[aria-label="GSTR-3B filed on"]', "2025-12-05"); pg.press('input[aria-label="GSTR-3B filed on"]', "Tab"); pg.wait_for_timeout(3000)
+    pg.fill('input[aria-label="GSTR-3B filed on"]', "2026-01-05"); pg.press('input[aria-label="GSTR-3B filed on"]', "Tab"); pg.wait_for_timeout(3000)
     t = pg.inner_text("#app")
-    ok(pg.evaluate("S.books.gstFiled['07']['%s'].r3b" % YM) == "2025-12-05" and "estimate" not in t.lower() and "from the portal" in t, "by default only the portal's late fee and interest are shown, no estimate")
+    ok(pg.evaluate("S.books.gstFiled['07']['%s'].r3b" % YM) == "2026-01-05" and "estimate" not in t.lower() and "from the portal" in t, "by default only the portal's late fee and interest are shown, no estimate")
     pg.fill('input[aria-label="portalInt"]', "12345"); pg.press('input[aria-label="portalInt"]', "Tab"); pg.wait_for_timeout(2500)
     ok(pg.evaluate("S.books.gstFiled['07']['%s'].portalInt" % YM) == 12345, "the portal's interest typed in is kept")
     pg.evaluate("S.tab = 'gstset'; S.gsetTab = 'client'; render()"); pg.wait_for_timeout(2000)   # the Client-wide tab
