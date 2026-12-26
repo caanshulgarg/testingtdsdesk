@@ -12,7 +12,7 @@
 const GSTMark = {
   clear(ym, reg, k){
     const r = GSTF.rec(ym, reg), was = {on: r[k] || "", arn: r[k + "Arn"] || "", via: r[k + "Via"] || ""};
-    [k, k + "Arn", k + "Via"].concat(k === "r3b" ? ["snap", "snapAt"] : k === "iff" ? ["iffDocs", "iffSnapAt"] : []).forEach(f => { delete r[f]; });
+    [k, k + "Arn", k + "Via"].concat(k === "r3b" ? ["snap", "snapAt", "r37"] : k === "iff" ? ["iffDocs", "iffSnapAt"] : []).forEach(f => { delete r[f]; });
     GSTR._carry = null;
     // what the server fetched for the month is brought in again (its 2B, the return), now the month is open
     const b = S.books, g = ((GSTR.gstins(b) || []).find(z => z.slice(0, 2) === reg) || "") + "|", fp = "|" + ym.slice(4, 6) + ym.slice(0, 4);
@@ -36,11 +36,12 @@ function gstfSet(k, v){
   const ym = S.gstYm || "", reg = S.gstReg || "", r = GSTF.rec(ym, reg);
   if ((k === "r1" || k === "r3b") && v === "") return GSTMark.ask(ym, reg, k, () => { saveBooks(); render(); });
   if (k === "r1" || k === "r3b") r[k] = v;
+  if (k === "r3b") r.r37 = "next";   // marked by this version (rule 37's month, GSTF.revOf)
   if (k === "portalFee1" || k === "portalFee3" || k === "portalInt"){ if (v === "") delete r[k]; else r[k] = num(v); }
   GSTR._carry = null; saveBooks(); render();
 }
 // after filing: keep the 3B as filed (or remove the kept copy), and the set-off journal for Tally
-function gstfSnap(){ const ym = S.gstYm || "", r = GSTF.rec(ym, S.gstReg || ""); r.snap = GSTF.snapOf(GSTR.threeB(ym, S.gstReg || "")); r.snapAt = new Date().toISOString(); if (!r.r3b) r.r3b = GSTF.today(); GSTR._carry = null; saveBooks(); render(); toast("3B for " + GSTR.label(ym) + " kept as filed."); }
+function gstfSnap(){ const ym = S.gstYm || "", r = GSTF.rec(ym, S.gstReg || ""); r.snap = GSTF.snapOf(GSTR.threeB(ym, S.gstReg || "")); r.snapAt = new Date().toISOString(); r.r37 = "next"; if (!r.r3b) r.r3b = GSTF.today(); GSTR._carry = null; saveBooks(); render(); toast("3B for " + GSTR.label(ym) + " kept as filed."); }
 // the kept copy removed (to keep it again from the books as they are now): the month stays filed, its date as it is. One
 // filed with an ARN keeps its copy (take the date off to take the whole mark off)
 // The next month's 3B carries its credit from this copy: with that one filed, asked first, and the audit trail records it

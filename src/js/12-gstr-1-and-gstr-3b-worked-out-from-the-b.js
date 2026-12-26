@@ -338,14 +338,19 @@ Object.assign(GSTR, {
     // the same figures as the screen and the JSON (GSTR.threeBJson): its tables, row for row; the cash to pay as 6.1 has it
     // (a quarter's after its PMT-06 deposits)
     const j = this.threeBJson(ym, reg, t), sp = j.sup_details, e = j.itc_elg, ty = (l, k) => (l || []).find(z => z.ty === k) || {}, cash = t.quarter ? t.cashAfter : t.pay.cash;
-    const row = (label, o, tx) => [label, tx === undefined ? o.txval : tx, o.iamt, o.camt, o.samt, o.csamt], un = ((j.inter_sup || {}).unreg_details || []), i5 = j.inward_sup.isup_details;
+    const row = (label, o, tx) => [label, tx === undefined ? o.txval : tx, o.iamt, o.camt, o.samt, o.csamt], i5 = j.inward_sup.isup_details;
+    // 3.2: the inter-state supplies to unregistered persons, composition taxable persons and UIN holders, each summed over
+    // its places of supply (taxable value, IGST)
+    const s32 = (k, label) => { const l = (j.inter_sup || {})[k] || []; return [label, r2(l.reduce((a, z) => a + num(z.txval), 0)), r2(l.reduce((a, z) => a + num(z.iamt), 0)), "", "", ""]; };
     add("GSTR-3B", ["", "Taxable", "IGST", "CGST", "SGST", "Cess"], [
       row("3.1(a) Outward taxable supplies", sp.osup_det),
       row("3.1(b) Zero rated: exports and SEZ", sp.osup_zero),
       ["3.1(c) Nil rated and exempt", sp.osup_nil_exmp.txval, "", "", "", ""],
       row("3.1(d) Inward on reverse charge", sp.isup_rev),
       ["3.1(e) Non-GST outward", sp.osup_nongst.txval, "", "", "", ""],
-      ["3.2 Inter-state to unregistered", r2(un.reduce((a, z) => a + z.txval, 0)), r2(un.reduce((a, z) => a + z.iamt, 0)), "", "", ""],
+      s32("unreg_details", "3.2 Inter-state to unregistered persons"),
+      s32("comp_details", "3.2 Inter-state to composition taxable persons"),
+      s32("uin_details", "3.2 Inter-state to UIN holders"),
       [], row("4(A)(1) Import of goods", ty(e.itc_avl, "IMPG"), ""),
       row("4(A)(2) Import of services", ty(e.itc_avl, "IMPS"), ""),
       row("4(A)(3) Inward on reverse charge", ty(e.itc_avl, "ISRC"), ""),
@@ -356,8 +361,10 @@ Object.assign(GSTR, {
       row("4(C) Net ITC available", e.itc_net, ""),
       row("4(D)(1) ITC reclaimed, reversed earlier", ty(e.itc_inelg, "RUL"), ""),
       row("4(D)(2) Ineligible: section 16(4) and place of supply", ty(e.itc_inelg, "OTH"), ""),
-      [], ["5 GST (composition, exempt, nil): inter-state, intra-state", i5[0].inter, i5[0].intra, "", "", ""],
-      ["5 non-GST (inter-state, intra-state)", i5[1].inter, i5[1].intra, "", "", ""],
+      // table 5 as the form has it: nature of supplies, then inter-state and intra-state
+      [], ["5 Values of exempt, nil-rated and non-GST inward supplies", "Inter-State supplies", "Intra-State supplies"],
+      ["5 From a supplier under composition scheme, exempt and nil rated supply", i5[0].inter, i5[0].intra],
+      ["5 Non GST supply", i5[1].inter, i5[1].intra],
       [], ["Tax payable in cash", "", r2(num(cash.igst)), r2(num(cash.cgst)), r2(num(cash.sgst)), r2(num(cash.cess))]]);
     const outBin = XLSX.write(wb, {bookType: "xlsx", type: "array"});
     saveFile(CO().name.replace(/[^A-Za-z0-9]+/g, "-") + "-GSTR1-3B-" + (ym || "all") + (reg ? "-" + reg : "") + ".xlsx",

@@ -58,13 +58,13 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     return out;
   };
   // what the built-in code gives today: the same calls with no date (the code before next-tax-use2 had none); but no 40%
-  // before 22-09-2025 (next-fix-gst-audit, GST-07: Books.ratesOn)
+  // before 22-09-2025 in the lists (next-fix-gst-audit, GST-07: Books.ratesOn); a snap as before
   const builtIn = () => {
     const out = {};
     D.forEach((d) => {
       const old = d < "20250922", rates = B.GST_RATES.filter((r) => !old || r !== 40);
       out[d] = {
-        snap: [27.97, 28, 11.98, 40.03, 2.01, 0.1, 1.02, 6.01].map((r) => old && r === 40.03 ? r : B.snapRate(r)),
+        snap: [27.97, 28, 11.98, 40.03, 2.01, 0.1, 1.02, 6.01].map((r) => B.snapRate(r)),
         slabs: rates,
         check12: [28, 12, 2].map((r) => rates.includes(r)),
         sales: [{ taxable: 1000, cgst: 139.9, sgst: 140 }, { taxable: 1000, igst: 20 }, { taxable: 1000, igst: 120 }].map((x) => AP.salesTotals(x)),

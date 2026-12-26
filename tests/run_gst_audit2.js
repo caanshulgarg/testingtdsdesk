@@ -2,16 +2,17 @@
 // tests/fixtures/books (EXPECTED.md), worked out by hand:
 //   GST-02 rule 37(2) as amended by 19/2022-CT: credit on a bill unpaid 180 days is reversed in the 3B of the tax period
 //          FOLLOWING the one day 180 falls in. NSL/112 of 08-May-2025: day 180 is 04-Nov-2025, so December 2025 (a QRMP
-//          filer: the quarter after October-December, so March 2026's 3B). A month whose 3B was filed before the change
-//          (Books.R37_NEXT) keeps the reversal it was filed with, and the month after does not reverse it again.
+//          filer: the quarter after October-December, so March 2026's 3B). A period already filed decides by what is known
+//          of how it was filed (GSTF.revOf: the real date, the bill keys kept as filed, an old kept copy, this version's
+//          stamp, an old mark, else the old rule flagged unclear): never reversed twice, never dropped.
 //   GST-03 Download Excel's GSTR-3B sheet: every cell the JSON's (GSTR.threeBJson), every month of both GSTINs, monthly
 //          and QRMP; the 17(5) reversal in 4(B)(1), the typed 4(B)(2) and rule 37 in 4(B)(2), 4(D)(1), 4(D)(2); tax
 //          payable from the cash (a quarter's after its PMT-06).
 //   GST-04 "Purchases with no supplier GSTIN" leaves out reverse charge from the unregistered and imports.
-//   GST-07 with no live rules, no 40% before 22-09-2025 (Books.snapOn / snapRate, taxRules().gstSlabsOn).
+//   GST-07 with no live rules, no 40% before 22-09-2025 (Books.slabsOn, taxRules().gstSlabsOn; snapOn and snapRate as before).
 const fs = require("fs"), path = require("path"), vm = require("vm"), {load, HTML} = require("./harness");
 const CACHE = require("./harness").FIXTURE_CACHE;
-const NAMES = ["num", "r2", "xesc", "esc", "MONTHS", "fmtDate", "tallyDate", "STATE_CODES", "RULE_DEFAULTS", "Books", "LedMaster", "Audit", "MIS", "Parties", "FS", "TDS", "Certs", "GSTR", "GSTAdv", "GSTRev", "GSTAmend", "GST2B", "INR", "NORM_CACHE", "normName", "normNameRaw", "nameSim", "GSTSet", "GSTF", "GSTQ", "choiceSplit", "choiceAcc", "choiceLegacy", "choiceDerive", "choiceRec", "choiceGet", "choiceUsable", "GSTIN_RE", "GST_CHARS", "gstinCheckChar", "gstinValid"];
+const NAMES = ["num", "r2", "xesc", "esc", "MONTHS", "fmtDate", "tallyDate", "STATE_CODES", "RULE_DEFAULTS", "Books", "LedMaster", "Audit", "MIS", "Parties", "FS", "TDS", "Certs", "GSTR", "GSTAdv", "GSTRev", "GSTAmend", "GST2B", "INR", "NORM_CACHE", "normName", "normNameRaw", "nameSim", "GSTSet", "GSTF", "GSTQ", "choiceSplit", "choiceAcc", "choiceLegacy", "choiceDerive", "choiceRec", "choiceGet", "choiceUsable", "GSTMark", "GSTLock", "GSTIN_RE", "GST_CHARS", "gstinCheckChar", "gstinValid"];
 let fails = 0; const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
 const J = JSON.stringify;
 (async () => {
@@ -31,13 +32,41 @@ const J = JSON.stringify;
   ok(J(r37("202511")) === J([0, 0]), "Nov-2025 (day 180, 04-Nov-2025, falls in it): nothing reversed yet: " + J(r37("202511")));
   ok(J(r37("202512")) === J([9000, 9000]), "Dec-2025, the month after: half of NSL/112's credit, CGST 9,000 and SGST 9,000: " + J(r37("202512")));
   ok(J(r37("202601")) === J([0, 0]), "Jan-2026: not reversed again");
-  // November filed before the change, with the reversal: it keeps it, and December does not reverse it again
-  b.gstFiled = {"07": {"202511": {r3b: "2025-12-18"}}};
-  ok(J(r37("202511")) === J([9000, 9000]) && J(r37("202512")) === J([0, 0]), "Nov-2025's 3B filed on 18-Dec-2025 (before the change): reversed in November as filed, not again in December: " + J([r37("202511"), r37("202512")]));
-  b.gstFiled = {"07": {"202511": {r3bArn: "AA0711250000001"}}};
-  ok(J(r37("202511")) === J([9000, 9000]) && J(r37("202512")) === J([0, 0]), "filed with an ARN and no date: taken as filed before the change");
-  b.gstFiled = {"07": {"202511": {r3b: "2027-01-05"}}};
-  ok(J(r37("202511")) === J([0, 0]) && J(r37("202512")) === J([9000, 9000]), "filed after the change (05-Jan-2027): November has none, December reverses");
+  // a period already filed decides by what is known of how it was filed (GSTF.revOf); the cloud reads the same records
+  const R = (o) => { b.gstFiled = {"07": o}; }, NOV = () => J([r37("202511"), r37("202512"), r37("202601")]), IN_NOV = J([[9000, 9000], [0, 0], [0, 0]]), IN_DEC = J([[0, 0], [9000, 9000], [0, 0]]);
+  R({"202511": {r3b: "2025-12-18"}});
+  // a copy kept by the old version: November's 3B with the reversal, and no bill keys (snapOf did not keep them)
+  fresh(); const OLD_SNAP = x.GSTF.snapOf(x.GSTR.threeB("202511", "07")); delete OLD_SNAP.r37.rev.keys;
+  ok(NOV() === IN_NOV, "Nov-2025 marked filed by hand by the old version (a date, no stamp): reversed in November as filed, never again in December: " + NOV());
+  R({"202511": {r3bArn: "AA0711250000001"}});
+  ok(NOV() === IN_NOV, "an ARN with no date, marked by the old version: in November, not dropped: " + NOV());
+  R({"202511": {r3b: "2025-12-18", snap: OLD_SNAP, snapAt: "2025-12-18T10:00:00Z", r37: "next"}});
+  ok(NOV() === IN_NOV, "kept as filed by the old version (no bill keys), marked again since: the kept copy stands, November: " + NOV());
+  R({"202511": {r3b: "2026-12-30", r37: "next"}});
+  ok(NOV() === IN_DEC, "marked filed by this version (stamped): December: " + NOV());
+  // the browser helper's ARN, no date, through GSTMark.set: stamped and kept with the bill keys (none in November)
+  R({}); x.GSTMark.set("202511", "07", "r3b", "", "AA0711250000002", "helper");
+  const nr = b.gstFiled["07"]["202511"];
+  ok(nr.r37 === "next" && J(nr.snap.r37.rev.keys) === "[]" && !nr.snap.r37.rev.list && NOV() === IN_DEC, "an ARN with no date marked by this version (GSTMark.set): stamped, its kept copy has the bill keys ([]), reversed in December, not dropped: " + NOV());
+  fresh(); x.GSTMark.set("202512", "07", "r3b", "", "AA0711250000003", "helper");
+  ok(J(b.gstFiled["07"]["202512"].snap.r37.rev.keys) === J(["Nightjar Sound & Light Co|NSL/112"]), "December marked filed: its kept copy keeps NSL/112's key");
+  b.gstFiled["07"]["202511"] = {r3b: "2025-12-18"};
+  ok(NOV() === IN_DEC, "and with November then looking filed by the old version, the bill kept as reversed in December's filed 3B is not reversed again in November: " + NOV());
+  x.GSTMark.clear("202511", "07", "r3b"); x.GSTMark.set("202511", "07", "r3b", "2026-12-30");
+  ok(b.gstFiled["07"]["202511"].r37 === "next", "GSTMark.set stamps a date marked by this version");
+  x.GSTMark.clear("202511", "07", "r3b");
+  ok(!("r37" in b.gstFiled["07"]["202511"]), "GSTMark.clear takes the stamp off with the mark");
+  // the real filing date decides first: filed on the portal before the release, marked here after it
+  R({"202511": {r3b: "2027-01-10", r37: "next"}}); b.portalFiled = {"07|r3b|202511": {arn: "AA0711250000004", dof: "20-12-2025"}};
+  ok(NOV() === IN_NOV, "filed on the portal on 20-12-2025 (the old version's figures), marked filed here after the release: November, not twice: " + NOV());
+  R({}); b.portalFiled = {"07|r3b|202511": {arn: "AA0711250000005", dof: "05-01-2027"}};
+  ok(NOV() === IN_DEC, "filed on the portal on 05-01-2027, after the release, with no FinCom record: December: " + NOV());
+  // filed, and nothing says how (a 3B brought back from the portal only): the old rule, flagged
+  b.portalFiled = {}; b.filed3b = {"07AAGCL4827M1Z3|202511": {fetchedAt: "2027-02-01T10:00:00Z"}};
+  fresh(); const un = x.GSTR.threeB("202511", "07").r37;
+  ok(NOV() === IN_NOV && J(un.unclear) === J(["202511"]), "filed with no FinCom record and no real date: November, as the old rule, and flagged unclear (" + J(un.unclear) + ")");
+  b.filed3b = {}; fresh();
+  ok(J(x.GSTR.threeB("202512", "07").r37.unclear) === "[]", "nothing unclear otherwise");
   b.gstFiled = {};
   // QRMP from October 2025: day 180 in October-December, so the quarter after (January-March 2026)
   b.gstSet = {"07": {filing: [{type: "qrmp", from: "202510"}]}};
@@ -54,24 +83,25 @@ const J = JSON.stringify;
   const want = (j, t) => {
     const s = j.sup_details, ty = (l, k) => (l || []).find(z => z.ty === k) || {}, e = j.itc_elg, cash = t.quarter ? t.cashAfter : t.pay.cash;
     const f = (o, tx) => [tx === undefined ? o.txval : tx, o.iamt, o.camt, o.samt, o.csamt];
-    const u = (j.inter_sup || {}).unreg_details || [];
+    const u = k => (j.inter_sup || {})[k] || [], s32 = k => [u(k).reduce((a, z) => a + z.txval, 0), u(k).reduce((a, z) => a + z.iamt, 0), "", "", ""];
     return {"3.1(a)": f(s.osup_det), "3.1(b)": f(s.osup_zero), "3.1(c)": [s.osup_nil_exmp.txval, "", "", "", ""], "3.1(d)": f(s.isup_rev), "3.1(e)": [s.osup_nongst.txval, "", "", "", ""],
-      "3.2": [u.reduce((a, z) => a + z.txval, 0), u.reduce((a, z) => a + z.iamt, 0), "", "", ""],
+      "3.2 Inter-state to unregistered": s32("unreg_details"), "3.2 Inter-state to composition": s32("comp_details"), "3.2 Inter-state to UIN": s32("uin_details"),
       "4(A)(1)": f(ty(e.itc_avl, "IMPG"), ""), "4(A)(2)": f(ty(e.itc_avl, "IMPS"), ""), "4(A)(3)": f(ty(e.itc_avl, "ISRC"), ""), "4(A)(4)": f(ty(e.itc_avl, "ISD"), ""), "4(A)(5)": f(ty(e.itc_avl, "OTH"), ""),
       "4(B)(1)": f(ty(e.itc_rev, "RUL"), ""), "4(B)(2)": f(ty(e.itc_rev, "OTH"), ""), "4(C)": f(e.itc_net, ""), "4(D)(1)": f(ty(e.itc_inelg, "RUL"), ""), "4(D)(2)": f(ty(e.itc_inelg, "OTH"), ""),
-      "5 GST": [j.inward_sup.isup_details[0].inter, j.inward_sup.isup_details[0].intra, "", "", ""], "5 non-GST": [j.inward_sup.isup_details[1].inter, j.inward_sup.isup_details[1].intra, "", "", ""],
+      "5 From a supplier under composition scheme, exempt and nil rated": [j.inward_sup.isup_details[0].inter, j.inward_sup.isup_details[0].intra, "", "", ""], "5 Non GST supply": [j.inward_sup.isup_details[1].inter, j.inward_sup.isup_details[1].intra, "", "", ""],
+      "5 Values of exempt, nil-rated and non-GST inward supplies": ["Inter-State supplies", "Intra-State supplies", "", "", ""],
       "Tax payable": ["", cash.igst, cash.cgst, cash.sgst, cash.cess]};
   };
   const near = (a, c) => a === c || (typeof a === "number" && typeof c === "number" && Math.abs(a - c) < 0.005);
   const compare = async (ym, reg, tag) => {
     const sh = await sheetOf(ym, reg); fresh(); const t = x.GSTR.threeB(ym, reg), j = x.GSTR.threeBJson(ym, reg, t), w = want(j, t), bad = [];
     Object.entries(w).forEach(([k, cells]) => {
-      const rows = sh.filter(r => String(r[0]).startsWith(k + " "));
+      const rows = sh.filter(r => (String(r[0]) === k || String(r[0]).startsWith(k + " ")));
       if (rows.length !== 1) { bad.push(k + ": " + rows.length + " rows"); return; }
       cells.forEach((c, i) => { if (!near(rows[0][i + 1], c)) bad.push(k + "[" + i + "] " + J(rows[0][i + 1]) + " not " + J(c)); });
     });
     // and nothing else in the sheet but these rows, blank lines and the head
-    const extra = sh.slice(1).filter(r => String(r[0]) && !Object.keys(w).some(k => String(r[0]).startsWith(k + " ")));
+    const extra = sh.slice(1).filter(r => String(r[0]) && !Object.keys(w).some(k => (String(r[0]) === k || String(r[0]).startsWith(k + " "))));
     if (extra.length) bad.push("rows not in the JSON: " + extra.map(r => r[0]).join("; "));
     return bad.length ? [tag + " " + ym + " " + reg + ": " + bad.slice(0, 4).join(" | ")] : [];
   };
@@ -112,8 +142,8 @@ const J = JSON.stringify;
   x.Books.isImport = isImp; imp.gstin = keep.gstin; b.gstins = keep.gstins;
 
   console.log("GST-07 the built-in rates, with no live rules");
-  ok(!x.Books.snapOn("20250801").includes(40) && x.Books.snapOn("20250922").includes(40) && x.Books.snapOn("20270101").includes(40), "Books.snapOn: no 40% on 01-08-2025; 40% from 22-09-2025");
-  ok(x.Books.snapRate(39.98, "20250801") === 39.98 && x.Books.snapRate(39.98, "20251001") === 40 && x.Books.snapRate(17.98, "20250801") === 18, "snapRate: 39.98% on 01-08-2025 stays; on 01-10-2025 it is 40%");
+  ok(x.Books.snapOn("20250801").includes(40) && x.Books.snapOn("20270101").includes(40), "Books.snapOn keeps GST_RATES on every date (a snap only ever adds rates)");
+  ok(x.Books.snapRate(39.98, "20250801") === 40 && x.Books.snapRate(40.03, "20250801") === 40 && x.Books.snapRate(39.98, "20251001") === 40 && x.Books.snapRate(17.98, "20250801") === 18, "snapRate: a document of 01-08-2025 at about 40% still snaps to 40% as before");
   ok(!x.Books.slabsOn("20250801").includes(40) && x.Books.slabsOn("20251001").includes(40), "Books.slabsOn the same");
   const {taxRules} = await import(path.join(__dirname, "..", "server", "_shared", "taxrules.js"));
   const T = taxRules(() => null);

@@ -150,6 +150,7 @@ const GSTFILE = {
     r[k] = d; r[k + "Arn"] = arn; r[k + "Via"] = "api";
     if (form === "IFF"){ delete r.iffSkip; if (typeof GSTQ === "object") GSTQ.iffSnap(ym, reg); }
     // the 3B as filed is FinCom's working the person confirmed: kept, as "Mark this 3B as filed" does
+    if (form === "3B") r.r37 = "next";   // filed by this version (rule 37's month, GSTF.revOf)
     if (form === "3B" && !r.snap){ r.snap = GSTF.snapOf(GSTR.threeB(ym, reg)); r.snapAt = new Date().toISOString(); }
     GSTR._carry = null; saveBooks();
   },
