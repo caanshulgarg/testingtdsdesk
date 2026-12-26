@@ -186,13 +186,15 @@ let BANK_REV = 0;
 function saveBank(what, bk){
   const b = bk || B(); if (!b) return;
   BANK_REV++;
-  unsentMark("bank", b.cid);     // counted at sign-out until it is known sent (src/js/27)
+  // counted at sign-out until known sent (src/js/27): the statement's lines by statement, the rest by client
+  if (!what || Object.keys(what).some(k => k !== "rows")) unsentMark("bank", b.cid);
   if (typeof cloudSoon === "function") setTimeout(cloudSoon, 950);     // after the rows are kept here
   const cid = b.cid;
   // (next-fix-bank-open) the lines are written only for the statement they were read for (b.rowsOf): never while a
   // statement is being read or another is being opened (an empty or another's list under its name)
   if ((!what || what.rows) && b.rowsOf === b.cur){
     const sid = b.cur, rows = b.rows;
+    unsentMark("bank", cid + ":" + sid);
     // the write waiting is another statement's (another statement or client opened since): written now, never dropped
     // (audit of 22-Nov-2026: one timer for all, so a save on statement B cancelled A's)
     if (saveBank.k !== cid + ":" + sid) bankFlush(); else clearTimeout(bankSaveTimer);

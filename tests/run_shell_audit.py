@@ -6,8 +6,8 @@
   SHELL-05 a client page on a phone (390 px) shows the client's whole name in the header
   SHELL-06 the phone Clients total card names its numbers (To review, Ready to post, Needs you)
   SHELL-08 "Clear filters" only while a filter is set (Clients, Compliance)
-  SHELL-11 sign-out: changes not sent are said, with Send now first (never dropped); "This is a shared computer"
-           ticked at sign-in ticks "Also remove this firm's work" by default; not ticked, it stays unticked
+  SHELL-11 sign-out: work not sent is said, with Send now first (never dropped); the remove box is never ticked by itself,
+           and ticking it with anything not sent (or kept only here) asks a second time, naming what is deleted
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_shell_audit.py  (SHOTS=dir saves screenshots)"""
 import os, sys, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -133,35 +133,37 @@ with sync_playwright() as p:
     dlg = lambda: pg.evaluate("(document.querySelector('#confirmBox .cbx') || {}).innerText || ''")
     btns = lambda: pg.evaluate("[...document.querySelectorAll('#confirmBox [data-cbx]')].map(b => b.innerText.trim())")
     checked = lambda: pg.evaluate("(document.getElementById('cbxCheck') || {}).checked")
+    tick = lambda: pg.check("#cbxCheck")
     # not shared, nothing pending: as before (the box offered, unticked)
-    pg.evaluate(STUB, {"pend": 0, "shared": False, "sends": True}); pg.wait_for_timeout(300)
+    pg.evaluate(STUB, {"pend": 0, "shared": False, "sends": True}); pg.wait_for_timeout(400)
     ok("Sign out of FinCom?" in dlg() and checked() is False, "own computer: Sign out, remove-box unticked (%s)" % dlg()[:80])
     pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(300)
     ok(pg.evaluate("window.__so") == {"m": "Signed out.", "clear": False}, "own computer: signed out, the copy kept (%s)" % pg.evaluate("window.__so"))
-    # shared, nothing pending: the remove-box ticked
-    pg.evaluate(STUB, {"pend": 0, "shared": True, "sends": True}); pg.wait_for_timeout(300)
-    ok(checked() is True and "shared computer" in dlg(), "shared computer: remove-box ticked, and why (%s)" % dlg()[:160])
+    # shared, nothing pending: never ticked by itself (re-check of 39db839b7), and no claim that everything was sent
+    pg.evaluate(STUB, {"pend": 0, "shared": True, "sends": True}); pg.wait_for_timeout(400)
+    ok(checked() is False and "Everything made here" not in dlg(), "shared computer: the remove box is not ticked by itself, no claim made (%s)" % dlg()[:160])
     shot(pg, "signout-shared")
-    pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(300)
-    ok(pg.evaluate("window.__so") == {"m": "Signed out.", "clear": True}, "shared computer: signed out and this firm's work removed (%s)" % pg.evaluate("window.__so"))
-    # shared, 2 pending: said first, Send now; it sends, then the sign-out with the box ticked
-    pg.evaluate(STUB, {"pend": 2, "shared": True, "sends": True}); pg.wait_for_timeout(300)
+    tick(); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(500)
+    ok(pg.evaluate("window.__so") == {"m": "Signed out.", "clear": True}, "shared computer, ticked by the person, nothing at risk: signed out and removed (%s)" % pg.evaluate("window.__so"))
+    # shared, 2 pending: said first, Send now; it sends, then the sign-out (box unticked)
+    pg.evaluate(STUB, {"pend": 2, "shared": True, "sends": True}); pg.wait_for_timeout(400)
     ok("2 changes" in dlg() and "not" in dlg() and btns()[-1] == "Send now" and pg.evaluate("window.__so") is None, "pending: said plainly, Send now first (%s · %s)" % (dlg()[:120], btns()))
     shot(pg, "signout-pending")
-    pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(600)
-    ok(pg.evaluate("window.__sent") == 1 and "Sign out of FinCom?" in dlg() and checked() is True, "Send now: sent, then Sign out with the box ticked (%s)" % dlg()[:60])
-    pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(300)
-    ok(pg.evaluate("window.__so") == {"m": "Signed out.", "clear": True}, "after sending: signed out, removed (%s)" % pg.evaluate("window.__so"))
-    # pending and the send fails: still signed in, nothing removed
-    pg.evaluate(STUB, {"pend": 2, "shared": True, "sends": False}); pg.wait_for_timeout(300)
-    pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(600)
-    ok(pg.evaluate("window.__so") is None and not dlg(), "send failed: still signed in, nothing removed")
-    # pending, "Sign out, keep them here": signed out, never removed (even on a shared computer)
-    pg.evaluate(STUB, {"pend": 2, "shared": True, "sends": False}); pg.wait_for_timeout(300)
+    pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(700)
+    ok(pg.evaluate("window.__sent") >= 1 and "Sign out of FinCom?" in dlg() and checked() is False and "Still not sent" not in dlg(), "Send now: sent, then Sign out, the box unticked (%s)" % dlg()[:60])
+    pg.click('#confirmBox [data-cbx="no"]'); pg.wait_for_timeout(300)
+    # pending and the send fails: the sign-out says what is still not sent; Cancel keeps you signed in
+    pg.evaluate(STUB, {"pend": 2, "shared": True, "sends": False}); pg.wait_for_timeout(400)
+    pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(700)
+    ok("Still not sent" in dlg() and checked() is False, "send failed: the sign-out lists what is still not sent, unticked (%s)" % dlg()[:160])
+    pg.click('#confirmBox [data-cbx="no"]'); pg.wait_for_timeout(300)
+    ok(pg.evaluate("window.__so") is None, "send failed, Cancel: still signed in, nothing removed")
+    # pending, "Sign out, keep it here": signed out, never removed
+    pg.evaluate(STUB, {"pend": 2, "shared": True, "sends": False}); pg.wait_for_timeout(400)
     pg.click('#confirmBox [data-cbx="alt"]'); pg.wait_for_timeout(300)
-    ok(pg.evaluate("window.__so") == {"m": "Signed out.", "clear": False}, "keep them here: signed out, the unsent work kept (%s)" % pg.evaluate("window.__so"))
+    ok(pg.evaluate("window.__so") == {"m": "Signed out.", "clear": False}, "keep it here: signed out, the unsent work kept (%s)" % pg.evaluate("window.__so"))
     # pending, Cancel: nothing
-    pg.evaluate(STUB, {"pend": 2, "shared": False, "sends": True}); pg.wait_for_timeout(300)
+    pg.evaluate(STUB, {"pend": 2, "shared": False, "sends": True}); pg.wait_for_timeout(400)
     pg.click('#confirmBox [data-cbx="no"]'); pg.wait_for_timeout(300)
     ok(pg.evaluate("window.__so") is None and pg.evaluate("window.__sent") == 0, "Cancel: still signed in, nothing sent")
     ok(not pg.errs, "no page errors (%s)" % pg.errs[:2])
@@ -173,7 +175,7 @@ with sync_playwright() as p:
     NET = """(o) => { window.__net = o.net; Cloud.on = () => true; Cloud.st.firm = 'F1'; Cloud.st.mfa = null; Cloud.sess = () => ({access_token: 'A1', user_id: 'u1', email: 'o@example.test'});
       ['tdsdesk:keep', 'tdsdesk-test:keep'].forEach((k) => localStorage.setItem(k, o.shared ? '0' : '1'));
       Cloud.api = async (path, opt) => { if (window.__net !== 'on') throw new Error('Failed to fetch'); return /^rpc\//.test(path) ? {} : (opt && opt.method && opt.method !== 'GET') ? null : []; };
-      window.__cleared = undefined; if (!window.__realClear) { window.__realClear = clearLocalCopy; window.clearLocalCopy = async () => (window.__cleared = await window.__realClear()); }
+      window.__cleared = undefined; if (!window.__realClear) { window.__realClear = clearLocalCopy; window.clearLocalCopy = async (...a) => (window.__cleared = await window.__realClear(...a)); }
       window.signOutHere0 = window.signOutHere0 || signOutHere; }"""
     dlg = lambda: pg.evaluate("(document.querySelector('#confirmBox .cbx') || {}).innerText || ''")
     checked = lambda: pg.evaluate("(document.getElementById('cbxCheck') || {}).checked")
@@ -192,7 +194,7 @@ with sync_playwright() as p:
     # a books push that failed (its error kept, as pushNow leaves it), the rest of the sync clean: still refused
     pg.evaluate("() => { Live.saved(); const s = BookItems.st[CID]; clearTimeout(s.timer); s.timer = null; s.error = 'Failed to fetch'; BookItems.push = async () => 0; }")
     w = pg.evaluate("unsentWork(false)")
-    ok(any("books of 1 client" in x for x in w) and pg.evaluate("clearLocalCopy().then(r => r)") is False and has_alpha(), "a books push that failed (Live saved): listed (%s) and removal refused" % w)
+    ok(any("books of 1 client" in x["t"] for x in w) and pg.evaluate("clearLocalCopy().then(r => r)") is False and has_alpha(), "a books push that failed (Live saved): listed (%s) and removal refused" % w)
     ctx.close()
     # (2) client A's bank changed offline, then client B opened: cloudChanges no longer sees it; it is kept
     ctx, pg = page(br)
@@ -208,23 +210,72 @@ with sync_playwright() as p:
     seen = pg.evaluate("[cloudChanges().changes.length, Live.sv.state]")
     pg.evaluate("doAct('signOutNow')"); pg.wait_for_timeout(1500)
     t = dlg()
-    ok(seen == [0, "saved"] and "Bank or sales changes of 1 client" in t and checked() is not True, "A's bank changed offline, B opened, the rest synced (cloudChanges, Live: %s): sign-out says A's bank is not sent (%s)" % (seen, t[:160]))
+    ok(seen == [0, "saved"] and "1 bank statement or sales list changed here is not sent yet" in t and checked() is not True, "A's bank changed offline, B opened, the rest synced (cloudChanges, Live: %s): sign-out says A's bank is not sent (%s)" % (seen, t[:160]))
     pg.click('#confirmBox [data-cbx="no"]'); pg.wait_for_timeout(300)
     ok(pg.evaluate("clearLocalCopy().then(r => r)") is False and has_alpha(), "only A's bank unsent: removing this computer's copy is refused")
     pg.evaluate(NET, {"net": "off", "shared": True})
     pg.evaluate("doAct('signOutNow')"); pg.wait_for_timeout(1500)
     pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(3000)   # Send now, the network still off
-    ok(not dlg() and pg.evaluate("window.__cleared") is None, "Send now offline: still signed in, nothing removed")
+    ok("Still not sent" in dlg() and checked() is False and pg.evaluate("window.__cleared") is None, "Send now offline: the sign-out lists it as still not sent, nothing removed (%s)" % dlg()[:120])
+    pg.click('#confirmBox [data-cbx="no"]'); pg.wait_for_timeout(300)
     ok(pg.evaluate("clearLocalCopy().then(r => r)") is False and has_alpha(), "A's bank not sent: removing this computer's copy is refused")
     # (3) everything sent: the box is ticked and the data is removed
     pg.evaluate(NET, {"net": "on", "shared": True})
     pg.evaluate("doAct('signOutNow')"); pg.wait_for_timeout(1500)
     if "Sign out of FinCom?" not in dlg(): pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(4000)   # Send now sends A's bank
     t = dlg(); shot(pg, "signout-all-sent")
-    ok("Sign out of FinCom?" in t and checked() is True, "everything sent: Sign out, the remove box ticked (shared computer) (%s)" % t[:120])
+    ok("Sign out of FinCom?" in t and checked() is False and "Still not sent" not in t, "everything sent: Sign out, the remove box not ticked by itself (shared computer) (%s)" % t[:120])
+    pg.check("#cbxCheck")
     with pg.expect_navigation(timeout=15000):
         pg.click('#confirmBox [data-cbx="yes"]')
     pg.wait_for_timeout(1500); pg.evaluate(BOOT); pg.wait_for_timeout(800)
     ok(not has_alpha(), "everything sent: this firm's work removed from this computer (%d clients left)" % pg.evaluate("Object.keys(S.companies).length"))
+    ctx.close()
+
+    # the re-check of 39db839b7: documents, a statement left unsent when another is opened, and "Remove anyway"
+    print("== SHELL-11 re-check: documents, statements, remove anyway")
+    ctx, pg = page(br)
+    pg.evaluate(NET, {"net": "on", "shared": True}); pg.evaluate("cloudSync(true)"); pg.wait_for_timeout(2500); pg.evaluate("cloudPushNow()"); pg.wait_for_timeout(1200)
+    pg.evaluate("() => { CloudDocs.queue.push({cid: CID, id: 'e1', file: new Blob(['x']), kind: 'bill', tries: 0}); }")
+    w = [x["t"] for x in pg.evaluate("unsentWork(false)")]
+    ok(any("Documents are still being uploaded" in x for x in w), "documents waiting to upload: listed before sign-out (%s)" % w)
+    pg.evaluate("() => { CloudDocs.queue.length = 0; S.firm.cloudDocs = false; }")
+    w = [x["t"] for x in pg.evaluate("unsentWork(false)")]
+    ok(any("keeps documents on this computer only" in x and "removing deletes them" in x for x in w), "documents kept on this computer only (cloudDocs off): said (%s)" % w)
+    pg.evaluate("() => { delete S.firm.cloudDocs; }")
+    # statement X changed offline, statement Y opened, sync clean: X is still listed
+    pg.evaluate("""async () => { const row = (id) => ({id, date: '2026-04-01', narr: 'UPI ' + id, debit: 100, credit: 0, balance: 1000, state: 'review'});
+      const st = (id) => ({id, bank: 'ICICI', acctId: '', from: '2026-04-01', to: '2026-04-30', n: 2, fileName: id + '.xlsx'});
+      await BankDB.set('stmts:' + CID, [st('X'), st('Y')]); await BankDB.set('stmt:' + CID + ':X', [row('x1'), row('x2')]); await BankDB.set('stmt:' + CID + ':Y', [row('y1'), row('y2')]);
+      await loadBank(CID, true); await openStatement('X', true); }"""); pg.wait_for_timeout(800)
+    pg.evaluate("cloudSync(true)"); pg.wait_for_timeout(2500); pg.evaluate("cloudPushNow()"); pg.wait_for_timeout(1200)
+    base = pg.evaluate("[cloudChanges().changes.length, unsentList()]")
+    pg.evaluate(NET, {"net": "off", "shared": True})
+    pg.evaluate("() => { const b = B(); b.rows[0].state = 'ready'; b.rows[0].ledger = 'Rent'; saveBank({rows: true}); }"); pg.wait_for_timeout(2500)
+    pg.evaluate("openStatement('Y', true)"); pg.wait_for_timeout(800)
+    pg.evaluate(NET, {"net": "on", "shared": True}); pg.evaluate("cloudSync(true)"); pg.wait_for_timeout(2500); pg.evaluate("cloudPushNow()"); pg.wait_for_timeout(1200)
+    xy = pg.evaluate("[cloudChanges().changes.length, Live.sv.state, unsentList()]")
+    w = [x["t"] for x in pg.evaluate("unsentWork(false)")]
+    ok(xy[0] == 0 and xy[1] == "saved" and ("bank:%s:X" % pg.evaluate("CID")) in xy[2] and any("bank statement" in x for x in w),
+       "statement X changed offline, Y opened, synced (before %s; after %s): X still listed as not sent (%s)" % (base, xy, w))
+    pg.evaluate("sendAllNow()"); pg.wait_for_timeout(5000)
+    ok(not pg.evaluate("unsentList()") and pg.evaluate("S.bank.cur") == "Y", "Send now opens X, sends it, and Y is open again (%s, open %s)" % (pg.evaluate("unsentList()"), pg.evaluate("S.bank.cur")))
+    # remove anyway: something not sent, the box ticked by the person: a second, plain warning naming it, then removed
+    pg.evaluate(NET, {"net": "off", "shared": False})
+    pg.evaluate("() => { const b = B(); b.rows[1].state = 'ready'; b.rows[1].ledger = 'Rent'; saveBank({rows: true}); BankDB.set('wrules:' + CID, [{id: 'w1', match: 'ZOMATO', ledger: 'Staff Welfare'}]); }"); pg.wait_for_timeout(2500)
+    def to_warning():
+        pg.evaluate("doAct('signOutNow')"); pg.wait_for_selector('#confirmBox h2:text-is("Work not sent yet")', timeout=20000)
+        pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_selector('#confirmBox h2:text-is("Sign out of FinCom?")', timeout=20000)   # Send now, offline: nothing goes
+        pg.check("#cbxCheck"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_selector('#confirmBox h2:text-is("Remove anyway?")', timeout=20000)
+    to_warning()
+    t = dlg(); okb = pg.evaluate("(document.querySelector('#confirmBox [data-cbx=yes]') || {}).innerText || ''"); shot(pg, "signout-remove-anyway")
+    ok("Remove anyway?" in t and "bank statement" in t and "Bank rules of 1 client" in t and okb.startswith("Remove anyway, discarding"), "ticked with work not sent: a second warning names it (%s · %s)" % (t.replace("\n", " ")[:220], okb))
+    pg.click('#confirmBox [data-cbx="no"]'); pg.wait_for_timeout(500)
+    ok(has_alpha() and pg.evaluate("window.__cleared") is None and not dlg(), "the warning's Cancel: still signed in, nothing removed")
+    to_warning()
+    with pg.expect_navigation(timeout=15000):
+        pg.click('#confirmBox [data-cbx="yes"]')
+    pg.wait_for_timeout(1500); pg.evaluate(BOOT); pg.wait_for_timeout(800)
+    ok(not has_alpha(), "Remove anyway: removed as chosen (%d clients left)" % pg.evaluate("Object.keys(S.companies).length"))
     ctx.close(); br.close()
 print("\n%d failure(s)" % len(fails)); sys.exit(1 if fails else 0)

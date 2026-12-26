@@ -240,8 +240,9 @@ function cloudSnapshot(){
 // the open statement's lines, all of them here: a statement held only in part (its parts still coming) sends no rows
 function bankWhole(b){ const st = b.cur && b.rows.length && b.stmts.find(s => s.id === b.cur); return !!st && !(st.n > b.rows.length); }
 // The review of 5cbc3dfb1 (H1): the bank and the sales held in memory are the open client's only, and cloudChanges()
-// sees no other. A client whose bank or sales changed here is noted ("bank:<cid>", "sales:<cid>", with this firm's copy)
-// until a sync finds nothing of it left to send while it is open (and its statement held whole): sign-out counts it.
+// sees no other. What changed here is noted with this firm's copy: "bank:<cid>" (its statements' list, rules, keys),
+// "bank:<cid>:<sid>" (a statement's lines), "sales:<cid>"; a note goes only when a sync leaves nothing of it to send while
+// it is the one open (a statement: the open one, held whole). Sign-out counts what is left.
 function unsentList(){ try { const a = JSON.parse(lsGet("tdsdesk:unsentcli") || "[]"); return Array.isArray(a) ? a : []; } catch (e){ return []; } }
 function unsentMark(kind, cid){
   if (!cid || typeof Cloud !== "object" || !Cloud.on()) return;
@@ -250,10 +251,11 @@ function unsentMark(kind, cid){
 }
 function unsentSettle(changes){
   const a = unsentList(); if (!a.length) return;
-  const b = S.bank, s = S.sales, left = (cid, re) => changes.some(r => r.client_id === cid && re.test(r.kind));
+  const b = S.bank, s = S.sales, left = (cid, re, sid) => changes.some(r => r.client_id === cid && re.test(r.kind) && (!sid || String(r.id).split(":")[1] === sid));
   const keep = a.filter(k => {
-    if (b && !b.loading && k === "bank:" + b.cid) return !(bankWhole(b) || !b.cur) || left(b.cid, /^bank/);
-    if (s && !s.loading && k === "sales:" + s.cid) return left(s.cid, /^sales/);
+    const [kind, cid, ...rest] = k.split(":"), sid = rest.join(":");
+    if (kind === "bank" && b && !b.loading && cid === b.cid) return sid ? !(b.cur === sid && bankWhole(b)) || left(cid, /^bank_rows$/, sid) : left(cid, /^bank_(meta|stmt)$/);
+    if (kind === "sales" && s && !s.loading && cid === s.cid) return left(cid, /^sales/);
     return true;
   });
   if (keep.length !== a.length) lsSet("tdsdesk:unsentcli", JSON.stringify(keep));

@@ -261,7 +261,8 @@ function auditEvent(what, detail, cid){
 /* ---------- signing out: everywhere it happens, always with its reason ---------- */
 // msg: the reason, as written to the activity log; why: what the sign-in page says (empty when the person chose to
 // sign out); local: another tab already told the server (the storage listener above)
-function signOutHere(msg, clearLocal, why, local){
+// force: the person chose "Remove anyway" after being told what is deleted (clearLocalCopy does not ask again)
+function signOutHere(msg, clearLocal, why, local, force){
   const s = Cloud.sess();
   if (!local) auditSignOut(msg || "Signed out.", s);
   // tell the server too, so the refresh token cannot be used again
@@ -277,7 +278,7 @@ function signOutHere(msg, clearLocal, why, local){
   const after = () => { toast((msg || "Signed out.") + kept); render(); };
   // the page is reloaded after clearing, so nothing of the firm stays in memory either
   // clearLocalCopy refuses (false) when anything is not proven sent: the copy is kept, and said so
-  if (clearLocal) clearLocalCopy().then(done => { if (done) location.reload(); else { toast((msg || "Signed out.") + " Not everything was sent, so " + (fn || "your firm") + "\u2019s work is kept on this computer, for you only."); render(); } }, () => location.reload()); else after();
+  if (clearLocal) clearLocalCopy(force).then(done => { if (done) location.reload(); else { toast((msg || "Signed out.") + " Not everything was sent, so " + (fn || "your firm") + "\u2019s work is kept on this computer, for you only."); render(); } }, () => location.reload()); else after();
 }
 // Sign out (the firm menu). Changes not sent yet are said first, with Send now; they are never dropped: "Sign out, keep
 // them here" keeps them on this computer for this person only (LocalOwner), sent at their next sign-in here. "This is a
@@ -286,57 +287,101 @@ async function signOutAsk(){
   let left = await unsentWork(true);
   if (left.length){
     const a = await askConfirm({title: "Work not sent yet", ok: "Send now", alt: "Sign out, keep it here",
-      body: "<p><b>" + left.map(esc).join("<br>") + "</b></p>" +
-        '<p class="note">Send now sends it, then asks to sign out. Or sign out and keep it on this computer, for you only: it is sent the next time you sign in here. Nothing of it is removed.</p>'});
+      body: "<p><b>" + left.map(x => esc(x.t)).join("<br>") + "</b></p>" +
+        '<p class="note">Send now sends what it can, then asks to sign out. Or sign out and keep it on this computer, for you only: it is sent the next time you sign in here. Nothing of it is removed.</p>'});
     if (!a) return;
     if (a.alt) return signOutHere("Signed out.", false);
     await sendAllNow();
     left = await unsentWork(true);
-    if (left.length){ toast("Not everything could be sent (" + left[0] + "), so you are still signed in. The top bar says why; try again, or sign out and keep it here."); return; }
   }
-  // only here, with everything proven sent, is the remove box offered ticked (a shared computer)
-  const shared = !Cloud.keep();
-  const a = await askConfirm({title: "Sign out of FinCom?", ok: "Sign out", checked: shared,
-    body: '<p class="note">Everything made here is in your firm account. You will need your email, password' + (Cloud.st.firm ? " and, if set up, the code from your phone" : "") + " to come back in." +
-      (shared ? " You said this is a shared computer when you signed in, so removing this firm\u2019s work from it is ticked." : "") + "</p>",
+  // the remove box is never ticked by itself (as before the shell audit); the words claim nothing about what was sent
+  const a = await askConfirm({title: "Sign out of FinCom?", ok: "Sign out",
+    body: '<p class="note">You will need your email, password' + (Cloud.st.firm ? " and, if set up, the code from your phone" : "") + " to come back in.</p>" +
+      (left.length ? "<p><b>Still not sent:</b><br>" + left.map(x => esc(x.t)).join("<br>") + '</p><p class="note">Signing out keeps it on this computer, for you only.</p>' : ""),
     check: "Also remove this firm\u2019s work from this computer (for a shared or office computer)"});
-  if (a) signOutHere("Signed out.", !!a.check);
+  if (!a) return;
+  if (!a.check) return signOutHere("Signed out.", false);
+  // ticked: what removing would delete for good is named, and asked a second time
+  const loss = left.concat(await localOnly());
+  if (!loss.length) return signOutHere("Signed out.", true);
+  const n = loss.reduce((t, x) => t + x.n, 0);
+  const b = await askConfirm({title: "Remove anyway?", danger: true, ok: "Remove anyway, discarding " + n + (n === 1 ? " item" : " items"),
+    body: "<p>Removing this firm\u2019s work from this computer deletes these for good:</p><ul>" + loss.map(x => "<li>" + esc(x.t) + "</li>").join("") + "</ul>" +
+      '<p class="note">Cancel keeps everything, and you stay signed in.</p>'});
+  if (b) signOutHere("Signed out.", true, "", false, true);
 }
-// What of this computer's work is not proven sent, in plain words ([] when everything is). The review of 5cbc3dfb1 (H1):
-// cloudChanges() sees only the records held now (the open client's bank and sales), so the books' items (BookItems),
-// another client's bank or sales changed here (unsentList, src/js/27), the sync's own state and the Tally files waiting
-// to go (tcup:, tus:) are asked too. push: BookItems' waiting work is sent first (never after the session is gone).
+// What of this computer's work is not proven sent, as [{t: plain words, n: how many}] ([] when everything is). The review
+// of 5cbc3dfb1 (H1): cloudChanges() sees only the records held now (the open client's bank statement and sales), so the
+// books' items (BookItems), other statements and clients changed here (unsentList, src/js/27), the sync's own state, the
+// documents not uploaded and the Tally files waiting to go (tcup:, tus:) are asked too. push: BookItems' waiting work is
+// sent first (never after the session is gone).
 async function unsentWork(push){
   try { flushBillSaves(); } catch (e){}
   try { bankFlush(); } catch (e){}
   if (push){ try { await BookItems.flush(); } catch (e){} }
-  const out = [];
-  let n = 0; try { n = cloudChanges().changes.length; } catch (e){ out.push("the changes made here could not be counted"); }
-  if (n) out.push(n + (n === 1 ? " change made on this computer is" : " changes made on this computer are") + " not in the firm account yet.");
+  const out = [], add = (t, n) => out.push({t, n: n || 1});
+  let n = 0; try { n = cloudChanges().changes.length; } catch (e){ add("The changes made here could not be counted."); }
+  if (n) add(n + (n === 1 ? " change made on this computer is" : " changes made on this computer are") + " not in the firm account yet.", n);
   const st = (Live.sv || {}).state;
-  if (st === "offline" || st === "error" || st === "saving") out.push(st === "saving" ? "Changes are still being sent." : "The last changes did not reach the firm account (" + (st === "offline" ? "no internet" : "an error") + ").");
-  if (st === "readonly") out.push("Changes made here were not saved for the firm (look-only access).");
+  if (st === "offline" || st === "error" || st === "saving") add(st === "saving" ? "Changes are still being sent." : "The last changes did not reach the firm account (" + (st === "offline" ? "no internet" : "an error") + ").");
+  if (st === "readonly") add("Changes made here were not saved for the firm (look-only access).");
   const bi = Object.keys(BookItems.st || {}).filter(c => BookItems.st[c] && (BookItems.st[c].timer || BookItems.st[c].error));
-  if (bi.length) out.push("The books of " + bi.length + (bi.length === 1 ? " client are" : " clients are") + " not sent yet.");
+  if (bi.length) add("The books of " + bi.length + (bi.length === 1 ? " client are" : " clients are") + " not sent yet.", bi.length);
   const other = unsentList();
-  if (other.length) out.push("Bank or sales changes of " + new Set(other.map(k => k.split(":").slice(1).join(":"))).size + " client(s) are not sent yet.");
-  let up = 0; try { up = (await IDBStore.prefix("tcup:")).length + (await IDBStore.prefix("tus:")).length; } catch (e){}
-  if (up) out.push(up + (up === 1 ? " Tally file is" : " Tally files are") + " waiting to be sent.");
+  if (other.length) add(other.length + (other.length === 1 ? " bank statement or sales list changed here is" : " bank statements or sales lists changed here are") + " not sent yet.", other.length);
+  const up = (await idbKeys("tcup:")).length + (await idbKeys("tus:")).length;
+  if (up) add(up + (up === 1 ? " Tally file is" : " Tally files are") + " waiting to be sent.", up);
+  if (CloudDocs.queue.length || CloudDocs.busy) add("Documents are still being uploaded (" + Math.max(1, CloudDocs.queue.length) + ").", Math.max(1, CloudDocs.queue.length));
+  const docs = await docsNotUp();
+  if (docs) add(docs + (docs === 1 ? " document is" : " documents are") + " kept only on this computer, not uploaded.", docs);
+  if (S.firm && S.firm.cloudDocs === false) add("This firm keeps documents on this computer only \u2014 removing deletes them.", 0);
   return out;
 }
-// Send now: the sync, the books' items, then each other client's bank and sales held here (opened in turn, quietly, and sent)
+// the keys only (a Tally file or a document is not read just to be counted)
+async function idbKeys(p){
+  try { return await IDBStore.run(db => new Promise((ok, no) => { const q = db.transaction("docs").objectStore("docs").getAllKeys(IDBKeyRange.bound(p, p + "\uffff")); q.onsuccess = () => ok(q.result || []); q.onerror = () => no(q.error); })); }
+  catch (e){ return []; }
+}
+// documents kept on this computer (file:<cid>:<id>) whose bill has no copy in the firm account (docPath)
+async function docsNotUp(){
+  let k = 0;
+  for (const key of await idbKeys("file:")){
+    const [, cid, ...rest] = String(key).split(":"), id = rest.join(":");
+    let e = S.data[cid] && S.data[cid].loaded ? S.data[cid].entries[id] : undefined;
+    if (e === undefined) try { e = await IDBStore.get("companies/" + cid + "/entries/" + id); } catch (x){ e = null; }
+    if (!(e && (e.docPath || e.status === "rejected" || e.status === "duplicate"))) k++;
+  }
+  return k;
+}
+// kept on this computer only, never sent: each client's own bank rules (wrules:) and posting marks (posted:)
+async function localOnly(){
+  let rules = 0, marks = 0;
+  const some = v => !!v && (Array.isArray(v) ? v.length > 0 : typeof v === "object" ? Object.keys(v).length > 0 : true);
+  for (const cid of Object.keys(S.companies || {})){
+    try { if (some(await BankDB.get("wrules:" + cid))) rules++; if (some(await BankDB.get("posted:" + cid))) marks++; } catch (e){}
+  }
+  const out = [];
+  if (rules) out.push({t: "Bank rules of " + rules + (rules === 1 ? " client" : " clients") + " written on this computer (never sent to the firm account).", n: rules});
+  if (marks) out.push({t: "Posting marks of " + marks + (marks === 1 ? " client" : " clients") + " (which bank lines are already in Tally).", n: marks});
+  return out;
+}
+// Send now: the sync, the books' items, then each other statement and client's sales held here (opened in turn, quietly,
+// and sent); the statement open before is opened again
 async function sendAllNow(){
   const wait = async () => { for (let i = 0; cloudBusy && i < 50; i++) await new Promise(r => setTimeout(r, 200)); };   // a sync already running ends first
   await wait(); await cloudSync(true);
   try { await BookItems.flush(); } catch (e){}
-  const was = S.bank && S.bank.cid;
+  const was = S.bank && {cid: S.bank.cid, cur: S.bank.cur};
   for (const k of unsentList()){
-    const [kind, cid] = [k.split(":")[0], k.split(":").slice(1).join(":")];
+    const [kind, cid, ...rest] = k.split(":"), sid = rest.join(":");
     if (!CO(cid)) continue;
-    try { if (kind === "sales") await loadSales(cid); else await loadBank(cid, true); } catch (e){ continue; }
+    try {
+      if (kind === "sales") await loadSales(cid);
+      else { if (!S.bank || S.bank.cid !== cid) await loadBank(cid, true); if (sid && S.bank && S.bank.cur !== sid) await openStatement(sid, true); }
+    } catch (e){ continue; }
     await wait(); await cloudSync(true);
   }
-  if (was && S.bank && S.bank.cid !== was) try { await loadBank(was, true); } catch (e){}
+  try { if (was && S.bank && S.bank.cid !== was.cid) await loadBank(was.cid, true); if (was && was.cur && S.bank && S.bank.cur !== was.cur) await openStatement(was.cur, true); } catch (e){}
   await wait(); await cloudPushNow();   // the sync's own state (Live: offline, error) said again from this send
 }
 // The sign-out goes to the activity log with the token in hand, before the session is cleared (auditEvent would read
@@ -361,9 +406,10 @@ function flushAuditLater(){
   q.forEach(row => auditEvent(row.what, row.detail + " (recorded after signing in again)"));
 }
 // removes this firm's copy from this browser (only after everything has reached the firm account)
-async function clearLocalCopy(){
-  // never what is not proven sent (the review of 5cbc3dfb1, H1): asked again right before anything is deleted
-  if ((await unsentWork(false)).length) return false;
+async function clearLocalCopy(force){
+  // never what is not proven sent (the review of 5cbc3dfb1, H1): asked again right before anything is deleted, unless the
+  // person was told what would go and chose "Remove anyway"
+  if (!force && (await unsentWork(false)).length) return false;
   LocalOwner.clearing = true;   // nothing opens this browser's databases again until the page is reloaded (idbOk, src/js/00)
   // (and the engine's worker ends: a save it was writing is given up with it; review of the full stack)
   try { if (typeof Engine === "object") Engine.clear("this browser's copy cleared", true); } catch (e){}
