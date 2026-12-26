@@ -8,7 +8,8 @@ import TallyPill from "./parts/TallyPill.jsx";
 import TallyLine, { PanelBooks, panelBooksShown } from "./parts/TallyLine.jsx";
 import { TallyStates } from "./parts/TallyStates.jsx";
 import HelpButton from "./parts/HelpButton.jsx";
-import { useLayoutEffect, Suspense, lazy } from "react";
+import { useLayoutEffect, useSyncExternalStore, Suspense, lazy } from "react";
+import { subscribeChip, chipSnapshot } from "./store.js";
 // next-tally-firstlink: the companies open in Tally, not linked, with their one-click link, at the top of the Tally panel
 import { createPortal } from "react-dom";
 import Bell from "./parts/Bell.jsx";
@@ -146,6 +147,8 @@ export function StatusTabs() {
 // and since round 3 A a quiet "Saved 08:07" once saved, the rest in its tooltip. No cloud sign and no "live" (54-live-sync.js keeps doing its work).
 function saveWhy(err, fallback) { const p = typeof plainError === "function" ? plainError(err) : null; return p ? p.text : String(err || "").trim() || fallback; }
 function SaveState() {
+  // (drawn by itself when only the save's state changed: FinComReact.chip, store.js)
+  useSyncExternalStore(subscribeChip, chipSnapshot);
   if (!Cloud.on()) return null;
   const st = Cloud.st || {}, sv = Live.sv || {};
   // one line, shortened (src/css/app.css .tsave.bad): the whole sentence, and the server's own words, in its tip

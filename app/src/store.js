@@ -102,7 +102,14 @@ const asSubs = new Set(); let asV = 0;
 export const subscribeAs = (f) => (asSubs.add(f), () => asSubs.delete(f));
 export const asSnapshot = () => asV;
 function asst() { if (!asSubs.size) return false; asV++; flushSync(() => asSubs.forEach((fn) => fn())); return true; }
-window.FinComReact = { redraw, sw, asst };
+// next-fix-bank-hang3 (FINCOM-APP-STAGING-M, staging 26-Dec-2026: Bank blocked 4.7 s after a cloud answer): "Saving…" and
+// "Saved 09:17" (Live.saving / saved, src/js/54) drew the whole page, every bank line drawn with it, for the top bar's chip.
+// Now the chip alone (TopBar.jsx SaveState); false when it is not on the page (then the page is drawn, as before)
+const chSubs = new Set(); let chV = 0;
+export const subscribeChip = (f) => (chSubs.add(f), () => chSubs.delete(f));
+export const chipSnapshot = () => chV;
+function chip() { if (!chSubs.size) return false; chV++; flushSync(() => chSubs.forEach((fn) => fn())); return true; }
+window.FinComReact = { redraw, sw, asst, chip };
 
 // next-fix-reports-freeze: the whole page's drawings counted, and their time, for the hang watch's loop check (hangWatch.js)
 const draws = window.__fcDraws = { n: 0, ms: 0 };

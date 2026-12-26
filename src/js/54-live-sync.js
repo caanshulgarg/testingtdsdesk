@@ -680,16 +680,20 @@ const Live = {
     else if (row.kind === "firm") this.say("Updated by " + who + " at " + t + ": the firm’s settings.");
   },
   // ---------- Saving..., Saved, offline (the top bar and the books)
-  saving(){ if (this.sv.state !== "saving"){ this.sv.state = "saving"; this.top(); } },
+  // (next-fix-bank-hang3, FINCOM-APP-STAGING-M: Saving… and Saved are the top bar's chip alone, drawn by itself, never the
+  // whole page with it: a large Bank page took 4.7 s for the two after a cloud answer. Leaving offline or an error, the
+  // whole page as before: those warnings are by the work and in the sidebar too)
+  saving(){ if (this.sv.state !== "saving"){ const was = this.sv.state; this.sv.state = "saving"; this.chip(was); } },
   // next-fast-open: already saved, nothing new to say (the chip shows the minute): the page is not drawn again (each pull
   // with nothing to send drew the whole page, the TDS rows worked out again, while a client opened)
-  saved(){ const was = this.sv || {}, at = Date.now(); this.sv = {state: "saved", at}; if (was.state !== "saved" || Math.floor((was.at || 0) / 60000) !== Math.floor(at / 60000)) this.top(); },
+  saved(){ const was = this.sv || {}, at = Date.now(); this.sv = {state: "saved", at}; if (was.state !== "saved" || Math.floor((was.at || 0) / 60000) !== Math.floor(at / 60000)) this.chip(was.state); },
   ok(){ if (this.sv.state === "offline"){ this.sv.state = "saved"; this.top(); } },
   fail(e){
     const off = (typeof navigator === "object" && navigator.onLine === false) || /Failed to fetch|NetworkError|network|Load failed/i.test(String(e && e.message || e));
     this.sv = {state: off ? "offline" : "error", at: this.sv.at, err: String(e && e.message || e).slice(0, 160)}; this.top();
   },
-  top(){ try { if (typeof renderTop === "function") renderTop(); else render(); } catch (e){} }
+  top(){ try { if (typeof renderTop === "function") renderTop(); else render(); } catch (e){} },
+  chip(was){ try { if ((!was || was === "saving" || was === "saved") && window.FinComReact && FinComReact.chip && FinComReact.chip()) return; } catch (e){} this.top(); }
 };
 
 /* ---------- next-realtime: the pages that read FinCom's copy and Sync activity, refreshed by themselves ---------- */

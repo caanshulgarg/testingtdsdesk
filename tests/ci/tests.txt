@@ -892,3 +892,5 @@ run_day_list_guard_ingest.py          180
 run_tax_watch.py                      180
 # next-tax-use (phase 1, warnings only): app/src/lib/taxRates.js on a mocked loader of tax_rates
 run_tax_rates.mjs                     60
+# next-fix-bank-hang3 (FINCOM-APP-STAGING-M): Saving… and Saved draw the top bar's chip alone, not a large Bank page
+run_hang_bank_saving.py              300  TDSDESK_SITE=../app/dist-test
