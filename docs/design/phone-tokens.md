@@ -61,11 +61,15 @@ scroll), GST-06 (33 px tabs → 44 px), BOOKS-04 (statement numbers no longer cu
   3B 6.1: *Tax paid in cash*). Without it, the first figure. The key label is the column that names the row (Particulars,
   Supplier, Employee, Name…); the two facts are the date and the status first.
 - BOOKS-08: a supplier's name (two lines), its GSTIN and ledger stacked in the card; the bottom bar's buttons wrap two to
-  a line. TDS-08: Payroll's employees are cards (the name first); its three figures in one row. TALLY-14: while a company
-  waits to be chosen the State column is wider and the choices sit one under the other. TALLY-18: covered by the 40 px
+  a line. TDS-08: Payroll's employees are cards (the name first); its three figures in one row. TALLY-14: staging-next's own
+  fix is kept (the choice on its own line under the row). TALLY-18: covered by the 40 px
   rule. SHELL-07: Overview's tile titles wrap beside their icon; on a phone the header's title has its own line (it was
   under the search button). SHELL-09: Help's guide grows with the page; "TDS: all years" / "TDS: this year". SHELL-10:
   Payroll, MIS, My MIS, Statements, Income tax return and Tally have their own icons.
+- Review of 93c26be54: a card has one tick in the tick's place (the row's own; Book TDS, which lay over Select, opens
+  with its label); a warning (chip, red figure, missing PAN) is a line of its own on the closed card; a bank card shows
+  its ledger, "Suggested: <ledger>" when only suggested; a column under a group heading is named with it (3B 6.1: "Tax
+  paid through ITC · Integrated Tax"). tests/run_phone_cards.py.
 - Bank on a phone with "Which Tally ledger is this bank account?" open: the question compact, the statement's card
   shorter (More beside the bank's name; the client's name is in the header), so the first line shows on the first screen.
 - Desktop button heights are left as they are (30/36 px): moving them to 32/36/40 goes through `parts/Button.jsx`.
