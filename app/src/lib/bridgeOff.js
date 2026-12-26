@@ -53,18 +53,31 @@ export async function offAsk(co) {
   return yes;
 }
 // ---------- 3. failed by the postings sweep: the words and Send again
-export const OFF_FAILED = /^(FinCom Bridge was off|Tally could not be reached) for over 6 hours/;
+// (next-fix-tally-audit, TALLY-01) and the sweep's real reasons: not linked yet, paused, the company not open, the computer off
+export const OFF_FAILED = /^(FinCom Bridge was off|Tally could not be reached) for over 6 hours|^Not posted: for over 6 hours |^Posting into Tally is not allowed for this posting now: (the company isn't linked to a Tally company yet|posting into .+ is paused on the Tally page)/;
+// (TALLY-04) a posting once taken and quiet for a week, failed by the sweep: look in Tally first (part of it is there)
+export const STUCK_FAILED = /^Stopped waiting on .+?: \d+ of \d+ entr(y is|ies are) in Tally/;
+const cutAt = (s, re) => { const i = s.search(re); return i < 0 ? s : s.slice(0, i); };
 export const offFailed = (j) => !!j && j.status === "failed" && OFF_FAILED.test(String(j.message || ""));
 // the reason Post to Tally gives (src/js/62's table, POST_REASONS: a message it does not know reads "Tally said: …" with no
 // button); "stopped", again: the entries go again with Send again
 export function offReason() {
   try {
     if (typeof POST_REASONS === "undefined" || !Array.isArray(POST_REASONS) || POST_REASONS.some((r) => r && r.id === "bridgeoff")) return;
-    POST_REASONS.unshift({ id: "bridgeoff", kind: "stopped", again: true, re: OFF_FAILED, seen: "Tally could not be reached for over 6 hours (FinCom Bridge off, or the company not open in Tally), so this was not posted. …",
-      reason: "Tally could not be reached for over 6 hours (FinCom Bridge off, or the company not open in Tally), so this was not posted", fix: "Send it again once both are on." });
+    // the reason is the sweep's own first sentence, the fix its last (the old words: as before)
+    POST_REASONS.unshift({ id: "bridgeoff", kind: "stopped", again: true, re: OFF_FAILED, seen: "Tally could not be reached for over 6 hours (…), so this was not posted. … · Not posted: for over 6 hours … · Posting into Tally is not allowed for this posting now: the company isn't linked …",
+      reason: (m) => cutAt(String(m.input), /\.\s+(Send |Nothing was posted)/), fix: (m) => { const f = String(m.input).match(/(Nothing was posted; s|S)end it again.*$/); return f ? f[0].replace(/^Nothing was posted; s/, "S") : "Send it again."; } },
+      { id: "stuckstop", kind: "stopped", again: false, re: STUCK_FAILED, seen: "Stopped waiting on …: 2 of 4 entries are in Tally; the other 2 were not finished: …",
+        reason: (m) => cutAt(String(m.input), /\.\s+Look in Tally/), fix: "Look in Tally before you send it again: mark posted what is there, then send the rest again." });
   } catch (e) { /* the reasons come later: Post asks again */ }
 }
 offReason();
+// Home's reason for such a posting (TALLY-01): the sweep's reason without its lead-in and its fix
+export function offWhy(msg) {
+  const m = String(msg || "");
+  if (/^(FinCom Bridge was off|Tally could not be reached) for over 6 hours/.test(m)) return "Tally could not be reached for over 6 hours";
+  return cutAt(m.replace(/^Not posted: |^Posting into Tally is not allowed for this posting now: /, ""), /\.\s+(Send |Nothing was posted)/);
+}
 // Home: one line a client with such postings, newest client first: [{cid, n, jobs}] (a posting dismissed, or finished by a
 // later posting, is not counted)
 export function offFailedLines(list) {
@@ -72,8 +85,8 @@ export function offFailedLines(list) {
   for (const j of [].concat(list || [])) {
     if (!offFailed(j) || j.dismissed_at) continue;
     try { if (typeof CloudJobs === "object" && CloudJobs.absorber && CloudJobs.absorber(j)) continue; } catch (e) { /* counted */ }
-    const g = by.get(j.client_id) || { cid: j.client_id, n: 0, jobs: 0, at: "" };
-    g.n += Math.max(1, (Number(j.n) || 0) - (Number(j.done) || 0)); g.jobs++; if (String(j.updated_at || "") > g.at) g.at = String(j.updated_at || "");
+    const g = by.get(j.client_id) || { cid: j.client_id, n: 0, jobs: 0, at: "", why: "" };
+    g.n += Math.max(1, (Number(j.n) || 0) - (Number(j.done) || 0)); g.jobs++; if (String(j.updated_at || "") >= g.at) { g.at = String(j.updated_at || ""); g.why = offWhy(j.message); }
     by.set(j.client_id, g);
   }
   return [...by.values()].sort((a, b) => b.at.localeCompare(a.at));

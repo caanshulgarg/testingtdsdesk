@@ -9,7 +9,7 @@ import ListTable from "../parts/ListTable.jsx";
 import Msg from "../parts/Msg.jsx";
 import BillDetail from "./Bill.jsx";
 import { ChipBar } from "../parts/ChipBar.jsx";
-import { EmptyNext } from "../parts/StateBar.jsx";
+import { EmptyNext, notReadEmpty } from "../parts/StateBar.jsx";
 import QueueDone from "../parts/QueueDone.jsx";
 import FormatLink from "../parts/FormatLink.jsx";
 // the bill desk's suppliers: waiting bills' new suppliers, the year read from Tally (src/js/99, kept out of legacy.js)
@@ -88,7 +88,7 @@ export function StatusFilters() {
 }
 
 export function ReviewTable() {
-  const all = draftRows(), rows = revFiltered();
+  const all = draftRows(), rows = revFiltered(), nr = notReadEmpty();
   const sel = S.revSel = S.revSel || new Set();
   const nSel = rows.filter((r) => sel.has(r.e.id)).length;
   // upload-pages (14-Oct-2026): no heading of its own ("Review 0 uploaded bills" under "To review 0"): the state bar names
@@ -96,7 +96,7 @@ export function ReviewTable() {
   return (
     <div className="bk" data-review-list="">
       <QueueDone />
-      {!all.length ? <EmptyNext what="No bills to review" note={Object.keys(D().entries).length ? "Every bill uploaded has been reviewed." : "Upload the client’s purchase bills: PDFs or photos, several at once."}
+      {!all.length ? <EmptyNext what={nr ? nr.what : "No bills to review"} note={nr ? nr.note : Object.keys(D().entries).length ? "Every bill uploaded has been reviewed." : "Upload the client’s purchase bills: PDFs or photos, several at once."}
         act={() => doAct("uploadHere")} label="Upload bills" primary /> : null}
       {!all.length && <p className="note" data-fincom-format="purchase" style={{ textAlign: "center" }}>A purchase register in Excel: <FormatLink kind="purchase" />, {"filled in and uploaded here (Upload bills), it is read directly, with no columns to match."}</p>}
       {!all.length ? null : <>

@@ -32,7 +32,7 @@ import { PostingWait } from "./StuckJobs.jsx";
 import { press, say, busyOf, saidOf, Said, useSaid, errWords, VIEW_ONLY } from "./TallyBtn.jsx";   // next-buttons: every click says what came of it
 import { ackSnap } from "../lib/pickAck.js";
 import { AllowSteps, AllowOpt } from "./LocalAllow.jsx";   // next-fix-local-allow: the browser's leave to reach this computer
-import { askAllow, blocked } from "../lib/ownBridge.js";   // bridge 2.5.10: what the bridge said of it
+import { askAllow, blocked, vk, BRIDGE } from "../lib/ownBridge.js";   // bridge 2.5.10: what the bridge said of it
 // each connected client's ledger count from FinCom's cloud (tally_ledgers, counted; kept a minute), asked once a minute at most
 function countLedgers(rows) {
   rows.forEach((r) => {
@@ -450,7 +450,8 @@ function openAnywhere() { try { return new Set(typeof perRender === "function" ?
 // being read or waiting are said as the Masters cell says them (never "Needs you"); only a read that failed needs you
 export function pageOf(row, seen, m) {
   // migration 283: two companies of the client's company name and no choice yet: nothing is read or posted until an owner picks
-  if (row.kind === "client" && pickOf(row)) return { kind: "need", dot: "warn", say: "Choose the company", why: "", btn: "update", need: true };
+  // (TALLY-05: no Update from Tally and no "Up to date" while it waits: nothing is read until an owner chooses)
+  if (row.kind === "client" && pickOf(row)) return { kind: "need", dot: "warn", say: "Choose the company", why: "", btn: "none", need: true };
   const pm = row.kind === "client" && row.c && row.c.w === YES && m ? mastersPage(m, row) : null;
   if (pm) return pm;
   if (row.kind === "company") return { kind: "company", dot: "idle", say: "Open in Tally · not linked", why: row.best ? "Client “" + row.best.name + "” matches" + (row.ask ? ": choose to link" : "") : "No client of its name yet", btn: row.best && !row.ask ? "connect" : "link" };
@@ -502,6 +503,7 @@ export function mainOf(row, pg) {
   return { main: "link", label: "Link" };
 }
 if (typeof globalThis === "object") globalThis.FCTallyMain = (row) => mainOf(row, pageOf(row, new Set()));
+if (typeof globalThis === "object") globalThis.FCOldReader = (row, m, latest) => oldReader(row, m, latest);
 const DOT = { ok: "#17803D", read: "#1D5FD1", warn: "#B45309", idle: "#8A9099" };
 function Dot({ k }) { return <span aria-hidden="true" className={"tpt-dot " + k} data-tpt-dot={k} />; }
 // Connect again (the "Open in your Tally now" panel's, moved here): the shared look and Check again, a new read where the
@@ -590,6 +592,20 @@ function moreGo(a) {
   let n = 0; const t = setInterval(() => { const e = document.querySelector("#app " + (a.at || "[data-for-support]"));
     if (e || ++n > 50) { clearInterval(t); if (e && e.scrollIntoView) e.scrollIntoView({ block: "center" }); } }, 100);
 }
+// next-fix-tally-audit (TALLY-03, staging: a company linked, its GUID kept and open in the beat for 6 weeks on bridge 2.5.20,
+// nothing ever read): the company is open only on FinCom Bridges older than the newest and nothing of it was ever read:
+// said, with the Download (the old bridge does not update itself while the update list is not signed)
+export function oldReader(row, m, latest = BRIDGE.latest) {
+  if (!row || row.kind !== "client" || !row.c || row.c.w !== YES || row.last || (m && m.st === "reading") || ledgersHeld(row.cid)) return "";
+  let ds = []; try { ds = tallyDevs(); } catch (e) { ds = []; }
+  const k = coKey(row.company), beat = (d) => (d && d.info && d.info.beat) || {};
+  const on = ds.filter((d) => { const b = beat(d); return Date.now() - (Date.parse(b.at || "") || 0) < 10 * 60000
+    && ([].concat(b.open || []).some((n) => coKey(n) === k) || [].concat(b.companies || []).some((c) => c && c.open !== false && coKey(c.name) === k)); });
+  const ver = (d) => String(beat(d).version || "");
+  if (!on.length || !on.every((d) => /^\d+\.\d+\.\d+$/.test(ver(d)) && vk(ver(d)) < vk(latest))) return "";
+  const w = shown(pcSay(on[0].id, pcCtx())) || "The computer that has it open";
+  return w[0].toUpperCase() + w.slice(1) + " runs an old FinCom Bridge (" + ver(on[0]) + "): install the latest to read this company";
+}
 function Row({ row, download, oneDl, seen, cs, x, checkAgain }) {
   const ui = UI(), [, tick] = useState(0), key = row.cid || row.company;
   const det = ui.details === "all" || !!(ui.details || {})[key], more = ui.more === key || det;
@@ -643,7 +659,8 @@ function Row({ row, download, oneDl, seen, cs, x, checkAgain }) {
   else { btn = <ActLink row={row} />; main = "link"; }
   if (off && main !== "turnon" && !note) note = OFF_NOTE;
   const aw = pg.btn === "again" && pg.kind !== "waiting" ? Again.why(row, cs) : null; // (waiting: the Masters cell's short reason)
-  const near = pg.kind === "away" && x ? (x.unlinked || []).find((u) => coKey(u.company) !== coKey(row.company) && (baseKey(u.company) === baseKey(row.company) || !!(globalThis.LinkRec && LinkRec.same && LinkRec.same(u.company, row.company)))) : null;
+  // (a linked client never read whose company is not open: "Waiting", Check again; a close name open here is offered too)
+  const near = (pg.kind === "away" || (pg.kind === "waiting" && pg.btn === "again")) && x ? (x.unlinked || []).find((u) => coKey(u.company) !== coKey(row.company) && (baseKey(u.company) === baseKey(row.company) || !!(globalThis.LinkRec && LinkRec.same && LinkRec.same(u.company, row.company)))) : null;
   // (a client being read: its Masters and Entries cells say how far, the read's own words too; not a second time here.
   // The read's result, or why it was not done, stays here)
   const why = rw && (rw.phase === "done" || rw.phase === "why") ? rw.text : rw ? "" : aw ? aw.text : pg.kind === "reading" ? "" : pg.why;
@@ -652,7 +669,9 @@ function Row({ row, download, oneDl, seen, cs, x, checkAgain }) {
   // Tally tell (the review of 25-Nov-2026): when FinCom's cloud says a sentence for this company, the State column is the
   // dot and word, that one line and its button, the earlier year on its own line; the row's own lines are left out, and a
   // fault's word (Waiting for Tally / Needs you) replaces Connected; In Tally never says Open over "Tally is closed"
-  const tr = row.cid && !pickOf(row) ? tellRow(row.cid, row.company) : null;   // (a pick waiting: "Choose the company", not the tell)
+  const pk = row.kind === "client" ? pickOf(row) : null;
+  const ob = pk ? "" : oldReader(row, m);
+  const tr = row.cid && !pk ? tellRow(row.cid, row.company) : null;   // (a pick waiting: "Choose the company", not the tell)
   const co = shown(row.company), io = inTally(row, pg, seen);
   const toggle = () => set(more ? { more: "", details: ui.details === "all" ? "all" : Object.assign({}, ui.details || {}, { [key]: false }) } : { more: key, details: ui.details === "all" ? "all" : {} });
   return <><tr className={"tsm-tr tpt-tr" + (pg.need ? " tpt-need" : "") + (more ? " tpt-open" : "") + (row.focus ? " tsm-focus" : "")} data-tsm-row={name} data-tsm-kind={row.kind} data-tsm-cid={row.cid || undefined}
@@ -668,34 +687,37 @@ function Row({ row, download, oneDl, seen, cs, x, checkAgain }) {
         {pg.kind !== "free" && (tr && tr.word ? <span className="tpt-say warn" data-tpt-state={pg.kind} data-tpt-tell-word={tr.icon}><Dot k="warn" />{tr.word}</span>
           : <span className={"tpt-say " + pg.dot} data-tpt-state={pg.kind}><Dot k={pg.dot} />{rw && rw.phase !== "done" && rw.phase !== "why" ? (rw.phase === "waiting" ? "Waiting for Tally" : "Updating") : pg.say}</span>)}
         {/* (the re-review: a run's own words and See step N stay beside the cloud's sentence; only the row's own why goes) */}
-        {why && !(tr && !rw && !aw) && <span title={typeof why === "string" ? why : undefined} className={"tpt-why" + (rw && (rw.phase === "why" || rw.phase === "waiting") ? " bad" : "")} data-tpt-why={rw ? "run-" + rw.phase : aw ? (aw.step ? "step" + aw.step.n : "why") : ""} role={rw ? "status" : undefined}>{why}
+        {why && !(tr && !rw && !aw) && <span title={typeof why === "string" ? why : undefined} onClick={full} className={"tpt-why" + (rw && (rw.phase === "why" || rw.phase === "waiting") ? " bad" : "")} data-tpt-why={rw ? "run-" + rw.phase : aw ? (aw.step ? "step" + aw.step.n : "why") : ""} role={rw ? "status" : undefined}>{why}
           {aw && aw.step && <>{" "}<button type="button" className="linkbtn" data-tsm-away-steps={aw.step.n} onClick={() => { set({ open: true }); window.scrollTo(0, 0); }}>See step {aw.step.n}</button></>}</span>}
-        {!tr && held && <span className="tpt-why" title={held} data-tpt-held="">{held}</span>}
+        {ob && <span className="tpt-why bad" data-tpt-oldbridge="" role="status">{ob + ". "}{canWrite() && download}</span>}
+        {!tr && held && <span className="tpt-why" title={held} onClick={full} data-tpt-held="">{held}</span>}
         {/* Tally tell (migration 221): the cloud's one sentence for this company, and its one button */}
-        {row.cid && (pickOf(row) ? <GuidPick row={row} /> : <TellLine cid={row.cid} company={row.company} />)}
+        {/* (TALLY-14: the choice itself on a full-width line under the row, never cramped in this column) */}
+        {row.cid && !pk && <TellLine cid={row.cid} company={row.company} />}
         {/* next-bell-tally: opened for a control only Advanced has (the bell's lines waiting, a company in two places): "More settings" to it */}
         {row.focus && S.tallyAdv && S.tallyAdv.cid === row.cid && <span className="tpt-why"><button type="button" className="linkbtn" data-tally-more-go={S.tallyAdv.to}
           onClick={() => moreGo(S.tallyAdv)}>More settings</button></span>}
         {/* next-link-follow (migration 146): where the book is read from, or the linked computer offline with the company open nowhere */}
-        {!tr && row.where && row.where.text !== why && <span className={"tpt-why" + (row.where.kind === "offline" ? " bad" : "")} data-tpt-where={row.where.kind}>{row.where.text}</span>}
+        {!tr && row.where && row.where.text !== why && <span title={row.where.text} onClick={full} className={"tpt-why" + (row.where.kind === "offline" ? " bad" : "")} data-tpt-where={row.where.kind}>{row.where.text}</span>}
         {near && canWrite() && <span className="tpt-why" data-tsm-away-near={near.company}>{"“" + shown(near.company) + "” is open in your Tally, a close name. "}
           <NearPick row={row} /></span>}
       </span>
     </td>
     <td className="tpt-td tpt-io-td" data-label="In Tally">{io ? <span className={"tpt-io " + io} data-tpt-intally={io}>{io === "open" ? "Open" : "Not open"}<span className="tpt-io-x">{" in Tally"}</span></span> : null}</td>
-    <td className="tpt-td tpt-masters" data-label="Ledgers">{linked ? <MastersCell row={row} /> : <span className="tpg-sub">—</span>}</td>
-    <td className="tpt-td tpt-entries" data-label="Entries">{linked ? <EntriesCell row={row} /> : <span className="tpg-sub">—</span>}</td>
+    <td className="tpt-td tpt-masters" data-label="Ledgers">{linked ? (pk ? <span className="tpg-sub" data-tpt-pick-wait="">{PICK_WAIT}</span> : <MastersCell row={row} />) : <span className="tpg-sub">—</span>}</td>
+    <td className="tpt-td tpt-entries" data-label="Entries">{linked ? (pk ? <span className="tpg-sub" data-tpt-pick-wait="">{PICK_WAIT}</span> : <EntriesCell row={row} />) : <span className="tpg-sub">—</span>}</td>
     <td className="tpt-td tpt-last" data-label="Last entry" data-tpt-last={row.last || ""}>{linked ? (row.last ? lastWords(row.last) : e && e.st !== "none" ? <span title="Entries are in FinCom; when the last one came is not known">—</span> : "Never") : "—"}</td>
     <td className="tpt-td tpt-act" data-label="">
       <div className="tpt-act-in">{btn}{note && <span className="tpt-note" data-tpt-note="">{note}</span>}
         {/* next-buttons: what came of Bring books / Bring missing days, kept with the row whatever its button turns into */}
         {/* (drawn only once pressed: a long list keeps its drawing light; a press redraws the page) */}
-        {linked && (saidOf("books:" + row.cid) || busyOf("books:" + row.cid)) && <Said k={"books:" + row.cid} hook="books" />}
-        {linked && (saidOf("fill:" + row.cid) || busyOf("fill:" + row.cid)) && <Said k={"fill:" + row.cid} hook="bring" />}
-        {linked && TURN_FROM["turnon:" + row.cid] === "row" && (saidOf("turnon:" + row.cid) || busyOf("turnon:" + row.cid)) && <Said k={"turnon:" + row.cid} hook="turnon" />}
+        {linked && !pk && (saidOf("books:" + row.cid) || busyOf("books:" + row.cid)) && <Said k={"books:" + row.cid} hook="books" />}
+        {linked && !pk && (saidOf("fill:" + row.cid) || busyOf("fill:" + row.cid)) && <Said k={"fill:" + row.cid} hook="bring" />}
+        {linked && !pk && TURN_FROM["turnon:" + row.cid] === "row" && (saidOf("turnon:" + row.cid) || busyOf("turnon:" + row.cid)) && <Said k={"turnon:" + row.cid} hook="turnon" />}
         <button type="button" className="linkbtn tpt-more-btn" data-tpt-open={key} aria-expanded={more ? "true" : "false"} aria-label={(more ? "Less for " : "More for ") + label} onClick={toggle}>{more ? "Less ▴" : "More ▾"}</button></div>
     </td>
   </tr>
+    {pk && <tr className="tpt-light-tr tpt-need tpt-pick-tr" data-tpt-pick-row={pk.book}><td colSpan={7} className="tpt-light-td"><GuidPick row={row} /></td></tr>}
     {more && <tr className={"tpt-light-tr" + (pg.need ? " tpt-need" : "")} data-tpt-light={key} data-tpt-light-of={name}><td colSpan={7}className="tpt-light-td">
       <MoreRow row={row} linked={linked} e={e} main={main} det={det} running={runningRead} download={download} oneDl={oneDl}
         onAnswers={() => set({ details: ui.details === "all" ? "all" : Object.assign({}, ui.details || {}, { [key]: !det }) })} /></td></tr>}</>;
@@ -703,6 +725,9 @@ function Row({ row, download, oneDl, seen, cs, x, checkAgain }) {
 // migration 203/283 (the owner's report of 24-Dec-2026): a person linked the client, but the firm's computers name that
 // company with two (or more) Tally GUIDs (two companies, e.g. two years, of the same name). FinCom never guesses which:
 // nothing is read for it or posted to it until an owner picks the exact company here (tally_link_guid_pick)
+// (TALLY-17) a State line cut to one line on a desktop: a tap shows it whole (the title says it on hover)
+const full = (ev) => { if (!ev.target.closest("button, a, select")) ev.currentTarget.toggleAttribute("data-full"); };
+const PICK_WAIT = "Nothing is read until an owner chooses";
 const pickOf = (row) => { if (!row || !row.cid || typeof LinkRec !== "object" || !LinkRec.st || !LinkRec.st.pick) return null;
   const r = LinkRec.forClient(row.cid).find((x) => !x.company_guid && LinkRec.isName(x, row.company) && LinkRec.st.pick[x.book_id]);
   return r ? { book: r.book_id, guids: [].concat(LinkRec.st.pick[r.book_id].guids || []).map(String) } : null; };
@@ -748,7 +773,9 @@ export function GuidPick({ row }) {
   const factW = (g) => { const x = fx[g]; if (!x || (!x.from && !Number(x.entries) && !Number(x.ledgers))) return "Nothing read yet";
     const n = Number(x.entries) || 0, l = Number(x.ledgers) || 0;
     return [x.from ? "From " + monY(x.from) : "", n + (n === 1 ? " entry" : " entries"), l + (l === 1 ? " ledger" : " ledgers"), x.last ? "last entry " + dayW(x.last) : ""].filter(Boolean).join(" · "); };
-  const go = (g) => { setAsk(""); press(k, () => rpc("tally_link_guid_pick", { p_book: pk.book, p_guid: g }).then(() => { if (typeof LinkRec === "object") LinkRec.load(true).then(() => soonDraw()); return "Chosen. FinCom reads and posts only into that company now."; })); };
+  const go = (g) => { setAsk(""); press(k, () => rpc("tally_link_guid_pick", { p_book: pk.book, p_guid: g }).then(() => { if (typeof LinkRec === "object") LinkRec.load(true).then(() => soonDraw()); const w = "Chosen. FinCom reads and posts only into that company now."; if (typeof toast === "function") toast(w); return w; })); };
+  // (TALLY-07: an answer from before is not left under a new question: only a press still going, or a refusal, shows here)
+  const sd = saidOf(k), showSaid = busyOf(k) || (sd && sd.bad && !ask);
   const held = holdsBank(pk.guids, fx, br);
   return <span className="tpt-why warn" data-tpt-pick={pk.book} role="status">
     {(pk.guids.length === 2 ? "Two companies" : pk.guids.length + " companies") + " named " + name + (apart ? " were seen on different computers" : " are in Tally") + " — choose which one belongs to " + who + "."}
@@ -757,9 +784,9 @@ export function GuidPick({ row }) {
       : ask ? <span className="tpt-pick-ask" data-tpt-pick-ask={ask}>{"Post " + who + "’s entries only into " + name + (fx[ask] && fx[ask].from ? " (from " + monY(fx[ask].from) + ")" : "") + "?"}
           <span className="tpt-pick-btns"><button type="button" className="btn tpt-btn primary" data-tpt-pick-yes="" onClick={() => go(ask)}>Yes</button>
             <button type="button" className="btn tpt-btn" data-tpt-pick-cancel="" onClick={() => setAsk("")}>Cancel</button></span></span>
-      : <span className="tpt-pick-btns">{pk.guids.map((g, i) => <button key={g} type="button" className="btn tpt-btn tpt-pick-btn" data-tpt-pick-guid={g} disabled={!!busyOf(k)} onClick={() => setAsk(g)}>
+      : <span className="tpt-pick-btns">{pk.guids.map((g, i) => <button key={g} type="button" className="btn tpt-btn tpt-pick-btn" data-tpt-pick-guid={g} disabled={!!busyOf(k)} onClick={() => { say(k, ""); setAsk(g); }}>
           {factW(g) + " — " + pcW(where[i])}</button>)}</span>}
-    <Said k={k} hook="gpick" />
+    {showSaid && <Said k={k} hook="gpick" />}
   </span>;
 }
 // Link (the old row's action: the client picker or the company picker), one button
@@ -1068,8 +1095,9 @@ function Top({ cs, own, rows, checkAgain, ready, shown, beat }) {
   else if (cs.mode === "error" || !login) { dot = "idle"; title = "Tally"; sub = "The state could not be worked out just now."; }
   else if (down) { dot = "warn"; title = (kept ? "Not confirmed yet: step " : "Not connected yet: step ") + cs.now.n + " of 6"; sub = ask ? "Do the step below: press Allow. Nothing else is needed." : "Do the step below, then press Check again." + (leave && !cs.now.noDl ? "" : " Nothing else is needed."); }
   else { dot = "ok"; title = "Connected to Tally";
-    sub = [ok.length > 1 ? ok.length + " Tallys open" : "Tally is open",
-      nOfW(names.size, "company open", "companies open"), last ? "last entry " + lastWords(last) : ""].filter(Boolean).join(" · "); }
+    const busy = (((o.own || {}).beat) || {}).tallyState === "busy" && !names.size;   // (TALLY-02: a busy Tally names no company yet)
+    sub = [busy ? "Tally is busy" : ok.length > 1 ? ok.length + " Tallys open" : "Tally is open",
+      busy ? "" : nOfW(names.size, "company open", "companies open"), last ? "last entry " + lastWords(last) : ""].filter(Boolean).join(" · "); }
   // (review of round 3, L4: the Allow line shows and the step to do has its own Check again: that one only)
   const dupCk = ready && far === "blocked" && down && !!cs.now.act && cs.now.act.kind === "check";
   // (review of round 4, 11: the Allow line's own Allow is the one action: no Check again beside it)

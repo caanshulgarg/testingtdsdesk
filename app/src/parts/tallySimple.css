@@ -375,3 +375,16 @@
 #app .tpt-pick-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 #app .tpt-pick-bank, #app .tpt-pick-ask { display: block; margin-top: 6px; color: var(--text-primary, inherit); }
 #app .tpt-pick-btn { white-space: normal; text-align: left; height: auto; line-height: 1.35; padding-top: 6px; padding-bottom: 6px; }
+/* next-fix-tally-audit: the choice on its own line under the row (TALLY-14): the buttons side by side, each wide enough */
+#app .tpt-pick-tr .tpt-why { padding-left: 0; font-size: 13px; }
+#app .tpt-pick-tr .tpt-pick-btn { flex: 1 1 260px; max-width: 420px; min-height: 44px; }
+/* TALLY-17: a State line cut to one line: tapped, it shows whole */
+@media (min-width: 761px) {
+  #app .tpt-tr:not(.tpt-open) .tpt-why[data-full] { white-space: normal; overflow: visible; text-overflow: clip; }
+  #app .tpt-tr .tpt-why[title] { cursor: pointer; }
+}
+/* next-fix-tally-audit (TALLY-18): every button of Advanced (for support) a finger's size on a phone */
+@media (max-width: 760px), (pointer: coarse) {
+  #app [data-advanced] button, #app [data-advanced] .btn, #app [data-advanced] select { min-height: 44px; }
+  #app [data-advanced] button.linkbtn { display: inline-flex; align-items: center; }
+}

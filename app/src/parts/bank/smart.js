@@ -14,6 +14,7 @@
 // a chip: [key, words on it, what in the narration makes a line one, decodeNarr's modes that count too, a word for a rule]
 import "../../../../src/js/99-screen-parts.js";
 import { nlPlace } from "./nlPlace.js";
+import { winKeys, winShow } from "../ListTable.jsx";
 export const CHIPS = [
   ["UPI", "UPI", /\bUPI\b/, ["UPI"], "UPI"],
   ["IMPS", "IMPS", /\bIMPS\b|\bMMT\b/, ["IMPS"], "IMPS"],
@@ -207,8 +208,11 @@ export function ruleSave(form, ledger) {
 // ---- the keys: up and down move, Enter opens the ledger box, Space ticks, A accepts a suggestion ----
 export const KEYS_HELP = "Keys on the list: ↑ ↓ move · Enter: the ledger box (type, Enter to set, then the next line) · Space: tick · A: accept the suggestion · Esc: back to the list";
 const gridRows = (grid) => Array.from(grid.querySelectorAll("tbody tr[data-rid]"));
+// next-fix-bank-speed4: the lines in the order shown, drawn or not (the list draws only those in sight: ListTable's win)
+export const gridIds = (grid) => winKeys("bank") || gridRows(grid).map((tr) => tr.dataset.rid);
 export function kbMark(grid, id) {
   const b = B(); b.kbRow = id || null;
+  if (id) winShow("bank", id);
   gridRows(grid).forEach((tr) => tr.classList.toggle("kb-on", tr.dataset.rid === id));
   const tr = id && grid.querySelector('tr[data-rid="' + id + '"]');
   if (tr && tr.scrollIntoView) tr.scrollIntoView({ block: "nearest" });
@@ -229,7 +233,7 @@ export function kbKey(ev, grid) {
     if (ev.key === "Escape" && t.dataset && t.dataset.bled) { ev.preventDefault(); kb.editing = null; grid.focus({ preventScroll: true }); kbMark(grid, t.dataset.bled); }
     return;
   }
-  const rows = gridRows(grid), ids = rows.map((tr) => tr.dataset.rid);
+  const ids = gridIds(grid);
   if (!ids.length) return;
   let i = ids.indexOf(B().kbRow);
   // the keys moved the line: its new-ledger hint shows (newled.css .kb-live) until the mouse is pressed or the list left
@@ -254,7 +258,7 @@ export function kbKey(ev, grid) {
 }
 // after a ledger set from the keys: the next line is current, and the list has the keys again
 function kbAfter(grid, id) {
-  const ids = gridRows(grid).map((tr) => tr.dataset.rid);
+  const ids = gridIds(grid);
   let next = ids.includes(id) ? ids[ids.indexOf(id) + 1] : kb.next && ids.includes(kb.next) ? kb.next : ids[Math.min(kb.idx, ids.length - 1)];
   if (!next) next = ids[ids.length - 1] || null;
   grid.focus({ preventScroll: true });

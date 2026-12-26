@@ -84,8 +84,32 @@ function Question({ st, q }) {
   </li>;
 }
 
+// BOOKS-02: every party not in Tally answered at once, the same answers each row gives ("Create it", "Map to a ledger…")
+function BulkParties({ st, n }) {
+  const [map, setMap] = useState(false), grp = st.side === "sales" ? "Sundry Debtors" : "Sundry Creditors";
+  const createAll = async () => {
+    const r = await askConfirm({ title: "Create all " + n + " new parties?", ok: "Create all " + n,
+      body: "<p>Each of the " + n + " parties not in Tally is created in Tally under <b>" + grp + "</b> when the entries that use it are posted.</p><p>Nothing is sent to Tally now: the " + (st.side === "sales" ? "invoices" : "bills") + " go to To review when you press Add.</p>" });
+    if (r && r.ok) SheetImport.answerAll("create");
+  };
+  // a ledger with a GSTIN is refused for customers without their own (SheetImport.mapAllWhy); else asked once, and kept
+  const mapAll = async (l) => {
+    const why = SheetImport.mapAllWhy(l);
+    if (why) { toast(why); return; }
+    const r = await askConfirm({ title: "Map all " + n + " parties to " + l + "?", ok: "Map all " + n,
+      body: "<p>The " + n + " parties not in Tally are posted to <b>" + esc(l) + "</b>. A party with its own GSTIN keeps it.</p><p>This is remembered for this client: the same parties in later sheets go to " + esc(l) + " too. Nothing is sent to Tally now.</p>" });
+    if (r && r.ok) { SheetImport.answerAll("map", l); setMap(false); }
+  };
+  return <div className="row" data-sheet-bulk="" style={{ gap: 8, flexWrap: "wrap", margin: "0 0 8px", alignItems: "center" }}>
+    <Button className="btn small primary" data-sheet-bulk-create="" onClick={createAll}>{"Create all " + n + " new parties"}</Button>
+    <Button className="btn small" data-sheet-bulk-map="" aria-expanded={map} onClick={() => setMap(!map)}>Map all to one ledger…</Button>
+    {map && <LedgerBox className="lgbox" value="" fk="sheetq:*all" data-sheet-bulk-ledger="" placeholder="A ledger from Tally" aria-label="One ledger for every new party" autoFocus
+      onCommit={(v) => { if (!exactLedger(v)) { toast("“" + v + "” is not a Tally ledger."); return false; } mapAll(exactLedger(v)); return true; }} />}
+  </div>;
+}
+
 function CheckStep({ st }) {
-  const docs = st.docs || [], dateBad = SheetImport.dateBad(), bad = docs.filter((d) => d.check && !d.check.ok), open = SheetImport.open(), add = SheetImport.docsToAdd(), lo = SheetFmt.leftOut(docs.skipped);
+  const docs = st.docs || [], dateBad = SheetImport.dateBad(), bad = docs.filter((d) => d.check && !d.check.ok), open = SheetImport.open(), nParty = open.filter((q) => q.kind === "party").length, add = SheetImport.docsToAdd(), lo = SheetFmt.leftOut(docs.skipped);
   const tax = (d) => r2(num(d.igst) + num(d.cgst) + num(d.sgst) + num(d.cess));
   return <section data-sheet-step="check">
     <SheetNote st={st} />
@@ -99,7 +123,7 @@ function CheckStep({ st }) {
     {lo.rows.length > 0 && <p className="note" data-sheet-skipped="">{lo.rows.length + " row" + (lo.rows.length === 1 ? "" : "s") + " left out: " + Array.from(new Set(lo.rows.map((x) => x.why))).join(", ") + "."}</p>}
     {bad.length > 0 && <div className="bk-alert bad" data-sheet-bad="">{bad.length + " document" + (bad.length === 1 ? " does" : "s do") + " not add up to the paisa; they go to To review marked so:"}
       <ul>{bad.map((d) => <li key={d.no}>{d.no + ": " + d.check.text}</li>)}</ul></div>}
-    {(st.questions || []).length > 0 && <section className="sheet-qs"><h3>{open.length ? "To answer (" + open.length + ")" : "Answered"}</h3><ul className="post-attn">{st.questions.map((q) => <Question key={q.id} st={st} q={q} />)}</ul></section>}
+    {(st.questions || []).length > 0 && <section className="sheet-qs"><h3>{open.length ? "To answer (" + open.length + ")" : "Answered"}</h3>{nParty > 1 && <BulkParties st={st} n={nParty} />}<ul className="post-attn">{st.questions.map((q) => <Question key={q.id} st={st} q={q} />)}</ul></section>}
     <ListTable name="sheetDocs" className="data" rows={docs} rowKey={(d, i) => d.no + "|" + i} unit={["document", "documents"]} limit={300}
       cols={[
         { k: "date", role: "date", label: "Date", v: (d) => d.date, cell: (d) => (d.date ? fmtDate(d.date) : "—") },
@@ -119,7 +143,7 @@ function CheckStep({ st }) {
       <option value="Purchase">Purchase</option><option value="Journal">Journal</option></select></label>
       {st.postAsChanged && <span className="note" data-sheet-postas-note=""> This also changes it for bills of this client.</span>}</p>}
     <div className="row" style={{ gap: 8, marginTop: 12 }}>
-      <Button className="btn primary" data-sheet-add="" disabled={open.length > 0 || !add.length || !!dateBad} title={open.length ? "Answer the questions first" : dateBad || undefined} onClick={() => SheetImport.add()}>{"Add " + add.length + " to To review"}</Button>
+      {add.length > 0 && <Button className="btn primary" data-sheet-add="" disabled={open.length > 0 || !add.length || !!dateBad} title={open.length ? "Answer the questions first" : dateBad || undefined} onClick={() => SheetImport.add()}>{"Add " + add.length + " to To review"}</Button>}
       <Button className="btn" onClick={() => SheetImport.close()}>Cancel</Button>
     </div>
   </section>;

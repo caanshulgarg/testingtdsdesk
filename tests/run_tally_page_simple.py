@@ -235,8 +235,11 @@ def main():
         ok("NWS144" not in txt(card(D1)) and "anshul" not in txt(card(D1)) and "FinCom Bridge" in txt(card(D1)), "the card is named by its bridge, never the computer or the Windows user (%s)" % txt(card(D1))[:80])
         # problems: the problem and the one thing that fixes it
         l2, l3, l4 = line(D2), line(D3), line(D4)
-        ok(l2.startswith("The Tally computer is not connected since ") and " IST" in l2 and "Turn it on and sign in to Windows there" in l2 and pg.get_attribute(card(D2) + " [data-status-line]", "data-level") == "bad"
+        ok(l2.startswith("The Tally computer is not connected since ") and " IST" in l2 and "Turn it on and sign in to Windows there" in l2 and pg.get_attribute(card(D2) + " [data-status-line]", "data-level") in ("bad", "no")
            and txt(card(D2) + " [data-bridge-state]") == "Not connected", "offline: the problem and the fix (%s)" % l2)
+        # (next-fix-tally-audit, TALLY-10) a computer switched off is grey while nothing waits for it, red once a posting does
+        ok(pg.get_attribute(card(D2) + " [data-bridge-state]", "class").split()[-1] == ("bad" if E("() => [].concat(CloudJobs.list || []).some(j => j && j.status === 'waiting' && !j.dismissed_at)") else "no"),
+           "TALLY-10. offline: grey unless a posting waits (%s)" % pg.get_attribute(card(D2) + " [data-bridge-state]", "class"))
         ok(l3.startswith("Tally is not open on the Tally computer. Open TallyPrime and the company there") and pg.get_attribute(card(D3) + " [data-status-line]", "data-level") == "warn"
            and txt(card(D3) + " [data-bridge-state]") == "Needs you", "Tally not open: the fix (%s)" % l3)
         ok("Reading stopped on the Tally computer: Tally hangs on the bank ledger" in l4 and pg.locator(card(D4) + " [data-status-line] button").count() == 1 and txt(card(D4) + " [data-status-line] button") == "Resume reading",

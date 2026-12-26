@@ -67,6 +67,17 @@ with sync_playwright() as p:
     ok("Tally said: FinCom Bridge" not in txt, "never \"Tally said\"")
     ok(pg.evaluate("(w) => postReasonFor(w).id", WORDS) == "bridgeoff", "the reasons table knows the words")
     ok(not named(txt), "no computer or login on Post to Tally (%s)" % named(txt))
+    # (next-fix-tally-audit, TALLY-01/04) the sweep's real reasons: known, plain, Send again; a stuck one: look in Tally first
+    NEW = ["Posting into Tally is not allowed for this posting now: the company isn't linked to a Tally company yet: an owner must choose it on the Tally page. Nothing was posted; send it again after that.",
+           "Not posted: for over 6 hours the company " + CO + " was not open in Tally on any computer with FinCom Bridge. Send it again once it is open.",
+           "Not posted: for over 6 hours the Tally computer was off (FinCom Bridge off, last heard 11-Dec-2026 09:00 IST). Send it again once it is on with " + CO + " open in Tally."]
+    for w in NEW:
+        r = pg.evaluate("(w) => { const r = postReasonFor(w); return [r.id, r.again, r.reason, r.fix, FCOffFailed({status: 'failed', message: w})]; }", w)
+        ok(r[0] == "bridgeoff" and r[1] is True and r[4] is True and not r[2].startswith("Tally said") and r[3].startswith("Send it again"), "known, Send again: %r" % r)
+    ok(pg.evaluate("(w) => postReasonFor(w).reason", NEW[0]) == "Posting into Tally is not allowed for this posting now: the company isn't linked to a Tally company yet: an owner must choose it on the Tally page", "the reason in full")
+    STUCK = "Stopped waiting on 26-Dec-2026 20:00 IST (nothing happened since 23-Nov-2026 15:51 IST): 231 of 674 entries are in Tally; the other 443 were not finished: the company " + CO + " was not open in Tally. Look in Tally before you send them again: mark posted what is there, then send the rest again."
+    r = pg.evaluate("(w) => { const r = postReasonFor(w); return [r.id, r.again, r.reason, FCOffFailed({status: 'failed', message: w})]; }", STUCK)
+    ok(r[0] == "stuckstop" and r[1] is False and r[2].endswith("was not open in Tally") and r[3] is False, "a stuck posting: look in Tally first, no Send again: %r" % r)
     if os.environ.get("TDSDESK_SHOTS"): pg.screenshot(path=os.environ["TDSDESK_SHOTS"] + "/post-send-again.png", full_page=True)
 
     print("2/3. Send again for the sweep's postings, Post again for the others")

@@ -303,7 +303,9 @@ with sync_playwright() as p:
     REL_A = REL
     # 10. a company of the computer needing a fresh baseline
     bl = txt('#app [data-computer="%s"] [data-baseline="%s"]' % (D1, BOOKS[0]["book_id"]))
-    ok(("ZZ TEST" in bl) and inAny("Needs a fresh baseline since %s: AlterID went backwards (a restore in Tally?)", 50, bl), "10. under the computer: <company>: Needs a fresh baseline since <time>: <why> (%s)" % bl)
+    # (next-fix-tally-audit, TALLY-11: plain words; the cloud's own reason kept on hover for support)
+    ok(("ZZ TEST" in bl) and inAny("Tally’s data was restored or changed (%s); FinCom will read it again from the start once you press Clear it.", 50, bl) and "AlterID" not in bl
+       and sel('[data-computer="%s"] [data-baseline="%s"] [title="AlterID went backwards (a restore in Tally?)"]' % (D1, BOOKS[0]["book_id"])).count() == 1, "10. under the computer: <company>: Tally’s data was restored or changed (<time>) … Clear it (%s)" % bl)
     ok(txt('#app [data-baseline-clear="%s"]' % BOOKS[0]["book_id"]).startswith("Clear"), "10. owner: Clear (note)")
     sel('[data-baseline-clear="%s"]' % BOOKS[0]["book_id"]).click(); pg.wait_for_timeout(400)
     pg.fill("#confirmBox #baselineNote", "Tally restored from the 30-Sep backup; read it afresh"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(600)
@@ -316,7 +318,7 @@ with sync_playwright() as p:
     # a member sees the words, none of the buttons
     E(SETUP, [DEVS, STOPS2, REL_A, "member", X]); pg.wait_for_timeout(300)
     E("() => navHome('tally')"); pg.wait_for_timeout(1500); more()
-    ok(pg.locator('#app [data-computer="%s"]' % D4).count() == 0 and "goes to every computer by itself" in txt("#app [data-release]") and "Needs a fresh baseline since" in txt('#app [data-baseline="%s"]' % BOOKS[0]["book_id"]),
+    ok(pg.locator('#app [data-computer="%s"]' % D4).count() == 0 and "goes to every computer by itself" in txt("#app [data-release]") and "an owner of the firm clears it" in txt('#app [data-baseline="%s"]' % BOOKS[0]["book_id"]),
        "a member sees the withdrawal and their own bridge's baseline words; nothing of another's computer")
     ok(sel("[data-release-withdraw], [data-baseline-clear]").count() == 0, "a member has no Withdraw and no Clear")
     # an older cloud (migration 37 not applied): the page works, and says FinCom's cloud is not ready for what it cannot do

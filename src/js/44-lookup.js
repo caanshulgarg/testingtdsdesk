@@ -15,13 +15,15 @@ const FC = {
   period(k, at){
     const a = at || this.anchor(), y = num(a.slice(0, 4)), m = num(a.slice(4, 6)), fs = Audit.fyStart(a), fy = num(fs.slice(0, 4));
     const mStart = (yy, mm) => String(yy) + String(mm).padStart(2, "0") + "01";
-    if (k === "month") return {from: mStart(y, m), to: this.monthEnd(y, m)};
+    // BOOKS-11: This month and This quarter run to the day they are counted from (today), as MIS's (misRangeQuick); the
+    // quarters are the financial year's (Apr-Jun, Jul-Sep, Oct-Dec, Jan-Mar); last month and last quarter are whole
+    if (k === "month") return {from: mStart(y, m), to: a};
     if (k === "lastmonth"){ const yy = m === 1 ? y - 1 : y, mm = m === 1 ? 12 : m - 1; return {from: mStart(yy, mm), to: this.monthEnd(yy, mm)}; }
     if (k === "quarter" || k === "lastquarter"){
       let q = Math.floor(((m + 8) % 12) / 3), qy = fy;                 // 0 = Apr-Jun
       if (k === "lastquarter"){ q--; if (q < 0){ q = 3; qy--; } }
       const sm = [4, 7, 10, 1][q], sy = q === 3 ? qy + 1 : qy, em = sm + 2;
-      return {from: mStart(sy, sm), to: this.monthEnd(sy, em)};
+      return {from: mStart(sy, sm), to: k === "quarter" ? a : this.monthEnd(sy, em)};
     }
     if (k === "fy") return {from: fs, to: (fy + 1) + "0331"};
     if (k === "ytd") return {from: fs, to: a};
@@ -128,7 +130,7 @@ const LK = {
       return {id: v.id, date: v.date, type: v.type, no: v.no, part, narr: v.narr || "", dr: d, cr: c, run, ent: v.ent.map(e => ({l: e.l, a: e.a}))};
     });
     return {kind: "ledger", src: "books", led, from, to, open, close: open == null ? null : run, dr, cr, rows,
-      note: (B.ok ? "Opening from " + B.src + "." : "Opening balance not known: " + (B.why || "") + ".") + (cv.full ? "" : " The books read here cover " + (cv.f ? FC.span(cv.f, cv.t) : "no dates") + "; entries outside that are not shown. Choose FinCom\u2019s copy for the whole period.")};
+      note: (B.ok ? "Opening worked out from FinCom’s copy: " + B.src + ", with the entries before " + FC.when(from) + "." : "Opening balance not known: " + (B.why || "") + ".") + (cv.full ? "" : " The books read here cover " + (cv.f ? FC.span(cv.f, cv.t) : "no dates") + "; entries outside that are not shown. Choose FinCom\u2019s copy for the whole period.")};
   },
   // ---------- the same, from FinCom's copy. FinCom Bridge 2.1.4 asks Tally for no balance (owner's decision of
   // 02-Oct-2026): what was read "from Tally" is worked out from FinCom's cloud copy, openings plus entries, and shown with

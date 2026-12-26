@@ -80,7 +80,9 @@ with sync_playwright() as p:
         pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(2500)
         pg.evaluate("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"); pg.wait_for_timeout(800)
         pg.evaluate(SETUP, [N, limit]); pg.wait_for_timeout(4000)
-        rows = lambda: pg.locator("#app table.bk-table tbody tr[data-rid]").count()
+        # (next-fix-bank-speed4: the lines in sight drawn, the others standing in the rows around them, their words hidden
+        # until found: ListTable's win)
+        rows = lambda: pg.locator("#app table.bk-table tbody tr[data-rid]").count() + pg.locator("#app table.bk-table tbody [data-lt-find]").count()
         shown = rows()
         ok(shown == min(limit, 1750), "  a made-up statement of %d lines, %d of them drawn" % (N, shown))
         ok(pg.locator("[data-asst-launch]").count() == 1, "  the Assistant's launcher is on the page")

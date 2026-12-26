@@ -1,4 +1,4 @@
--- Migration 283 (26-Dec-2026, branch next-fix-ci-copy; written, NOT run: the owner reads it and runs it). AFTER 203.
+-- Migration 283 (26-Dec-2026, branch next-fix-ci-copy; applied on staging: its function comment matches there, checked 26-Dec-2026). AFTER 203.
 -- The owner's report of 24-Dec-2026 (C&I ADVISORS PRIVATE LIMITED, relinked by a person at 06:15 UTC to the FY 2025-26
 -- company "C&I Advisors Private Limited"): the link kept company_guid NULL. 110's tally_link_guid took none (two
 -- computers' beats named a company of that name with two GUIDs: the older bb53d633-... still in another computer's beat);
