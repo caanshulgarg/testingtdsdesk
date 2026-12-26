@@ -158,7 +158,7 @@ export async function sendAgainQueued(g, cid, send) {
   const ids = new Set(all.map((x) => String(x.fincom_id))), n = Math.max(1, ids.size), made = new Set(all.filter((x) => x.state !== "queued").map((x) => String(x.fincom_id))).size;
   if (n > 1) {
     const a = typeof G.askConfirm === "function" ? await G.askConfirm({ title: "Cancel the whole posting?", ok: "Cancel it and check them", danger: true,
-      body: "<p>This posting holds " + n + " entries (" + made + " may already be in Tally). Cancel it and check them?</p><p>Only this entry is sent again now; the others go back to Ready to post.</p>" }) : null;
+      body: "<p>This posting holds " + n + " entries (" + made + " may already be in Tally). Cancel it and check them?</p><p>Only this entry is sent again now; the others go back to Ready to post" + (made ? ", except the " + made + " that may already be in Tally: those go to Needs review, to be checked there" : "") + ".</p>" }) : null;
     if (!a || !a.ok) return { sent: false, why: "Nothing was cancelled or sent." };
   }
   let c = null;

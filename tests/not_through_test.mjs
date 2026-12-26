@@ -83,7 +83,7 @@ console.log("4b. Send again of a posting queued for over a day (BANK-03): the re
   globalThis.askConfirm = async (o) => { asked = o; return null; };
   calls.length = 0; sent.length = 0; regState = "queued"; cancelOk = true; globalThis.PostReg = big();
   o = await L.sendAgainQueued(g, "c1", send);
-  ok(!o.sent && !calls.length && !sent.length && asked && /holds 443 entries \(40 may already be in Tally\)\. Cancel it and check them\?/.test(asked.body), "a posting of 443 entries: asked first, naming them (" + (asked && asked.body.slice(0, 80)) + "); declined: nothing cancelled");
+  ok(!o.sent && !calls.length && !sent.length && asked && /holds 443 entries \(40 may already be in Tally\)\. Cancel it and check them\?/.test(asked.body) && /the others go back to Ready to post, except the 40 that may already be in Tally: those go to Needs review/.test(asked.body), "a posting of 443 entries: asked first, naming them (" + (asked && asked.body.slice(0, 80)) + "); declined: nothing cancelled");
   globalThis.askConfirm = async () => ({ ok: true }); calls.length = 0; regState = "queued";
   o = await L.sendAgainQueued(g, "c1", send);
   ok(o.sent && calls.length === 1 && sent.length === 1, "yes: cancelled, then this entry sent once");
