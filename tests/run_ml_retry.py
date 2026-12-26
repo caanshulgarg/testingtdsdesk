@@ -55,14 +55,14 @@ try:
     n = Night([DOWN, DOWN, 0])
     r = [n.fire(at(2, 30)), n.fire(at(3, 30)), n.fire(at(4, 30))]
     note = n.calls[2][n.calls[2].index("--note") + 1] if "--note" in n.calls[2] else None
-    ok(r == [75, 75, 0] and note == "ran on retry at 04:30 (database unreachable since 02:30)" and "--nightly" not in n.calls[2],
-       "DB down at 02:30 and 03:30, up at 04:30: runs then, noted '%s' (%s)" % (note, r))
+    ok(r == [75, 75, 0] and note == "ran on retry at 04:30 (database unreachable since 02:30)" and "--nightly" not in n.calls[2] and "--resume" in n.calls[2],
+       "DB down at 02:30 and 03:30, up at 04:30: runs then, resuming tonight's run, noted '%s' (%s)" % (note, r))
     ok(n.state()["done"] and n.fire(at(5, 30)) == 0 and n.fire(at(6, 30)) == 0 and n.fire(at(7, 0)) == 0 and len(n.calls) == 3 and n.rows == [],
        "   after it ran: the 05:30, 06:30 and 07:00 firings do nothing (no retry after a finished run, no failure row)")
 
     # 3. a run that finishes at 02:30 (before 7 am): done, no note, the later firings do nothing; the next night runs again
     n = Night([0, 1])
-    ok(n.fire(at(2, 30)) == 0 and "--note" not in n.calls[0] and n.fire(at(3, 30)) == 0 and n.fire(at(7, 0)) == 0 and len(n.calls) == 1,
+    ok(n.fire(at(2, 30)) == 0 and "--note" not in n.calls[0] and "--resume" not in n.calls[0] and n.fire(at(3, 30)) == 0 and n.fire(at(7, 0)) == 0 and len(n.calls) == 1,
        "a run finished at 02:30: no note, nothing more that night")
     ok(n.fire(at(2, 30, day=28)) == 1 and len(n.calls) == 2, "   the next night runs again (and a run that finished with a failed client is not retried: exit 1)")
     ok(n.fire(at(3, 30, day=28)) == 0 and len(n.calls) == 2, "   a finished run with failed clients (not the database) is never retried")
@@ -110,6 +110,16 @@ try:
     n = Night([0, 0])
     ok(n.fire(at(14, 0), ("--dry-run",)) == 0 and n.fire(at(15, 0), ()) == 0 and len(n.calls) == 2 and not os.path.exists(os.path.join(n.dir, "nightly.json")),
        "a dry run or a run by hand at 14:00: runs, ignores the window, keeps no state")
+    n = Night([0]); open(os.path.join(n.dir, "nightly.json"), "w").write("null")
+    ok(n.fire(at(2, 30)) == 0 and len(n.calls) == 1 and n.state()["done"], "a state file holding null (not a dict): taken as a new night, runs")
+    # a run by hand while the nightly run holds the lock: a plain message, exit 1, main never called (it would mark the live run's row failed)
+    n = Night([0]); held = os.open(os.path.join(n.dir, "nightly.lock"), os.O_RDONLY | os.O_CREAT, 0o644); fcntl.flock(held, fcntl.LOCK_EX)
+    seen = []; h = type("H", (train.logging.Handler,), {"emit": lambda self, r: seen.append(r.getMessage())})(); train.log.addHandler(h)
+    rc = n.fire(at(14, 0), ()); train.log.removeHandler(h); os.close(held)
+    ok(rc == 1 and n.calls == [] and "the nightly run is going; try later" in seen, "a run by hand while the nightly run goes: 'the nightly run is going; try later', exit 1 (%s %s)" % (rc, seen))
+    ok(n.fire(at(14, 5), ()) == 0 and len(n.calls) == 1, "   the lock free: the run by hand runs")
+    n = Night([0]); n.dir = os.path.join(n.dir, "none")
+    ok(n.fire(at(14, 0), ()) == 0 and not os.path.exists(n.dir), "   no state folder (never installed here): a run by hand runs, creates nothing")
     n = Night([]); ok(n.fire(at(9, 0)) == 0 and n.calls == [] and n.rows == [], "a catch-up firing after 07:00 with no failure that night (the server was off): no run, nothing recorded")
 finally:
     train.main, train.connect = real_main, real_connect
@@ -152,5 +162,10 @@ INS = open(os.path.join(HERE, "..", "server", "ml-nightly", "install.sh")).read(
 ok("OnCalendar=*-*-* 02,03,04,05,06:30:00 Asia/Kolkata\nOnCalendar=*-*-* 07:00:00 Asia/Kolkata\n" in INS and "/opt/fincom-ml/job/train.py --nightly\n" in INS,
    "install.sh: the timer fires 02:30 to 06:30 hourly and at 07:00 IST; the service runs train.py --nightly")
 ok('echo "FINCOM-ML-JOB-READY"' in INS, "install.sh still prints FINCOM-ML-JOB-READY when ready")
+i = lambda t: INS.find(t)
+ok(0 < i("systemctl stop fincom-ml.timer") < i("systemctl is-active --quiet fincom-ml.service") < i("systemctl start fincom-ml.service") < i("systemctl enable fincom-ml.timer") < i("systemctl restart fincom-ml.timer") < i('echo "FINCOM-ML-JOB-READY"')
+   and INS.count("systemctl enable") == 1 and INS.count("systemctl restart fincom-ml.timer") == 1,
+   "install.sh: the timer is stopped and a running job refused before the dry run; enabled and restarted only after it succeeded")
+ok('[ "$INV" != "$BEFORE" ]' in INS, "   the dry run must be a new invocation of its own (never joined to a run already going)")
 
 print("\nall passed" if not fails else "\nFAILED: %d" % len(fails)); raise SystemExit(1 if fails else 0)
