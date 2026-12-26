@@ -19,7 +19,7 @@
 // No AI here: M2B.aiLinks only reads the pairs the gst-2b-match function already stored for the year.
 // GST3B_SRC: this file's and names.js's text (this value left out), hashed (tests/run_gst_cloud.js keeps it so): a 3B the
 // cloud worked out carries it, and the 3B page uses the cloud's only when its own is the same (app/src/screens/gst/cloud3b.js)
-const GST3B_SRC = "sf8c7bdfa638978a4";
+const GST3B_SRC = "see1673d2d6362d24";
 function num(v){ if (typeof v === "number") return isFinite(v) ? v : 0; const n = parseFloat(String(v == null ? "" : v).replace(/[^0-9.\-]/g, "")); return isFinite(n) ? n : 0; }
 function r2(n){ return Math.round((n + Number.EPSILON) * 100) / 100; }
 const INR = new Intl.NumberFormat("en-IN", {minimumFractionDigits:2, maximumFractionDigits:2});
@@ -474,7 +474,7 @@ const Books = {
   // rules change it (TaxRates.slabsOn: the app's app/src/lib/taxRates.js, the cloud's server/_shared/taxrates.js); the
   // list as it is when they are not there, or when a GST return is filed for the document's month
   slabsOn(d, own){
-    const list = own || this.GST_RATES, T = typeof TaxRates === "object" && TaxRates && typeof TaxRates.slabsOn === "function" ? TaxRates : null, ymd = this.dayOf(d);
+    const list = own || this.ratesOn(d), T = typeof TaxRates === "object" && TaxRates && typeof TaxRates.slabsOn === "function" ? TaxRates : null, ymd = this.dayOf(d);
     return T && ymd ? T.slabsOn(ymd, list, () => this.gstFiledOn(ymd)) : list.slice();
   },
   // a document's date as yyyymmdd: Tally's 20261001, 2026-10-01, 01-10-2026 or 01/10/2026; "" for anything else
@@ -526,6 +526,9 @@ const Books = {
   // (slabsOn), or of GST_RATES with no date
   // (the rates added only: a rate still on a document after its rule ended, a credit note on 10-02-2026 against a
   // January invoice at 28%, snaps as before; slabsOn's removals are for the warnings and the lists to choose from)
+  // GST_RATES on a date: 40% only from 22-09-2025 (9/2025-CT(R)), when the live rules are not there to say so (the lists
+  // and warnings, slabsOn; a snap only ever adds rates, so snapOn keeps GST_RATES)
+  ratesOn(d){ const ymd = this.dayOf(d); return ymd && ymd < "20250922" ? this.GST_RATES.filter(x => x !== 40) : this.GST_RATES; },
   snapOn(d, own){ const list = own || this.GST_RATES; return [...new Set(list.concat(this.slabsOn(d, list)))].sort((a, c) => a - c); },
   snapRate(r, d){ const n = this.snapOn(d).reduce((a, c) => Math.abs(c - r) < Math.abs(a - r) ? c : a, 0); return Math.abs(n - r) <= 0.05 ? n : r; },
   // the value and tax of a voucher, rate by rate and HSN by HSN: from each item's rate where Tally has it,
@@ -1410,8 +1413,9 @@ const GSTF = {
   store(reg){ const b = S.books; b.gstFiled = b.gstFiled || {}; return b.gstFiled[reg || ""] = b.gstFiled[reg || ""] || {}; },
   rec(ym, reg){ const s = this.store(reg); return s[ym] = s[ym] || {}; },
   peek(ym, reg){ return (((S.books || {}).gstFiled || {})[reg || ""] || {})[ym] || {}; },
-  // rule 37: credit on a bill not paid within 180 days of its date is reversed in the return of the month the 181st day falls in,
-  // on the unpaid part, and taken back in the month it is paid (4(D)(1)). Only bills kept bill-wise in Tally can be followed.
+  // rule 37(2) (as amended by 19/2022-CT, from 01-10-2022): credit on a bill not paid within 180 days of its date is reversed
+  // in the return for the tax period FOLLOWING the one day 180 falls in (revOf), on the unpaid part, with interest (section
+  // 50), and taken back in the month it is paid (4(D)(1)). Only bills kept bill-wise in Tally can be followed.
   bills(reg){
     const b = S.books, key = reg + "|" + (b.vouchers || []).length + "|" + (b.mapV || 0);
     if (this._bills && this._bills.key === key && this._bills.v === b.vouchers) return this._bills.list;
@@ -1431,7 +1435,7 @@ const GSTF = {
     });
     const list = Object.values(bills).filter(x => x.v && Object.keys(x.tax).length && x.billed > 0).map(x => {
       const d0 = String(x.v.refDate || x.v.date), dt = new Date(Date.UTC(+d0.slice(0, 4), +d0.slice(4, 6) - 1, +d0.slice(6, 8) + 180));
-      x.revYm = dt.toISOString().slice(0, 7).replace("-", ""); x.billDate = d0; return x; });
+      x.d180 = dt.toISOString().slice(0, 7).replace("-", ""); x.billDate = d0; return x; });
     this._bills = {key, v: b.vouchers, list};
     return list;
   },
@@ -1468,17 +1472,74 @@ const GSTF = {
     }
     return (party, end) => { const op = num((((b.ledInfo || {})[party]) || {}).ob); let s2 = op; (this._owe.by[party] || []).forEach(([m, a]) => { if (m <= end) s2 += a; }); return Math.max(0, s2); };
   },
+  // the month a bill's credit is reversed in: the first month of the tax period after day 180's (a quarter for a QRMP
+  // filer). Before this rule FinCom reversed in day 180's own period, so a period already filed decides by what is known
+  // of how it was filed (F: filedOf, once a rule37 call), first to last:
+  //   1. a 3B kept as filed with the bill's key (snapOf keeps r37.rev.keys): reversed in that month, never again;
+  //   2. stamped "old-date" (a filing date typed before R37_RELEASE) or "old-copy" (a mark taken off an old kept copy;
+  //      never overwritten): there;
+  //   3. kept as filed by the old version (a copy without keys): there;
+  //   4. the real date it was filed (the portal's date of filing, the ARN date of its PDF): before R37_RELEASE there, on
+  //      or after it the next period (not for a filing through the GST API: FinCom's own, its copy says how);
+  //   4b. kept as filed by this version (its copy has keys, not this bill's): the next period;
+  //   5. stamped "next" (marked by this version: GSTMark.set, gstfSet, gstfSnap, markFiled): the next period;
+  //   6. marked by hand by the old version (a date or ARN typed, not a copy of the portal's): there;
+  //   7. only a PDF in Returns filed with no ARN date: its upload time against R37_RELEASE;
+  //   8. filed, nothing to go by: there (the old rule), listed as unclear (rule37's unclear, on that period's and the
+  //      next period's card)
+  // R37_RELEASE: the day this rule ships (the one constant to change if it ships on another day)
+  R37_RELEASE: "20261226",
+  filedOf(reg){
+    const b = S.books, cache = {}, keys = {}, g = (GSTR.gstins(b) || []).find(z => z.slice(0, 2) === reg) || "";
+    // the bills each 3B kept as filed reversed (the quarter's under its last month)
+    Object.entries(((b.gstFiled || {})[reg || ""]) || {}).forEach(([m, r]) => (((((r || {}).snap || {}).r37 || {}).rev || {}).keys || []).forEach(k => { if (!keys[k]) keys[k] = m; }));
+    const per = m => { try { return GSTSet.typeOf(m, reg) === "qrmp" ? GSTSet.qEnd(m) : m; } catch (e){ return m; } };
+    const of = m => {
+      const P = per(m); if (P in cache) return cache[P];
+      const r = this.peek(P, reg), p = (b.portalFiled || {})[reg + "|r3b|" + P] || null, v = typeof GSTV === "object" ? GSTV.copies(reg, "r3b", P)[0] : null, f3 = g ? (b.filed3b || {})[g + "|" + P] : null;
+      const real = Books.dayOf((p && p.dof) || (v && v.arnDate) || (r.r3bVia === "api" ? r.r3b : "")), filed = !!(r.r3b || r.r3bArn || r.snap || p || v || f3);
+      const copied = [p && p.dof, v && v.arnDate].some(d => d && Books.dayOf(d) === Books.dayOf(r.r3b));
+      return cache[P] = {per: P, filed, real, snapKeys: !!(r.snap && r.snap.r37 && r.snap.r37.rev && Array.isArray(r.snap.r37.rev.keys)), oldSnap: !!r.snap && !(r.snap.r37 && r.snap.r37.rev && Array.isArray(r.snap.r37.rev.keys)), api: r.r3bVia === "api", stamp: r.r37 || "", hand: !!(r.r3bArn || (r.r3b && !copied)),
+        pdfAt: v && !v.arnDate ? Books.dayOf(String(v.at || "").slice(0, 10)) : ""};
+    };
+    return {of, keys, per};
+  },
+  // a 3B marked filed here: its rule 37 stamp from the date filed (d; none: "next"). "old-copy" is never overwritten;
+  // "old-date" follows a corrected date
+  stamp37(r, d){
+    if (r.r37 === "old-copy") return;
+    if (d) r.r37 = Books.dayOf(d) < this.R37_RELEASE ? "old-date" : "next";
+    else if (r.r37 !== "old-date") r.r37 = "next";
+  },
+  revOf(x, reg, F){
+    const f = F.of(x.d180), next = GSTR.nextYm(f.per), k = x.party + "|" + x.ref;
+    if (F.keys[k]) return F.keys[k];
+    if (!f.filed) return next;
+    if (/^old/.test(f.stamp)) return x.d180;
+    if (f.oldSnap) return x.d180;
+    // (a filing through the GST API is this version's own: its kept copy says how it was filed)
+    if (f.real && !f.api) return f.real < this.R37_RELEASE ? x.d180 : next;
+    if (f.snapKeys) return next;
+    if (f.stamp === "next") return next;
+    if (f.hand) return x.d180;
+    if (f.pdfAt) return f.pdfAt < this.R37_RELEASE ? x.d180 : next;
+    x.unclear = f.per; return x.d180;
+  },
   rule37(ym, reg){
     const Z = () => ({igst: 0, cgst: 0, sgst: 0, cess: 0, n: 0, list: []}), rev = Z(), re = Z(), paidBy = (x, end) => x.pays.filter(p => String(p.date).slice(0, 6) <= end).reduce((a, p) => a + p.amt, 0);
     const put = (o, x, share, why) => { ["igst", "cgst", "sgst", "cess"].forEach(h => { o[h] = r2(o[h] + r2(num(x.tax[h]) * share)); }); o.n++; o.list.push({party: x.party, ref: x.ref, date: x.billDate, share: r2(share), why, tax: r2(Object.values(x.tax).reduce((a, v) => a + v, 0) * share)}); };
     // the books' months once, not once a bill (next-cloud-gst: 0.2 s a bill on a book of 40,000 entries)
     const owe = this.owing(reg), ms = GSTR.months();
-    this.bills(reg).forEach(x => {
+    const F = this.filedOf(reg), unclear = new Set();
+    this.bills(reg).forEach(b0 => {
+      const x = Object.assign({}, b0); x.revYm = this.revOf(x, reg, F);
       if (x.revYm > ym) return;
       // a payment made on account, not against the bill, still pays it: never more unpaid than the ledger owes
       const unpaidAt = end => Math.max(0, Math.min(x.billed - paidBy(x, end), owe(x.party, end))) / Math.max(x.billed, x.gross || 0);
       const atRev = unpaidAt(x.revYm);
       if (atRev * Math.max(x.billed, x.gross || 0) < 1) return;
+      // (shown on the period's card and on the next period's)
+      if (x.unclear && (x.revYm === ym || F.per(ym) === F.per(GSTR.nextYm(x.unclear)))) unclear.add(x.unclear);
       if (x.revYm === ym) put(rev, x, atRev, (atRev < 0.01 ? "under 1%" : Math.round(atRev * 100) + "%") + " unpaid after 180 days");
       else {
         // paid in this month, after the reversal: that share comes back
@@ -1486,7 +1547,7 @@ const GSTF = {
         if (back > 0.0001) put(re, x, back, "paid in " + GSTR.label(ym));
       }
     });
-    return {rev, re};
+    return {rev, re, unclear: [...unclear].sort()};
   },
   // a kept copy of the 3B as filed: its figures stand for the month in GSTR-9 and its credit left over is carried
   filed3b(ym, reg){ const r = this.peek(ym, reg); return r.snap || null; },
@@ -1536,7 +1597,8 @@ const GSTF = {
     ["igst", "cgst", "sgst", "cess"].forEach(h => { heads[h] = r2(num(cash[h]) * 0.18 * d / 365); });
     return {days: d, due, filed: r.r3b || "", heads, total: r2(heads.igst + heads.cgst + heads.sgst + heads.cess), estimated: !r.r3b};
   },
-  snapOf(t){ const c = JSON.parse(JSON.stringify(t)); ["held", "released", "cn2b", "rejBack", "custRej", "r37"].forEach(k => { if (c[k] && c[k].list) delete c[k].list; if (c[k] && c[k].add) { delete c[k].add.list; delete c[k].back.list; } if (c[k] && c[k].rev){ delete c[k].rev.list; delete c[k].re.list; } }); delete c.unregPos; return c; },
+  // (the rule 37 bills reversed are kept by key, party|bill: a bill reversed in a filed 3B is never reversed again, GSTF.revOf)
+  snapOf(t){ const c = JSON.parse(JSON.stringify(t)); if (c.r37 && c.r37.rev && !c.r37.rev.keys) c.r37.rev.keys = (c.r37.rev.list || []).map(z => z.party + "|" + z.ref); ["held", "released", "cn2b", "rejBack", "custRej", "r37"].forEach(k => { if (c[k] && c[k].list) delete c[k].list; if (c[k] && c[k].add) { delete c[k].add.list; delete c[k].back.list; } if (c[k] && c[k].rev){ delete c[k].rev.list; delete c[k].re.list; } }); delete c.unregPos; return c; },
   // DRC-01B (rule 88C): liability in GSTR-1 higher than paid in 3B; DRC-01C (rule 88D): credit in 3B above 2B.
   // The portal intimates when the difference passes its limit; the limit is set here as notified, and the difference is always shown.
   LIM: {b: {amt: 2500000, pct: 20}, c: {amt: 500000, pct: 20}},
@@ -1625,7 +1687,9 @@ const GSTQ = {
     const up = {}; ts.forEach(x => (x.unregPos || []).forEach(p => { const o = up[p.pos] = up[p.pos] || {pos: p.pos, taxable: 0, igst: 0}; o.taxable = r2(o.taxable + p.taxable); o.igst = r2(o.igst + p.igst); }));
     t.unregPos = Object.values(up).sort((a, c) => a.pos.localeCompare(c.pos));
     t.custRej = {add: ts.reduce((a, x) => this.add(a, (x.custRej || {}).add || {}), this.z()), back: ts.reduce((a, x) => this.add(a, (x.custRej || {}).back || {}), this.z())};
-    t.r37 = {rev: ts.reduce((a, x) => this.add(a, (x.r37 || {}).rev || {}), this.z()), re: ts.reduce((a, x) => this.add(a, (x.r37 || {}).re || {}), this.z())};
+    t.r37 = {rev: ts.reduce((a, x) => this.add(a, (x.r37 || {}).rev || {}), this.z()), re: ts.reduce((a, x) => this.add(a, (x.r37 || {}).re || {}), this.z()),
+      unclear: [...new Set(ts.flatMap(x => (x.r37 || {}).unclear || []))].sort()};
+    t.r37.rev.keys = ts.flatMap(x => (((x.r37 || {}).rev || {}).list || []).map(z => z.party + "|" + z.ref));
     t.ineligible = r2(ts.reduce((a, x) => a + num(x.ineligible), 0));
     t.opening = GSTR.creditIn(ms[0] || qEnd, reg);
     // (the owner, 23-Nov-2026) 3.1(b), (c), (e) of the quarter: the months' own figures summed (threeBm leaves a quarterly

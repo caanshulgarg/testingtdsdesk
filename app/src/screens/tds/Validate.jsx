@@ -140,9 +140,11 @@ export function checkReturn(fy, q, form) {
   const filed = TDSFiled.get(fy, q, form);
   let it = null; try { it = TDSMatch.interestTable(form, fy, q); } catch (e) { /* the matcher not loaded */ }
   const T = it ? it.totals : { interest: 0, short: 0, unpaid: 0, feeShort: 0 }, big = (v) => TDSMatch.warnShort(v);
-  const intOn = it && (big(T.short) || big(T.unpaid)), feeShort = it && !filed ? T.feeShort : 0;
-  put(out.warnings, { k: "interest", n: intOn ? 1 : 0, pri: 4, short: "Interest " + money(T.interest) + " due" + (big(T.short) ? " · " + money(T.short) + " not allocated" : ""), total: T.interest, notAlloc: T.short,
-    words: "Interest under " + (form === "27EQ" ? "206C(7)" : "201(1A)") + " of this return, worked out deduction by deduction below.", review: true, dlabel: "Details", step: "challans" });
+  // a filed 27EQ short only by the new 206C(7) split (TDSMatch.FILED_SPLIT): a calm note among the info, not a warning
+  const calm = it && it.filedNote && big(T.short) && !big(T.unpaid), intOn = it && !calm && (big(T.short) || big(T.unpaid)), feeShort = it && !filed ? T.feeShort : 0;
+  const intLine = { k: "interest", n: intOn || calm ? 1 : 0, pri: 4, short: "Interest " + money(T.interest) + " due" + (calm ? " · " + it.filedNote : big(T.short) ? " · " + money(T.short) + " not allocated" : ""), total: T.interest, notAlloc: T.short,
+    words: "Interest under " + (form === "27EQ" ? "206C(7)" : "201(1A)") + " of this return, worked out deduction by deduction below.", review: true, dlabel: "Details", step: "challans" };
+  if (calm) { out.kinds++; out.passed++; out.info.push(intLine); } else put(out.warnings, intLine);
   if (big(feeShort)) out.warnings.push({ k: "fee", n: 1, pri: 5, short: "Late fee 234E " + amt(feeShort) + (T.feeAllocated > 0.005 ? " still to allocate" : ""), review: true, dlabel: "Details", step: "challans" });
   // the matcher's warnings (interest not allocated by a person, a challan used by an earlier return): suggestions
   mc.warn.forEach((x, i) => out.info.push({ k: "m-" + x.k + i, n: 1, short: x.k === "portion" ? "Interest allocated by FinCom on a challan: check it on Challans" : x.k === "earlier" ? "A challan an earlier return used too: check its balance" : cut(x.words), words: x.words, step: "challans" }));
@@ -285,17 +287,20 @@ export function ValidatePanel({ fy, q, form, val, reviews = {}, year = [], file,
   const list = (l, level, upto) => l.map((it, i) => all ? [line(it, level), <li key={it.k + ":d"} className="vf-line vf-inline">{(it.review || it.list || it.leftOut || it.dups) && it.k !== "interest" && it.k !== "fee" ? <Detail it={it} form={form} fy={fy} q={q} reviews={reviews} /> : null}</li>] : line(it, level, upto != null && i >= upto));
   // at most MAX_LINES lines: the rest under "N more" (in the page, hidden till Show)
   const W = val.warnings, nShow = moreW || all || W.length <= MAX_LINES ? W.length : MAX_LINES - 1, restW = W.length - nShow;
-  const moreOpen = all || !!ySel || sel === "intwork";
+  const moreOpen = all || !!ySel || sel === "intwork", clean = !val.errors.length && !W.length;
+  const counts = <div className="vf-counts" data-val-counts="" data-val-errors={val.errors.length} data-val-warnings={val.warnings.length}>
+    {clean ? <span className="ok" data-val-passed={val.passed}>✓ {s_(val.passed, "check passed", "checks passed")}</span>
+      : <small data-val-passed={val.passed}>{s_(val.passed, "other check passed", "other checks passed")}</small>}
+  </div>;
   return <section className="vf" data-validate={form} data-to-fix={sel || "all"}>
-    {/* round 94: the number to fix is the header's ("N to fix"), not said again here; the lists say what each is */}
-    <div className="vf-counts" data-val-counts="" data-val-errors={val.errors.length} data-val-warnings={val.warnings.length}>
-      <span className="ok" data-val-passed={val.passed}>✓ {s_(val.passed, "check passed", "checks passed")}</span>
-    </div>
+    {/* round 94: the number to fix is the header's ("N to fix"), not said again here; the lists say what each is. The TDS
+        audit of 26-Dec-2026, TDS-03: the green "N checks passed" only with nothing to fix; else, plain, after the lists */}
+    {clean && counts}
     {val.errors.length > 0 && <><h4 className="vf-h">Errors · block the file</h4><ul className="vf-list" data-val-list="errors">{list(val.errors, "error")}</ul></>}
     {W.length > 0 && <><h4 className="vf-h">Warnings</h4><ul className="vf-list" data-val-list="warnings">{list(W, "warn", nShow)}
       {restW > 0 && <li className="vf-line warn" data-val-more-warn={restW}><div className="vf-row"><span className="vf-ic" aria-hidden="true">!</span><span className="vf-w">{s_(restW, "more warning", "more warnings")}</span>
         <span className="vf-act"><button type="button" className="linkbtn" data-val-more-show="" onClick={() => setMoreW(true)}>Show</button></span></div></li>}</ul></>}
-    {!val.errors.length && !W.length && <p className="ok-line" data-fix-none="" data-cm-checks="ok">Nothing to fix in this return.</p>}
+    {!val.errors.length && !W.length ? <p className="ok-line" data-fix-none="" data-cm-checks="ok">Nothing to fix in this return.</p> : counts}
     {val.info.length > 0 && <details className="vf-year vf-sugg" data-val-sugg={val.info.length} open={all || val.info.some((x) => x.k === sel)}>
       <summary>Suggestions ({val.info.length})</summary>
       <ul className="vf-list" data-val-list="info">{list(val.info, "info")}</ul>

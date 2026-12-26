@@ -571,18 +571,18 @@ async function restoreStatement(i){
 async function clearStatement(){
   const b = B(), st = curStmt();
   if (!st) return;
-  const sent = b.rows.filter(r => r.state === "sent").length;
+  const sent = b.rows.filter(bankPostLocked).length;
   const ans = await askConfirm({title: "Clear all decisions on this statement?", ok: "Clear decisions",
     body: "Every row goes back to the start: ledgers you set, accepted and ignored rows are reset, what was learnt from this statement is forgotten, and the suggestions are worked out again." +
-      (sent ? " The " + sent + " rows already sent to Tally stay as they are." : "") + "<br>You can undo this from the bottom bar.",
+      (sent ? " The " + sent + " rows already in Tally or sent to Tally stay as they are." : "") + "<br>You can undo this from the bottom bar.",
     check: "Also forget the saved rules for this client (otherwise they fill rows again straight away)"});
   if (!ans) return;
   const snaps = b.rows.map(rowSnapshot);
   const oldRules = b.rules.slice();
   if (ans.check) b.rules = [];
-  const histPrev = unlearnRows(b.rows.filter(r => r.state !== "sent"));
+  const histPrev = unlearnRows(b.rows.filter(r => !bankPostLocked(r)));
   b.rows.forEach(r => {
-    if (r.state === "sent" || bankAside(r)) return;
+    if (bankPostLocked(r) || bankAside(r)) return;   // (BANK-01: sent, in Tally, or carrying Tally's receipt: as it is)
     Object.assign(r, {ledger: "", state: "attention", userSet: false, why: "", source: "", billId: null, billRef: "", tdsAtPay: 0, tdsLedger: "", newGroup: ""});
     delete r.prevState; delete r.tallyIdx; delete r.tallyRef;
   });

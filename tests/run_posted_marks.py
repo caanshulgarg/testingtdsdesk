@@ -307,13 +307,13 @@ def review(pg, look):
       const sent = [].concat(...T.sent).sort();
       // the register already read: what the wait adds to a press (nothing to wait for)
       let add = null; if (typeof postRegReady === "function"){ const a = performance.now(); await postRegReady(S.coId); add = Math.round((performance.now() - a) * 10) / 10; }
-      // the register never answering: the press goes on after about 2 s, as before
-      T.sent = []; window.__forget(); TCloud.restAll = async (u) => { if (/^tally_post_register/.test(u)) await new Promise(r => setTimeout(r, 6000)); return ra(u); };
-      S.bank = window.__bank(window.__mk(2, "g-"), "sg"); render(); const t1 = performance.now(); await postBankToTally(); const slow = Math.round(performance.now() - t1); TCloud.restAll = ra;
+      // the register never answering (bank audit BANK-02, 26-Dec-2026): the press is held for PostReg.WAIT_MS, then nothing is sent, said
+      T.sent = []; window.__forget(); const wm = PostReg.WAIT_MS; PostReg.WAIT_MS = 1500; TCloud.restAll = async (u) => { if (/^tally_post_register/.test(u)) await new Promise(r => setTimeout(r, 6000)); return ra(u); };
+      S.bank = window.__bank(window.__mk(2, "g-"), "sg"); render(); const t1 = performance.now(); await postBankToTally(); const slow = Math.round(performance.now() - t1); TCloud.restAll = ra; PostReg.WAIT_MS = wm;
       return {sent, first, add, slow, sentSlow: [].concat(...T.sent).sort()}; }""")
     ok(r["sent"] == ["f-3", "f-4"], "[review M2] Post pressed before the register's first read: it waits for it (%s ms in all), and the 3 lines in Tally are not sent (%s)" % (r["first"], r["sent"]))
     ok(r["add"] is not None and r["add"] < 30, "[review M2] with the register already read the wait adds nothing to a press (%s ms)" % r["add"])
-    ok(r["sentSlow"] == ["g-0", "g-1"] and r["slow"] < 4500, "[review M2] a register that does not answer holds the press about 2 s at most, then it posts as before (%s ms, sent %s)" % (r["slow"], r["sentSlow"]))
+    ok(r["sentSlow"] == [] and 1400 <= r["slow"] < 4500, "[review M2, BANK-02] a register that does not answer holds the press for PostReg.WAIT_MS, then sends nothing (%s ms, sent %s)" % (r["slow"], r["sentSlow"]))
     W(4500)
 
 # ---------- the pins of the re-check of 1b2136d31 (08-Dec-2026): H-d, M-a, M-b, M-c, Low
@@ -379,15 +379,16 @@ def review2(pg, look):
     ok(r["st"] == ["ready"] * 3 and r["btn"] == "Post to Tally (1)" and r["why"][:2] == ["review", "review"], "[re-check M-c] a record of another Tally company: the lines are not marked, and not Ready either: held, Post (1) (%s, %s)" % (r["st"], r["btn"]))
     ok(r["line"].startswith("In Tally in Made Up Other Company") and r["has"] and r["btn2"] == "Post to Tally (2)" and r["why2"] == "", "[re-check M-c] it says 'In Tally in Made Up Other Company ...', and a person can let it go here (%s; then %s)" % (r["line"], r["btn2"]))
     # Low: a register that never answers is waited for once in a page session; and it is asked again later
-    r = E(r"""async () => { const T = window.__T, R = window.__rec; T.reg = [R(fpHash("fp-0"), "old-n0", "in_tally")]; T.sent = []; window.__forget(); if (typeof PostStep === "object") PostStep.waited = {};
+    r = E(r"""async () => { const T = window.__T, R = window.__rec; T.reg = [R(fpHash("fp-0"), "old-n0", "in_tally")]; T.sent = []; window.__forget(); if (typeof PostStep === "object") PostStep.waited = {}; const wm = PostReg.WAIT_MS; PostReg.WAIT_MS = 1500;
       const ra = TCloud.restAll; let asked = 0; TCloud.restAll = async (u) => { if (/^tally_post_register/.test(u)){ asked++; return new Promise(() => {}); } return ra(u); };
       S.bank = window.__bank(window.__mk(2, "n-"), "sn"); S.tab = "bank"; render();
       const t1 = performance.now(); await postBankToTally(); const first = Math.round(performance.now() - t1);
       S.bank = window.__bank(window.__mk(2, "n2-", "fq-"), "sn2"); render(); const t2 = performance.now(); await postBankToTally(); const second = Math.round(performance.now() - t2);
       // the stuck read is given up after a while: the register is asked again
       const a0 = asked; Object.keys(PostReg.busy).forEach(k => { if (typeof PostReg.busy[k] === "number") PostReg.busy[k] -= 60000; }); TCloud.restAll = ra; await PostReg.load(S.coId, true);
-      return {first, second, readAgain: !!PostReg.by[S.coId], asked: a0}; }""")
-    ok(r["first"] >= 1900 and r["second"] < r["first"] - 1500, "[re-check Low] a register that never answers is waited for once (%s ms); the next press does not wait again (%s ms)" % (r["first"], r["second"]))
+      PostReg.WAIT_MS = wm; return {first, second, readAgain: !!PostReg.by[S.coId], asked: a0, sent: [].concat(...T.sent)}; }""")
+    # (bank audit BANK-02) a Bank press never goes on unread: each press waits again, bounded, and sends nothing
+    ok(r["first"] >= 1400 and r["second"] >= 1400 and r["first"] < 4500 and r["second"] < 4500 and r["sent"] == [], "[re-check Low, BANK-02] a register that never answers holds each press for PostReg.WAIT_MS and nothing is sent (%s ms, %s ms, sent %s)" % (r["first"], r["second"], r["sent"]))
     ok(r["readAgain"], "[re-check Low] and a read that never came back does not stop the register being read later")
     W(4500)
 
