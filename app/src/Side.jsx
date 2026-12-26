@@ -1,6 +1,7 @@
 // The sidebar: the open client and its areas, then all clients and help. Was renderSide() in src/js/02-the-layout.js.
 // S, CO, docType, ... are the business logic's globals (legacy.js); goClient/navHome/toggleSetup are its navigation.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { subscribeChip, chipSnapshot } from "./store.js";
 import { createPortal } from "react-dom";
 import { FinComNav, afterPaint } from "./nav.js";
 import { useDismiss } from "./parts/dismiss.js";
@@ -228,6 +229,8 @@ const yourData = () => import("./parts/yourData.js").then((m) => m.default(), ()
 // the quiet line: where the work is kept and when it was last synced (a background event of the last ten minutes is in the
 // bell since t70, parts/Bell.jsx)
 export function FootLine() {
+  // (drawn with the top bar's save chip, by itself: "Synced 10:42" follows each save; FinComReact.chip, store.js)
+  useSyncExternalStore(subscribeChip, chipSnapshot);
   let t = "Saved on this computer";
   if (typeof Cloud === "object" && Cloud.on()) {
     const st = Cloud.st || {}, sv = (typeof Live === "object" && Live.sv) || {};
@@ -251,6 +254,7 @@ export const siteWords = () => { try { const m = document.querySelector('meta[na
 
 // the foot in one line: "Saved here · Sign in" (or "Synced 10:42"), ⓘ opens the full words, today's date and Your data
 function Foot() {
+  useSyncExternalStore(subscribeChip, chipSnapshot);
   const signed = typeof Cloud === "object" && Cloud.on();
   const st = signed ? Cloud.st || {} : {}, sv = (typeof Live === "object" && Live.sv) || {};
   const off = (typeof navigator === "object" && navigator.onLine === false) || sv.state === "offline";

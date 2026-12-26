@@ -157,6 +157,8 @@ function SaveState() {
   if (sv.state === "offline") return bad("offline", "no internet on this computer. Your changes are kept here and saved when it is back.", sv.err || "");
   if (sv.state === "error") return bad("error", saveWhy(sv.err, "the server did not take the change. It is kept here and sent again on its own."), sv.err || "");
   if (st.error) return bad("error", saveWhy(st.error, "the firm account could not be reached."), st.error);
+  // next-fix-bank-hang3 (review): a look-only member's changes are refused by the server: never "Saving…" nor "Saved"
+  if (sv.state === "readonly") return <span className="tsave" data-save="readonly" title="Look-only access: changes here are not saved for the firm.">Look-only: not saved</span>;
   if (sv.state === "saving" || st.busy) return <span className="tsave" data-save="saving">Saving…</span>;
   // round 3 A (the owner, 14-Oct-2026): the page's "Saved 08:07 · changes by others appear here at once" moved here: the
   // time on the chip, the rest in its tooltip

@@ -247,6 +247,8 @@ Object.assign(BookItems, {
     if (S.books && S.books.cid === cid && S.books.openFailed && BookSync.opening(cid)) return;   // (next-fix-books-opening) never opened: not tried again
     const s = this.st[cid] || (this.st[cid] = {seq: 0, base: {}, chain: Promise.resolve()});
     s.editAt = Date.now();
+    // (a look-only member: nothing is sent, so never "Saving…" for ever: the look-only state, at once)
+    if (BookSync.of(cid).readonly){ Live.readonly(); return; }
     Live.saving();
     clearTimeout(s.timer);
     s.timer = setTimeout(() => { s.timer = null; this.push(cid).catch(() => {}); }, 300);
@@ -399,6 +401,7 @@ Object.assign(BookItems, {
     };
     if (!send.length){ clean(); Live.saved(); return 0; }
     Live.saving();
+    const hadErr = !!s.error;
     try {
       for (let at = 0; at < send.length;){
         // up to 400 items or about 2 MB a call
@@ -415,11 +418,13 @@ Object.assign(BookItems, {
       // back, or not sent, keeps its mark: the next pass sends it)
       if (last && (was.length || wasRep.length)) await BookSync.goneDone(cid, was, wasRep, this.salaryHeld(last, send, mine, work.salary));
       s.error = ""; clean(); await this.keep(cid); Live.saved();
+      // (next-fix-bank-hang3, review) the "Not saved to the server yet" note by the work goes with the whole page
+      if (hadErr) Live.top();
       // next-cloud-gst: an item of the keys the 3B reads saved (gst3bprint.js GST3B_KEYS): the client's 3B queued to be worked out in the cloud (best effort, not waited on)
       if (send.some(x => /^(advFix|amendFix|assets|filed|filed1a|filed3b|gone|groups|gst3b|gstAato|gstApi|gstCashLedger|gstContacts|gstFiled|gstOpen|gstPosFix|gstRegs|gstSet|gstVault|gstins|itcBasis|itcDec|itcTrack|ledCheck|ledInfo|ledInfoAt|map|outRej|pans|portalFiled|reco2b|rev|rule37On|states|twoBs|under)$/.test(x[2].k))) Cloud.api("rpc/gst_calc_poke", {method: "POST", body: {p_client: cid}}).catch(() => {});
     } catch (e){
       if (this.missing(e)){ this.off = true; BookSync.schedule(cid); return 0; }
-      if (/not allowed|42501|permission/i.test(e.message)){ BookSync.of(cid).readonly = true; Live.saved(); return 0; }
+      if (/not allowed|42501|permission/i.test(e.message)){ BookSync.of(cid).readonly = true; Live.readonly(); return 0; }
       s.error = e.message; Live.fail(e); await this.keep(cid);
     }
     return send.length;
@@ -687,6 +692,8 @@ const Live = {
   // next-fast-open: already saved, nothing new to say (the chip shows the minute): the page is not drawn again (each pull
   // with nothing to send drew the whole page, the TDS rows worked out again, while a client opened)
   saved(){ const was = this.sv || {}, at = Date.now(); this.sv = {state: "saved", at}; if (was.state !== "saved" || Math.floor((was.at || 0) / 60000) !== Math.floor(at / 60000)) this.chip(was.state); },
+  // a look-only member's change refused (BookItems): the whole page, its "Look-only access" note by the work with it
+  readonly(){ if (this.sv.state !== "readonly"){ this.sv = {state: "readonly", at: this.sv.at}; this.top(); } },
   ok(){ if (this.sv.state === "offline"){ this.sv.state = "saved"; this.top(); } },
   fail(e){
     const off = (typeof navigator === "object" && navigator.onLine === false) || /Failed to fetch|NetworkError|network|Load failed/i.test(String(e && e.message || e));

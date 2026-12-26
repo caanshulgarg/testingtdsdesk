@@ -68,7 +68,7 @@ function halfTyped() {
 // unsaved changes (Drafts), a bill being read. Any doubt counts as unsaved
 export function unsavedWork() {
   try {
-    if (typeof Live === "object" && Live.sv && Live.sv.state && Live.sv.state !== "saved") return true;
+    if (typeof Live === "object" && Live.sv && Live.sv.state && Live.sv.state !== "saved" && Live.sv.state !== "readonly") return true;
     if (typeof cloudChanges === "function" && typeof Cloud === "object" && Cloud.on() && cloudChanges().changes.length) return true;
     if (typeof Drafts === "object" && Drafts.anyDirty()) return true;
     if (typeof BookItems === "object" && Object.values(BookItems.st || {}).some((x) => x && x.timer)) return true;

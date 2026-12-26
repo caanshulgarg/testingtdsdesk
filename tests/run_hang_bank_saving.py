@@ -16,7 +16,13 @@ nothing leaves the machine). Checks:
   2. a client saved there (Store.saveCompany, as ledgersChanged does after the ledger list is read): within CHIP_MS,
      "Saving…" shown; the save sent (the stand-in got the client) and "Saved" shown after it, with no long task over
      LONG_MS (default 300) from the save to its end;
-  3. the page as before: the same lines drawn, and a drawing of the page (render) still shows the chip's state.
+  3. the page as before: the same lines drawn, and a drawing of the page (render) still shows the chip's state;
+  4. (review of 0a8d25556) a look-only member's change to the books' work refused by the server (42501): on the Books page
+     the "Look-only access" note shows at once (no other drawing), the chip says look-only, never "Saved" nor "Saving…";
+     on Bank, another change: nothing sent, the chip still look-only, not "Saving…";
+  5. a save of the books' work that failed, then went through: the "Not saved to the server yet" note shown, then gone at
+     once when the retry clears it;
+  6. the sidebar's "Synced hh:mm" follows the chip (drawn with it), without the whole page.
 Runs on the React build: TDSDESK_SITE=../app/dist-test (default) python3 tests/run_hang_bank_saving.py"""
 import os, sys, re, json, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -60,10 +66,16 @@ BANK = """async ([nL, nB]) => {
 SIGN_IN = """() => { Cloud.setSess({access_token: 't', refresh_token: 'r', at: Date.now(), expires_in: 3600, user_id: 'u-made-up', email: 'made-up@zz.test'});
   Cloud.st.firm = 'f-made-up'; Cloud.st.state = 'ok'; Cloud.st.role = 'owner'; Live.sv = {state: 'saved', at: Date.now() - 120000}; render(); }"""
 CHIP = "() => { const e = document.querySelector('.tsave'); return e ? e.textContent : ''; }"
-SENT = []
+SENT, SBI, MODE = [], [], ["ok"]
 def answer(route):
     req = route.request
     if req.method != "GET" and "/rest/v1/clients" in req.url: SENT.append(req.url)
+    # the books' work (BookItems, src/js/54): taken, refused as for a look-only member, or failed once
+    if "/rest/v1/rpc/save_book_items" in req.url:
+        SBI.append(MODE[0])
+        if MODE[0] == "refuse": return route.fulfill(status=403, body='{"code": "42501", "message": "permission denied: not allowed for a look-only member"}', content_type="application/json")
+        if MODE[0] == "fail": return route.fulfill(status=400, body='{"message": "made up failure"}', content_type="application/json")
+        return route.fulfill(status=200, body='{"ok": true, "items": []}', content_type="application/json")
     # (a cloud without the setting-by-setting merge, migration 233: the client sent whole, as before; app/src/lib/firmMerge.js)
     body = '{"ok": false, "missing": true}' if "/rest/v1/rpc/record_merge" in req.url else "[]"
     route.fulfill(status=200, body=body, content_type="application/json")
@@ -109,6 +121,38 @@ try:
         pg.evaluate("() => { Live.saving(); render(); }")
         ok(pg.evaluate(CHIP) == "Saving…", "a drawing of the page shows the chip's state (%r)" % pg.evaluate(CHIP))
         pg.evaluate("() => { Live.sv = {state: 'saved', at: Date.now()}; }")
+
+        NOTE = "() => document.querySelector('#app').innerText"
+        LOOK = "Look-only access: changes here are not saved for the firm"
+        print("4. a look-only member: the change refused")
+        pg.evaluate("() => goClient('books')"); pg.wait_for_timeout(2500)
+        MODE[0] = "refuse"; SBI.clear()
+        pg.evaluate("(cid) => BookItems.schedule(cid)", cid)
+        pg.wait_for_function("(cid) => BookSync.of(cid).readonly === true", arg=cid, timeout=20000)
+        chip = pg.evaluate(CHIP)
+        ok(SBI == ["refuse"] and LOOK in pg.evaluate(NOTE), "the note shows at once on the Books page (%r)" % [x for x in pg.evaluate(NOTE).split("\n") if "Look-only" in x][:1])
+        ok(chip and not chip.startswith("Saved") and chip != "Saving…" and "Look-only" in chip, "the chip says %r (not Saved, not Saving…)" % chip)
+        pg.evaluate("() => goClient('bank')"); pg.wait_for_timeout(2500)
+        pg.evaluate("(cid) => BookItems.schedule(cid)", cid); pg.wait_for_timeout(1500)
+        chip = pg.evaluate(CHIP)
+        ok(SBI == ["refuse"] and "Look-only" in chip, "on Bank, another change: nothing sent (%d sends), the chip says %r" % (len(SBI), chip))
+
+        print("5. a failed save of the books' work, then the retry")
+        pg.evaluate("(cid) => { BookSync.of(cid).readonly = false; Live.sv = {state: 'saved', at: Date.now()}; goClient('books'); }", cid); pg.wait_for_timeout(2500)
+        MODE[0] = "fail"
+        pg.evaluate("(cid) => { CO(cid).madeUpEdit = 1; BookItems.st[cid].clean = null; BookItems.schedule(cid); }", cid)
+        pg.wait_for_function("(cid) => !!(BookItems.st[cid] || {}).error", arg=cid, timeout=20000); pg.wait_for_timeout(500)
+        ok("Not saved to the server yet" in pg.evaluate(NOTE), "the failure is said by the work")
+        MODE[0] = "ok"
+        pg.evaluate("(cid) => BookItems.schedule(cid)", cid)
+        pg.wait_for_function("(cid) => !(BookItems.st[cid] || {}).error", arg=cid, timeout=20000); pg.wait_for_timeout(300)
+        ok("Not saved to the server yet" not in pg.evaluate(NOTE) and pg.evaluate(CHIP).startswith("Saved "), "the retry went through: the note gone at once, the chip says %r" % pg.evaluate(CHIP))
+
+        print("6. the sidebar's Synced time")
+        pg.evaluate("() => goClient('bank')"); pg.wait_for_timeout(2500)
+        r = pg.evaluate("""() => { const at = new Date(2026, 0, 1, 7, 42).getTime(); Cloud.st.lastSync = at; Live.saving(); Live.saved();
+          return [(document.querySelector('[data-trust-short]') || {}).textContent || '', 'Synced ' + fmtTime(at)]; }""")
+        ok(r[0] == r[1], "the sidebar says %r (%r)" % (r[0], r[1]))
         br.close()
 finally:
     srv.shutdown()
