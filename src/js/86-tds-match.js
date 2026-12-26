@@ -527,6 +527,8 @@ const TDSMatch = {
       const r = by[id] || (by[id] = rows[rows.push({id, row: x.row, unpaid: x.kind === "unpaid", challan: ch[x.row.challan] || null, months1: 0, months2: 0, rate2: 0, from: "", due: "", to: "", int1: 0, int2: 0, interest: 0}) - 1]);
       // next-tds-validate-short: each part apart (1% deducted late, 1.5% paid late), and the date it runs to (the challan's, or today)
       if (x.kind === "deduct"){ r.months1 = x.months; r.from = x.from; r.int1 = x.amount; } else { r.months2 = x.months; r.rate2 = x.rate; r.due = x.due; r.to = x.kind === "unpaid" ? x.to : x.challan ? TDS.ymd(x.challan.date) : ""; r.int2 = x.amount; }
+      // next-tcs-interest-split: TCS (206C(7)): the months before April 2025 at 1% in the 1% columns, those from it at 1.5%
+      if (x.months1){ r.months1 = x.months1; r.int1 = r2(x.row.tds * x.months1 / 100); r.months2 = x.months - x.months1; r.int2 = r2(x.amount - r.int1); }
       r.interest = r2(r.interest + x.amount);
     });
     rows.sort((a, b) => TDS.ymd(a.row.date).localeCompare(TDS.ymd(b.row.date)) || String(a.row.party || "").localeCompare(String(b.row.party || "")));

@@ -202,7 +202,7 @@ function tmRules(rows, chs, opt){
       if (!got.length) return;
       const tcs = /^206C/.test(g.sec), late = tmYmd(c.date) > tmDue(g.ym, tcs);
       put("d", c, got, g.sec + " · " + tmMonth(g.ym) + " · " + n(got.length, "deduction") + " " + tmInr(sum(got)) + " from challan with " + tmInr(left[c.id]) + " left",
-        late ? "Paid " + tmDmy(c.date) + ", after the due date " + tmDmy(tmDue(g.ym, tcs)) + ": interest at " + (tcs ? tmTcsPct(g.ym + "01") : 1.5) + "% a month is due on these" : "");
+        late ? "Paid " + tmDmy(c.date) + ", after the due date " + tmDmy(tmDue(g.ym, tcs)) + ": interest at " + (tcs ? tmTcsRate(g.ym, c.date) : "1.5%") + " a month is due on these" : "");
     });
   });
   dPass(true);
@@ -262,14 +262,20 @@ function tmRules(rows, chs, opt){
 // The owner, 17-Oct-2026: "only 1 or 2% work should remain to the human ... nothing should be left behind". Every deduction
 // the suggestions do not cover gets a plain reason and the exact next step: {rowId, words, step: "pay" | "move" | "split" |
 // "check", pay (paise to deposit, interest included)}. opt.today (yyyymmdd) for the interest to date; opt.pct the interest
-// rate a month (1.5 for TDS paid late, 1 for TCS: then 206C(7)'s rate by the collection's date, tmTcsPct)
+// rate a month (1.5 for TDS paid late, 1 for TCS: then 206C(7)'s 1% for the months before April 2025 and 1.5% from it, tmTcsOld)
 // 206C(7), Finance (No. 2) Act 2024 s.70(d): TCS paid late is 1.5% a month from 1-Apr-2025, 1% before (by the collection's date)
 function tmTcsPct(ymd){ return String(ymd) < "20250401" ? 1 : 1.5; }
 function tmMonths(a, b){ const A = tmYmd(a), B = tmYmd(b); if (!A || !B || B <= A) return 0; return (+B.slice(0, 4) - +A.slice(0, 4)) * 12 + (+B.slice(4, 6) - +A.slice(4, 6)) + 1; }
+// next-tcs-interest-split (the owner, 26-Dec-2026): TCS collected before 1-Apr-2025 and paid on or after it: the months
+// before April 2025 at 1%, the months from it at 1.5% (as TDS.tcsMonths, src/js/09). The months at 1% of a to b
+function tmTcsOld(a, b){ const A = tmYmd(a), m = tmMonths(a, b); return A && A < "20250401" ? Math.min(m, (2025 - +A.slice(0, 4)) * 12 + (3 - +A.slice(4, 6)) + 1) : 0; }
+// the rate words of TCS collected in month ym and paid on d ("1%", "1.5%", or "1% a month to March 2025 and 1.5%")
+function tmTcsRate(ym, d){ const o = tmTcsOld(ym + "01", d), m = tmMonths(ym + "01", d); return o && o < m ? "1% a month to March 2025 and 1.5%" : tmTcsPct(ym + "01") + "%"; }
 function tmLateInterest(r, today, pct){
   const ym = tmYmd(r.date).slice(0, 6);
   if (!today || tmYmd(today) <= tmDue(ym, pct === 1)) return 0;
-  return Math.round(tmP(r.tds) * (pct === 1 ? tmTcsPct(tmYmd(r.date)) : pct || 1.5) / 100 * tmMonths(r.date, today) / 100) * 100;      // whole rupees, in paise
+  const m = tmMonths(r.date, today), o = pct === 1 ? tmTcsOld(r.date, today) : 0;
+  return Math.round(tmP(r.tds) * (pct === 1 ? o + 1.5 * (m - o) : (pct || 1.5) * m) / 100 / 100) * 100;      // whole rupees, in paise
 }
 function tmReasons(rows, chs, sugg, opt){
   opt = opt || {};
@@ -556,7 +562,7 @@ function tmSubsetRule(rows, chs, opt){
 function tmCodeOf(s, c, rowBy, leftRows){
   const rs = (s.ids || []).map(id => rowBy[id]).filter(Boolean), d = tmYmd(c && c.date), yms = rs.map(r => tmYmd(r.date).slice(0, 6)), lastYm = yms.slice().sort().pop() || "";
   const tcs = rs.some(r => /^206C/.test(r.sec)), due = lastYm ? tmDue(lastYm, tcs) : "", onTime = !!d && !!due && d <= due;
-  const late = () => "Paid " + tmDmy(d) + ", after the due date " + tmDmy(due) + ": interest at " + (tcs ? tmTcsPct(lastYm + "01") : 1.5) + "% a month is due on these";
+  const late = () => "Paid " + tmDmy(d) + ", after the due date " + tmDmy(due) + ": interest at " + (tcs ? tmTcsRate(lastYm, d) : "1.5%") + " a month is due on these";
   const sure = !!c && tmTdsHead(c) && rs.length > 0 && rs.every(r => tmYmd(r.date) <= d) && !s.parts;
   const R = (code, auto, warn) => ({code, auto: !!auto && sure, warn: warn != null ? warn : s.warn || ""});
   switch (s.rule){
