@@ -13,7 +13,9 @@ function cardLabels(root){
     // next-design-phone: the TDS deductions, the GST tables and Payroll's employees join the one phone pattern (compact cards)
     const optIn = t.matches(CARDS_IN);
     if (t.classList.contains("nocards") || !t.tHead || !t.tHead.rows.length || (!optIn && t.closest("[data-phone-scroll]"))){ if (t.classList.contains("cards") && t.closest("[data-phone-scroll]")) t.classList.remove("cards"); return; }
-    const heads = []; [...t.tHead.rows[t.tHead.rows.length - 1].cells].forEach(c => { const n = c.colSpan || 1, txt = (c.getAttribute("aria-label") || c.textContent || "").replace(/[▲▼⇅↑↓]/g, "").trim(); for (let i = 0; i < n; i++) heads.push(txt); });
+    // a column under a group heading (3B 6.1: Tax paid through ITC) is named with it
+    const grp = []; [...t.tHead.rows].slice(0, -1).forEach(row => { let i = 0; if (row.cells.length > 1) [...row.cells].forEach(c => { const n = c.colSpan || 1, g = c.textContent.trim(); for (let j = 0; j < n; j++) if (g) grp[i + j] = g; i += n; }); });
+    const heads = []; [...t.tHead.rows[t.tHead.rows.length - 1].cells].forEach(c => { const n = c.colSpan || 1, txt = (c.getAttribute("aria-label") || c.textContent || "").replace(/[▲▼⇅↑↓]/g, "").trim(); for (let i = 0; i < n; i++) heads.push(grp[heads.length] ? grp[heads.length] + " · " + txt : txt); });
     if (t.tFoot) [...t.tFoot.rows].forEach(r => { let i = 0; [...r.cells].forEach(c => { const want = c.colSpan > 1 ? "" : (heads[i] || ""); if (c.getAttribute("data-label") !== want) c.setAttribute("data-label", want); i += c.colSpan || 1; }); });
     [...t.tBodies].forEach(b => [...b.rows].forEach(r => { let i = 0; [...r.cells].forEach(c => { const want = c.colSpan > 1 ? "" : (heads[i] || ""); if (c.getAttribute("data-label") !== want) c.setAttribute("data-label", want); i += c.colSpan || 1; }); cardKeys(r); }));
     if (!t.classList.contains("cards")) t.classList.add("cards");
@@ -23,12 +25,14 @@ function cardLabels(root){
 // left, the key amount on the right, two short facts under them; a tap opens every other cell (nothing is dropped)
 const CARDS_IN = ".wd-table,.tg-fit,#payEmpTable", CARDS_OWN_TAP = ".bs-grid";
 const LABEL_HEAD = /^(particulars|party|name|supplier|customer|client|employee|deductee|description|vendor|ledger name)\b/i, FACT_HEAD = /\b(date|status)\b/i;
+const WARN = ".bad,.wd-chip,.tag.warn,[data-pan-box]";
 const NUM_RE = /^[-−+(]?\s*₹?\s*\d[\d,]*(\.\d+)?\)?\s*(Dr|Cr)?$/, DATE_RE = /^\d{1,2}[-/ ][A-Za-z0-9]{2,3}[-/ ]\d{2,4}$/;
 function cardKeys(r){
   const cs = [...r.cells], txt = c => (c.textContent || "").replace(/\s+/g, " ").trim();
   if (cs.length < 3 || cs.some(c => c.colSpan > 1)){ r.removeAttribute("data-card"); return; }
   const k = new Map(), free = c => !k.has(c), ctl = c => !!c.querySelector("button,select,input,a,summary");
-  cs.forEach(c => { if (!txt(c) && c.querySelector("input[type=checkbox]")) k.set(c, "chk"); });
+  // one tick in the tick's place, the row's own (Purchase's Book TDS lay over it: a tap to select dropped TDS); others open with their label
+  const ck = cs.find(c => !txt(c) && c.querySelector("input[type=checkbox]")); if (ck) k.set(ck, "chk");
   // the key label: the column that names the row (Particulars, Supplier, Name…), else the first text that is no figure or date
   const head = c => c.getAttribute("data-label") || "", isDate = c => DATE_RE.test(txt(c)) || /\bdate\b/i.test(head(c));
   const can = c => free(c) && txt(c).length > 1 && !NUM_RE.test(txt(c)) && !isDate(c) && !c.querySelector("select,input");
@@ -37,6 +41,11 @@ function cardKeys(r){
   // a table names its key amount by its column heading (data-card-amt); otherwise the first figure in the row
   const want = (r.closest("table") || r).getAttribute("data-card-amt");
   const amt = cs.find(c => free(c) && (want ? c.getAttribute("data-label") === want : NUM_RE.test(txt(c)))); if (amt) k.set(amt, "amt");
+  // a bank line's ledger, said as such when only suggested (Confirm all suggestions confirms what the cards show)
+  const led = r.closest(CARDS_OWN_TAP) && cs.find(c => free(c) && /^ledger$/i.test(head(c))), li = led && led.querySelector("input");
+  if (li && li.value){ const w = (li.classList.contains("sugg") ? "Suggested: " : "") + li.value; if (led.getAttribute("data-card-led") !== w) led.setAttribute("data-card-led", w); k.set(led, "led"); }
+  // a warning (a chip, a red figure, a missing PAN) never waits for the tap: a line of its own
+  cs.forEach(c => { if (free(c) && (txt(c) || c.querySelector("[data-pan-box]")) && (c.matches(WARN) || c.querySelector(WARN))) k.set(c, "warn"); });
   // the two facts: the date and the status first, when the row has them
   // (a date that is a button, a bank line's, which opens the line: still a fact)
   const facts = cs.filter(c => free(c) && txt(c) && txt(c) !== "—" && txt(c).length <= 30 && (isDate(c) ? !c.querySelector("select,input") : !c.querySelector("button,select,input,summary")));

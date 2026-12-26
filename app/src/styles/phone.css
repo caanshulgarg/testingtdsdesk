@@ -110,6 +110,13 @@ header.top .tbar-title h2, html.nl header.top .tbar-title h2, #app h1, #app .set
   #app table.cards tfoot td { display: flex; justify-content: space-between; gap: 12px; }
   #app table.cards tfoot td:empty { display: block; height: 0; min-height: 0; padding: 0; border: 0; overflow: hidden; }   /* (not display: none: it keeps its place, so the foot is measured where it is drawn) */
   #app table.cards tfoot tr { padding: 6px 12px; }
+  /* a warning and a bank line's ledger: a line of their own under the facts, never behind the tap */
+  #app table.cards tr[data-card] > td:is([data-k="warn"], [data-k="led"]) { grid-column: 2 / -1; display: block; text-align: left; font-size: var(--fs-caption); white-space: normal; }
+  #app table.cards tr[data-card] > td[data-k="warn"]::before { content: attr(data-label) " "; color: var(--muted); }
+  #app table.cards tr[data-card] > td[data-k="warn"] * { display: inline; }
+  #app table.cards tr[data-card] > td[data-k="warn"] [data-pan-box] input { display: inline-block; width: 120px; min-height: 32px !important; }
+  #app table.cards tr[data-card] > td[data-k="led"] > * { display: none; }
+  #app table.cards tr[data-card] > td[data-k="led"]::after { content: attr(data-card-led); color: var(--ink); font-weight: 500; }
   /* the other cells wait for a tap; opened, each is a full-width line with its column's name, as before */
   #app table.cards tr[data-card] > td[data-k="more"] { display: none; }
   #app table.cards tr[data-card][data-open] > td[data-k="more"] { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0 0; text-align: right; }
