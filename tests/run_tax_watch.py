@@ -259,6 +259,7 @@ insert into tax_rates (area, code, item, value, effective_from, effective_to, st
     t = json.loads(one("select tax_rate_at('tds_tcs', '206C(1G) tour', '2025-06-01')") or "{}").get("value") or {}
     check(t.get("rate_pct") == 5 and t.get("rate_above_pct") == 20 and t.get("threshold_above_inr") == 1000000, "seed 284: the FY 2025-26 tour rate as numbers: 5, 20 above Rs 10 lakh " + json.dumps(t)[:200])
     check(one("select count(*) from tax_rates where value->>'seed' = '284' and source_url not like 'https://egazette.gov.in/%'") == "0", "seed 284: every row added cites the Gazette")
+    check(t.get("rate_source") == "https://wm.incometaxindia.gov.in/w/tcs-rates" and "not Gazette-read" in t.get("rate_note", ""), "seed 284: the tour rates cite the ITD page, not the Gazette " + json.dumps(t.get("rate_note")))
     check(db.rows("select code, value->>'nature_ref' n from tax_rates where code like '393(1) Sl.6(iii)(_)' and value ? 'nature_ref' order by code") ==
           [{"code": "393(1) Sl.6(iii)(a)", "n": "393(1) Sl.6(iii).B(b) technical services"}, {"code": "393(1) Sl.6(iii)(b)", "n": "393(1) Sl.6(iii).B(a) professional services"}],
           "seed 284: 393(1) Sl. 6(iii): column B's letter beside the code (technical (b), professional (a))")

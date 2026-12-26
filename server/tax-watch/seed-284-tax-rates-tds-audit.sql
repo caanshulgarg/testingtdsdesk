@@ -28,8 +28,8 @@
 --      the row in force stays for the others.
 --   3. Overseas tour packages, FY 2025-26 (TDS-09): the verified row (seed-281, ITD's TCS rates page, Category-5) kept its
 --      rate as text, "5 (20 above Rs 10,00,000)". Copied with the figures as numbers: rate_pct 5, rate_above_pct 20 above
---      threshold_above_inr 10,00,000 (the Rs 10 lakh: FA25 s.72(b)(i); the 5% and 20%: the ITD page seed-281 read, kept
---      as value.rate_source), and the text row superseded.
+--      threshold_above_inr 10,00,000 (the Rs 10 lakh: FA25 s.72(b)(i), the row's source_url; the 5% and 20%: the ITD page
+--      seed-281 read, kept as value.rate_source, NOT read from the Gazette, as value.rate_note says), and the text row superseded.
 --   4. 393(1) Sl. 6(iii) (TDS-04): seed-272 keys the technical row "(a)" and the professional row "(b)" by column D's
 --      letters (the rate); the app's RULE_DEFAULTS and the Act's own cross-references name the entry by column B,
 --      professional (a) and technical (b). The rows' code is the key FinCom Assistant reads (migration 276), so it is
@@ -87,7 +87,9 @@ select o.area, o.code, o.item,
        (o.value - 'source_quality' - 'checked_on' - 'conditions' - 'rate_pct')
          || jsonb_build_object('rate_pct', 5, 'rate_above_pct', 20, 'threshold_above_inr', 1000000,
               'conditions', '5% on the amount up to Rs 10,00,000 in the year, 20% on the amount above (206C(1G), fourth proviso; Rs 10 lakh from 1-4-2025, Finance Act 2025 s.72(b)(i))',
-              'rate_source', 'https://wm.incometaxindia.gov.in/w/tcs-rates', 'verified', true, 'source_quality', 'official', 'checked_on', '2026-12-26', 'seed', 284),
+              'rate_source', 'https://wm.incometaxindia.gov.in/w/tcs-rates',
+              'rate_note', 'Only the Rs 10,00,000 threshold is read from the Gazette (Finance Act 2025 s.72(b)(i), source_url). The 5% and 20% rates are carried over from seed-281''s reading of the ITD TCS-rates page (rate_source); they are not Gazette-read',
+              'verified', true, 'source_quality', 'official', 'checked_on', '2026-12-26', 'seed', 284),
        o.effective_from, o.effective_to, 'https://egazette.gov.in/WriteReadData/2025/262125.pdf', 'active', 'seed'
   from public.tax_rates o
  where o.area = 'tds_tcs' and o.code = '206C(1G) tour' and o.status = 'active' and md5(o.value::text) = '844a9e68c3bd886d7e37768273a0de09'
