@@ -194,7 +194,7 @@ with sync_playwright() as p:
     # a books push that failed (its error kept, as pushNow leaves it), the rest of the sync clean: still refused
     pg.evaluate("() => { Live.saved(); const s = BookItems.st[CID]; clearTimeout(s.timer); s.timer = null; s.error = 'Failed to fetch'; BookItems.push = async () => 0; }")
     w = pg.evaluate("unsentWork(false)")
-    ok(any("books of 1 client" in x["t"] for x in w) and pg.evaluate("clearLocalCopy().then(r => r)") is False and has_alpha(), "a books push that failed (Live saved): listed (%s) and removal refused" % w)
+    ok(any("1 client\u2019s books are not sent yet" in x["t"] for x in w) and pg.evaluate("clearLocalCopy().then(r => r)") is False and has_alpha(), "a books push that failed (Live saved): listed (%s) and removal refused" % w)
     ctx.close()
     # (2) client A's bank changed offline, then client B opened: cloudChanges no longer sees it; it is kept
     ctx, pg = page(br)
@@ -238,7 +238,7 @@ with sync_playwright() as p:
     pg.evaluate(NET, {"net": "on", "shared": True}); pg.evaluate("cloudSync(true)"); pg.wait_for_timeout(2500); pg.evaluate("cloudPushNow()"); pg.wait_for_timeout(1200)
     pg.evaluate("() => { CloudDocs.queue.push({cid: CID, id: 'e1', file: new Blob(['x']), kind: 'bill', tries: 0}); }")
     w = [x["t"] for x in pg.evaluate("unsentWork(false)")]
-    ok(any("Documents are still being uploaded" in x for x in w), "documents waiting to upload: listed before sign-out (%s)" % w)
+    ok(any("1 document is still being uploaded" in x for x in w), "documents waiting to upload: listed before sign-out (%s)" % w)
     pg.evaluate("() => { CloudDocs.queue.length = 0; S.firm.cloudDocs = false; }")
     w = [x["t"] for x in pg.evaluate("unsentWork(false)")]
     ok(any("keeps documents on this computer only" in x and "removing deletes them" in x for x in w), "documents kept on this computer only (cloudDocs off): said (%s)" % w)
@@ -269,7 +269,7 @@ with sync_playwright() as p:
         pg.check("#cbxCheck"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_selector('#confirmBox h2:text-is("Remove anyway?")', timeout=20000)
     to_warning()
     t = dlg(); okb = pg.evaluate("(document.querySelector('#confirmBox [data-cbx=yes]') || {}).innerText || ''"); shot(pg, "signout-remove-anyway")
-    ok("Remove anyway?" in t and "bank statement" in t and "Bank rules of 1 client" in t and okb.startswith("Remove anyway, discarding"), "ticked with work not sent: a second warning names it (%s · %s)" % (t.replace("\n", " ")[:220], okb))
+    ok("Remove anyway?" in t and "bank statement" in t and "1 client\u2019s own bank rules" in t and okb.startswith("Remove anyway, discarding"), "ticked with work not sent: a second warning names it (%s · %s)" % (t.replace("\n", " ")[:220], okb))
     pg.click('#confirmBox [data-cbx="no"]'); pg.wait_for_timeout(500)
     ok(has_alpha() and pg.evaluate("window.__cleared") is None and not dlg(), "the warning's Cancel: still signed in, nothing removed")
     to_warning()
@@ -277,5 +277,45 @@ with sync_playwright() as p:
         pg.click('#confirmBox [data-cbx="yes"]')
     pg.wait_for_timeout(1500); pg.evaluate(BOOT); pg.wait_for_timeout(800)
     ok(not has_alpha(), "Remove anyway: removed as chosen (%d clients left)" % pg.evaluate("Object.keys(S.companies).length"))
+    ctx.close()
+
+    # before release (review of 690d154a5): documents counted by their own record; statements written in the background
+    # or by Tally's read-back are noted; the dialog's count is the items it lists
+    print("== SHELL-11 before release: documents' owners, background statements, counts")
+    ctx, pg = page(br)
+    pg.evaluate(NET, {"net": "on", "shared": False}); pg.evaluate("cloudSync(true)"); pg.wait_for_timeout(2500); pg.evaluate("cloudPushNow()"); pg.wait_for_timeout(1200)
+    pg.evaluate("() => { window.CID2 = Object.keys(S.companies).find(k => k !== CID); }")
+    d0 = pg.evaluate("docsNotUp()")
+    pg.evaluate("""async () => { const f = new Blob(['%PDF']);
+      await BankDB.set('stmts:' + CID2, [{id: 'S1', bank: 'ICICI', fileName: 's1.pdf', n: 0, docPath: 'F1/x/st-S1'}, {id: 'S2', bank: 'ICICI', fileName: 's2.pdf', n: 0}]);
+      await BankDB.set('sales:' + CID2, [{id: 'V1', docPath: 'F1/x/sv-V1'}, {id: 'V2', docOf: 'V1'}]);
+      await IDBStore.write([['file:' + CID2 + ':st:S1', f], ['file:' + CID2 + ':st:S2', f], ['file:' + CID2 + ':sv:V1', f]]); }""")
+    d1 = pg.evaluate("docsNotUp()")
+    ok(d0 == 0 and d1 == 1, "documents: an uploaded statement's and invoice's files are not counted, the statement never uploaded is (%d, then %d)" % (d0, d1))
+    pg.evaluate("() => IDBStore.write([['file:' + CID2 + ':st:S1', null], ['file:' + CID2 + ':st:S2', null], ['file:' + CID2 + ':sv:V1', null]])")
+    pg.evaluate("() => BankDB.set('stmts:' + CID2, [])")
+    # a statement read in the background for a client not open, and one Tally read back for a statement not open, offline
+    pg.evaluate(NET, {"net": "off", "shared": False})
+    pg.evaluate("""async () => { const row = (id, x) => Object.assign({id, date: '2026-04-01', narr: 'UPI ' + id, debit: 100, credit: 0, balance: 1000, state: 'review'}, x || {});
+      await bankFileAway(CID2, {id: 'Z', bank: 'HDFC', acctId: '', from: '2026-05-01', to: '2026-05-31', n: 1, fileName: 'hdfc-may.pdf'}, [row('z1')], {}, new File(['%PDF'], 'hdfc-may.pdf'));
+      await BankDB.set('stmt:' + CID2 + ':W', [row('w1', {checking: true, state: 'sent'})]);
+      await bankAfterCheck(CID2, 'W', {results: [{id: 'w1', ok: true, verified: true, guid: 'g1'}]}, 'T', null); }"""); pg.wait_for_timeout(800)
+    marks = pg.evaluate("unsentList()")
+    ok(("bank:%s:Z" % pg.evaluate("CID2")) in marks and ("bank:%s:W" % pg.evaluate("CID2")) in marks, "a statement read in the background, and Tally's read-back of one not open: both noted (%s)" % marks)
+    pg.evaluate("() => { S.firm.cloudDocs = false; }")
+    pg.evaluate("doAct('signOutNow')"); pg.wait_for_selector('#confirmBox h2:text-is("Work not sent yet")', timeout=20000)
+    pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_selector('#confirmBox h2:text-is("Sign out of FinCom?")', timeout=20000)
+    pg.check("#cbxCheck"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_selector('#confirmBox h2:text-is("Remove anyway?")', timeout=20000)
+    shot(pg, "signout-remove-anyway-counts")
+    r = pg.evaluate("""() => { const lis = [...document.querySelectorAll('#confirmBox li')].map(l => l.innerText.trim());
+      return {lis, text: document.querySelector('#confirmBox .cbx').innerText, ok: document.querySelector('#confirmBox [data-cbx=yes]').innerText.trim()}; }""")
+    import re as _re
+    total = sum(int(_re.match(r"(\d+)", x).group(1)) for x in r["lis"] if _re.match(r"(\d+)", x))
+    m = _re.search(r"discarding (\d+) item", r["ok"])
+    ok("hdfc-may.pdf" in r["text"] and "bank statement W" in r["text"], "the ticked Remove names the background statement and the read-back one (%s)" % r["text"].replace("\n", " ")[:260])
+    ok(all(_re.match(r"\d+ ", x) for x in r["lis"]) and m and int(m.group(1)) == total, "Discarding N = the items listed (%s = %s)" % (r["ok"], r["lis"]))
+    ok(not any("keeps documents on this computer only" in x for x in r["lis"]) and "keeps documents on this computer only" in r["text"], "the documents-on-this-computer line is a warning, not a counted item")
+    pg.click('#confirmBox [data-cbx="no"]'); pg.wait_for_timeout(300)
+    ok(has_alpha() and pg.evaluate("window.__cleared") is None, "Cancel: nothing removed")
     ctx.close(); br.close()
 print("\n%d failure(s)" % len(fails)); sys.exit(1 if fails else 0)

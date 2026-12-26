@@ -997,7 +997,7 @@ async function bankAfterCheck(cid, sid, chk, tname, b0){
     render();
     // and then the balance, once, for the whole batch
     if (!notFound.length && S.bank === b && !PostRun.cur) { try { await checkBankBalance({quiet: true, tname, closeOnly: true}); } catch (e){} }
-  } else BankDB.set("stmt:" + cid + ":" + sid, rows);
+  } else { unsentMark("bank", cid + ":" + sid); BankDB.set("stmt:" + cid + ":" + sid, rows); }   // a statement not open: noted until sent (src/js/27)
 }
 
 /* ---------- the bank ledger's balance on a date, from FinCom's copy ---------- */

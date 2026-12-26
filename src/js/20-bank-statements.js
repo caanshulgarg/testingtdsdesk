@@ -45,6 +45,13 @@ const BankDB = {
     let t = 0; const slow = new Promise(ok => { t = setTimeout(() => { if (late !== undefined) this.late = true; ok(late !== undefined ? late : this.mem[k]); }, 4000); });
     return Promise.race([new Promise(ok => { try { const q = db.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => ok(q.result); q.onerror = () => ok(this.mem[k]); } catch (e){ ok(!again && idbGone(this, db, e) ? this.get(k, late, 1) : this.mem[k]); } }), slow]).finally(() => clearTimeout(t));
   },
+  // several records read in one transaction (sign-out's count of documents not uploaded, src/js/43): undefined for one absent
+  async gets(ks){
+    const db = await this.open();
+    if (!db) return ks.map(k => (k in this.mem ? this.mem[k] : this.lsGet(k)));
+    return this.withTimeout(new Promise(ok => { try { const st = db.transaction("kv").objectStore("kv"), out = []; let n = ks.length; if (!n) return ok(out);
+      ks.forEach((k, i) => { const q = st.get(k); q.onsuccess = () => { out[i] = q.result; --n || ok(out); }; q.onerror = () => { out[i] = this.mem[k]; --n || ok(out); }; }); } catch (e){ ok(ks.map(k => this.mem[k])); } }), ks.map(k => this.mem[k]));
+  },
   async set(k, v, again){
     if (!again) this.writes[k] = (this.writes[k] || 0) + 1;
     this.mem[k] = v;

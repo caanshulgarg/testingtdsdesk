@@ -302,11 +302,12 @@ async function signOutAsk(){
   if (!a) return;
   if (!a.check) return signOutHere("Signed out.", false);
   // ticked: what removing would delete for good is named, and asked a second time
-  const loss = left.concat(await localOnly());
+  const loss = left.concat(await localOnly()), items = loss.filter(x => x.n > 0), notes = loss.filter(x => !x.n);
   if (!loss.length) return signOutHere("Signed out.", true);
-  const n = loss.reduce((t, x) => t + x.n, 0);
-  const b = await askConfirm({title: "Remove anyway?", danger: true, ok: "Remove anyway, discarding " + n + (n === 1 ? " item" : " items"),
-    body: "<p>Removing this firm\u2019s work from this computer deletes these for good:</p><ul>" + loss.map(x => "<li>" + esc(x.t) + "</li>").join("") + "</ul>" +
+  const n = items.reduce((t, x) => t + x.n, 0);
+  const b = await askConfirm({title: "Remove anyway?", danger: true, ok: n ? "Remove anyway, discarding " + n + (n === 1 ? " item" : " items") : "Remove anyway",
+    body: (items.length ? "<p>Removing this firm\u2019s work from this computer deletes these for good:</p><ul>" + items.map(x => "<li>" + esc(x.t) + "</li>").join("") + "</ul>" : "") +
+      (notes.length ? '<p class="note">' + notes.map(x => esc(x.t)).join("<br>") + "</p>" : "") +
       '<p class="note">Cancel keeps everything, and you stay signed in.</p>'});
   if (b) signOutHere("Signed out.", true, "", false, true);
 }
@@ -319,19 +320,21 @@ async function unsentWork(push){
   try { flushBillSaves(); } catch (e){}
   try { bankFlush(); } catch (e){}
   if (push){ try { await BookItems.flush(); } catch (e){} }
-  const out = [], add = (t, n) => out.push({t, n: n || 1});
-  let n = 0; try { n = cloudChanges().changes.length; } catch (e){ add("The changes made here could not be counted."); }
+  // n: how many of the thing the line counts (each item line starts with it); 0: a warning, said and not counted
+  const out = [], add = (t, n) => out.push({t, n: n === undefined ? 1 : n});
+  let n = 0; try { n = cloudChanges().changes.length; } catch (e){ add("The changes made here could not be counted.", 0); }
   if (n) add(n + (n === 1 ? " change made on this computer is" : " changes made on this computer are") + " not in the firm account yet.", n);
   const st = (Live.sv || {}).state;
-  if (st === "offline" || st === "error" || st === "saving") add(st === "saving" ? "Changes are still being sent." : "The last changes did not reach the firm account (" + (st === "offline" ? "no internet" : "an error") + ").");
-  if (st === "readonly") add("Changes made here were not saved for the firm (look-only access).");
+  if (st === "offline" || st === "error" || st === "saving") add(st === "saving" ? "Changes are still being sent." : "The last changes did not reach the firm account (" + (st === "offline" ? "no internet" : "an error") + ").", 0);
+  if (st === "readonly") add("Changes made here were not saved for the firm (look-only access).", 0);
   const bi = Object.keys(BookItems.st || {}).filter(c => BookItems.st[c] && (BookItems.st[c].timer || BookItems.st[c].error));
-  if (bi.length) add("The books of " + bi.length + (bi.length === 1 ? " client are" : " clients are") + " not sent yet.", bi.length);
+  if (bi.length) add(bi.length + (bi.length === 1 ? " client\u2019s books are" : " clients\u2019 books are") + " not sent yet.", bi.length);
   const other = unsentList();
-  if (other.length) add(other.length + (other.length === 1 ? " bank statement or sales list changed here is" : " bank statements or sales lists changed here are") + " not sent yet.", other.length);
+  if (other.length) add(other.length + (other.length === 1 ? " bank statement or sales list changed here is" : " bank statements or sales lists changed here are") + " not sent yet: " + (await unsentNames(other)).join("; ") + ".", other.length);
   const up = (await idbKeys("tcup:")).length + (await idbKeys("tus:")).length;
   if (up) add(up + (up === 1 ? " Tally file is" : " Tally files are") + " waiting to be sent.", up);
-  if (CloudDocs.queue.length || CloudDocs.busy) add("Documents are still being uploaded (" + Math.max(1, CloudDocs.queue.length) + ").", Math.max(1, CloudDocs.queue.length));
+  const q = CloudDocs.queue.length || (CloudDocs.busy ? 1 : 0);
+  if (q) add(q + (q === 1 ? " document is" : " documents are") + " still being uploaded.", q);
   const docs = await docsNotUp();
   if (docs) add(docs + (docs === 1 ? " document is" : " documents are") + " kept only on this computer, not uploaded.", docs);
   if (S.firm && S.firm.cloudDocs === false) add("This firm keeps documents on this computer only \u2014 removing deletes them.", 0);
@@ -342,15 +345,47 @@ async function idbKeys(p){
   try { return await IDBStore.run(db => new Promise((ok, no) => { const q = db.transaction("docs").objectStore("docs").getAllKeys(IDBKeyRange.bound(p, p + "\uffff")); q.onsuccess = () => ok(q.result || []); q.onerror = () => no(q.error); })); }
   catch (e){ return []; }
 }
-// documents kept on this computer (file:<cid>:<id>) whose bill has no copy in the firm account (docPath)
-async function docsNotUp(){
-  let k = 0;
-  for (const key of await idbKeys("file:")){
-    const [, cid, ...rest] = String(key).split(":"), id = rest.join(":");
-    let e = S.data[cid] && S.data[cid].loaded ? S.data[cid].entries[id] : undefined;
-    if (e === undefined) try { e = await IDBStore.get("companies/" + cid + "/entries/" + id); } catch (x){ e = null; }
-    if (!(e && (e.docPath || e.status === "rejected" || e.status === "duplicate"))) k++;
+// each noted statement or sales list in plain words (the client, and the statement's file)
+async function unsentNames(keys){
+  const out = [];
+  for (const k of keys.slice(0, 5)){
+    const [kind, cid, ...rest] = k.split(":"), sid = rest.join(":"), co = CO(cid), who = (co && co.name) || "a removed client";
+    if (kind === "sales") { out.push(who + ": sales invoices"); continue; }
+    if (!sid) { out.push(who + ": bank settings and statements list"); continue; }
+    let st = null; try { st = ((await BankDB.get("stmts:" + cid)) || []).find(x => x.id === sid); } catch (e){}
+    out.push(who + ": bank statement " + ((st && (st.fileName || [st.bank, st.from && fmtDate(st.from), st.to && fmtDate(st.to)].filter(Boolean).join(" "))) || sid));
   }
+  if (keys.length > 5) out.push("and " + (keys.length - 5) + " more");
+  return out;
+}
+// documents kept on this computer (file:<cid>:<id>) that their OWN record says never went up (no docPath): a bill, a
+// bank statement (st:), a sales invoice (sv:), a filed return, a Form 16A, a challan's receipt or a notice. A file whose
+// record cannot be found is not counted (nothing says it is missing), nor one being uploaded now (said above). The
+// owners are read together: the bills in one read of the main store, each client's statements and sales in one of the bank store.
+async function docsNotUp(){
+  const busy = new Set(CloudDocs.queue.map(j => j.cid + "|" + j.id));
+  const files = (await idbKeys("file:")).map(k => { const [, cid, ...r] = String(k).split(":"); return {cid, id: r.join(":")}; }).filter(f => f.cid && !busy.has(f.cid + "|" + f.id));
+  if (!files.length) return 0;
+  const bills = files.filter(f => !/^(st|sv):/.test(f.id) && !(S.data[f.cid] && S.data[f.cid].loaded && S.data[f.cid].entries[f.id]));
+  let stored = []; try { stored = bills.length ? await IDBStore.gets(bills.map(f => "companies/" + f.cid + "/entries/" + f.id)) : []; } catch (e){ stored = []; }
+  const billOf = new Map(bills.map((f, i) => [f.cid + "|" + f.id, stored[i]]));
+  const bankKeys = Array.from(new Set(files.filter(f => /^(st|sv):/.test(f.id)).map(f => (f.id[1] === "t" ? "stmts:" : "sales:") + f.cid)));
+  const bank = new Map(bankKeys.map((k, i) => [k, null])); try { (await BankDB.gets(bankKeys)).forEach((v, i) => bank.set(bankKeys[i], v || [])); } catch (e){}
+  const books = (cid) => (S.books && S.books.cid === cid ? S.books : null);
+  const has = (x) => !!(x && x.docPath);
+  let k = 0;
+  files.forEach(({cid, id}) => {
+    let owner, up;
+    if (id.startsWith("st:")){ owner = (bank.get("stmts:" + cid) || []).find(x => x && x.id === id.slice(3)); up = has(owner); }
+    else if (id.startsWith("sv:")){ const v = id.slice(3), l = bank.get("sales:" + cid) || []; owner = l.find(x => x && x.id === v); up = l.some(x => x && (x.id === v || x.docOf === v) && has(x)) || !!(CloudDocs.sv && CloudDocs.sv[cid + "|" + id]); }
+    else {
+      const e = (S.data[cid] && S.data[cid].loaded && S.data[cid].entries[id]) || billOf.get(cid + "|" + id);
+      if (e){ owner = e; up = has(e) || e.status === "rejected" || e.status === "duplicate"; }
+      else { const b = books(cid); if (b){ const all = [].concat(typeof GSTV === "object" ? GSTV.list() : [], b.f16a || [], (b.challans || []).map(c => c.receipt && Object.assign({id: c.id}, c.receipt)), ((b.ai || {}).notices) || []);
+        owner = all.find(x => x && x.id === id); up = has(owner); } }
+    }
+    if (owner && !up) k++;
+  });
   return k;
 }
 // kept on this computer only, never sent: each client's own bank rules (wrules:) and posting marks (posted:)
@@ -361,8 +396,8 @@ async function localOnly(){
     try { if (some(await BankDB.get("wrules:" + cid))) rules++; if (some(await BankDB.get("posted:" + cid))) marks++; } catch (e){}
   }
   const out = [];
-  if (rules) out.push({t: "Bank rules of " + rules + (rules === 1 ? " client" : " clients") + " written on this computer (never sent to the firm account).", n: rules});
-  if (marks) out.push({t: "Posting marks of " + marks + (marks === 1 ? " client" : " clients") + " (which bank lines are already in Tally).", n: marks});
+  if (rules) out.push({t: rules + (rules === 1 ? " client\u2019s" : " clients\u2019") + " own bank rules, written on this computer (never sent to the firm account).", n: rules});
+  if (marks) out.push({t: marks + (marks === 1 ? " client\u2019s" : " clients\u2019") + " posting marks (which bank lines are already in Tally).", n: marks});
   return out;
 }
 // Send now: the sync, the books' items, then each other statement and client's sales held here (opened in turn, quietly,
@@ -377,7 +412,7 @@ async function sendAllNow(){
     if (!CO(cid)) continue;
     try {
       if (kind === "sales") await loadSales(cid);
-      else { if (!S.bank || S.bank.cid !== cid) await loadBank(cid, true); if (sid && S.bank && S.bank.cur !== sid) await openStatement(sid, true); }
+      else { if (!S.bank || S.bank.cid !== cid) await loadBank(cid, true); if (sid && S.bank && S.bank.cid === cid && S.bank.cur !== sid) await openStatement(sid, true); }
     } catch (e){ continue; }
     await wait(); await cloudSync(true);
   }
