@@ -60,6 +60,7 @@ case "$m" in
  newer) printf 'the proxy validator is true\n--result--9.5^2.191^2.1321^1.3\n' > fvu.log ;;
  dialog) echo "the proxy validator is true" > fvu.log; exec sleep 30 ;;
  nothing) echo "Inside RPU func" > "$6.log"; exit 0 ;;
+ hang) echo made > "$6"; echo p > "$(dirname "$6")/rp.png"; exec sleep 30 ;;
  slow) sleep 2 ;;
  quit) exit 0 ;;
 esac
@@ -357,5 +358,23 @@ func TestFvu12CsiTooLarge(t *testing.T) {
 	_ = f.Close()
 	if r := invokeFvu(M{"text": fvu12BH, "name": "a.txt", "csi": c}); r["ok"] == true || !strings.Contains(str(r["error"]), "20 MB") || exists(javaLog) {
 		t.Fatalf("a CSI file over 20 MB: %v", r)
+	}
+}
+
+// a draft whose FVU writes its upload file and then never says END TIME (the time runs out) still leaves no .fvu
+func TestFvu12DraftTimeoutLeavesNoUpload(t *testing.T) {
+	_, _, mode := fvu12Here(t, true)
+	fvu12Confirm(t)
+	_ = os.WriteFile(mode, []byte("hang"), 0o644)
+	fvuWait = 2 * time.Second
+	r := invokeFvu(M{"text": fvu12BH, "name": "BLRF02329F_Form140_Q1_202627_DRAFT.txt"})
+	if r["ok"] == true || !strings.Contains(str(r["error"]), "did not finish") || str(r["folder"]) == "" {
+		t.Fatalf("a draft that runs out of time: %v", r)
+	}
+	if m, _ := filepath.Glob(filepath.Join(str(r["folder"]), "*.fvu")); len(m) != 0 {
+		t.Fatalf("a draft's upload file stayed after a timeout: %q", m)
+	}
+	if m, _ := filepath.Glob(filepath.Join(str(r["folder"]), "*.png")); len(m) != 0 {
+		t.Fatalf("a draft's Form 27A picture stayed after a timeout: %q", m)
 	}
 }

@@ -567,6 +567,11 @@ func fvu12Run(q fvuReq, java, jar, runDir string) M {
 	if !re(`^[A-Za-z0-9]{1,8}$`).MatchString(stem) {
 		stem = "return"
 	}
+	// a draft's upload file and Form 27A go on every return, a timeout's too, after java has ended (the deferred job below)
+	draft := strings.Contains(q.Name, "_DRAFT")
+	if draft {
+		defer fvu12Unupload(runDir, stem)
+	}
 	in, errFile, upload := filepath.Join(runDir, stem+".txt"), filepath.Join(runDir, stem+".err"), filepath.Join(runDir, stem+".fvu")
 	if err := writeFresh(in, []byte(q.Text)); err != nil {
 		return M{"ok": false, "error": "The return file could not be written for the FVU: " + err.Error()}
@@ -631,10 +636,6 @@ wait:
 		fvu = upload
 	}
 	errs := readText(errFile)
-	draft := strings.Contains(q.Name, "_DRAFT")
-	if draft && fvu != "" {
-		fvu12Unupload(runDir, stem)
-	}
 	if fvu == "" && strings.TrimSpace(errs) == "" {
 		l := strings.TrimSpace(readText(upload + ".log"))
 		if len(l) > 600 {
