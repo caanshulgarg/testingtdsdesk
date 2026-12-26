@@ -35,7 +35,14 @@ for (const w of ["Not posted yet: Tally is closed on the computer", "FinCom Brid
   const g = reg("refused", w); p = P(g);
   ok(p.main === "waiting" && L.tabOf(g, "c1") === "", "waiting, no tab: " + w.slice(0, 40) + " (" + p.sub + ")");
 }
-ok(P(reg("queued", "")).main === "waiting", "queued, not sent yet: waiting");
+ok(P(reg("queued", "", { queued_at: iso(NOW - 3 * H), changed_at: iso(NOW - 3 * H) })).main === "waiting", "queued 3 hours ago, not sent yet: waiting");
+// (bank audit BANK-03) queued with no word from any computer for more than a day: not a wait any more but stuck, said plainly,
+// with Send again (which looks at the register and takes the old posting back first: sendAgainQueued below)
+{ const g = reg("queued", "", { sub_code: "not_sent_yet", queued_at: iso(NOW - 30 * H), changed_at: iso(NOW - 30 * H) }), q = P(g);
+  ok(q.main === "stuck" && L.isGone(q) && L.tabOf(g, "c1") === "gone" && q.sub === "not_sent_long" && q.action === "resend" && /more than a day/.test(q.words) && /never sent twice/i.test(q.fix), "queued 30 hours, no word: stuck under Didn't go through (" + q.sub + ": " + q.words + ")");
+  ok(P(reg("queued", "", { sub_code: "not_sent_yet", queued_at: iso(NOW - 23 * H), changed_at: iso(NOW - 23 * H) })).main === "waiting", "queued 23 hours: still waiting");
+  ok(P(reg("queued", "Not posted yet: Tally is closed on the computer", { queued_at: iso(NOW - 30 * H) })).main === "waiting", "queued 30 hours for a reason it names (Tally closed): still a wait");
+}
 ok(P(reg("in_tally", "")) === null && P(reg("released", "x")) === null, "in Tally or released: nothing");
 
 console.log("3. closed (migration 243): in no tab");
@@ -46,13 +53,32 @@ console.log("4. the waiting line");
 const devs = [{ id: "dev-a", name: "PC-SECRET · SECRET\\asha", info: { beat: { every: 30 }, bridges: { "go-a": { computer: "PC-SECRET", user: "SECRET\\asha", at: iso(NOW - 40 * H), tallyState: "closed", open: [] } } } }];
 const jobs = [{ id: "j1", company: "Contour Demo Pvt Ltd", status: "waiting", n: 3, done: 0, taken_by: "go-a", device_id: "dev-a", created_at: "2026-12-16T05:00:00Z", updated_at: iso(NOW - 3 * H), items: [{ id: "x", state: "waiting" }], results: [] }];
 globalThis.PcName = { label: (id) => (id === "dev-a" ? "Computer K7R" : "") };
-let t = L.waitLine(reg("queued", "", { job_id: "j1" }), "c1", null, NOW, jobs, devs);
+let t = L.waitLine(reg("queued", "", { job_id: "j1", queued_at: iso(NOW - 3 * H) }), "c1", null, NOW, jobs, devs);
 ok(/^Waiting: FinCom Bridge on Computer K7R is off since \d+:\d\d [AP]M on 16-Dec — posts by itself when it is back with Tally and Contour Demo Pvt Ltd open\.$/.test(t), "off: " + t);
-t = L.waitLine(reg("queued", "", { job_id: "jx" }), "c1", null, NOW, jobs, devs);
-ok(/^Waiting for Tally since \d+:\d\d [AP]M on 16-Dec — posts by itself when Tally and Contour Demo Pvt Ltd are open on a computer of the firm with FinCom Bridge\.$/.test(t), "no posting known: " + t);
+t = L.waitLine(reg("queued", "", { job_id: "jx", queued_at: "2026-12-17T08:00:00Z" }), "c1", null, NOW, jobs, devs);
+ok(/^Waiting for Tally since \d+:\d\d [AP]M on 17-Dec — posts by itself when Tally and Contour Demo Pvt Ltd are open on a computer of the firm with FinCom Bridge\.$/.test(t), "no posting known: " + t);
 t = L.waitLine(reg("refused", "Not posted yet: Tally is closed on the computer", { job_id: "j1", queued_at: "2026-12-16T05:00:00Z" }), "c1", null, NOW, jobs, devs);
 ok(/^Not posted on 16-Dec: Tally was closed on Computer K7R\. It stays here; Post sends it when Tally and Contour Demo Pvt Ltd are open\.$/.test(t), "refused for a wait: " + t);
 ok(!/SECRET|asha|PC-/.test(t) && L.waitLine(reg("refused", "Voucher No. is missing"), "c1", null, NOW, jobs, devs) === "", "never a Windows name; no line for a problem");
+
+console.log("4b. Send again of a posting queued for over a day (BANK-03): the register first, never blind");
+{
+  const calls = [], sent = [];
+  let regState = "queued", cancelOk = true;
+  globalThis.PostReg = { by: {}, async load(cid) { this.by[cid] = { rows: [{ fincom_id: "f9", entry_id: "r9", state: regState, job_id: "j9" }] }; } };
+  globalThis.TCloud = { async rpc(name, args) { calls.push([name, args]); if (cancelOk) regState = "released"; return cancelOk ? { ok: true } : { ok: false, error: "taken" }; } };
+  globalThis.toast = () => {};
+  const g = { fincom_id: "f9", entry_id: "r9", state: "queued", job_id: "j9" }, send = () => { sent.push("r9"); return true; };
+  let o = await L.sendAgainQueued(g, "c1", send);
+  ok(o.sent && calls.length === 1 && calls[0][0] === "tally_post_cancel" && calls[0][1].p_id === "j9" && sent.length === 1, "still queued: its posting taken back (tally_post_cancel), then sent once (" + JSON.stringify(o) + ")");
+  calls.length = 0; sent.length = 0; regState = "in_tally";
+  o = await L.sendAgainQueued(g, "c1", send);
+  ok(!o.sent && !calls.length && !sent.length && /in Tally/.test(o.why), "the register now has it in Tally: nothing cancelled, nothing sent (" + o.why + ")");
+  calls.length = 0; sent.length = 0; regState = "queued"; cancelOk = false;
+  o = await L.sendAgainQueued(g, "c1", send);
+  ok(!o.sent && calls.length === 1 && !sent.length && /taken/.test(o.why), "the Tally computer took it meanwhile (cancel refused): never sent a second time (" + o.why + ")");
+  delete globalThis.PostReg; delete globalThis.TCloud; delete globalThis.toast;
+}
 
 console.log("5. the 1,000-row speed of the rule");
 const many = [...Array(1000)].map((_, i) => reg(i % 3 ? "refused" : "queued", i % 2 ? "Voucher No. is missing" : "Not posted yet: Tally is closed"));

@@ -1144,6 +1144,16 @@ function bankPostCarry(rows, into){
 // (next-fix-basics-2, the second review) the run is bound to the client, statement and bank data of the press
 // (PostRun, src/js/00-core.js): its checks, its sending and the marking and saving of each line are that client's to the
 // end, whatever is opened meanwhile
+// (bank audit BANK-02) the Bank page's Post and Tally file wait for the posting register's first read (src/js/98
+// postRegReady): false, and said, when it could not be read
+function* bankRegHold(b, tail){
+  if (typeof postRegReady !== "function") return true;
+  b.busy = "Reading FinCom\u2019s record of what is already in Tally\u2026"; render();
+  let ok = false; try { ok = yield postRegReady(b.cid, b, true); } catch (e){ console.error(e); }
+  b.busy = ""; render();
+  if (!ok) toast(POST_REG_UNREAD + ", " + tail);
+  return ok;
+}
 function postBankToTally(ids){ const b = B(); return b ? PostRun.run({cid: b.cid, b, sid: b.cur, what: "bank lines"}, postBankRun(ids)) : Promise.resolve(); }
 function* postBankRun(ids){
   const b = B(), co = CO(b.cid), st = curStmt();
@@ -1154,6 +1164,9 @@ function* postBankRun(ids){
   if (b.sugRun && b.cur === st.id){ b.busy = "Waiting for the lines\u2019 suggestions\u2026"; render(); while (b.sugRun && b.cur === st.id) yield b.sugRun.p; b.busy = ""; }
   if (moved()) return;
   if (!(yield* needPart("bankdecide", () => typeof bankAnswer === "function", t => { b.busy = t; render(); }))) return;
+  // (bank audit BANK-02) FinCom's posting register read first: not read, nothing is posted (never sent twice unread)
+  if (!(yield* bankRegHold(b, "nothing was posted. Press Post again in a moment."))) return;
+  if (moved()) return;
   // a line marked Possible repeat — check is never sent until confirmed (bankRepOpen, src/js/22)
   const want = r => r.state === "ready" && (!ids || ids.includes(r.id)), heldRep = b.rows.filter(r => want(r) && bankRepOpen(r)), repN = heldRep.length;
   if (heldRep.length){
@@ -1251,7 +1264,7 @@ function* postBankRun(ids){
       failed.push({id: r.id, what, msg: r.postError, needLedger: true});
       return false;
     }
-    if (why0 && why0 !== "vch"){ failed.push({id: r.id, what, msg: why0 === "nolist" ? "FinCom has no ledger list for this client yet (More \u203a Reload ledgers from Tally)" : r.postError || regSay(r) || "Not ready to post", needLedger: why0 === "nolist"}); return false; }
+    if (why0 && why0 !== "vch"){ failed.push({id: r.id, what, msg: why0 === "nolist" ? "FinCom has no ledger list for this client yet (More \u203a Reload ledgers from Tally)" : r.postError || regSay(r) || (why0 === "posted" ? "Already sent to Tally (FinCom has Tally\u2019s voucher for it): not sent again" : "Not ready to post"), needLedger: why0 === "nolist"}); return false; }
     r.ledger = exactLedger(r.ledger);
     if (r.tdsAtPay) r.tdsLedger = exactLedger(r.tdsLedger || bankLedgers(co).tds);
     // re-review of the bank audit: a voucher that does not add up (a split with TDS at payment, a split other than the
