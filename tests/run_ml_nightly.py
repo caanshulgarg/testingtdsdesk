@@ -607,6 +607,7 @@ c = train.connect(%r, True); print(train.read_client(c.cursor(), %r, "cA")[1])
     lastok = db.one("select max(run_id) from ml_client_metrics where client_id = 'cA' and status = 'ok'")
     db.sql("update ml_client_metrics set model = jsonb_set(jsonb_set(model, '{all_top1}', '1.0'), '{served,all_top1}', '1.0') where client_id = 'cA' and run_id = %s" % lastok)
     for night in range(4):
+        db.sql("update ml_runs set started_at = started_at - interval '1 day'")   # each run its own night (streak counts nights)
         job()
         rb = db.rows("select status, error from ml_client_metrics where client_id = 'cA' and run_id = (select max(id) from ml_runs)")[0]
         if night < 3:
@@ -659,6 +660,56 @@ c = train.connect(%r, True); print(train.read_client(c.cursor(), %r, "cA")[1])
     lr = db.rows("set role ml_worker;\nbegin read only;\n" + MR[3])
     ok(any(x["task"] == "gst_rate" and x["labels_excluded_by_law"] == against for x in lr) and sum(int(x["law_overrides"]) for x in lr) == 1 and sum(int(x["cold_start_served"]) for x in lr) == 2,
        "morning report, the law: labels_excluded_by_law, law_overrides, cold_start_served per client (%s)" % [x for x in lr if x["client_id"] == "cAll"])
+
+    # a retry after the database dropped mid-run (nightly --resume, 26-Dec-2026): tonight's 02:30 run wrote clients A-M,
+    # then the connection was lost (its row left 'running'); the 03:30 retry resumes that run: it trains N onward only, a
+    # client that failed in it is trained again, the shared model gets every client's counts; nights and the rollback
+    # streak count each night once (two runs the same night count one)
+    db.sql("update ml_runs set started_at = started_at - interval '1 day'")
+    L = [x["client_id"] for x in db.rows("select client_id from ml_client_metrics where run_id = %s and status = 'ok' and firm_id = '%s' order by client_id" % (run8, FA))]
+    ch = "exists (select 1 from jsonb_each(coalesce(model -> 'models', '{}')) e where e.key <> 'linear' and e.value ->> 'all_top1' is not null)"
+    m8 = lambda q, who: db.one("select %s from ml_client_metrics where run_id = %s and firm_id = '%s' and client_id = '%s'" % (q, run8, FA, who))
+    c = next(x for x in L if m8(ch, x) == "t")                                                     # a challenger measured: nights count
+    c2 = next(x for x in L if x != c and float(m8("coalesce(all_top1, 1)", x)) < 0.95)              # below 100%: can be rolled back
+    F = next(x for x in L if x not in (c, c2))
+    rest = sorted((x for x in L if x not in (c, c2, F)), key=lambda x: x != "cT")   # cT (every task) among the clients learnt before the drop
+    H1, H2 = rest[:max(1, len(rest) // 2)], rest[max(1, len(rest) // 2):] + [c, c2, F]
+    cols = lambda t: db.one("select string_agg(column_name, ', ' order by ordinal_position) from information_schema.columns where table_name = '%s' and column_name <> 'run_id'" % t)
+    CM, TM = cols("ml_client_metrics"), cols("ml_task_metrics")
+    night = lambda d, hm: "((now() at time zone 'Asia/Kolkata')::date - %d + time '%s') at time zone 'Asia/Kolkata'" % (d, hm)
+    rid = lambda at: db.one("insert into ml_runs (started_at, finished_at, status) values (%s, %s, 'ok') returning id" % (at, at))
+    R1, R2, R3 = rid(night(3, "02:30")), rid(night(2, "02:30")), rid(night(2, "03:30"))   # R2 and R3: the same night
+    cp = lambda run, who, status: db.sql("insert into ml_client_metrics (run_id, %s) select %s, %s from ml_client_metrics where run_id = %s and firm_id = '%s' and client_id = '%s'"
+                                          % (CM, run, CM.replace("status", "'%s'" % status), run8, FA, who))
+    for r in (R2, R3): cp(r, c, "skipped")          # client c: two runs the same night, a challenger measured in each
+    if True:   # client c2: its last good model said 100%; rolled back on 2 nights (3 rows: R2 and R3 the same night)
+        db.sql("update ml_client_metrics set model = jsonb_set(jsonb_set(model, '{all_top1}', '1.0'), '{served,all_top1}', '1.0') where client_id = '%s' and firm_id = '%s' and run_id = %s" % (c2, FA, run8))
+        for r in (R1, R2, R3): cp(r, c2, "rolled_back")
+    nd, nc = (db.one("select count(%s) from ml_client_metrics m join ml_runs r on r.id = m.run_id where firm_id = '%s' and client_id = '%s' and %s" % (k, FA, c, ch))
+              for k in ("distinct (r.started_at at time zone 'Asia/Kolkata')::date", "*"))
+    runD = db.one("insert into ml_runs (status) values ('running') returning id")   # tonight's run: A-M written, then the drop
+    for x in H1: cp(runD, x, "ok")
+    db.sql("insert into ml_task_metrics (run_id, %s) select %s, %s from ml_task_metrics where run_id = %s and firm_id = '%s' and client_id = any(array[%s]) and task < 'p'"
+           % (TM, runD, TM, run8, FA, ", ".join("'%s'" % x for x in H1)))   # the drop came in the middle of cT's tasks
+    tbefore = db.rows("select client_id, task, seconds from ml_task_metrics where run_id = %s order by 1, 2" % runD)
+    db.sql("insert into ml_client_metrics (run_id, firm_id, client_id, status, error) values (%s, '%s', '%s', 'failed', 'OperationalError: the connection was lost')" % (runD, FA, F))
+    before = {x["client_id"]: x["seconds"] for x in db.rows("select client_id, seconds from ml_client_metrics where run_id = %s and firm_id = '%s'" % (runD, FA))}
+    r = job("--resume", "--note", "ran on retry at 03:30 (database unreachable since 02:30)")
+    rr = db.rows("select id, status, error, finished_at is not null fin from ml_runs where id >= %s" % runD)
+    ok(r.returncode in (0, 1) and len(rr) == 1 and rr[0]["fin"] == "t" and rr[0]["status"] in ("ok", "partial") and "ran on retry at 03:30" in rr[0]["error"],
+       "the retry resumes tonight's run %s (no new run row), closes it, noted (%s %s)" % (runD, rr, r.stderr[-300:]))
+    after = {(x["client_id"]): x for x in db.rows("select client_id, status, seconds, model->>'nights' nights from ml_client_metrics where run_id = %s and firm_id = '%s'" % (runD, FA))}
+    ok(all(after[x]["seconds"] == before[x] for x in H1) and set(after) >= set(L), "   clients already learnt tonight (%s) are not trained again; the rest (%s) are" % (H1, H2))
+    ok(after[F]["status"] != "failed", "   a client that failed in the dropped run is trained again (%s)" % after[F]["status"])
+    tk = db.rows("select firm_id, client_id, task, count(*) n from ml_task_metrics where run_id = %s group by 1, 2, 3 having count(*) > 1" % runD)
+    tn = lambda run, who: db.one("select count(*) from ml_task_metrics where run_id = %s and firm_id = '%s' and client_id = any(array[%s])" % (run, FA, ", ".join("'%s'" % x for x in who)))
+    tkept = db.rows("select client_id, task, seconds from ml_task_metrics where run_id = %s and task < 'p' and firm_id = '%s' and client_id = any(array[%s]) order by 1, 2" % (runD, FA, ", ".join("'%s'" % x for x in H1)))
+    ok(tk == [] and tbefore and tkept == tbefore and tn(runD, H1) == tn(run8, H1) and tn(runD, H2) == tn(run8, H2) and int(tn(run8, H1)) > len(tbefore),
+       "   tasks: each (client, task) once; the %d learnt before the drop kept, the rest trained (%s of %s) %s" % (len(tbefore), tn(runD, H1), tn(run8, H1), "" if tkept == tbefore else (tbefore, tkept)))
+    ok(db.one("select clients from ml_shared_metrics where run_id = %s" % runD) == db.one("select clients from ml_shared_metrics where run_id = %s" % run8),
+       "   the shared model learns from every client's counts, the skipped ones' included")
+    ok(int(nd) < int(nc) and after[c]["nights"] == str(int(nd) + 1), "nights count each night once: client %s %s nights before tonight (%s rows), tonight's model says night %s" % (c, nd, nc, after[c]["nights"]))
+    ok(after[c2]["status"] == "rolled_back", "the rollback streak counts nights: client %s rolled back on 2 nights (3 rows) is rolled back again tonight (%s)" % (c2, after[c2]["status"]))
 
     # install.sh carries train.py unchanged
     b = subprocess.run([sys.executable, os.path.join(ROOT, "server", "ml-nightly", "build_install.py"), "--check"], capture_output=True, text=True)
