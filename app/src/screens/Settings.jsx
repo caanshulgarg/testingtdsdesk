@@ -18,7 +18,7 @@ import { SheetFormats } from "../parts/SheetPanel.jsx";
 // GSTLock's checks of a change (the ISD switch, GST API all clients): with this screen, as with the GST screens (build.py lazy_files)
 import "../../../src/js/47-gst-lock-checks.js";
 import HowPage from "../parts/HowPage.jsx";
-import LookOnly, { canWrite } from "../parts/LookOnly.jsx";
+import LookOnly, { canWrite, LookOnlyBox } from "../parts/LookOnly.jsx";
 import { useState, useEffect, Suspense, lazy } from "react";
 // Academy batches (calls, stage 1): in the calls' own small-windows file, loaded when the section is opened
 const Batches = lazy(() => import("../calls/CallMenu.jsx").then((m) => ({ default: m.Batches })));
@@ -150,8 +150,9 @@ function Layout({ label, groups, current, pick, children, scope, cid, foot, top,
         <header className="sethead"><h2 tabIndex={-1}>{it.label}</h2><p>{it.about}</p></header>
         {scope === "setup" && <HowPage page="setup" />}
         {/* a look-only member: Firm details, TDS rates and every section of Client setup are shown, every box and button
-            in them off (the fieldset), with no Save bar and the one line over them */}
-        {ro ? <><LookOnly /><fieldset disabled className="cfm-sec ro-set" data-confirm={scope + ":" + current}>{children}</fieldset></>
+            in them read-only (LookOnlyBox: read and copy, the controls that change something off), with no Save bar and the
+            one line over them */}
+        {ro ? <><LookOnly /><LookOnlyBox key={scope + ":" + current} className="cfm-sec ro-set" data-confirm={scope + ":" + current}>{children}</LookOnlyBox></>
         /* clean-up batch 2: a section where each button acts at once has no Save bar ("Nothing to save here" beside a Save) */
           : !(SEC_STORES[current] || []).length && /^Nothing to save here/.test(SEC_EMPTY[current] || "") ? <div className="cfm-sec" data-confirm={scope + ":" + current} data-saves-at-once="">{children}</div>
           : <Confirm id={scope + ":" + current} label={it.label} stores={SEC_STORES[current] || []} cid={cid} empty={SEC_EMPTY[current]} {...(SEC_BAR[current] || {})}>{children}</Confirm>}

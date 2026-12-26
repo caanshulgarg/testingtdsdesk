@@ -784,7 +784,7 @@ function cloudSoon(){
 async function cloudPushNow(){
   if (cloudBusy){ clearTimeout(cloudSoonT); cloudSoonT = setTimeout(cloudPushNow, 300); return; }
   cloudBusy = true;
-  try { await cloudPush(); Cloud.st.pending = 0; Cloud.st.error = ""; Live.saved(); }
+  try { await cloudPush(); Cloud.st.pending = 0; Cloud.st.error = ""; Live.saved(); if (unsentList().length) unsentSettle(cloudChanges().changes); }
   catch (e){ Live.fail(e); Cloud.st.pending = (cloudChanges().changes || []).length; }
   cloudBusy = false;
 }

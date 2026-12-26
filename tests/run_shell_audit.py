@@ -61,6 +61,26 @@ with sync_playwright() as p:
     try: pg.fill('#app label:has-text("Firm name") input', "Changed", timeout=1500)
     except Exception: pass
     ok(pg.evaluate("S.firm.firmName === window.__fn"), "look-only: typing in Firm name changes nothing")
+    # the review of 5cbc3dfb1: look-only still reads and copies (read-only boxes, not switched off), and the controls that
+    # only show (a row's Edit, the Tax year, sort and filter) still work; Save, Add, Remove and the like are off
+    f = pg.evaluate("""() => { const e = document.querySelector('#app label:has(> span) input[type=text]'); if (!e) return null; e.focus(); e.select();
+      return {ro: e.readOnly, off: e.matches(':disabled'), focused: document.activeElement === e, picked: e.selectionEnd - e.selectionStart, len: e.value.length}; }""")
+    ok(f and f["ro"] and not f["off"] and f["focused"] and f["picked"] == f["len"] > 0, "look-only: Firm name is read-only, not switched off: it takes focus and its text can be selected to copy (%s)" % f)
+    go(pg, "goSettings('rates')")
+    r = pg.evaluate("""() => { const b = [...document.querySelectorAll('#app button')].find(x => /Restore default rates/.test(x.innerText)); const i = document.querySelector('#app [data-statement] input');
+      return {restoreOff: !!b && b.matches(':disabled'), boxRo: !!i && i.readOnly && !i.matches(':disabled')}; }""")
+    ok(r["restoreOff"] and r["boxRo"], "look-only TDS rates: the rate boxes read-only (copyable), Restore default rates off (%s)" % r)
+    pg.evaluate("() => { S.data[CID].parties = {p1: {id: 'p1', name: 'Kumar Rentals', pan: 'ABCPK1234F', ytd: {}}}; }")
+    go(pg, "openCompany(CID); setTimeout(() => { S.partySel = null; S.tab = 'deductees'; render(); }, 300)", 1800)
+    d = pg.evaluate("""() => { const sel = [...document.querySelectorAll('#app label')].find(l => /^Tax year/.test(l.innerText)); const s = sel && sel.querySelector('select');
+      const btn = (t) => [...document.querySelectorAll('#app button')].find(x => x.innerText.trim() === t || x.getAttribute('aria-label') === t);
+      const add = btn('Add supplier'), edit = btn('Edit Kumar Rentals'), sortb = document.querySelector('#app [data-list="suppliers"] thead button, #app [data-list="suppliers"] thead .colf');
+      return {year: !!s && !s.matches(':disabled'), add: !!add && add.matches(':disabled'), edit: !!edit && !edit.matches(':disabled'), sort: !sortb || !sortb.matches(':disabled')}; }""")
+    ok(d["year"] and d["add"] and d["edit"] and d["sort"], "look-only Suppliers: Tax year and the row's Edit still work, sort and filter too; Add supplier off (%s)" % d)
+    try: pg.click('#app button[aria-label="Edit Kumar Rentals"]', timeout=3000); pg.wait_for_timeout(600)
+    except Exception: pass
+    ok(pg.evaluate("S.partySel") == "p1" and pg.locator("#app h2:has-text('Kumar Rentals')").count() > 0, "look-only: a row's Edit opens its detail to read")
+    shot(pg, "ro-suppliers")
     pg.evaluate("() => { S.account = {me: {role: 'staff', email: 's@example.test'}, members: []}; render(); }")
     go(pg, "goSettings('firm')"); i = pg.evaluate(LOOK)
     ok(i["editable"] > 0 and not i["note"], "staff: Firm details open again (%s)" % i)
@@ -145,5 +165,66 @@ with sync_playwright() as p:
     pg.click('#confirmBox [data-cbx="no"]'); pg.wait_for_timeout(300)
     ok(pg.evaluate("window.__so") is None and pg.evaluate("window.__sent") == 0, "Cancel: still signed in, nothing sent")
     ok(not pg.errs, "no page errors (%s)" % pg.errs[:2])
+    ctx.close()
+
+    # the review of 5cbc3dfb1 (H1): what is not proven sent is never removed. Only the network is stood in for (Cloud.api,
+    # the session); cloudChanges, BookItems, the bank and the sign-out are the app's own
+    print("== SHELL-11 review: unsent work is never removed")
+    NET = """(o) => { window.__net = o.net; Cloud.on = () => true; Cloud.st.firm = 'F1'; Cloud.st.mfa = null; Cloud.sess = () => ({access_token: 'A1', user_id: 'u1', email: 'o@example.test'});
+      ['tdsdesk:keep', 'tdsdesk-test:keep'].forEach((k) => localStorage.setItem(k, o.shared ? '0' : '1'));
+      Cloud.api = async (path, opt) => { if (window.__net !== 'on') throw new Error('Failed to fetch'); return /^rpc\//.test(path) ? {} : (opt && opt.method && opt.method !== 'GET') ? null : []; };
+      window.__cleared = undefined; if (!window.__realClear) { window.__realClear = clearLocalCopy; window.clearLocalCopy = async () => (window.__cleared = await window.__realClear()); }
+      window.signOutHere0 = window.signOutHere0 || signOutHere; }"""
+    dlg = lambda: pg.evaluate("(document.querySelector('#confirmBox .cbx') || {}).innerText || ''")
+    checked = lambda: pg.evaluate("(document.getElementById('cbxCheck') || {}).checked")
+    has_alpha = lambda: pg.evaluate("Object.values(S.companies).some(c => /Alpha Traders/.test(c.name))")
+    # (1) BookItems failing offline: sign-out never deletes it
+    ctx, pg = page(br)
+    pg.evaluate(NET, {"net": "on", "shared": True}); pg.evaluate("cloudSync(true)"); pg.wait_for_timeout(2500)
+    pg.evaluate(NET, {"net": "off", "shared": True})
+    pg.evaluate("() => { const s = BookItems.st[CID] || (BookItems.st[CID] = {seq: 0, base: {}, chain: Promise.resolve()}); BookItems.schedule(CID); }"); pg.wait_for_timeout(4000)
+    bi = pg.evaluate("(() => { const s = BookItems.st[CID] || {}; return {timer: !!s.timer, error: String(s.error || '')}; })()")
+    pg.evaluate("doAct('signOutNow')"); pg.wait_for_timeout(1500)
+    t = dlg()
+    ok("not sent" in t.lower() and checked() is not True, "BookItems not sent (%s): sign-out says so first, nothing ticked to remove (%s)" % (bi, t[:140]))
+    ok(pg.evaluate("clearLocalCopy().then(r => r)") is False and has_alpha(), "BookItems not sent: removing this computer's copy is refused, the work stays")
+    pg.click('#confirmBox [data-cbx="no"]'); pg.wait_for_timeout(300)
+    # a books push that failed (its error kept, as pushNow leaves it), the rest of the sync clean: still refused
+    pg.evaluate("() => { Live.saved(); const s = BookItems.st[CID]; clearTimeout(s.timer); s.timer = null; s.error = 'Failed to fetch'; BookItems.push = async () => 0; }")
+    w = pg.evaluate("unsentWork(false)")
+    ok(any("books of 1 client" in x for x in w) and pg.evaluate("clearLocalCopy().then(r => r)") is False and has_alpha(), "a books push that failed (Live saved): listed (%s) and removal refused" % w)
+    ctx.close()
+    # (2) client A's bank changed offline, then client B opened: cloudChanges no longer sees it; it is kept
+    ctx, pg = page(br)
+    pg.evaluate(NET, {"net": "on", "shared": True})
+    pg.evaluate("() => { window.CID2 = Object.keys(S.companies).find(k => k !== CID); }")
+    pg.evaluate("loadBank(CID, true)"); pg.wait_for_timeout(1200)
+    pg.evaluate("cloudSync(true)"); pg.wait_for_timeout(2500)
+    pg.evaluate(NET, {"net": "off", "shared": True})
+    pg.evaluate("() => { B().rules.push({id: 'r1', match: 'SWIGGY', ledger: 'Staff Welfare'}); saveBank({rules: true}); }"); pg.wait_for_timeout(2500)
+    pg.evaluate("loadBank(CID2, true)"); pg.wait_for_timeout(1200)
+    pg.evaluate(NET, {"net": "on", "shared": True}); pg.evaluate("cloudSync(true)"); pg.wait_for_timeout(2500); pg.evaluate("cloudPushNow()"); pg.wait_for_timeout(1500)
+    # the sync is clean now (nothing pending, Live saved): only A's bank, no longer held, is unsent
+    seen = pg.evaluate("[cloudChanges().changes.length, Live.sv.state]")
+    pg.evaluate("doAct('signOutNow')"); pg.wait_for_timeout(1500)
+    t = dlg()
+    ok(seen == [0, "saved"] and "Bank or sales changes of 1 client" in t and checked() is not True, "A's bank changed offline, B opened, the rest synced (cloudChanges, Live: %s): sign-out says A's bank is not sent (%s)" % (seen, t[:160]))
+    pg.click('#confirmBox [data-cbx="no"]'); pg.wait_for_timeout(300)
+    ok(pg.evaluate("clearLocalCopy().then(r => r)") is False and has_alpha(), "only A's bank unsent: removing this computer's copy is refused")
+    pg.evaluate(NET, {"net": "off", "shared": True})
+    pg.evaluate("doAct('signOutNow')"); pg.wait_for_timeout(1500)
+    pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(3000)   # Send now, the network still off
+    ok(not dlg() and pg.evaluate("window.__cleared") is None, "Send now offline: still signed in, nothing removed")
+    ok(pg.evaluate("clearLocalCopy().then(r => r)") is False and has_alpha(), "A's bank not sent: removing this computer's copy is refused")
+    # (3) everything sent: the box is ticked and the data is removed
+    pg.evaluate(NET, {"net": "on", "shared": True})
+    pg.evaluate("doAct('signOutNow')"); pg.wait_for_timeout(1500)
+    if "Sign out of FinCom?" not in dlg(): pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(4000)   # Send now sends A's bank
+    t = dlg(); shot(pg, "signout-all-sent")
+    ok("Sign out of FinCom?" in t and checked() is True, "everything sent: Sign out, the remove box ticked (shared computer) (%s)" % t[:120])
+    with pg.expect_navigation(timeout=15000):
+        pg.click('#confirmBox [data-cbx="yes"]')
+    pg.wait_for_timeout(1500); pg.evaluate(BOOT); pg.wait_for_timeout(800)
+    ok(not has_alpha(), "everything sent: this firm's work removed from this computer (%d clients left)" % pg.evaluate("Object.keys(S.companies).length"))
     ctx.close(); br.close()
 print("\n%d failure(s)" % len(fails)); sys.exit(1 if fails else 0)

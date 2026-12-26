@@ -276,32 +276,68 @@ function signOutHere(msg, clearLocal, why, local){
   const kept = clearLocal ? "" : " This browser\u2019s copy of " + (fn || "your firm") + " is kept for you only.";
   const after = () => { toast((msg || "Signed out.") + kept); render(); };
   // the page is reloaded after clearing, so nothing of the firm stays in memory either
-  if (clearLocal) clearLocalCopy().then(() => location.reload(), () => location.reload()); else after();
+  // clearLocalCopy refuses (false) when anything is not proven sent: the copy is kept, and said so
+  if (clearLocal) clearLocalCopy().then(done => { if (done) location.reload(); else { toast((msg || "Signed out.") + " Not everything was sent, so " + (fn || "your firm") + "\u2019s work is kept on this computer, for you only."); render(); } }, () => location.reload()); else after();
 }
 // Sign out (the firm menu). Changes not sent yet are said first, with Send now; they are never dropped: "Sign out, keep
 // them here" keeps them on this computer for this person only (LocalOwner), sent at their next sign-in here. "This is a
 // shared computer" ticked at sign-in (Cloud.keep() false) ticks "Also remove this firm's work" already (shell audit SHELL-11).
 async function signOutAsk(){
-  flushBillSaves();                                         // a bill change typed a moment ago: saved and counted as not sent yet
-  const left = () => Cloud.on() ? cloudChanges().changes.length : 0;
-  let pend = left();
-  if (pend){
-    const a = await askConfirm({title: "Changes not sent yet", ok: "Send now", alt: "Sign out, keep them here",
-      body: "<p><b>" + pend + (pend === 1 ? " change made on this computer is" : " changes made on this computer are") + " not in the firm account yet.</b></p>" +
-        '<p class="note">Send now sends them, then asks to sign out. Or sign out and keep them on this computer, for you only: they are sent the next time you sign in here.</p>'});
+  let left = await unsentWork(true);
+  if (left.length){
+    const a = await askConfirm({title: "Work not sent yet", ok: "Send now", alt: "Sign out, keep it here",
+      body: "<p><b>" + left.map(esc).join("<br>") + "</b></p>" +
+        '<p class="note">Send now sends it, then asks to sign out. Or sign out and keep it on this computer, for you only: it is sent the next time you sign in here. Nothing of it is removed.</p>'});
     if (!a) return;
     if (a.alt) return signOutHere("Signed out.", false);
-    for (let i = 0; cloudBusy && i < 50; i++) await new Promise(r => setTimeout(r, 200));   // a sync already running ends first
-    await cloudSync(true);
-    pend = left();
-    if (pend){ toast(pend + (pend === 1 ? " change" : " changes") + " could not be sent, so you are still signed in. The top bar says why; try again, or sign out and keep them here."); return; }
+    await sendAllNow();
+    left = await unsentWork(true);
+    if (left.length){ toast("Not everything could be sent (" + left[0] + "), so you are still signed in. The top bar says why; try again, or sign out and keep it here."); return; }
   }
+  // only here, with everything proven sent, is the remove box offered ticked (a shared computer)
   const shared = !Cloud.keep();
   const a = await askConfirm({title: "Sign out of FinCom?", ok: "Sign out", checked: shared,
-    body: '<p class="note">You will need your email, password' + (Cloud.st.firm ? " and, if set up, the code from your phone" : "") + " to come back in. Work already synced stays in your firm account." +
+    body: '<p class="note">Everything made here is in your firm account. You will need your email, password' + (Cloud.st.firm ? " and, if set up, the code from your phone" : "") + " to come back in." +
       (shared ? " You said this is a shared computer when you signed in, so removing this firm\u2019s work from it is ticked." : "") + "</p>",
     check: "Also remove this firm\u2019s work from this computer (for a shared or office computer)"});
   if (a) signOutHere("Signed out.", !!a.check);
+}
+// What of this computer's work is not proven sent, in plain words ([] when everything is). The review of 5cbc3dfb1 (H1):
+// cloudChanges() sees only the records held now (the open client's bank and sales), so the books' items (BookItems),
+// another client's bank or sales changed here (unsentList, src/js/27), the sync's own state and the Tally files waiting
+// to go (tcup:, tus:) are asked too. push: BookItems' waiting work is sent first (never after the session is gone).
+async function unsentWork(push){
+  try { flushBillSaves(); } catch (e){}
+  try { bankFlush(); } catch (e){}
+  if (push){ try { await BookItems.flush(); } catch (e){} }
+  const out = [];
+  let n = 0; try { n = cloudChanges().changes.length; } catch (e){ out.push("the changes made here could not be counted"); }
+  if (n) out.push(n + (n === 1 ? " change made on this computer is" : " changes made on this computer are") + " not in the firm account yet.");
+  const st = (Live.sv || {}).state;
+  if (st === "offline" || st === "error" || st === "saving") out.push(st === "saving" ? "Changes are still being sent." : "The last changes did not reach the firm account (" + (st === "offline" ? "no internet" : "an error") + ").");
+  if (st === "readonly") out.push("Changes made here were not saved for the firm (look-only access).");
+  const bi = Object.keys(BookItems.st || {}).filter(c => BookItems.st[c] && (BookItems.st[c].timer || BookItems.st[c].error));
+  if (bi.length) out.push("The books of " + bi.length + (bi.length === 1 ? " client are" : " clients are") + " not sent yet.");
+  const other = unsentList();
+  if (other.length) out.push("Bank or sales changes of " + new Set(other.map(k => k.split(":").slice(1).join(":"))).size + " client(s) are not sent yet.");
+  let up = 0; try { up = (await IDBStore.prefix("tcup:")).length + (await IDBStore.prefix("tus:")).length; } catch (e){}
+  if (up) out.push(up + (up === 1 ? " Tally file is" : " Tally files are") + " waiting to be sent.");
+  return out;
+}
+// Send now: the sync, the books' items, then each other client's bank and sales held here (opened in turn, quietly, and sent)
+async function sendAllNow(){
+  const wait = async () => { for (let i = 0; cloudBusy && i < 50; i++) await new Promise(r => setTimeout(r, 200)); };   // a sync already running ends first
+  await wait(); await cloudSync(true);
+  try { await BookItems.flush(); } catch (e){}
+  const was = S.bank && S.bank.cid;
+  for (const k of unsentList()){
+    const [kind, cid] = [k.split(":")[0], k.split(":").slice(1).join(":")];
+    if (!CO(cid)) continue;
+    try { if (kind === "sales") await loadSales(cid); else await loadBank(cid, true); } catch (e){ continue; }
+    await wait(); await cloudSync(true);
+  }
+  if (was && S.bank && S.bank.cid !== was) try { await loadBank(was, true); } catch (e){}
+  await wait(); await cloudPushNow();   // the sync's own state (Live: offline, error) said again from this send
 }
 // The sign-out goes to the activity log with the token in hand, before the session is cleared (auditEvent would read
 // the session after it is gone and send nothing: the log showed sign-ins and never a sign-out). When the server will
@@ -326,6 +362,8 @@ function flushAuditLater(){
 }
 // removes this firm's copy from this browser (only after everything has reached the firm account)
 async function clearLocalCopy(){
+  // never what is not proven sent (the review of 5cbc3dfb1, H1): asked again right before anything is deleted
+  if ((await unsentWork(false)).length) return false;
   LocalOwner.clearing = true;   // nothing opens this browser's databases again until the page is reloaded (idbOk, src/js/00)
   // (and the engine's worker ends: a save it was writing is given up with it; review of the full stack)
   try { if (typeof Engine === "object") Engine.clear("this browser's copy cleared", true); } catch (e){}
@@ -344,6 +382,7 @@ async function clearLocalCopy(){
   Cloud.setCfg({lastPull: ""});
   s.cur = {slot: s.cur.slot}; s.parked = s.parked.filter(p => p.uid !== "?"); LocalOwner.write(s);
   S.companies = {}; S.data = {}; S.inbox = {}; S.docq = {};
+  return true;
 }
 // There is no automatic sign-out (section D, 03-Oct-2026): the idle timer of earlier builds (30 minutes without a
 // click, Settings 5-240) signed out every tab of the browser from a tab left in the background, and the person at

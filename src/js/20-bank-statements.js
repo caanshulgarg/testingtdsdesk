@@ -186,6 +186,7 @@ let BANK_REV = 0;
 function saveBank(what, bk){
   const b = bk || B(); if (!b) return;
   BANK_REV++;
+  unsentMark("bank", b.cid);     // counted at sign-out until it is known sent (src/js/27)
   if (typeof cloudSoon === "function") setTimeout(cloudSoon, 950);     // after the rows are kept here
   const cid = b.cid;
   // (next-fix-bank-open) the lines are written only for the statement they were read for (b.rowsOf): never while a

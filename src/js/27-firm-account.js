@@ -239,6 +239,25 @@ function cloudSnapshot(){
 }
 // the open statement's lines, all of them here: a statement held only in part (its parts still coming) sends no rows
 function bankWhole(b){ const st = b.cur && b.rows.length && b.stmts.find(s => s.id === b.cur); return !!st && !(st.n > b.rows.length); }
+// The review of 5cbc3dfb1 (H1): the bank and the sales held in memory are the open client's only, and cloudChanges()
+// sees no other. A client whose bank or sales changed here is noted ("bank:<cid>", "sales:<cid>", with this firm's copy)
+// until a sync finds nothing of it left to send while it is open (and its statement held whole): sign-out counts it.
+function unsentList(){ try { const a = JSON.parse(lsGet("tdsdesk:unsentcli") || "[]"); return Array.isArray(a) ? a : []; } catch (e){ return []; } }
+function unsentMark(kind, cid){
+  if (!cid || typeof Cloud !== "object" || !Cloud.on()) return;
+  const a = unsentList(), k = kind + ":" + cid;
+  if (!a.includes(k)){ a.push(k); lsSet("tdsdesk:unsentcli", JSON.stringify(a)); }
+}
+function unsentSettle(changes){
+  const a = unsentList(); if (!a.length) return;
+  const b = S.bank, s = S.sales, left = (cid, re) => changes.some(r => r.client_id === cid && re.test(r.kind));
+  const keep = a.filter(k => {
+    if (b && !b.loading && k === "bank:" + b.cid) return !(bankWhole(b) || !b.cur) || left(b.cid, /^bank/);
+    if (s && !s.loading && k === "sales:" + s.cid) return left(s.cid, /^sales/);
+    return true;
+  });
+  if (keep.length !== a.length) lsSet("tdsdesk:unsentcli", JSON.stringify(keep));
+}
 function cloudKey(r){ return r.kind + "|" + (r.client_id || "") + "|" + r.id; }
 // next-fix-clientremove (28-Oct-2026): a client removed here or on another computer: it is gone from S.companies, its sync
 // mark is "gone" (or its removal waits to be sent), or the cloud said so (TCloud.removed, read with the Tally page). A
@@ -816,7 +835,8 @@ async function cloudSync(manual){
     if (sent || cloudPull.took) changed = true;
     try { await BookSync.tick(); } catch (e){}
     Cloud.st.lastSync = Date.now();
-    Cloud.st.pending = cloudChanges().changes.length;
+    const after = cloudChanges().changes;
+    Cloud.st.pending = after.length; unsentSettle(after);
     Cloud.st.state = "ok";
     if (manual) toast(sent || got ? "Synced: " + sent + " sent, " + got + " received." : "Everything is already up to date.");
   } catch (e){
