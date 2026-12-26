@@ -12,7 +12,7 @@
 //   GST-07 with no live rules, no 40% before 22-09-2025 (Books.slabsOn, taxRules().gstSlabsOn; snapOn and snapRate as before).
 const fs = require("fs"), path = require("path"), vm = require("vm"), {load, HTML} = require("./harness");
 const CACHE = require("./harness").FIXTURE_CACHE;
-const NAMES = ["num", "r2", "xesc", "esc", "MONTHS", "fmtDate", "tallyDate", "STATE_CODES", "RULE_DEFAULTS", "Books", "LedMaster", "Audit", "MIS", "Parties", "FS", "TDS", "Certs", "GSTR", "GSTAdv", "GSTRev", "GSTAmend", "GST2B", "INR", "NORM_CACHE", "normName", "normNameRaw", "nameSim", "GSTSet", "GSTF", "GSTQ", "choiceSplit", "choiceAcc", "choiceLegacy", "choiceDerive", "choiceRec", "choiceGet", "choiceUsable", "GSTMark", "GSTLock", "GSTIN_RE", "GST_CHARS", "gstinCheckChar", "gstinValid"];
+const NAMES = ["num", "r2", "xesc", "esc", "MONTHS", "fmtDate", "tallyDate", "STATE_CODES", "RULE_DEFAULTS", "Books", "LedMaster", "Audit", "MIS", "Parties", "FS", "TDS", "Certs", "GSTR", "GSTAdv", "GSTRev", "GSTAmend", "GST2B", "INR", "NORM_CACHE", "normName", "normNameRaw", "nameSim", "GSTSet", "GSTF", "GSTQ", "choiceSplit", "choiceAcc", "choiceLegacy", "choiceDerive", "choiceRec", "choiceGet", "choiceUsable", "GSTMark", "gstfSet", "GSTLock", "GSTV", "GSTIN_RE", "GST_CHARS", "gstinCheckChar", "gstinValid"];
 let fails = 0; const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
 const J = JSON.stringify;
 (async () => {
@@ -65,7 +65,29 @@ const J = JSON.stringify;
   b.portalFiled = {}; b.filed3b = {"07AAGCL4827M1Z3|202511": {fetchedAt: "2027-02-01T10:00:00Z"}};
   fresh(); const un = x.GSTR.threeB("202511", "07").r37;
   ok(NOV() === IN_NOV && J(un.unclear) === J(["202511"]), "filed with no FinCom record and no real date: November, as the old rule, and flagged unclear (" + J(un.unclear) + ")");
+  fresh(); const un2 = x.GSTR.threeB("202512", "07").r37;
+  ok(J(un2.unclear) === J(["202511"]) && un2.rev.cgst === 0, "and the note is on December's card too (" + J(un2.unclear) + "), with nothing reversed there");
   b.filed3b = {}; fresh();
+  // the review of 557fe345e: each case the reviewer listed
+  ctx.S.gstYm = "202511"; ctx.S.gstReg = "07"; ctx.saveBooks = () => {}; ctx.render = () => {};
+  R({}); x.gstfSet("r3b", "2026-12-20");
+  ok(b.gstFiled["07"]["202511"].r37 === "old" && NOV() === IN_NOV, "the true filing date typed by hand, 20-12-2026 (before the release, the old build's figures): stamped old, November, not reversed again in December: " + NOV());
+  R({}); x.gstfSet("r3b", "2026-12-29");
+  ok(b.gstFiled["07"]["202511"].r37 === "next" && NOV() === IN_DEC, "a filing date typed on or after the release: stamped next, December: " + NOV());
+  R({"202511": {r37: "next"}}); fresh(); const apiSnap = x.GSTF.snapOf(x.GSTR.threeB("202511", "07"));
+  R({"202511": {r3b: "2026-12-20", r3bArn: "AA0711250000006", r3bVia: "api", r37: "next", snap: apiSnap, snapAt: "2026-12-20T10:00:00Z"}});
+  ok(J(apiSnap.r37.rev.keys) === "[]" && NOV() === IN_DEC, "filed through the GST API on 20-12-2026 (before the release) with this version's kept copy (no reversal in it): December, not dropped: " + NOV());
+  R({"202511": {r3b: "2025-12-18", snap: OLD_SNAP, snapAt: "2025-12-18T10:00:00Z"}}); x.GSTMark.clear("202511", "07", "r3b");
+  ok(b.gstFiled["07"]["202511"].r37 === "old", "an old kept copy's mark taken off: the month stays old");
+  fresh(); x.GSTMark.set("202511", "07", "r3b", "", "AA0711250000007", "helper");
+  ok(b.gstFiled["07"]["202511"].r37 === "old" && NOV() === IN_NOV, "and marked again (a copy kept afresh): still November, not moved to December: " + NOV());
+  R({"202511": {r3b: "2027-01-03", snap: OLD_SNAP, snapAt: "2025-12-18T10:00:00Z"}}); b.portalFiled = {"07|r3b|202511": {arn: "AA0711250000008", dof: "03-01-2027"}};
+  ok(NOV() === IN_NOV, "the ship date slipped: an old build's filing with the portal's date after R37_RELEASE and an old kept copy: November: " + NOV());
+  R({}); b.portalFiled = {}; b.gstVault = [{reg: "07", form: "r3b", per: "202511", at: "2027-01-05T10:00:00Z", arn: "AA0711250000009"}];
+  ok(NOV() === IN_DEC, "known only from a PDF with no date, uploaded after the release: December: " + NOV());
+  b.gstVault = [{reg: "07", form: "r3b", per: "202511", at: "2026-12-01T10:00:00Z", arn: "AA0711250000010"}]; fresh();
+  ok(NOV() === IN_NOV && J(x.GSTR.threeB("202511", "07").r37.unclear) === "[]", "uploaded before the release: November, and not unclear: " + NOV());
+  b.gstVault = []; fresh();
   ok(J(x.GSTR.threeB("202512", "07").r37.unclear) === "[]", "nothing unclear otherwise");
   b.gstFiled = {};
   // QRMP from October 2025: day 180 in October-December, so the quarter after (January-March 2026)

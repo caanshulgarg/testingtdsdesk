@@ -19,7 +19,7 @@
 // No AI here: M2B.aiLinks only reads the pairs the gst-2b-match function already stored for the year.
 // GST3B_SRC: this file's and names.js's text (this value left out), hashed (tests/run_gst_cloud.js keeps it so): a 3B the
 // cloud worked out carries it, and the 3B page uses the cloud's only when its own is the same (app/src/screens/gst/cloud3b.js)
-const GST3B_SRC = "s6a46b542d71b6886";
+const GST3B_SRC = "s2327966be5f107a4";
 function num(v){ if (typeof v === "number") return isFinite(v) ? v : 0; const n = parseFloat(String(v == null ? "" : v).replace(/[^0-9.\-]/g, "")); return isFinite(n) ? n : 0; }
 function r2(n){ return Math.round((n + Number.EPSILON) * 100) / 100; }
 const INR = new Intl.NumberFormat("en-IN", {minimumFractionDigits:2, maximumFractionDigits:2});
@@ -1475,15 +1475,18 @@ const GSTF = {
   // the month a bill's credit is reversed in: the first month of the tax period after day 180's (a quarter for a QRMP
   // filer). Before this rule FinCom reversed in day 180's own period, so a period already filed decides by what is known
   // of how it was filed (F: filedOf, once a rule37 call), first to last:
-  //   1. the real date it was filed (the portal's date of filing, the ARN date of its PDF, a filing through the GST API):
-  //      before R37_RELEASE, the old rule (day 180's period); on or after it, the next period;
-  //   2. a 3B kept as filed with the bill's key (snapOf keeps r37.rev.keys): reversed in that month, never again;
-  //   3. day 180's period kept as filed by this version (its copy has the keys, not this bill's): the next period; kept
-  //      by the old version (a copy without keys): there;
-  //   4. marked filed by this version (rec.r37 "next": GSTMark.set, gstfSet, gstfSnap, markFiled): the next period;
-  //   5. marked by hand by the old version (a date or ARN typed, not a copy of the portal's): there;
-  //   6. filed, but nothing FinCom recorded says how: there (the old rule), and listed as unclear (rule37's unclear)
-  // shortcut: R37_RELEASE is only for a filing with a real date and no FinCom record; set it to the day this ships
+  //   1. a 3B kept as filed with the bill's key (snapOf keeps r37.rev.keys): reversed in that month, never again;
+  //   2. stamped "old" (a filing date typed before R37_RELEASE, or a mark taken off an old kept copy): there;
+  //   3. day 180's period kept as filed by this version (its copy has keys, not this bill's): the next period; kept by
+  //      the old version (a copy without keys): there;
+  //   4. the real date it was filed (the portal's date of filing, the ARN date of its PDF, a GST API filing): before
+  //      R37_RELEASE there, on or after it the next period;
+  //   5. stamped "next" (marked by this version: GSTMark.set, gstfSet, gstfSnap, markFiled): the next period;
+  //   6. marked by hand by the old version (a date or ARN typed, not a copy of the portal's): there;
+  //   7. only a PDF in Returns filed with no ARN date: its upload time against R37_RELEASE;
+  //   8. filed, nothing to go by: there (the old rule), listed as unclear (rule37's unclear, on that period's and the
+  //      next period's card)
+  // R37_RELEASE: the day this rule ships (the one constant to change if it ships on another day)
   R37_RELEASE: "20261228",
   filedOf(reg){
     const b = S.books, cache = {}, keys = {}, g = (GSTR.gstins(b) || []).find(z => z.slice(0, 2) === reg) || "";
@@ -1495,19 +1498,22 @@ const GSTF = {
       const r = this.peek(P, reg), p = (b.portalFiled || {})[reg + "|r3b|" + P] || null, v = typeof GSTV === "object" ? GSTV.copies(reg, "r3b", P)[0] : null, f3 = g ? (b.filed3b || {})[g + "|" + P] : null;
       const real = Books.dayOf((p && p.dof) || (v && v.arnDate) || (r.r3bVia === "api" ? r.r3b : "")), filed = !!(r.r3b || r.r3bArn || r.snap || p || v || f3);
       const copied = [p && p.dof, v && v.arnDate].some(d => d && Books.dayOf(d) === Books.dayOf(r.r3b));
-      return cache[P] = {per: P, filed, real, snapKeys: !!(r.snap && r.snap.r37 && r.snap.r37.rev && Array.isArray(r.snap.r37.rev.keys)), oldSnap: !!r.snap, stamp: r.r37 === "next", hand: !!(r.r3bArn || (r.r3b && !copied))};
+      return cache[P] = {per: P, filed, real, snapKeys: !!(r.snap && r.snap.r37 && r.snap.r37.rev && Array.isArray(r.snap.r37.rev.keys)), oldSnap: !!r.snap, stamp: r.r37 || "", hand: !!(r.r3bArn || (r.r3b && !copied)),
+        pdfAt: v && !v.arnDate ? Books.dayOf(String(v.at || "").slice(0, 10)) : ""};
     };
-    return {of, keys};
+    return {of, keys, per};
   },
   revOf(x, reg, F){
     const f = F.of(x.d180), next = GSTR.nextYm(f.per), k = x.party + "|" + x.ref;
-    if (!f.filed) return F.keys[k] || next;
-    if (f.real) return f.real < this.R37_RELEASE ? x.d180 : next;
     if (F.keys[k]) return F.keys[k];
+    if (!f.filed) return next;
+    if (f.stamp === "old") return x.d180;
     if (f.snapKeys) return next;
     if (f.oldSnap) return x.d180;
-    if (f.stamp) return next;
+    if (f.real) return f.real < this.R37_RELEASE ? x.d180 : next;
+    if (f.stamp === "next") return next;
     if (f.hand) return x.d180;
+    if (f.pdfAt) return f.pdfAt < this.R37_RELEASE ? x.d180 : next;
     x.unclear = f.per; return x.d180;
   },
   rule37(ym, reg){
@@ -1523,7 +1529,8 @@ const GSTF = {
       const unpaidAt = end => Math.max(0, Math.min(x.billed - paidBy(x, end), owe(x.party, end))) / Math.max(x.billed, x.gross || 0);
       const atRev = unpaidAt(x.revYm);
       if (atRev * Math.max(x.billed, x.gross || 0) < 1) return;
-      if (x.revYm === ym && x.unclear) unclear.add(x.unclear);
+      // (shown on the period's card and on the next period's)
+      if (x.unclear && (x.revYm === ym || F.per(ym) === F.per(GSTR.nextYm(x.unclear)))) unclear.add(x.unclear);
       if (x.revYm === ym) put(rev, x, atRev, (atRev < 0.01 ? "under 1%" : Math.round(atRev * 100) + "%") + " unpaid after 180 days");
       else {
         // paid in this month, after the reversal: that share comes back
