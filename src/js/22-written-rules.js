@@ -1177,6 +1177,7 @@ function bankRepOpen(r){ return !!(r && r.rep && !r.rep.ok && !["ignored", "sent
 function bankAside(r){ return !!(r && r.rep && r.state === "ignored" && (r.rep.gone || (r.rep.kind === "strong" && !r.rep.ok))); }
 function bankTabOf(r){
   if (bankAside(r)) return "aside";
+  if (typeof bankKeptIs === "function" && bankKeptIs(r)) return "gone";   // (held for a check in Tally: its ways out, src/js/96)
   { const g = typeof postRegTab === "function" && postRegTab(r); if (g) return g; }   // (a line the posting register holds: src/js/98)
   if (r.state === "attention" || r.state === "suggested") return "review";
   // (bank audit BANK-05) a line put in a Tally file and not seen in Tally yet is done here (never sent again by Post, so it

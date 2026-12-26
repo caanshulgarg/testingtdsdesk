@@ -23,7 +23,7 @@ import HeadFilter from "../parts/bank/HeadFilter.jsx";
 import { markGone, goneOpen, goneLine, goneCount, goneToast } from "../parts/bank/goneSent.js";
 import "../parts/bank/bankSmart.css";
 import Rail from "../parts/bank/Rail.jsx";
-import { Drawer, Density, ActiveChips, useSpacious, rowOpen, dismissing, drawerGone, rowTally, denseOn, bankParty, BST, fill, fillSoon, goneChecking } from "../parts/bank/Spacious.jsx";
+import { KeptActs, keptOn, Drawer, Density, ActiveChips, useSpacious, rowOpen, dismissing, drawerGone, rowTally, denseOn, bankParty, BST, fill, fillSoon, goneChecking } from "../parts/bank/Spacious.jsx";
 import { BankSettings, RulesPanel } from "../parts/BankSettings.jsx";
 import { PostReport, ReviewCheck, FixBanner, BankBalance, Recon, Gone, DupFind, BankFocus } from "../parts/BankChecks.jsx";
 import { ColFunnel } from "../parts/ColHead.jsx";
@@ -156,6 +156,7 @@ function RowActions({ r }) {
   const rule = <>{split}<button className="linkbtn" title="Make a rule from this line" onClick={act("rule")}>Rule</button></>;
   const ignore = <button className="icon" title="Ignore this entry" aria-label="Ignore" onClick={act("ignore")}>✕</button>;
   if (r.state === "suggested") return <>{rule}{ignore}</>;
+  if (keptOn(r)) return <KeptActs r={r} cls="linkbtn" />;
   if (r.state === "ready") return <>{live() && !BankOverlap.isOpen(r) && <><button className="btn small" onClick={act("post")}>Post</button> </>}{rule} <button className="linkbtn" onClick={act("unready")}>Undo</button></>;
   if (r.state === "attention") return <>{rule}{ignore}</>;
   // a line in Tally is not brought back (it could be posted twice); one matched to the wrong Tally entry is told so

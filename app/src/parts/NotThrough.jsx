@@ -19,7 +19,7 @@ import { postStep, tallySteps, lineEdit, fold as fpFold, fixKind, runRows, runSe
 import { useRef, useState } from "react";
 import { useDismiss } from "./dismiss.js";
 import { createPortal } from "react-dom";
-/* global PcName, postRegSidOf, cardStmtIs, revOf, BANK_REV, SALES_REV, ENTRY_REV, CloudJobs, PostChecks, PostFlags, postRegTag, D, Store, whoAmI, curStmt, bankUntag, unapply, softDeleteEntry, billRestore, saveBank, saveSales, refreshStats, S, B, SL, CO, render, fmtDate, money, num, toast, askConfirm, esc, TCloud, PostReg, postRegShow, postRegSales, postRegOf, postRegOn, bankRangeRows, bankTabOf, bankAside,
+/* global bankKeptRole, bankKeptMark, bankKeptRelease, PcName, postRegSidOf, cardStmtIs, revOf, BANK_REV, SALES_REV, ENTRY_REV, CloudJobs, PostChecks, PostFlags, postRegTag, D, Store, whoAmI, curStmt, bankUntag, unapply, softDeleteEntry, billRestore, saveBank, saveSales, refreshStats, S, B, SL, CO, render, fmtDate, money, num, toast, askConfirm, esc, TCloud, PostReg, postRegShow, postRegSales, postRegOf, postRegOn, bankRangeRows, bankTabOf, bankAside,
    salesSt, salesOld, PostRun, ledgerOptions, openCompany, acMatches, exactLedger, ledgerInfo, isOwnBank, vtypeFor, postBankToTally, salesPostOneByOne, postAllToTally, txnGo, openCreateLedger, postOwner, postCanSettle, goState, goStep, bankTabGo, salesTabGo */
 
 const G = globalThis;
@@ -91,6 +91,13 @@ export function filedItem(r, name) {
   return { key: "bank:" + r.id, id: String(r.id), kind: "bank", date: r.date, party: [r.ledger || name, String(r.narr || "").slice(0, 80)].filter(Boolean).join(" · "), amount: num(r.debit) || num(r.credit), dr: !!num(r.debit), p, x: r,
     who: name || r.ledger || "", narr: String(r.narr || "").slice(0, 120), vt: num(r.debit) ? "Payment" : "Receipt", no: (r.dec && (r.dec.chq || r.dec.utr)) || "" };
 }
+// (next-bank-held-release) a Ready line held for a check in Tally (src/js/96 bankKeptIs): its own reason, and the two ways out
+export function keptItem(r, name) {
+  const p = { main: "stuck", sub: "held_check", words: r.postError || "FinCom has this line as sent to Tally once, and no read of Tally proved it gone: check in Tally.",
+    fix: "Look in Tally for this line. If it is there: It’s in Tally – mark posted. If it is not: an owner presses Not in Tally – release (it then goes back to Ready to post).",
+    action: "kept", name: "", raw: "", closed: false, closedAs: "", closedNote: "", closedAt: "", since: r.sentAt || r.checkKeep || "", reg: { state: "kept", fincom_id: "", entry_id: String(r.id), kind: "bank" } };
+  return Object.assign(filedItem(r, name), { p });
+}
 export function ntList(page, cid) {
   cid = cid || (hasS() ? S.coId : "");
   if (!cid) return { rows: [], closed: [] };
@@ -116,6 +123,7 @@ function ntListNow(page, cid) {
       const name = (r.dec && r.dec.name) || "";
       // (review of ed5bbc156) a line in a Tally file not seen in Tally for 7 days: no register record, its own reason
       if (fn("bankFiledStale") && bankFiledStale(r)) { put(filedItem(r, name)); return; }
+      if (fn("bankKeptIs") && bankKeptIs(r)) { put(keptItem(r, name)); return; }
       const g = regOfBank(cid, r); if (!g) return;
       put({ key: "bank:" + r.id, id: String(r.id), kind: "bank", date: r.date, party: [r.ledger || name, String(r.narr || "").slice(0, 80)].filter(Boolean).join(" · "), amount: num(r.debit) || num(r.credit), dr: !!num(r.debit), p: problem(g, cid, Date.now(), [r.ledger].concat((r.splits || []).map((x) => x && x.ledger)).filter(Boolean)), x: r,
         who: name || r.ledger || "", narr: String(r.narr || "").slice(0, 120), vt: g.vch_type || (num(r.debit) ? "Payment" : "Receipt"), no: g.vch_no || (r.dec && (r.dec.chq || r.dec.utr)) || "" });
@@ -212,6 +220,7 @@ export function ntAction(it, page) {
     // (only where the posting's bridge is known to be older than 2.5.34, which numbers such vouchers itself; never payroll)
     case "install_bridge": { const v = it.kind === "payroll" ? "" : bridgeOf(p.reg); return v && verLess(v, "2.5.34") ? { label: ACT_WORDS.install_bridge + " (this computer has " + v + ")", run: () => { ntClose(); goTallyPage("computers", { bridgeDetails: true }); } } : null; }
     case "resend": case "retake": return again();
+    case "kept": return it.kind === "bank" && fn("bankKeptRole") && bankKeptRole() !== "look" ? { label: "It’s in Tally – mark posted", run: () => bankKeptMark(it.id) } : null;
     case "resend_file": return it.kind === "bank" && fn("bankFileResend") ? { label: ACT_WORDS.resend, run: () => bankFileResend(it.id) } : null;
     case "accept_in_tally": return settle() && G.PostReg && typeof PostReg.markPosted === "function" ? { label: ACT_WORDS.accept_in_tally, run: () => PostReg.markPosted(cid, stub(it)) } : null;
     case "edit_entry": return ["bank", "sale", "bill"].includes(it.kind) ? { label: ACT_WORDS.edit_entry, run: () => goEntry(it) } : null;
@@ -514,6 +523,14 @@ function rowOf(it, page, own) {
     main = "duplicate";
   }
   if (!primary && actBtn && !(v && (v.verdict === "deleted" || v.verdict === "twin_gone"))) primary = actBtn;
+  // (next-bank-held-release) a held line: its release beside, an owner's only; staff are told to ask one
+  let second = null;
+  if (p.action === "kept") {
+    const role = fn("bankKeptRole") ? bankKeptRole() : "look";
+    if (actBtn) actBtn.attr = Object.assign({}, actBtn.attr, { "data-kept-mark": it.id });
+    if (role === "owner") second = { label: "Not in Tally – release", run: () => bankKeptRelease(it.id), attr: { "data-kept-release": it.id } };
+    else if (role === "post") todo = todo + " " + G.BANK_KEPT_ASK;
+  }
   // the rest, in the menu
   const menu = [];
   if (actBtn && primary !== actBtn && !(v && v.verdict === "deleted" && (p.action === "resend" || p.action === "retake"))) menu.push(actBtn);
@@ -532,7 +549,7 @@ function rowOf(it, page, own) {
   const eta = [!it.stale && main === p.main && sub === p.sub ? heldEta(g, p, recheckOf(g), checkOf(it)) : "", parkedOfReg(g)].filter(Boolean).join(" ");   // 2.5.39: and what Tally's parked list says
   return {
     key: it.key, it, date: it.date, vtype: vt, party: it.who || (it.kind === "journal" ? "Journal entry" : it.party), narr: it.narr || "", no: it.no || "", amount: it.amount, dr: it.kind === "bank" ? !!it.dr : null,
-    tag: it.kind === "journal" ? "journal" : "", main, subWords: subWords(sub, p.words), todo, eta, primary, menu, dupNote, dupLedgers,
+    tag: it.kind === "journal" ? "journal" : "", main, subWords: subWords(sub, p.words), todo, eta, primary, second, menu, dupNote, dupLedgers,
     tick: own && closable(it) && (k === "safe" || k === "held"),
     search: [p.words, g.tally_words, it.party].join(" "),
     details: [["Tally's words", String(g.tally_words || "").trim() || p.raw || ""], ["What happened", p.words], ["Sent", [sentWords(g), pcOf(g) ? "from " + pcOf(g) : ""].filter(Boolean).join(" ")],
