@@ -261,7 +261,8 @@ function auditEvent(what, detail, cid){
 /* ---------- signing out: everywhere it happens, always with its reason ---------- */
 // msg: the reason, as written to the activity log; why: what the sign-in page says (empty when the person chose to
 // sign out); local: another tab already told the server (the storage listener above)
-function signOutHere(msg, clearLocal, why, local){
+// force: the person chose "Remove anyway" after being told what is deleted (clearLocalCopy does not ask again)
+function signOutHere(msg, clearLocal, why, local, force){
   const s = Cloud.sess();
   if (!local) auditSignOut(msg || "Signed out.", s);
   // tell the server too, so the refresh token cannot be used again
@@ -276,7 +277,147 @@ function signOutHere(msg, clearLocal, why, local){
   const kept = clearLocal ? "" : " This browser\u2019s copy of " + (fn || "your firm") + " is kept for you only.";
   const after = () => { toast((msg || "Signed out.") + kept); render(); };
   // the page is reloaded after clearing, so nothing of the firm stays in memory either
-  if (clearLocal) clearLocalCopy().then(() => location.reload(), () => location.reload()); else after();
+  // clearLocalCopy refuses (false) when anything is not proven sent: the copy is kept, and said so
+  if (clearLocal) clearLocalCopy(force).then(done => { if (done) location.reload(); else { toast((msg || "Signed out.") + " Not everything was sent, so " + (fn || "your firm") + "\u2019s work is kept on this computer, for you only."); render(); } }, () => location.reload()); else after();
+}
+// Sign out (the firm menu). Changes not sent yet are said first, with Send now; they are never dropped: "Sign out, keep
+// them here" keeps them on this computer for this person only (LocalOwner), sent at their next sign-in here. "This is a
+// shared computer" ticked at sign-in (Cloud.keep() false) ticks "Also remove this firm's work" already (shell audit SHELL-11).
+async function signOutAsk(){
+  let left = await unsentWork(true);
+  if (left.length){
+    const a = await askConfirm({title: "Work not sent yet", ok: "Send now", alt: "Sign out, keep it here",
+      body: "<p><b>" + left.map(x => esc(x.t)).join("<br>") + "</b></p>" +
+        '<p class="note">Send now sends what it can, then asks to sign out. Or sign out and keep it on this computer, for you only: it is sent the next time you sign in here. Nothing of it is removed.</p>'});
+    if (!a) return;
+    if (a.alt) return signOutHere("Signed out.", false);
+    await sendAllNow();
+    left = await unsentWork(true);
+  }
+  // the remove box is never ticked by itself (as before the shell audit); the words claim nothing about what was sent
+  const a = await askConfirm({title: "Sign out of FinCom?", ok: "Sign out",
+    body: '<p class="note">You will need your email, password' + (Cloud.st.firm ? " and, if set up, the code from your phone" : "") + " to come back in.</p>" +
+      (left.length ? "<p><b>Still not sent:</b><br>" + left.map(x => esc(x.t)).join("<br>") + '</p><p class="note">Signing out keeps it on this computer, for you only.</p>' : ""),
+    check: "Also remove this firm\u2019s work from this computer (for a shared or office computer)"});
+  if (!a) return;
+  if (!a.check) return signOutHere("Signed out.", false);
+  // ticked: what removing would delete for good is named, and asked a second time
+  const loss = left.concat(await localOnly()), items = loss.filter(x => x.n > 0), notes = loss.filter(x => !x.n);
+  if (!loss.length) return signOutHere("Signed out.", true);
+  const n = items.reduce((t, x) => t + x.n, 0);
+  const b = await askConfirm({title: "Remove anyway?", danger: true, ok: n ? "Remove anyway, discarding " + n + (n === 1 ? " item" : " items") : "Remove anyway",
+    body: (items.length ? "<p>Removing this firm\u2019s work from this computer deletes these for good:</p><ul>" + items.map(x => "<li>" + esc(x.t) + "</li>").join("") + "</ul>" : "") +
+      (notes.length ? '<p class="note">' + notes.map(x => esc(x.t)).join("<br>") + "</p>" : "") +
+      '<p class="note">Cancel keeps everything, and you stay signed in.</p>'});
+  if (b) signOutHere("Signed out.", true, "", false, true);
+}
+// What of this computer's work is not proven sent, as [{t: plain words, n: how many}] ([] when everything is). The review
+// of 5cbc3dfb1 (H1): cloudChanges() sees only the records held now (the open client's bank statement and sales), so the
+// books' items (BookItems), other statements and clients changed here (unsentList, src/js/27), the sync's own state, the
+// documents not uploaded and the Tally files waiting to go (tcup:, tus:) are asked too. push: BookItems' waiting work is
+// sent first (never after the session is gone).
+async function unsentWork(push){
+  try { flushBillSaves(); } catch (e){}
+  try { bankFlush(); } catch (e){}
+  if (push){ try { await BookItems.flush(); } catch (e){} }
+  // n: how many of the thing the line counts (each item line starts with it); 0: a warning, said and not counted
+  const out = [], add = (t, n) => out.push({t, n: n === undefined ? 1 : n});
+  let n = 0; try { n = cloudChanges().changes.length; } catch (e){ add("The changes made here could not be counted.", 0); }
+  if (n) add(n + (n === 1 ? " change made on this computer is" : " changes made on this computer are") + " not in the firm account yet.", n);
+  const st = (Live.sv || {}).state;
+  if (st === "offline" || st === "error" || st === "saving") add(st === "saving" ? "Changes are still being sent." : "The last changes did not reach the firm account (" + (st === "offline" ? "no internet" : "an error") + ").", 0);
+  if (st === "readonly") add("Changes made here were not saved for the firm (look-only access).", 0);
+  const bi = Object.keys(BookItems.st || {}).filter(c => BookItems.st[c] && (BookItems.st[c].timer || BookItems.st[c].error));
+  if (bi.length) add(bi.length + (bi.length === 1 ? " client\u2019s books are" : " clients\u2019 books are") + " not sent yet.", bi.length);
+  const other = unsentList();
+  if (other.length) add(other.length + (other.length === 1 ? " bank statement or sales list changed here is" : " bank statements or sales lists changed here are") + " not sent yet: " + (await unsentNames(other)).join("; ") + ".", other.length);
+  const up = (await idbKeys("tcup:")).length + (await idbKeys("tus:")).length;
+  if (up) add(up + (up === 1 ? " Tally file is" : " Tally files are") + " waiting to be sent.", up);
+  const q = CloudDocs.queue.length || (CloudDocs.busy ? 1 : 0);
+  if (q) add(q + (q === 1 ? " document is" : " documents are") + " still being uploaded.", q);
+  const docs = await docsNotUp();
+  if (docs) add(docs + (docs === 1 ? " document is" : " documents are") + " kept only on this computer, not uploaded.", docs);
+  if (S.firm && S.firm.cloudDocs === false) add("This firm keeps documents on this computer only \u2014 removing deletes them.", 0);
+  return out;
+}
+// the keys only (a Tally file or a document is not read just to be counted)
+async function idbKeys(p){
+  try { return await IDBStore.run(db => new Promise((ok, no) => { const q = db.transaction("docs").objectStore("docs").getAllKeys(IDBKeyRange.bound(p, p + "\uffff")); q.onsuccess = () => ok(q.result || []); q.onerror = () => no(q.error); })); }
+  catch (e){ return []; }
+}
+// each noted statement or sales list in plain words (the client, and the statement's file)
+async function unsentNames(keys){
+  const out = [];
+  for (const k of keys.slice(0, 5)){
+    const [kind, cid, ...rest] = k.split(":"), sid = rest.join(":"), co = CO(cid), who = (co && co.name) || "a removed client";
+    if (kind === "sales") { out.push(who + ": sales invoices"); continue; }
+    if (!sid) { out.push(who + ": bank settings and statements list"); continue; }
+    let st = null; try { st = ((await BankDB.get("stmts:" + cid)) || []).find(x => x.id === sid); } catch (e){}
+    out.push(who + ": bank statement " + ((st && (st.fileName || [st.bank, st.from && fmtDate(st.from), st.to && fmtDate(st.to)].filter(Boolean).join(" "))) || sid));
+  }
+  if (keys.length > 5) out.push("and " + (keys.length - 5) + " more");
+  return out;
+}
+// documents kept on this computer (file:<cid>:<id>) that their OWN record says never went up (no docPath): a bill, a
+// bank statement (st:), a sales invoice (sv:), a filed return, a Form 16A, a challan's receipt or a notice. A file whose
+// record cannot be found is not counted (nothing says it is missing), nor one being uploaded now (said above). The
+// owners are read together: the bills in one read of the main store, each client's statements and sales in one of the bank store.
+async function docsNotUp(){
+  const busy = new Set(CloudDocs.queue.map(j => j.cid + "|" + j.id));
+  const files = (await idbKeys("file:")).map(k => { const [, cid, ...r] = String(k).split(":"); return {cid, id: r.join(":")}; }).filter(f => f.cid && !busy.has(f.cid + "|" + f.id));
+  if (!files.length) return 0;
+  const bills = files.filter(f => !/^(st|sv):/.test(f.id) && !(S.data[f.cid] && S.data[f.cid].loaded && S.data[f.cid].entries[f.id]));
+  let stored = []; try { stored = bills.length ? await IDBStore.gets(bills.map(f => "companies/" + f.cid + "/entries/" + f.id)) : []; } catch (e){ stored = []; }
+  const billOf = new Map(bills.map((f, i) => [f.cid + "|" + f.id, stored[i]]));
+  const bankKeys = Array.from(new Set(files.filter(f => /^(st|sv):/.test(f.id)).map(f => (f.id[1] === "t" ? "stmts:" : "sales:") + f.cid)));
+  const bank = new Map(bankKeys.map((k, i) => [k, null])); try { (await BankDB.gets(bankKeys)).forEach((v, i) => bank.set(bankKeys[i], v || [])); } catch (e){}
+  const books = (cid) => (S.books && S.books.cid === cid ? S.books : null);
+  const has = (x) => !!(x && x.docPath);
+  let k = 0;
+  files.forEach(({cid, id}) => {
+    let owner, up;
+    if (id.startsWith("st:")){ owner = (bank.get("stmts:" + cid) || []).find(x => x && x.id === id.slice(3)); up = has(owner); }
+    else if (id.startsWith("sv:")){ const v = id.slice(3), l = bank.get("sales:" + cid) || []; owner = l.find(x => x && x.id === v); up = l.some(x => x && (x.id === v || x.docOf === v) && has(x)) || !!(CloudDocs.sv && CloudDocs.sv[cid + "|" + id]); }
+    else {
+      const e = (S.data[cid] && S.data[cid].loaded && S.data[cid].entries[id]) || billOf.get(cid + "|" + id);
+      if (e){ owner = e; up = has(e) || e.status === "rejected" || e.status === "duplicate"; }
+      else { const b = books(cid); if (b){ const all = [].concat(typeof GSTV === "object" ? GSTV.list() : [], b.f16a || [], (b.challans || []).map(c => c.receipt && Object.assign({id: c.id}, c.receipt)), ((b.ai || {}).notices) || []);
+        owner = all.find(x => x && x.id === id); up = has(owner); } }
+    }
+    if (owner && !up) k++;
+  });
+  return k;
+}
+// kept on this computer only, never sent: each client's own bank rules (wrules:) and posting marks (posted:)
+async function localOnly(){
+  let rules = 0, marks = 0;
+  const some = v => !!v && (Array.isArray(v) ? v.length > 0 : typeof v === "object" ? Object.keys(v).length > 0 : true);
+  for (const cid of Object.keys(S.companies || {})){
+    try { if (some(await BankDB.get("wrules:" + cid))) rules++; if (some(await BankDB.get("posted:" + cid))) marks++; } catch (e){}
+  }
+  const out = [];
+  if (rules) out.push({t: rules + (rules === 1 ? " client\u2019s" : " clients\u2019") + " own bank rules, written on this computer (never sent to the firm account).", n: rules});
+  if (marks) out.push({t: marks + (marks === 1 ? " client\u2019s" : " clients\u2019") + " posting marks (which bank lines are already in Tally).", n: marks});
+  return out;
+}
+// Send now: the sync, the books' items, then each other statement and client's sales held here (opened in turn, quietly,
+// and sent); the statement open before is opened again
+async function sendAllNow(){
+  const wait = async () => { for (let i = 0; cloudBusy && i < 50; i++) await new Promise(r => setTimeout(r, 200)); };   // a sync already running ends first
+  await wait(); await cloudSync(true);
+  try { await BookItems.flush(); } catch (e){}
+  const was = S.bank && {cid: S.bank.cid, cur: S.bank.cur};
+  for (const k of unsentList()){
+    const [kind, cid, ...rest] = k.split(":"), sid = rest.join(":");
+    if (!CO(cid)) continue;
+    try {
+      if (kind === "sales") await loadSales(cid);
+      else { if (!S.bank || S.bank.cid !== cid) await loadBank(cid, true); if (sid && S.bank && S.bank.cid === cid && S.bank.cur !== sid) await openStatement(sid, true); }
+    } catch (e){ continue; }
+    await wait(); await cloudSync(true);
+  }
+  try { if (was && S.bank && S.bank.cid !== was.cid) await loadBank(was.cid, true); if (was && was.cur && S.bank && S.bank.cur !== was.cur) await openStatement(was.cur, true); } catch (e){}
+  await wait(); await cloudPushNow();   // the sync's own state (Live: offline, error) said again from this send
 }
 // The sign-out goes to the activity log with the token in hand, before the session is cleared (auditEvent would read
 // the session after it is gone and send nothing: the log showed sign-ins and never a sign-out). When the server will
@@ -300,7 +441,10 @@ function flushAuditLater(){
   q.forEach(row => auditEvent(row.what, row.detail + " (recorded after signing in again)"));
 }
 // removes this firm's copy from this browser (only after everything has reached the firm account)
-async function clearLocalCopy(){
+async function clearLocalCopy(force){
+  // never what is not proven sent (the review of 5cbc3dfb1, H1): asked again right before anything is deleted, unless the
+  // person was told what would go and chose "Remove anyway"
+  if (!force && (await unsentWork(false)).length) return false;
   LocalOwner.clearing = true;   // nothing opens this browser's databases again until the page is reloaded (idbOk, src/js/00)
   // (and the engine's worker ends: a save it was writing is given up with it; review of the full stack)
   try { if (typeof Engine === "object") Engine.clear("this browser's copy cleared", true); } catch (e){}
@@ -319,6 +463,7 @@ async function clearLocalCopy(){
   Cloud.setCfg({lastPull: ""});
   s.cur = {slot: s.cur.slot}; s.parked = s.parked.filter(p => p.uid !== "?"); LocalOwner.write(s);
   S.companies = {}; S.data = {}; S.inbox = {}; S.docq = {};
+  return true;
 }
 // There is no automatic sign-out (section D, 03-Oct-2026): the idle timer of earlier builds (30 minutes without a
 // click, Settings 5-240) signed out every tab of the browser from a tab left in the background, and the person at

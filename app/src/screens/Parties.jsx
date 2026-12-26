@@ -131,7 +131,7 @@ export default function Parties() {
       {/* the heading ("Suppliers") is Client setup's */}
       <p className="note" style={{ margin: 0, maxWidth: "60ch" }}>Yearly TDS limits are checked against the amounts credited here. Add what was booked before FinCom was used for {CO().name}.</p>
       <div className="row">
-        <label className="f"><span>Tax year</span><select value={fy} onChange={(ev) => { S.partyFy = ev.target.value; render(); }}>{fys.map((y) => <option key={y}>{y}</option>)}</select></label>
+        <label className="f" data-view-pick=""><span>Tax year</span><select value={fy} onChange={(ev) => { S.partyFy = ev.target.value; render(); }}>{fys.map((y) => <option key={y}>{y}</option>)}</select></label>
         <button className="btn" onClick={() => doAct("addParty")}>Add supplier</button>
       </div>
     </div>

@@ -272,6 +272,7 @@ async function bankFileAway(cid, st, rows, nk, file){
   const [s0, k0] = await Promise.all([BankDB.get("stmts:" + cid), BankDB.get("keys:" + cid)]);
   st.counts = countStates(rows);
   S.files["st:" + st.id] = file; FileStore.put(cid, "st:" + st.id, file); CloudDocs.add(cid, "st:" + st.id, file, "stmt");
+  unsentMark("bank", cid + ":" + st.id); unsentMark("bank", cid);   // not sent until that client's page is open (src/js/27)
   await BankDB.set("stmt:" + cid + ":" + st.id, rows);
   await Promise.all([BankDB.set("stmts:" + cid, (s0 || []).filter(x => x.id !== st.id).concat([st])), BankDB.set("keys:" + cid, Object.assign(k0 || {}, nk))]);
   // the same client's page opened afresh meanwhile (the inbox, or X, Y, X): it read the records before this was written,

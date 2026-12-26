@@ -56,7 +56,8 @@ main{padding:20px 0 60px}
 .btn.danger{color:var(--stop)}
 .btn[disabled]{opacity:.5;cursor:not-allowed}
 .btn.small{padding:4px 10px;font-size:13px}
-input[type=text],input[type=password],input[type=number],input[type=date],select,textarea{width:100%;background:var(--sheet);border:1px solid var(--rule);border-radius:5px;padding:6px 8px;min-width:0}
+input[type=text],input[type=password],input[type=number],input[type=date],input:where([type=email],[type=month],[type=search]),select,textarea{width:100%;background:var(--sheet);border:1px solid var(--rule);border-radius:5px;padding:6px 8px;min-width:0}
+input[type=month]::-webkit-datetime-edit-fields-wrapper{padding:0}
 input[readonly],select[disabled]{background:transparent;border-color:var(--rule-soft)}
 label.f{display:flex;flex-direction:column;gap:3px;font-size:12.5px;color:var(--muted)}
 label.f > span{white-space:nowrap}
@@ -1289,6 +1290,7 @@ header.top .topright{flex-wrap:wrap;justify-content:flex-end}
   #app table.cards td:not([data-label])::before,#app table.cards td[data-label=""]::before{content:none}
   #app table.cards td[data-label=""]{justify-content:flex-end}
   #app table.cards tfoot,#app table.cards tfoot tr,#app table.cards tfoot td{display:block}
+  #app table.cards tfoot td[data-label]:not([data-label=""]){display:flex}
   #app .bk-tablewrap,#app .bk-tablewrap.txnwrap{overflow-x:visible}
   #app .txnwrap .txntbl{min-width:0}
   header.top .headrow{flex-wrap:wrap}

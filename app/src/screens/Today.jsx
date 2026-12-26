@@ -2,6 +2,7 @@
 // One set of count words everywhere (clean-up batch 1, 11-Oct-2026): To read · To review · Ready to post · Needs you, the
 // same on Today, Clients, a client's Overview and the review table's status.
 import ListTable from "../parts/ListTable.jsx";
+import { canWrite } from "../parts/LookOnly.jsx";
 import { DueLine } from "../parts/DueList.jsx";
 import { AutoToday } from "../parts/AutoPost.jsx";
 import { MeetToday } from "../calls/MeetLine.jsx";
@@ -88,7 +89,7 @@ export default function Today() {
         <li key={t} data-first-step={i + 1} style={{ flex: "1 1 200px", padding: "12px 14px", border: "1px solid var(--border)", borderRadius: "var(--radius-panel, 10px)", background: "var(--surface, #fff)" }}>
           <b>{i + 1 + ". " + t}</b><div className="note">{d}</div></li>)}
     </ol>
-    <button className="btn primary" data-first-add="" onClick={() => doAct("addCo")}>Add your first client</button>
+    {canWrite() && <button className="btn primary" data-first-add="" onClick={() => doAct("addCo")}>Add your first client</button>}
     <p className="note" data-list-empty="" style={{ margin: "10px 0 0" }}>No clients yet. Press Add your first client to start.</p>
   </section>;
   if (!rows.length) return cloudOn() ? <Suspense fallback={null}><GettingStarted alt={welcome} /></Suspense> : welcome;
@@ -97,7 +98,7 @@ export default function Today() {
       {cloudOn() && <Suspense fallback={null}><GettingStarted /></Suspense>}
       <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
         <h2 style={{ margin: "0 0 12px" }}>What needs doing</h2>
-        <button className="btn small" onClick={() => doAct("addCo")}>Add client</button>
+        {canWrite() && <button className="btn small" onClick={() => doAct("addCo")}>Add client</button>}
       </div>
       {newLook() && <Suspense fallback={null}><HomeNeeds /></Suspense>}
       <NotInTally />

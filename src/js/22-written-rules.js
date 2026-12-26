@@ -582,6 +582,7 @@ async function uploadStatements(files, force, opts){
       matchTallyBook(acc, rows);
       st.counts = countStates(rows); st.links = bankLinks(rows);
       S.files["st:" + sid] = file; FileStore.put(b.cid, "st:" + sid, file); CloudDocs.add(b.cid, "st:" + sid, file, "stmt");
+      unsentMark("bank", b.cid + ":" + sid); unsentMark("bank", b.cid);   // (another page may be open by now: src/js/27)
       await BankDB.set("stmt:" + b.cid + ":" + sid, rows);
       // written under this client, whichever page is open now
       if (B() === b) saveBank({stmts: true, keys: true}); else await Promise.all([BankDB.set("stmts:" + b.cid, b.stmts), BankDB.set("keys:" + b.cid, b.keys)]);

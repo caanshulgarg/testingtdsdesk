@@ -42,3 +42,6 @@
   .set-client { padding: 12px 14px; }
   .set-client-prog { margin-left: 0; min-width: 0; width: 100%; }
 }
+/* a look-only member's section (Settings.jsx Layout, LookOnlyBox) */
+.setbody > .look-only { margin: 0 0 12px; }
+.setbody .ro-set :is(input:read-only:not([type=checkbox]):not([type=radio]), select:disabled, textarea:read-only) { background: transparent; border-color: var(--border-subtle, var(--border)); color: var(--foreground); }

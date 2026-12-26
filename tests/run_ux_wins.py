@@ -383,7 +383,9 @@ def item7(br):
         E("() => { %s; }" % js); settle(pg)
         m = E("() => ({sw: document.documentElement.scrollWidth, vw: document.documentElement.clientWidth, head: Math.round(document.querySelector('header.top').getBoundingClientRect().height)})")
         ok(m["sw"] <= m["vw"] + 1, "%s does not scroll sideways (%d of %d px)" % (label, m["sw"], m["vw"]))
-        ok(m["head"] <= (112 if label == "Purchase" else 84 if label == "Overview" else 72), "   its header is %d px high (was 124; 159 with a page's own buttons)" % m["head"])
+        # shell audit SHELL-05: a client's page shows the client's whole name, on up to two lines (it was cut to "Alph…"):
+        # a client page may be one line of the name (about 22 px) taller
+        ok(m["head"] <= (134 if label == "Purchase" else 106 if label == "Overview" else 72), "   its header is %d px high (was 124; 159 with a page's own buttons)" % m["head"])
     E("() => navHome('today')"); settle(pg)
     g = E("() => { const e = document.querySelector('.today .today-gstin'); const r = e.getBoundingClientRect(); return {right: Math.round(r.right), text: e.textContent}; }")
     ok(g["right"] <= 375, "the client's GSTIN is inside the screen (%s ends at %d px)" % (g["text"], g["right"]))

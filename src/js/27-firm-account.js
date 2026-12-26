@@ -239,6 +239,27 @@ function cloudSnapshot(){
 }
 // the open statement's lines, all of them here: a statement held only in part (its parts still coming) sends no rows
 function bankWhole(b){ const st = b.cur && b.rows.length && b.stmts.find(s => s.id === b.cur); return !!st && !(st.n > b.rows.length); }
+// The review of 5cbc3dfb1 (H1): the bank and the sales held in memory are the open client's only, and cloudChanges()
+// sees no other. What changed here is noted with this firm's copy: "bank:<cid>" (its statements' list, rules, keys),
+// "bank:<cid>:<sid>" (a statement's lines), "sales:<cid>"; a note goes only when a sync leaves nothing of it to send while
+// it is the one open (a statement: the open one, held whole). Sign-out counts what is left.
+function unsentList(){ try { const a = JSON.parse(lsGet("tdsdesk:unsentcli") || "[]"); return Array.isArray(a) ? a : []; } catch (e){ return []; } }
+function unsentMark(kind, cid){
+  if (!cid || typeof Cloud !== "object" || !Cloud.on()) return;
+  const a = unsentList(), k = kind + ":" + cid;
+  if (!a.includes(k)){ a.push(k); lsSet("tdsdesk:unsentcli", JSON.stringify(a)); }
+}
+function unsentSettle(changes){
+  const a = unsentList(); if (!a.length) return;
+  const b = S.bank, s = S.sales, left = (cid, re, sid) => changes.some(r => r.client_id === cid && re.test(r.kind) && (!sid || String(r.id).split(":")[1] === sid));
+  const keep = a.filter(k => {
+    const [kind, cid, ...rest] = k.split(":"), sid = rest.join(":");
+    if (kind === "bank" && b && !b.loading && cid === b.cid) return sid ? !(b.cur === sid && bankWhole(b)) || left(cid, /^bank_rows$/, sid) : left(cid, /^bank_(meta|stmt)$/);
+    if (kind === "sales" && s && !s.loading && cid === s.cid) return left(cid, /^sales/);
+    return true;
+  });
+  if (keep.length !== a.length) lsSet("tdsdesk:unsentcli", JSON.stringify(keep));
+}
 function cloudKey(r){ return r.kind + "|" + (r.client_id || "") + "|" + r.id; }
 // next-fix-clientremove (28-Oct-2026): a client removed here or on another computer: it is gone from S.companies, its sync
 // mark is "gone" (or its removal waits to be sent), or the cloud said so (TCloud.removed, read with the Tally page). A
@@ -816,7 +837,8 @@ async function cloudSync(manual){
     if (sent || cloudPull.took) changed = true;
     try { await BookSync.tick(); } catch (e){}
     Cloud.st.lastSync = Date.now();
-    Cloud.st.pending = cloudChanges().changes.length;
+    const after = cloudChanges().changes;
+    Cloud.st.pending = after.length; unsentSettle(after);
     Cloud.st.state = "ok";
     if (manual) toast(sent || got ? "Synced: " + sent + " sent, " + got + " received." : "Everything is already up to date.");
   } catch (e){
@@ -1591,16 +1613,7 @@ function doAct(act, t){
       } else { pickMode = "company"; document.getElementById("fileIn").click(); }   // Review opens at the end if this page is still open (afterBatch)
       break;
     }
-    case "signOutNow": {
-      flushBillSaves();                                         // a bill change typed a moment ago: saved and counted as not sent yet
-      const pend = Cloud.on() ? cloudChanges().changes.length : 0;
-      askConfirm({title: "Sign out of FinCom?", ok: "Sign out", body: '<p class="note">You will need your email, password' + (Cloud.st.firm ? " and, if set up, the code from your phone" : "") + ' to come back in. Work already synced stays in your firm account.</p>',
-        check: pend ? "" : "Also remove this firm\u2019s work from this computer (for a shared or office computer)"}).then(a => {
-        if (!a) return;
-        signOutHere("Signed out.", !!(a.check && !pend));
-      });
-      break;
-    }
+    case "signOutNow": signOutAsk(); break;
     // the register page has its own address (#/register), the sign-in page #/signin (applyEntryHash)
     case "showSignUp": S.signUpOpen = true; S.signUpSent = false; Cloud.st.error = ""; if (location.hash !== "#/register") location.hash = "#/register"; render(); break;
     case "showSignIn": S.signUpOpen = false; S.signUpSent = false; Cloud.st.error = ""; if (/^#\/register$/i.test(location.hash)) location.hash = "#/signin"; render(); break;

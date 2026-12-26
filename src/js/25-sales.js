@@ -132,6 +132,7 @@ function saveSales(what){
   SALES_REV++;
   const s = SL(); if (!s || s.loading) return;   // (a list not yet in: nothing of it to keep)
   const cid = s.cid, list = s.list;
+  unsentMark("sales", cid);      // counted at sign-out until it is known sent (src/js/27)
   if (typeof cloudSoon === "function") cloudSoon();
   clearTimeout(salesSaveTimer);
   if (S.bank && S.bank.cid === cid) S.bank.salesRef = list;

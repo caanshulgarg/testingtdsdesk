@@ -16,7 +16,8 @@ function cardLabels(root){
     // a column under a group heading (3B 6.1: Tax paid through ITC) is named with it
     const grp = []; [...t.tHead.rows].slice(0, -1).forEach(row => { let i = 0; if (row.cells.length > 1) [...row.cells].forEach(c => { const n = c.colSpan || 1, g = c.textContent.trim(); for (let j = 0; j < n; j++) if (g) grp[i + j] = g; i += n; }); });
     const heads = []; [...t.tHead.rows[t.tHead.rows.length - 1].cells].forEach(c => { const n = c.colSpan || 1, txt = (c.getAttribute("aria-label") || c.textContent || "").replace(/[▲▼⇅↑↓]/g, "").trim(); for (let i = 0; i < n; i++) heads.push(grp[heads.length] ? grp[heads.length] + " · " + txt : txt); });
-    if (t.tFoot) [...t.tFoot.rows].forEach(r => { let i = 0; [...r.cells].forEach(c => { const want = c.colSpan > 1 ? "" : (heads[i] || ""); if (c.getAttribute("data-label") !== want) c.setAttribute("data-label", want); i += c.colSpan || 1; }); });
+    // the foot's totals too (shell audit: the Clients total card was numbers with no names); an empty foot cell stays unnamed
+    if (t.tFoot) [...t.tFoot.rows].forEach(r => { let i = 0; [...r.cells].forEach(c => { const want = c.colSpan > 1 || !c.textContent.trim() ? "" : (heads[i] || ""); if (c.getAttribute("data-label") !== want) c.setAttribute("data-label", want); i += c.colSpan || 1; }); });
     [...t.tBodies].forEach(b => [...b.rows].forEach(r => { let i = 0; [...r.cells].forEach(c => { const want = c.colSpan > 1 ? "" : (heads[i] || ""); if (c.getAttribute("data-label") !== want) c.setAttribute("data-label", want); i += c.colSpan || 1; }); cardKeys(r); }));
     if (!t.classList.contains("cards")) t.classList.add("cards");
   });

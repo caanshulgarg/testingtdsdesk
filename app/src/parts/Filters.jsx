@@ -19,7 +19,8 @@ export default function Filters({ period, type, client, search, onClear, active 
   const parts = { period, type, client, search };
   return <div className={("fbar " + className).trim()} role="group" aria-label={label} data-filter-bar="" {...rest}>
     {SLOTS.map((s) => parts[s] ? <span key={s} className="fb-slot" data-fb-slot={s}>{parts[s]}</span> : null)}
-    {onClear && <span className="fb-slot" data-fb-slot="clear"><button type="button" className="btn small fb-clear" data-fb-clear="" data-idle={active ? undefined : ""} title={active ? "Show everything again" : "No filter is set"} onClick={onClear}>Clear filters</button></span>}
+    {/* only while a filter is set (shell audit: it took its own row on a phone with nothing to clear) */}
+    {onClear && active && <span className="fb-slot" data-fb-slot="clear"><button type="button" className="btn small fb-clear" data-fb-clear="" title="Show everything again" onClick={onClear}>Clear filters</button></span>}
     {(count || tools) && <span className="fb-end">{count ? <span className="note fb-count">{count}</span> : null}{tools}</span>}
   </div>;
 }
