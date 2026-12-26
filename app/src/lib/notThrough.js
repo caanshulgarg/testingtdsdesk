@@ -152,9 +152,21 @@ export async function sendAgainQueued(g, cid, send) {
   const now = find();
   if (!now) return say("Not sent: FinCom could not read its record of this entry. Try again in a moment.");
   if (now.state !== "queued") return say(now.state === "in_tally" ? "Not sent: this entry is in Tally now." : "Not sent: this entry has moved on since (" + now.state + "); see where it stands now.");
+  // (review of ed5bbc156) the posting is cancelled whole: one holding other entries (a real one held 443, some already made)
+  // is cancelled only on a yes that names them
+  const all = ((G.PostReg.by[cid] || {}).rows || []).filter((x) => x && x.job_id && String(x.job_id) === String(now.job_id));
+  const ids = new Set(all.map((x) => String(x.fincom_id))), n = Math.max(1, ids.size), made = new Set(all.filter((x) => x.state !== "queued").map((x) => String(x.fincom_id))).size;
+  if (n > 1) {
+    const a = typeof G.askConfirm === "function" ? await G.askConfirm({ title: "Cancel the whole posting?", ok: "Cancel it and check them", danger: true,
+      body: "<p>This posting holds " + n + " entries (" + made + " may already be in Tally). Cancel it and check them?</p><p>Only this entry is sent again now; the others go back to Ready to post.</p>" }) : null;
+    if (!a || !a.ok) return { sent: false, why: "Nothing was cancelled or sent." };
+  }
   let c = null;
   try { c = await G.TCloud.rpc("tally_post_cancel", { p_id: now.job_id }); } catch (e) { return say("Not sent: the old posting could not be taken back (" + String((e && e.message) || e).slice(0, 120) + "). Nothing was sent twice."); }
-  if (!c || c.ok === false || c.warn) return say("Not sent: a Tally computer has taken the old posting meanwhile, so it is not sent again; it finishes there.");
+  // (a posting its bridge had started: cancelled, but part of it may be in Tally; never sent again from here)
+  if (c && c.warn) { const k = Array.isArray(c.entries) && c.entries.length ? c.entries.length : made || n; try { await G.PostReg.load(cid, true); } catch (e) { /* the next read */ }
+    return say("Posting cancelled; " + k + (k === 1 ? " entry" : " entries") + " may be in Tally \u2014 check them before sending again."); }
+  if (!c || c.ok === false) return say("Not sent: a Tally computer has taken the old posting meanwhile, so nothing was cancelled and it is not sent again.");
   try { await G.PostReg.load(cid, true); } catch (e) { /* the send's own checks */ }
   return { sent: true, why: "", r: await send() };
 }

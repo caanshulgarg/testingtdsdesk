@@ -963,6 +963,8 @@ function bankPosted(cid, r, x, tname, now, o){
   markSalesReceived(r);
 }
 /* ---------- after a posting: the bridge's read-back arrives in the background ---------- */
+// (a line Tally said it made but its read-back did not find: never marked posted again from a record, only by a look in Tally)
+const BANK_READBACK_MISS = "Failed: not found in Tally when read back after posting, so it is not counted as posted. Look in Tally before posting it again.";
 // (review 3: called when the read-back ends, outside the run: b0 is the run's bank data, used when it is not open)
 async function bankAfterCheck(cid, sid, chk, tname, b0){
   const at = x => x && x.cid === cid && x.cur === sid ? x : null, b = at(S.bank) || at(b0), here = !!b;
@@ -980,7 +982,7 @@ async function bankAfterCheck(cid, sid, chk, tname, b0){
     } else if (x && !x.ok){
       // Tally said it made it, but it is not there: not counted as posted, and not sent again without a look
       r.state = "ready"; r.postVerified = false;
-      r.postError = "Failed: not found in Tally when read back after posting, so it is not counted as posted. Look in Tally before posting it again.";
+      r.postError = BANK_READBACK_MISS;
       if (here){ b.postedTags = b.postedTags || {}; b.postedTags[fpHash(r.fp || r.id)] = "unconfirmed:" + now; }
       notFound.push({id: r.id, what: fmtDate(r.date) + " " + (r.dec.name || "") + " " + INR.format(r.debit || r.credit), msg: "not found in Tally after posting \u2014 check Tally before posting again"});
     } else { unread++; r.postVerified = false; }

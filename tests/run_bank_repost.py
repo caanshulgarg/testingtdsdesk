@@ -159,6 +159,71 @@ with sync_playwright() as p:
       return {ready: t.ready, done: t.done, sendable, tab22: bankTabOf(rows.find(r => r.id === 'r22'))}; }""")
     ok(tc["ready"] == tc["sendable"] == 10 and tc["tab22"] == "done", "Ready tab %s, button %s, a filed line under %s" % (tc["ready"], tc["sendable"], tc["tab22"]))
 
+
+    print("7. Check with Tally never takes Tally's receipt off a line it cannot prove gone (review of ed5bbc156, HOLD)")
+    # cloud mode: FinCom's copy read, empty for those days, or another year's book (a March statement, the April book picked)
+    for label, vs in [("an empty copy", []), ("the April book for a March statement", [{"date": "20260415", "type": "Receipt", "number": "9", "guid": "x", "narration": "other year", "entries": [{"ledger": "ICICI Bank", "amount": "-1000.00"}]}])]:
+        cid = pg.evaluate(SETUP); pg.wait_for_timeout(300)
+        r = pg.evaluate("""async (vs) => { const b = B(); b.rows.forEach(r => { r.date = r.date.replace('2026-04', '2026-03'); });
+          window.tallyVia = () => 'cloud'; window.postClearReady = async () => true; window.tallyCall = async () => ({ok: true, vouchers: vs});
+          window.linkGuid = async () => ({guid: ''});
+          const out = await bankCheckReview({all: true}); const r21 = b.rows.find(q => q.id === 'r21'), r2 = b.rows.find(q => q.id === 'r2');
+          return {missing: out.missing.map(r => r.id), kept: (out.kept || []).length, r21: [r21.state, !!r21.sentAt, (r21.tally || {}).guid, !!r21.release, r21.postError], r2: [r2.state, (r2.tally || {}).guid, !!r2.release]}; }""", vs)
+        ok(r["r21"][:4] == ["ready", True, "g21", False] and "could not prove" in r["r21"][4] and r["r2"] == ["sent", "g2", False] and not r["missing"], "cloud mode, %s: no receipt cleared, nothing released, held with why (%s)" % (label, json.dumps(r)[:300]))
+    # bridge mode: a read of Tally in the linked company proves a voucher of that company gone; not one of another company,
+    # and never one FinCom's posting register has in Tally
+    cid = pg.evaluate(SETUP); pg.wait_for_timeout(300)
+    pg.evaluate(REG, [cid, "now", [rec("r4", "in_tally", master_id="2004")], 0]); pg.wait_for_timeout(100)
+    r = pg.evaluate("""async () => { const b = B(), at = new Date().toISOString(), rc = (r, g) => Object.assign(r, {state: 'ready', sentAt: at, postedVia: 'bridge', tally: {guid: g, masterId: '1', company: 'ZZ'}});
+      rc(b.rows.find(q => q.id === 'r0'), 'COGUID-00000001'); rc(b.rows.find(q => q.id === 'r2'), 'OTHERGUID-00000002'); rc(b.rows.find(q => q.id === 'r4'), 'COGUID-00000004');
+      window.tallyVia = () => 'bridge'; window.postClearReady = async () => true; window.linkGuid = async () => ({guid: 'COGUID'});
+      window.tallyCall = async () => ({ok: true, via: 'daybook', vouchers: []});
+      const out = await bankCheckReview(); const st = id => { const r = b.rows.find(q => q.id === id); return [r.state, !!r.sentAt, !!r.release, r.postError]; };
+      return {missing: out.missing.map(r => r.id).sort(), r0: st('r0'), r2: st('r2'), r4: st('r4')}; }""")
+    ok(r["missing"] == ["r0"] and r["r0"][:3] == ["ready", False, True], "bridge read in the linked company: its voucher proven gone, cleared and released (%s)" % json.dumps(r["r0"]))
+    ok(r["r2"][:3] == ["ready", True, False] and "not of the linked company" in r["r2"][3], "a voucher of another company: kept, held (%s)" % json.dumps(r["r2"]))
+    ok(r["r4"][:3] == ["ready", True, False] and "record says it is in Tally" in r["r4"][3], "the register has it in Tally: kept, 'FinCom's record says it is in Tally, but the read did not find it' (%s)" % json.dumps(r["r4"]))
+
+    print("8. a line FinCom's posting register has in Tally never goes in a Tally file, whatever the line says")
+    cid = pg.evaluate(SETUP); pg.wait_for_timeout(300)
+    pg.evaluate(REG, [cid, "now", [rec("r1", "in_tally"), rec("r3", "in_tally")], 0]); pg.wait_for_timeout(100)
+    pg.evaluate("() => { window.__files = []; window.__sw = window.bankSendWhy; window.bankSendWhy = () => ''; }")
+    pg.evaluate("() => exportBankXml()"); pg.wait_for_timeout(1500)
+    pg.evaluate("() => { window.bankSendWhy = window.__sw; }")
+    f = pg.evaluate(VCH, 0)
+    ok(bool(f) and "UTR100001" not in f["ids"] and "UTR100003" not in f["ids"], "the file leaves out the lines the register has in Tally, even with the line's own check saying go (%s)" % (f and f["n"]))
+
+    print("9. postReconcile leaves a line Tally's read-back did not find in review")
+    cid = pg.evaluate(SETUP); pg.wait_for_timeout(300)
+    pg.evaluate(REG, [cid, "now", [rec("r21", "in_tally", job_id="job-1")], 0]); pg.wait_for_timeout(100)
+    r = pg.evaluate("""(cid) => { window.CloudJobs = window.CloudJobs || {}; CloudJobs.list = CloudJobs.list || []; const r = B().rows.find(q => q.id === 'r21');
+      const W = 'Failed: not found in Tally when read back after posting, so it is not counted as posted. Look in Tally before posting it again.';
+      r.postError = W; postReconcile(cid, true); return [r.state, r.postError === W]; }""", cid)
+    ok(r == ["ready", True], "read back and not found: stays Ready with its warning, never flipped to sent (%s)" % r)
+
+    print("10. a posting that ended holds no line from being suggested")
+    cid = pg.evaluate(SETUP); pg.wait_for_timeout(300)
+    r = pg.evaluate("""() => { window.CloudJobs = window.CloudJobs || {}; CloudJobs.list = [{id: 'job-dead', status: 'cancelled'}, {id: 'job-live', status: 'waiting'}];
+      const a = B().rows.find(q => q.id === 'r1'), c = B().rows.find(q => q.id === 'r3');
+      a.postJob = 'job-dead'; a.ledger = 'Debtors Old'; c.postJob = 'job-live'; c.ledger = 'Debtors Old'; suggestAll([a, c]); CloudJobs.list = [];
+      return [a.ledger, c.ledger]; }""")
+    ok(r == ["Debtors", "Debtors Old"], "a cancelled posting with no receipt or record: suggested again; one still waiting: held (%s)" % r)
+
+    print("11. a line in a Tally file not seen in Tally for 7 days is under Didn't go through, with a safe Send again")
+    cid = pg.evaluate(SETUP); pg.wait_for_timeout(300)
+    r = pg.evaluate("""() => { const r = B().rows.find(q => q.id === 'r22'), d = n => new Date(Date.now() - n * 864e5).toISOString();
+      r.sentAt = d(3); const t3 = bankTabOf(r); r.sentAt = d(8); const t8 = bankTabOf(r); return [t3, t8]; }""")
+    ok(r == ["done", "gone"], "3 days: Posted; 8 days: Didn't go through (%s)" % r)
+    pg.evaluate(REG, [cid, "now", [rec("r22", "in_tally")], 0]); pg.wait_for_timeout(100)
+    r = pg.evaluate("""async () => { const r = B().rows.find(q => q.id === 'r22'); const t = bankTabOf(r); window.__posted = []; window.postBankToTally = async ids => { window.__posted.push(...ids); };
+      window.__toasts = []; if (typeof bankFileResend === 'function') await bankFileResend('r22'); else return ['no bankFileResend']; return [t, r.state, window.__posted.length, window.__toasts.join(' | ')]; }""")
+    ok(r[0] != "gone" and r[1] == "sent" and r[2] == 0, "the register has it in Tally: not under Didn't go through, never sent again (%s)" % r)
+    cid = pg.evaluate(SETUP); pg.wait_for_timeout(300)
+    pg.evaluate(REG, [cid, "now", [], 0]); pg.wait_for_timeout(100)
+    r = pg.evaluate("""async () => { const r = B().rows.find(q => q.id === 'r22'); r.sentAt = new Date(Date.now() - 8 * 864e5).toISOString();
+      window.__posted = []; window.postBankToTally = async ids => { window.__posted.push(...ids); }; window.askConfirm = async () => ({ok: true});
+      if (typeof bankFileResend !== 'function') return ['no bankFileResend']; await bankFileResend('r22'); return [r.state, !!r.sentAt, window.__posted]; }""")
+    ok(r == ["ready", False, ["r22"]], "Send again after a yes: back to Ready and through Post (with its register check) (%s)" % r)
     ok(not errs, "no page errors (%s)" % errs[:3])
     br.close()
 srv.shutdown()

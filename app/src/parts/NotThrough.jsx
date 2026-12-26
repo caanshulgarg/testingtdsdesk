@@ -82,6 +82,15 @@ function verOf(page, cid) {
     typeof CloudJobs === "object" ? rv(CloudJobs.list) : 0, typeof PostChecks === "object" ? rv(PostChecks.by[cid]) : 0, owner() ? 1 : 0, Math.floor(Date.now() / 60000), hasS() && S.cardTab ? 1 : 0,
     typeof PostFlags === "object" ? rv(PostFlags.removed) + ":" + (PostFlags.removed ? PostFlags.removed.size : 0) : "", PostDup.by[cid] ? PostDup.by[cid].at : 0, PostDup.off ? 1 : 0].join("|");
 }
+// a line in a Tally file not seen in Tally for 7 days (src/js/22 bankFiledStale): stuck, Send again through bankFileResend
+export function filedItem(r, name) {
+  const days = Math.max(7, Math.floor((Date.now() - Date.parse(r.sentAt)) / 864e5));
+  const p = { main: "stuck", sub: "file_not_seen", words: "In a Tally file " + days + " days ago, not seen in Tally — import it or send again.",
+    fix: "If the file was imported into Tally, update FinCom’s copy of Tally and it is marked In Tally. If not, Send again: FinCom’s record is read first, and a line it has in Tally is never sent.",
+    action: "resend_file", name: "", raw: "", closed: false, closedAs: "", closedNote: "", closedAt: "", since: r.sentAt, reg: { state: "file", fincom_id: "", entry_id: String(r.id), kind: "bank" } };
+  return { key: "bank:" + r.id, id: String(r.id), kind: "bank", date: r.date, party: [r.ledger || name, String(r.narr || "").slice(0, 80)].filter(Boolean).join(" · "), amount: num(r.debit) || num(r.credit), dr: !!num(r.debit), p, x: r,
+    who: name || r.ledger || "", narr: String(r.narr || "").slice(0, 120), vt: num(r.debit) ? "Payment" : "Receipt", no: (r.dec && (r.dec.chq || r.dec.utr)) || "" };
+}
 export function ntList(page, cid) {
   cid = cid || (hasS() ? S.coId : "");
   if (!cid) return { rows: [], closed: [] };
@@ -104,8 +113,10 @@ function ntListNow(page, cid) {
     b.rows.forEach((r) => {
       if (fn("postRegTag")) tags.add(String(postRegTag(r)));
       const t = fn("bankTabOf") ? bankTabOf(r) : ""; if (t !== "gone" && t !== "closed") return;
-      const g = regOfBank(cid, r); if (!g) return;
       const name = (r.dec && r.dec.name) || "";
+      // (review of ed5bbc156) a line in a Tally file not seen in Tally for 7 days: no register record, its own reason
+      if (fn("bankFiledStale") && bankFiledStale(r)) { put(filedItem(r, name)); return; }
+      const g = regOfBank(cid, r); if (!g) return;
       put({ key: "bank:" + r.id, id: String(r.id), kind: "bank", date: r.date, party: [r.ledger || name, String(r.narr || "").slice(0, 80)].filter(Boolean).join(" · "), amount: num(r.debit) || num(r.credit), dr: !!num(r.debit), p: problem(g, cid, Date.now(), [r.ledger].concat((r.splits || []).map((x) => x && x.ledger)).filter(Boolean)), x: r,
         who: name || r.ledger || "", narr: String(r.narr || "").slice(0, 120), vt: g.vch_type || (num(r.debit) ? "Payment" : "Receipt"), no: g.vch_no || (r.dec && (r.dec.chq || r.dec.utr)) || "" });
     });
@@ -201,6 +212,7 @@ export function ntAction(it, page) {
     // (only where the posting's bridge is known to be older than 2.5.34, which numbers such vouchers itself; never payroll)
     case "install_bridge": { const v = it.kind === "payroll" ? "" : bridgeOf(p.reg); return v && verLess(v, "2.5.34") ? { label: ACT_WORDS.install_bridge + " (this computer has " + v + ")", run: () => { ntClose(); goTallyPage("computers", { bridgeDetails: true }); } } : null; }
     case "resend": case "retake": return again();
+    case "resend_file": return it.kind === "bank" && fn("bankFileResend") ? { label: ACT_WORDS.resend, run: () => bankFileResend(it.id) } : null;
     case "accept_in_tally": return settle() && G.PostReg && typeof PostReg.markPosted === "function" ? { label: ACT_WORDS.accept_in_tally, run: () => PostReg.markPosted(cid, stub(it)) } : null;
     case "edit_entry": return ["bank", "sale", "bill"].includes(it.kind) ? { label: ACT_WORDS.edit_entry, run: () => goEntry(it) } : null;
     case "move_posting": return fn("goState") ? { label: ACT_WORDS.move_posting, run: () => { ntClose(); goState("ready", "bills"); } } : null;

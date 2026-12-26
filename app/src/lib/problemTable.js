@@ -40,7 +40,7 @@ export const SUB = {
   duplicate_number: "Same number already in Tally", date_out_of_period: "Date outside Tally's period", voucher_type_inactive: "Voucher type switched off",
   gst_details: "GST details not accepted", ignored: "Tally ignored it", exception_no_reason: "Tally gave no reason", not_finished: "Not finished",
   tally_said: "Tally's own words", bridge_off: "FinCom Bridge was off", tally_closed: "Tally was closed", company_not_open: "Company not open in Tally",
-  posting_off: "Posting switched off", still_waiting: "No computer had Tally open", not_sent_yet: "Not sent yet", not_sent_long: "Not sent for over a day", being_sent: "Being sent",
+  posting_off: "Posting switched off", still_waiting: "No computer had Tally open", not_sent_yet: "Not sent yet", not_sent_long: "Not sent for over a day", file_not_seen: "In a Tally file, not seen in Tally", being_sent: "Being sent",
   // FinCom's own, from its read of Tally (migration 247) and its copy of the client's Tally
   possible: "Possible duplicate", twin_gone: "Twin deleted in Tally — not in Tally", readdressed: "Possible duplicate (bank changed)", other_ledger: "Possible duplicate (other bank ledger)", deleted: "Deleted in Tally after posting", stale: "A later part of this month is in Tally",
   by_hand: "Possible duplicate (entered by hand)", many: "Several alike in Tally", made: "Tally most likely made it",

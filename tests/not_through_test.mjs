@@ -77,7 +77,22 @@ console.log("4b. Send again of a posting queued for over a day (BANK-03): the re
   calls.length = 0; sent.length = 0; regState = "queued"; cancelOk = false;
   o = await L.sendAgainQueued(g, "c1", send);
   ok(!o.sent && calls.length === 1 && !sent.length && /taken/.test(o.why), "the Tally computer took it meanwhile (cancel refused): never sent a second time (" + o.why + ")");
-  delete globalThis.PostReg; delete globalThis.TCloud; delete globalThis.toast;
+  // (review of ed5bbc156) a posting holding other entries: asked first, naming them; no -> nothing cancelled
+  const big = (st) => ({ async load(cid) { this.by[cid] = { rows: [{ fincom_id: "f9", entry_id: "r9", state: regState, job_id: "j9" }].concat([...Array(442)].map((_, i) => ({ fincom_id: "o" + i, entry_id: "o" + i, state: i < 40 ? "in_tally" : "queued", job_id: "j9" }))) }; }, by: {} });
+  let asked = null, toasts = []; globalThis.toast = (m) => toasts.push(m);
+  globalThis.askConfirm = async (o) => { asked = o; return null; };
+  calls.length = 0; sent.length = 0; regState = "queued"; cancelOk = true; globalThis.PostReg = big();
+  o = await L.sendAgainQueued(g, "c1", send);
+  ok(!o.sent && !calls.length && !sent.length && asked && /holds 443 entries \(40 may already be in Tally\)\. Cancel it and check them\?/.test(asked.body), "a posting of 443 entries: asked first, naming them (" + (asked && asked.body.slice(0, 80)) + "); declined: nothing cancelled");
+  globalThis.askConfirm = async () => ({ ok: true }); calls.length = 0; regState = "queued";
+  o = await L.sendAgainQueued(g, "c1", send);
+  ok(o.sent && calls.length === 1 && sent.length === 1, "yes: cancelled, then this entry sent once");
+  // the cancel says its bridge had started part of it (migration 174's warn): said as it is, never sent again
+  calls.length = 0; sent.length = 0; toasts = []; regState = "queued";
+  globalThis.TCloud = { async rpc(name, args) { calls.push([name, args]); return { ok: true, warn: "started", entries: ["a", "b", "c"] }; } };
+  o = await L.sendAgainQueued(g, "c1", send);
+  ok(!o.sent && !sent.length && /^Posting cancelled; 3 entries may be in Tally — check them before sending again\.$/.test(o.why) && !/finishes there/.test(toasts.join(" ")), "warn: 'Posting cancelled; 3 entries may be in Tally — check them before sending again', nothing resent (" + o.why + ")");
+  delete globalThis.PostReg; delete globalThis.TCloud; delete globalThis.toast; delete globalThis.askConfirm;
 }
 
 console.log("5. the 1,000-row speed of the rule");

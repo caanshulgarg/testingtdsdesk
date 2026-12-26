@@ -3,19 +3,22 @@
 // BANK-01). On staging: records kind 'bank_rows' of client cmwx5lguaanbjf statement stmxfvnm77q74wh (parts 0 and 1) and of
 // client cmwswxaz9ohxz5 statement stmwsyv11dcgne3 (part 0). A line is repaired only when ALL of these hold:
 //   its state is ready or suggested; it has a sentAt; it carries Tally's receipt (tally.guid, masterId, vch or batchEnd);
-//   and FinCom's posting register (tally_post_register, by the line's id) has it in_tally, for this client.
+//   and FinCom's posting register (tally_post_register, by the line's id) has it in_tally, for this client, in a Tally
+//   company the client is linked to (tally_books.company, compared as the app does: case, spaces and dots aside).
 // It goes back to state "sent", as bankPosted left it: its sentAt, tally, postedVia and postByReply are kept as they are,
 // postError is cleared, and stateRepair {from, at, by} says what was done. Nothing else of the line or the record changes.
 //
 //   node tools/repair-bank-reposted.mjs --print-select              the one read-only SELECT (run it yourself)
 //   node tools/repair-bank-reposted.mjs --rows answer.json          dry run on that SELECT's answer (JSON rows)
-//   node tools/repair-bank-reposted.mjs --run "<runner>"            dry run, the SELECT run by the runner
+//   node tools/repair-bank-reposted.mjs --run "<runner>" --backup-dir DIR             dry run, the SELECT run by the runner
 //   node tools/repair-bank-reposted.mjs --run "<runner>" --apply --backup-dir DIR    writes
+// (the .sql files the runner is given are written in DIR and deleted after each call; never in /tmp)
 // The runner is any command that takes the path of a .sql file, runs its text as ONE query and prints the answer as JSON
 // rows (as tools/apply_concurrent_indexes.py). This script holds no secret and names no database.
 //
 // Dry run is the default: it prints, line by line, the state before -> after, and writes nothing. --apply first writes a
-// backup of every record it will change (DIR/<kind>__<id>.json: the whole row as read), then one UPDATE per record,
+// backup of every record it will change (DIR/<kind>__<id>__<time>.json: the whole row as read; never over an earlier one),
+// then one UPDATE per record,
 // guarded by the record's updated_at as read (an etag): a record saved by a browser since the read is not written, said
 // so, and left for a second run. Idempotent: a line already sent is not a candidate, so a second run changes nothing.
 //
@@ -30,9 +33,8 @@
 // lines back. Hence: run it at a quiet time, after the fixed app is out (the fixed app never posts or files a line that
 // carries Tally's receipt, and postReconcile marks it sent again from the register), then run the dry run once more
 // (--run, a few minutes later): it must say 0 lines; if not, run --apply again.
-import { readFileSync, writeFileSync, mkdirSync } from "fs";
+import { readFileSync, writeFileSync, mkdirSync, rmSync } from "fs";
 import { execFileSync } from "child_process";
-import { tmpdir } from "os";
 import path from "path";
 
 export const PARTS = ["cmwx5lguaanbjf:stmxfvnm77q74wh:0", "cmwx5lguaanbjf:stmxfvnm77q74wh:1", "cmwswxaz9ohxz5:stmwsyv11dcgne3:0"];
@@ -42,7 +44,8 @@ const q = (s) => "'" + String(s).replace(/'/g, "''") + "'";
 const LEAN = "jsonb_build_object('lean', true, 'rows', coalesce((select jsonb_agg(jsonb_build_object('id', x->'id', 'date', x->'date', 'debit', x->'debit', 'credit', x->'credit', 'ledger', x->'ledger', 'state', x->'state', 'sentAt', x->'sentAt', 'tally', x->'tally')) from jsonb_array_elements(r.data->'rows') x where x->>'state' in ('ready', 'suggested') and coalesce(x->>'sentAt', '') <> ''), '[]'::jsonb)) as data";
 export function selectSql(parts = PARTS, lean = false) {
   return "select r.firm_id, r.kind, r.id, r.client_id, r.updated_at, " + (lean ? LEAN : "r.data") + ",\n" +
-    "  (select coalesce(jsonb_object_agg(g.entry_id, jsonb_build_object('state', g.state, 'job_id', g.job_id, 'master_id', g.master_id, 'vch_no', g.vch_no, 'changed_at', g.changed_at)), '{}'::jsonb)\n" +
+    "  (select coalesce(jsonb_agg(k.company), '[]'::jsonb) from public.tally_books k where k.client_id = r.client_id) as books,\n" +
+    "  (select coalesce(jsonb_object_agg(g.entry_id, jsonb_build_object('state', g.state, 'job_id', g.job_id, 'master_id', g.master_id, 'vch_no', g.vch_no, 'company', g.company, 'changed_at', g.changed_at)), '{}'::jsonb)\n" +
     "     from (select distinct on (g.entry_id) g.* from public.tally_post_register g\n" +
     "            where g.client_id = r.client_id and g.entry_id in (select x->>'id' from jsonb_array_elements(r.data->'rows') x where x->>'state' in ('ready', 'suggested') and coalesce(x->>'sentAt', '') <> '')\n" +
     "            order by g.entry_id, g.changed_at desc) g) as reg\n" +
@@ -52,21 +55,25 @@ const receipt = (t) => !!t && typeof t === "object" && !!(t.guid || t.masterId |
 // one record as read -> {data (new), changes: [{id, from, to, ...}]}; data null when nothing changes
 export function plan(rec, at, by = "tools/repair-bank-reposted.mjs") {
   const data = typeof rec.data === "string" ? JSON.parse(rec.data) : rec.data, reg = (typeof rec.reg === "string" ? JSON.parse(rec.reg) : rec.reg) || {};
-  const changes = [];
+  const changes = [], skipped = [];
+  const co = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(), books = new Set([].concat((typeof rec.books === "string" ? JSON.parse(rec.books) : rec.books) || []).map(co).filter(Boolean));
   const rows = ((data && data.rows) || []).map((x) => {
     if (!x || !["ready", "suggested"].includes(x.state) || !x.sentAt || !receipt(x.tally)) return x;
     const g = reg[String(x.id)];
     if (!g || g.state !== "in_tally") return x;
+    // (the register's record in a Tally company this client is not linked to says nothing of this client's books)
+    if (!books.has(co(g.company))) { skipped.push({ id: String(x.id), company: String(g.company || "") }); return x; }
     changes.push({ id: String(x.id), date: x.date || "", amount: x.debit || x.credit || 0, ledger: x.ledger || "", from: x.state, to: "sent", sentAt: x.sentAt,
       tally: x.tally.masterId || x.tally.vch || x.tally.vchGuess || x.tally.batchEnd || "", reg: g.state, sameJob: !!x.tally.job && String(x.tally.job) === String(g.job_id) });
     return Object.assign({}, x, { state: "sent", postError: "", stateRepair: { from: x.state, at, by } });
   });
-  return { data: changes.length ? Object.assign({}, data, { rows }) : null, changes };
+  return { data: changes.length ? Object.assign({}, data, { rows }) : null, changes, skipped };
 }
-function run(runner, sql) {
-  const f = path.join(tmpdir(), "repair-bank-" + process.pid + "-" + Date.now() + ".sql");
+function run(runner, sql, dir) {
+  mkdirSync(dir, { recursive: true });
+  const f = path.join(dir, "query-" + process.pid + "-" + Date.now() + ".sql");
   writeFileSync(f, sql);
-  const out = execFileSync("/bin/sh", ["-c", runner + ' "$0"', f], { encoding: "utf8", maxBuffer: 256 << 20 });
+  let out; try { out = execFileSync("/bin/sh", ["-c", runner + ' "$0"', f], { encoding: "utf8", maxBuffer: 256 << 20 }); } finally { rmSync(f, { force: true }); }
   const ans = JSON.parse(out.trim() || "null");
   if (ans && !Array.isArray(ans) && ans.message) throw new Error(ans.message);
   return ans || [];
@@ -84,7 +91,8 @@ function main(argv) {
   if (has("--print-select")) { console.log(selectSql(PARTS, has("--lean")) + ";"); return 0; }
   const runner = a("--run"), apply = has("--apply"), dir = a("--backup-dir");
   if (apply && (!runner || !dir)) { console.error("--apply needs --run and --backup-dir"); return 2; }
-  const recs = a("--rows") ? JSON.parse(readFileSync(a("--rows"), "utf8")) : runner ? run(runner, selectSql()) : null;
+  if (runner && !dir) { console.error("--run needs --backup-dir (its .sql files are written there)"); return 2; }
+  const recs = a("--rows") ? JSON.parse(readFileSync(a("--rows"), "utf8")) : runner ? run(runner, selectSql(), dir) : null;
   if (!recs) { console.error("give --rows FILE or --run RUNNER (or --print-select)"); return 2; }
   if (apply && recs.some((r) => r.data && r.data.lean)) { console.error("a lean read is for a dry run only: --apply reads the records itself"); return 2; }
   const at = new Date().toISOString(), plans = recs.map((r) => ({ r, p: plan(r, at) }));
@@ -94,17 +102,19 @@ function main(argv) {
     const by = {}; p.changes.forEach((c) => { by[c.from] = (by[c.from] || 0) + 1; });
     console.log("\n" + r.kind + " " + r.id + " (client " + r.client_id + ", updated_at " + r.updated_at + "): " + p.changes.length + " lines" + (p.changes.length ? " (" + Object.entries(by).map(([k, n]) => n + " " + k).join(", ") + " -> sent)" : ""));
     p.changes.forEach((c) => console.log("  " + c.id + "  " + c.date + "  " + c.amount + "  " + c.ledger + "  " + c.from + " -> " + c.to + "  (sentAt " + c.sentAt + ", Tally " + c.tally + ", register " + c.reg + (c.sameJob ? ", same posting" : ", posting not named on the line") + ")"));
+    p.skipped.forEach((c) => console.log("  " + c.id + "  left as it is: the register's record is in " + c.company + ", not a Tally company this client is linked to"));
     total += p.changes.length;
   }
   console.log("\n" + total + " lines in " + plans.filter((x) => x.p.data).length + " records " + (apply ? "to write" : "would change"));
   if (!apply || !total) return 0;
   mkdirSync(dir, { recursive: true });
-  for (const { r, p } of plans) if (p.data) writeFileSync(path.join(dir, r.kind + "__" + r.id.replace(/[^A-Za-z0-9_.-]/g, "_") + ".json"), JSON.stringify(r));
+  const stamp = at.replace(/[^0-9]/g, "").slice(0, 17);
+  for (const { r, p } of plans) if (p.data) writeFileSync(path.join(dir, r.kind + "__" + r.id.replace(/[^A-Za-z0-9_.-]/g, "_") + "__" + stamp + ".json"), JSON.stringify(r), { flag: "wx" });
   console.log("backups written to " + dir);
   let bad = 0;
   for (const { r, p } of plans) {
     if (!p.data) continue;
-    const ans = run(runner, updateSql(r, p.data));
+    const ans = run(runner, updateSql(r, p.data), dir);
     if (ans.length === 1) console.log("written " + r.id + " (updated_at now " + ans[0].updated_at + ")");
     else { bad++; console.log("NOT written " + r.id + ": saved by someone since it was read; run again"); }
   }
