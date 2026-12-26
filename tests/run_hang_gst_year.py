@@ -271,7 +271,7 @@ try:
         NOG = "Purchases with no supplier GSTIN"
         g0 = pg.evaluate(FR, NOG)
         r, n, t = step("5l. a supplier's GSTIN from the cloud copy's ledgers (BookSrc.ledgersInto, in place) and saved", """() => { const b = S.books;
-          const r = GSTR.months().map(m => GSTR.inward(m, '07')).flat().find(x => !x.gstin && !x.fromHold && (x.cgst || x.sgst || x.igst) && !(b.gstins || {})[x.party]);
+          const r = GSTR.months().map(m => GSTR.inward(m, '07')).flat().find(x => !x.gstin && !x.fromHold && !x.rcm && !x.import && (x.cgst || x.sgst || x.igst) && !(b.gstins || {})[x.party]);
           const n = BookSrc.ledgersInto(b, [{name: r.party, gstin: '07AAJFQ3158R1ZH'}], '9999-12-31'); saveBooks(); return {party: r.party, n, ym: String(r.date).slice(0, 6)}; }""", ck_min=12)
         g1 = pg.evaluate(FR, NOG)
         ok(r["n"] >= 1 and g1.get(r["ym"], 0) < g0.get(r["ym"], 0), "   %s lists fewer purchases with no supplier GSTIN (%s -> %s)" % (r["ym"], g0.get(r["ym"]), g1.get(r["ym"])))

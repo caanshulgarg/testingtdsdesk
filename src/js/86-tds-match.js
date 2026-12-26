@@ -527,6 +527,8 @@ const TDSMatch = {
       const r = by[id] || (by[id] = rows[rows.push({id, row: x.row, unpaid: x.kind === "unpaid", challan: ch[x.row.challan] || null, months1: 0, months2: 0, rate2: 0, from: "", due: "", to: "", int1: 0, int2: 0, interest: 0}) - 1]);
       // next-tds-validate-short: each part apart (1% deducted late, 1.5% paid late), and the date it runs to (the challan's, or today)
       if (x.kind === "deduct"){ r.months1 = x.months; r.from = x.from; r.int1 = x.amount; } else { r.months2 = x.months; r.rate2 = x.rate; r.due = x.due; r.to = x.kind === "unpaid" ? x.to : x.challan ? TDS.ymd(x.challan.date) : ""; r.int2 = x.amount; }
+      // next-tcs-interest-split: TCS (206C(7)): the months before April 2025 at 1% in the 1% columns, those from it at 1.5%
+      if (x.months1){ r.months1 = x.months1; r.int1 = r2(x.row.tds * x.months1 / 100); r.months2 = x.months - x.months1; r.int2 = r2(x.amount - r.int1); }
       r.interest = r2(r.interest + x.amount);
     });
     rows.sort((a, b) => TDS.ymd(a.row.date).localeCompare(TDS.ymd(b.row.date)) || String(a.row.party || "").localeCompare(String(b.row.party || "")));
@@ -539,9 +541,13 @@ const TDSMatch = {
     // interest: the whole 201(1A) (206C(7)) of the return = due (on its challans) + unpaid (the rest: on deductions on no
     // challan, to today); short: due less allocated
     const interest = r2(L.reduce((a, x) => a + x.amount, 0));
-    return {rows, perChallan, filed, fee, totals: {interest, unpaid: r2(interest - due), due, allocated, short: r2(Math.max(0, due - allocated)),
+    // the reviewer (next-tcs-interest-split): a filed 27EQ with TCS collected before April 2025 and paid after it was allocated
+    // at the old 1%; its short now is no error to correct, a calm note in place of the red "short" / "not allocated"
+    const filedNote = form === "27EQ" && filed && rows.some(r => r.int1 > 0 && r.int2 > 0) ? TDSMatch.FILED_SPLIT : "";
+    return {rows, perChallan, filed, filedNote, fee, totals: {interest, unpaid: r2(interest - due), due, allocated, short: r2(Math.max(0, due - allocated)),
       feeDue, feeAllocated, feeShort: r2(Math.max(0, feeDue - feeAllocated))}};
   },
+  FILED_SPLIT: "Filed. Interest now worked at 1% to March 2025 and 1.5% after; this is more than was allocated when filed. TRACES' demand decides — no correction needed just for this.",
   // a money difference worth a warning: TDS.MIN_WARN (₹10, the owner, 20-Oct-2026) or more
   warnShort(v){ return num(v) >= TDS.MIN_WARN; },
   // the most a return may have of a challan's interest, its 234E fee and its others (TDSReg.setPortion's limit): its own,

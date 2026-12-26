@@ -1146,6 +1146,9 @@ kbd{display:inline-block;min-width:22px;padding:2px 7px;border:1px solid var(--r
 .rpt-top-row select{flex:0 0 auto;width:auto}
 .ltr-in{width:170px}.ltr-in.sm{width:110px}
 .ltr-t .ac{white-space:nowrap}.ltr-t .ac .btn{padding:4px 8px}
+/* BOOKS-07: on a phone Letter, Email, WhatsApp and the row's tick are 40 px to tap; the form's labels at the top */
+.ltr-ck{display:inline-grid;place-items:center;cursor:pointer}
+@media (max-width:600px){#app .ltr-t .ac .btn{min-height:40px;height:40px;padding:0 12px}.ltr-ck{min-width:40px;min-height:40px}.lk-form{align-items:flex-start}}
 /* header (review of 01-Oct-2026): the title and the Tally / firm chips on the first row, the tabs on a row of their own,
    full width, at every width; the tabs wrap rather than hide or scroll */
 /* next-fix-freezes-2: was .headrow:has(> .sbar). The head row (app/src/TopBar.jsx) holds the page's title (.tbar) and its

@@ -388,7 +388,8 @@ export function useGrow(len, name, step) {
     });
     return () => { stop(); if (io) io.disconnect(); };
   });
-  return [at.current.n, ref];
+  // printing (ALL): every row, as ListTable draws them (review of 9384c61c2: the trial balance printed only what was drawn)
+  return [ALL ? Math.max(len, at.current.n) : at.current.n, ref];
 }
 
 // next-fix-bank-speed4 (a big client's Bank page at a 4x slower CPU, 4,000 of 5,000 lines drawn: each drawing of the page

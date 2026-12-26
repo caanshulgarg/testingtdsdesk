@@ -71,7 +71,7 @@ SETUP = r"""async (o) => {
     reg("s1-3", "bank", "refused", "Not posted yet: Tally is closed on the computer that has this client", {job_id: "jw"}),
     reg("s1-4", "bank", "refused", "Tally's reply: created 0 of 1, exceptions 1"),
     reg("s1-5", "bank", "refused", "Voucher No. is missing", {closed_at: t(60), closed_as: "duplicate", closed_note: "Same as Payment 12 (Demo Owner)"}),
-    reg("s1-6", "bank", "queued", "", {job_id: "jw"}),
+    reg("s1-6", "bank", "queued", "", {job_id: "jw", queued_at: t(60), changed_at: t(60)}),   // (queued an hour ago: a wait; over a day: stuck, BANK-03)
     reg("s1-7", "bank", "needs_review", "Tally's reply: created 3 of 4, exceptions 1: Ledger 'Somebody Else' does not exist!"),
     reg("s1-8", "bank", "refused", "Tally's reply: created 0 of 1, exceptions 1", {job_id: "jw"}),
     reg("dc-tp-202611-cmx-p1", "voucher", "needs_review", "Tally's reply: created 0 of 1, exceptions 1", {vch_type: "Payroll", vch_no: "", job_id: "jp"}),
@@ -83,7 +83,7 @@ SETUP = r"""async (o) => {
     reg("pb2", "bill", "refused", "Not posted yet: Tally is closed on the computer that has this client", {job_id: "jw"}),
     reg("jv-demo-1", "journal", "refused", "Tally's reply: created 0 of 1: Voucher type 'Demo JV' is inactive", {vch_no: "JV-7"}),
     reg("dc-tp-demo-1", "voucher", "refused", "Tally's reply: created 0 of 1, exceptions 1: Cost Centre 'Demo Employee' does not exist!", {vch_type: "Payroll", vch_no: "PR-11"})];
-  for (let i = 0; i < (o.extra || 0); i++) R.push(reg("s1-" + (12 + i), "bank", i % 4 === 0 ? "queued" : "refused", i % 4 === 0 ? "" : i % 2 ? "Voucher No. is missing" : "Not posted yet: Tally is closed", {job_id: "jw"}));
+  for (let i = 0; i < (o.extra || 0); i++) R.push(reg("s1-" + (12 + i), "bank", i % 4 === 0 ? "queued" : "refused", i % 4 === 0 ? "" : i % 2 ? "Voucher No. is missing" : "Not posted yet: Tally is closed", {job_id: "jw", queued_at: t(60), changed_at: t(60)}));
   // a bank line's record is by its FinCom tag (the fingerprint's), as FinCom's posting keeps it
   R.forEach(g => { if (g.kind === "bank" && g.fincom_id === g.entry_id){ const r = rows.find(x => x.id === g.entry_id); if (r) g.fincom_id = fpHash(r.fp); } });
   window.__regAsked = [];

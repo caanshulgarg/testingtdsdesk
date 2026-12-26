@@ -4,6 +4,9 @@
 const RULE_DEFAULTS = [
   {id:"contractor", label:"Contractor / job work / manpower", ref:"393(1) Sl. 6(i)", old:"194C", rateInd:1, rateOth:2, single:30000, limit:100000, basis:"single_or_annual",
    hint:"works contracts, job work, labour or manpower supply, transport/carriage, catering, advertising, repair and maintenance contracts"},
+  // 6(iii)(a)/(b)/(c): the nature of payment, column B of the Table (Gazette of India, Act 30 of 2025, s.393(1) Sl. 6(iii):
+  // (a) professional services, (b) technical services, (c) a director). Column D's (a) 2% / (b) 10% is the rate, not the
+  // entry: tax_rates (seed-272) keys these rows by column D's letter (TDS audit of 26-Dec-2026, TDS-04; seed-284 notes it)
   {id:"professional", label:"Professional fees", ref:"393(1) Sl. 6(iii)(a)", old:"194J", rateInd:10, rateOth:10, single:0, limit:50000, basis:"annual",
    hint:"legal, audit, accounting, medical, engineering, architectural, consultancy, interior decoration and similar professional services"},
   {id:"technical", label:"Technical services", ref:"393(1) Sl. 6(iii)(b)", old:"194J", rateInd:2, rateOth:2, single:0, limit:50000, basis:"annual",
@@ -190,9 +193,9 @@ function ruleOf(id){
 // a bill dated before the limits and rates in force now (audit of 22-Nov-2026: a bill of 10-Mar-2025 was tested against
 // FY 2025-26's limits). Finance Act 2025, from 1-Apr-2025: 194J ₹30,000 → ₹50,000, 194H ₹15,000 → ₹20,000, 194A (others)
 // ₹5,000 → ₹10,000, 194-I ₹2,40,000 a year → ₹50,000 a month, 194T new (none before). Finance (No. 2) Act 2024, from
-// 1-Oct-2024: 194H 5% → 2%, 194-IB 5% → 2%, 194-O 1% → 0.1%. Only a limit or rate left at its default is changed (one set
+// 1-Oct-2024: 194H 5% → 2%, 194-IB 5% → 2%, 194M 5% → 2%, 194-O 1% → 0.1%. Only a limit or rate left at its default is changed (one set
 // under Rates and limits is the firm's own)
-const RULE_OLD = [["20241001", {commission: {rateInd: 5, rateOth: 5}, rent_individual: {rateInd: 5, rateOth: 5}, ecommerce: {rateInd: 1, rateOth: 1}}],
+const RULE_OLD = [["20241001", {commission: {rateInd: 5, rateOth: 5}, rent_individual: {rateInd: 5, rateOth: 5}, contract_individual: {rateInd: 5, rateOth: 5}, ecommerce: {rateInd: 1, rateOth: 1}}],
   ["20250401", {professional: {limit: 30000}, technical: {limit: 30000}, commission: {limit: 15000}, interest: {limit: 5000},
     rent_building: {limit: 240000, basis: "annual"}, rent_machinery: {limit: 240000, basis: "annual"}, partner: {basis: "never"}}]];
 function ruleOn(r, d){

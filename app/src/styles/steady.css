@@ -205,6 +205,8 @@ header.top .tbar-title .note { min-height: 20px; }
   header.top .tbar > .tbar-back { flex: none; width: 34px; min-width: 34px; height: 34px; padding: 0; overflow: hidden; white-space: nowrap; text-indent: -999px; position: relative; }
   header.top .tbar > .tbar-back::after { content: "←"; position: absolute; inset: 0; display: grid; place-items: center; text-indent: 0; }
   header.top .tbar-title h2 { font-size: 20px; }
+  /* BOOKS-14: a long title ("Financial statements", "Income tax return") wraps to a second line, never cut */
+  header.top .tbar-title h2 { max-width: 100%; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: normal; line-height: 1.15; font-size: 18px; }
   .tb-slot.tb-firm { width: 34px; }
   .tb-slot.tb-firm .firmbtn { width: 34px; height: 34px; padding: 0; justify-content: center; align-items: center; border-radius: 50%; }
   .tb-slot.tb-firm .firmbtn small { display: none; }

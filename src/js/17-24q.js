@@ -134,10 +134,13 @@ const TDS24Q = {
     const a = this.annexI(fy, q), out = [];
     const noPan = a.filter(e => !/^[A-Z]{5}\d{4}[A-Z]$/.test(e.pan));
     if (noPan.length) out.push({what: "Employees without a valid PAN", n: noPan.length, how: "Tax is 20% under section 206AA without one.", who: noPan.slice(0, 4).map(e => e.name)});
-    const chs = TDS.challans().filter(c => TDS.fyOf(c.date) === fy && TDS.qOf(c.date) === q);
+    // the 24Q challans only (the TDS audit of 26-Dec-2026, TDS-05): those the quarter's salary rows are on, by their tag
+    // (March's TDS paid in April too), and the quarter's challans for salary (section 192) by date
+    const tagged = new Set(this.dedRows().filter(r => r.fy === fy && r.q === q && r.challan).map(r => r.challan));
+    const chs = TDS.challans().filter(c => tagged.has(c.id) || (TDSCH.secNorm(c.section) === "192" && TDS.fyOf(c.date) === fy && TDS.qOf(c.date) === q));
     const paid = chs.reduce((s, c) => s + num(c.tax), 0), ded = a.reduce((s, e) => s + e.tds, 0);
     if (Math.abs(paid - ded) > 1) out.push({what: "Salary TDS deducted and the challans do not agree", n: 1,
-      how: "Deducted " + INR.format(ded) + ", challans " + INR.format(paid) + ". Some challans may belong to 26Q.", who: []});
+      how: "Deducted " + INR.format(ded) + ", salary challans " + INR.format(paid) + ". Tag each salary row to its challan, or check the challans' section (192).", who: []});
     return out;
   },
   // next-size-room: the Excel (and its challans' sheet, challanSheet) in src/js/22-rare-parts.js (put in this place when it
