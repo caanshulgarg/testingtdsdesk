@@ -35,7 +35,8 @@ print("== 0. the file  md5 %s" % hashlib.md5(text.encode()).hexdigest())
 ok(re.search(r"^begin;\s*\nset local lock_timeout = '3s';", text, re.M) is not None and text.rstrip().endswith("commit;") and code.count("\nbegin;") == 1, "one transaction, lock_timeout 3 s")
 ok(bool(text) and not re.search(r"\b(drop|truncate|delete\s+from|alter\s+table|create\s+table|insert\s+into)\b", code)
    and not re.search(r"\bupdate\s+tally_links\s+set\s+company_guid", code), "add-only; never writes a company_guid")
-ok(re.findall(r"create or replace function public\.(\w+)\(", code) == ["tally_link_guid_pick_mark"], "its function only")
+ok(re.findall(r"create or replace function public\.(\w+)\(", code) == ["tally_link_guid_pick_mark", "tally_link_guid_pick_facts"], "its two functions only")
+ok("revoke all on function public.tally_link_guid_pick_facts(uuid) from public, anon;" in text and "grant execute on function public.tally_link_guid_pick_facts(uuid) to authenticated, service_role;" in text, "the facts: grants explicit")
 ok("b0e90be5a78e5c609c3fa4b42002857e" in text and "(migration 283)" in text and "comment on function public.tally_link_guid_pick_mark(uuid, uuid, text) is" in text,
    "guarded on staging's text (md5 of prosrc) or its own comment")
 ok(bool(text) and not re.search(r"supabase\.co|https?://|qbocskai|project[_ ]ref", text.lower()), "names no real database")
@@ -126,6 +127,36 @@ reset(); beat(DA, "made-up-a", BA, [(CO, GUID)]); beat(DB, "made-up-b", BB, []);
 ok(lg() == GUID and pk() == "", "one GUID firm-wide: 155's fill as before (%s %r)" % (n, lg()))
 cni(); db.sql("update tally_links set company_guid = %s where book_id = %s" % (q(GUID), q(BK))); fill()
 ok(pk() == "" and lg() == GUID, "a link with a GUID: never marked, never changed")
+
+print("== 6. the facts that tell the companies apart (tally_link_guid_pick_facts)")
+db.sql("""create table if not exists tally_vouchers (book_id uuid, firm_id uuid, guid text, day date, deleted_at timestamptz);
+          create table if not exists tally_ledgers (book_id uuid, firm_id uuid, name text, deleted_at timestamptz);""")
+db.sql("alter table tally_vouchers add column if not exists day date; alter table tally_vouchers add column if not exists deleted_at timestamptz; alter table tally_ledgers add column if not exists deleted_at timestamptz")
+st.grants()
+BKO = "b0000003-0000-0000-0000-000000000283"   # the older company's book (FY 2026-27 shape: 0 entries, 3 ledgers)
+cni(); fill()
+db.sql("delete from tally_vouchers where book_id in (%s, %s); delete from tally_ledgers where book_id in (%s, %s)" % (q(BK), q(BKO), q(BK), q(BKO)))
+db.sql("insert into tally_sync_cursor (book_id, firm_id, company_guid) values (%s, %s, %s) on conflict (book_id) do update set company_guid = excluded.company_guid" % (q(BK), q(F), q(GUID)))
+db.sql("insert into tally_books (book_id, firm_id, client_id, company, from_date) values (%s, %s, '', %s, '2026-04-01') on conflict (book_id) do nothing" % (q(BKO), q(F), q(CO.upper())))
+db.sql("insert into tally_sync_cursor (book_id, firm_id, company_guid) values (%s, %s, %s) on conflict (book_id) do update set company_guid = excluded.company_guid" % (q(BKO), q(F), q(OLD)))
+db.sql("insert into tally_vouchers (book_id, firm_id, guid, day) select %s, %s, 'v' || i, date '2025-04-01' + i * 11 from generate_series(1, 24) i" % (q(BK), q(F)))
+db.sql("insert into tally_vouchers (book_id, firm_id, guid, day, deleted_at) values (%s, %s, 'gone', '2026-03-31', now())" % (q(BK), q(F)))
+db.sql("insert into tally_ledgers (book_id, firm_id, name) select %s, %s, 'L' || i from generate_series(1, 19) i" % (q(BK), q(F)))
+db.sql("insert into tally_ledgers (book_id, firm_id, name) select %s, %s, 'L' || i from generate_series(1, 3) i" % (q(BKO), q(F)))
+r = st.rpc(STAFF, "select tally_link_guid_pick_facts(%s::uuid)::text" % q(BK))
+fx = {x["guid"]: x for x in (r.get("picks") or [])} if isinstance(r, dict) else {}
+ok(fx.get(GUID, {}).get("from") == "2025-04-01" and fx.get(GUID, {}).get("entries") == 24 and fx.get(GUID, {}).get("ledgers") == 19 and fx.get(GUID, {}).get("last") == "2025-12-21",
+   "the new year: from 2025-04-01, 24 entries, 19 ledgers, last 21-Dec-2025 (a deleted entry not counted): %s" % fx.get(GUID))
+ok(fx.get(OLD, {}).get("from") == "2026-04-01" and fx.get(OLD, {}).get("entries") == 0 and fx.get(OLD, {}).get("ledgers") == 3 and fx.get(OLD, {}).get("last") is None,
+   "the older company: from 2026-04-01, 0 entries, 3 ledgers, no last entry: %s" % fx.get(OLD))
+UNK = "dd000000-0000-0000-0000-000000000283"
+db.sql("update tally_links set guid_pick = jsonb_build_object('guids', jsonb_build_array(%s, %s)) where book_id = %s" % (q(GUID), q(UNK), q(BK)))
+r = st.rpc(STAFF, "select tally_link_guid_pick_facts(%s::uuid)::text" % q(BK)); fx = {x["guid"]: x for x in (r.get("picks") or [])} if isinstance(r, dict) else {}
+ok(UNK in fx and fx[UNK].get("from") is None and fx[UNK].get("entries") == 0, "a GUID FinCom never read: nothing known (%s)" % fx.get(UNK))
+r = st.rpc("00000000-0000-0000-0000-00000000dead", "select tally_link_guid_pick_facts(%s::uuid)::text" % q(BK))
+ok(not r or r.get("picks") is None, "someone of no firm: nothing (%s)" % str(r)[:80])
+r = st.rpc(STAFF, "select tally_link_guid_pick_facts(%s::uuid)::text" % q(BK), role="anon")
+ok("_error" in r, "anon: refused")
 
 print("\n%d failed" % len(fails) if fails else "\nall ok")
 for w in fails: print("  - " + w)

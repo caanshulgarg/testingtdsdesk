@@ -12,7 +12,9 @@
 -- open or not, the same sources 155's fill refuses on - name its cleaned name with more than one GUID. An owner then picks
 -- the exact company on the Tally page (203's tally_link_guid_pick). Auto and backfill links: as 203 (this bridge only).
 -- Nothing is filled here; tally_link_guid_fill, tally_post_linked_ok and the pick itself are unchanged.
--- ADD-ONLY: one function replaced with the same arguments, grants restated, a comment set. No table, no row written by the
+-- And tally_link_guid_pick_facts (new): the facts that tell the marked companies apart (first day, entries, ledgers,
+-- last entry), for the owner's choice on the Tally page.
+-- ADD-ONLY: one function replaced with the same arguments, one new, grants restated, a comment set. No table, no row written by the
 -- file. Guarded on staging's text (md5 of prosrc, 203's) or this file's own comment (safe twice).
 -- Tested on a throwaway stand: tests/run_migration283.py.
 begin;
@@ -66,5 +68,30 @@ end $function$;
 revoke all on function public.tally_link_guid_pick_mark(uuid, uuid, text) from public, anon, authenticated;
 grant execute on function public.tally_link_guid_pick_mark(uuid, uuid, text) to service_role;
 comment on function public.tally_link_guid_pick_mark(uuid, uuid, text) is 'tally link guid pick mark, firm-wide for a person''s link (migration 283)';
+
+-- the facts that tell the marked companies apart, for the owner's choice on the Tally page (a phone: never a GUID, never
+-- a computer's or Windows login's name): per marked GUID, what FinCom already read of the books that recorded it (their
+-- recorded, read or starting GUID): the first day of the books, the entries and ledgers kept, the last entry's day.
+-- A GUID FinCom never read: nothing (from and last null, counts 0). Members of the link's firm only; null otherwise
+create or replace function public.tally_link_guid_pick_facts(p_book uuid)
+returns jsonb language plpgsql stable security definer set search_path = public, pg_temp as $function$
+declare f uuid := my_firm(); l tally_links%rowtype; g text; bks uuid[]; o jsonb := '[]'::jsonb;
+begin
+  if f is null then return null; end if;
+  select * into l from tally_links where firm_id = f and book_id = p_book and state = 'linked';
+  if not found or jsonb_typeof(l.guid_pick -> 'guids') is distinct from 'array' then return null; end if;
+  for g in select lower(btrim(x)) from jsonb_array_elements_text(l.guid_pick -> 'guids') x loop
+    select coalesce(array_agg(distinct s.book_id), '{}') into bks from tally_sync_cursor s
+     where s.firm_id = f and g in (lower(btrim(coalesce(s.company_guid, ''))), lower(btrim(coalesce(s.read_guid, ''))), lower(btrim(coalesce(s.start_guid, ''))));
+    o := o || jsonb_build_array(jsonb_build_object('guid', g,
+      'from', (select to_char(min(b.from_date), 'YYYY-MM-DD') from tally_books b where b.firm_id = f and b.book_id = any (bks)),
+      'entries', (select count(*) from tally_vouchers v where v.book_id = any (bks) and v.deleted_at is null),
+      'ledgers', (select count(*) from tally_ledgers x where x.book_id = any (bks) and x.deleted_at is null),
+      'last', (select to_char(max(v.day), 'YYYY-MM-DD') from tally_vouchers v where v.book_id = any (bks) and v.deleted_at is null)));
+  end loop;
+  return jsonb_build_object('book', p_book, 'picks', o);
+end $function$;
+revoke all on function public.tally_link_guid_pick_facts(uuid) from public, anon;
+grant execute on function public.tally_link_guid_pick_facts(uuid) to authenticated, service_role;
 
 commit;

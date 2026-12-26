@@ -373,3 +373,5 @@
 #app .tsm-more > summary { cursor: pointer; font-size: 13px; width: max-content; }
 /* migration 283: the pick row's buttons, one a company */
 #app .tpt-pick-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+#app .tpt-pick-bank, #app .tpt-pick-ask { display: block; margin-top: 6px; color: var(--text-primary, inherit); }
+#app .tpt-pick-btn { white-space: normal; text-align: left; height: auto; line-height: 1.35; padding-top: 6px; padding-bottom: 6px; }

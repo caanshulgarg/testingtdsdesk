@@ -449,6 +449,8 @@ function openAnywhere() { try { return new Set(typeof perRender === "function" ?
 // next-fix-mastersread: m, the row's Masters state (TallyProgress mastersOf), when known: masters not in FinCom and
 // being read or waiting are said as the Masters cell says them (never "Needs you"); only a read that failed needs you
 export function pageOf(row, seen, m) {
+  // migration 283: two companies of the client's company name and no choice yet: nothing is read or posted until an owner picks
+  if (row.kind === "client" && pickOf(row)) return { kind: "need", dot: "warn", say: "Choose the company", why: "", btn: "update", need: true };
   const pm = row.kind === "client" && row.c && row.c.w === YES && m ? mastersPage(m, row) : null;
   if (pm) return pm;
   if (row.kind === "company") return { kind: "company", dot: "idle", say: "Open in Tally · not linked", why: row.best ? "Client “" + row.best.name + "” matches" + (row.ask ? ": choose to link" : "") : "No client of its name yet", btn: row.best && !row.ask ? "connect" : "link" };
@@ -650,7 +652,7 @@ function Row({ row, download, oneDl, seen, cs, x, checkAgain }) {
   // Tally tell (the review of 25-Nov-2026): when FinCom's cloud says a sentence for this company, the State column is the
   // dot and word, that one line and its button, the earlier year on its own line; the row's own lines are left out, and a
   // fault's word (Waiting for Tally / Needs you) replaces Connected; In Tally never says Open over "Tally is closed"
-  const tr = row.cid ? tellRow(row.cid, row.company) : null;
+  const tr = row.cid && !pickOf(row) ? tellRow(row.cid, row.company) : null;   // (a pick waiting: "Choose the company", not the tell)
   const co = shown(row.company), io = inTally(row, pg, seen);
   const toggle = () => set(more ? { more: "", details: ui.details === "all" ? "all" : Object.assign({}, ui.details || {}, { [key]: false }) } : { more: key, details: ui.details === "all" ? "all" : {} });
   return <><tr className={"tsm-tr tpt-tr" + (pg.need ? " tpt-need" : "") + (more ? " tpt-open" : "") + (row.focus ? " tsm-focus" : "")} data-tsm-row={name} data-tsm-kind={row.kind} data-tsm-cid={row.cid || undefined}
@@ -711,18 +713,52 @@ const pcsOfGuid = (g) => { const out = []; let ds = []; try { ds = tallyDevs(); 
       || Object.values(i.bridges || {}).some((x) => [].concat((x && x.cos) || []).some((c) => Array.isArray(c) && String(c[1] || "").toLowerCase() === g));
     if (has && !out.includes(d.id)) out.push(d.id); });
   return out; };
+// the facts that tell the marked companies apart (migration 283's tally_link_guid_pick_facts), read once per book and again
+// every 5 minutes; and the client's waiting bank lines' first and last month, from this browser's bank store
+const PICK_FX = {}, PICK_BANK = {};
+const monY = (d) => /^\d{4}-\d\d/.test(String(d || "")) ? MONS[Number(String(d).slice(5, 7)) - 1] + " " + String(d).slice(0, 4) : "";
+const dayW = (d) => /^\d{4}-\d\d-\d\d/.test(String(d || "")) ? String(d).slice(8, 10) + "-" + MONS[Number(String(d).slice(5, 7)) - 1] + "-" + String(d).slice(0, 4) : "";
+const pickFacts = (book) => { const k = PICK_FX[book] || (PICK_FX[book] = { at: 0, v: null, busy: false });
+  if (!k.busy && Date.now() - k.at > 300000) { k.busy = true;
+    rpc("tally_link_guid_pick_facts", { p_book: book }).then((v) => { k.v = v || null; }, () => {}).finally(() => { k.at = Date.now(); k.busy = false; soonDraw(); }); }
+  const m = {}; [].concat((k.v && k.v.picks) || []).forEach((x) => { if (x && x.guid) m[String(x.guid).toLowerCase()] = x; }); return m; };
+const bankRange = (cid) => { const k = PICK_BANK[cid] || (PICK_BANK[cid] = { at: 0, v: null, busy: false });
+  if (!k.busy && Date.now() - k.at > 300000 && typeof BankDB === "object" && BankDB.get) { k.busy = true;
+    (async () => { const sts = [].concat((await BankDB.get("stmts:" + cid)) || []); let a = "", b = "";
+      for (const st of sts) { for (const r of [].concat((st && st.id && await BankDB.get("stmt:" + cid + ":" + st.id)) || [])) {
+        const wait = typeof bankTabOf === "function" ? ["review", "ready"].includes(bankTabOf(r)) : ["attention", "suggested", "ready"].includes(r && r.state);
+        const d = String((r && r.date) || "").slice(0, 10); if (!wait || !/^\d{4}-\d\d-\d\d$/.test(d)) continue;
+        if (!a || d < a) a = d; if (!b || d > b) b = d; } }
+      k.v = a ? { from: a, to: b } : null; })().catch(() => {}).finally(() => { k.at = Date.now(); k.busy = false; soonDraw(); }); }
+  return k.v; };
+// the one company whose books' years hold every waiting bank line (it starts on or before the first line, and no other
+// starts after it and on or before the last line); "" when none or more than one, or a company's first day is not known
+const holdsBank = (guids, fx, br) => { if (!br || guids.some((g) => !(fx[g] && fx[g].from))) return "";
+  const h = guids.filter((g) => fx[g].from <= br.from && !guids.some((o) => o !== g && fx[o].from > fx[g].from && fx[o].from <= br.to));
+  return h.length === 1 ? h[0] : ""; };
 export function GuidPick({ row }) {
   useSaid();
+  const [ask, setAsk] = useState("");
   const pk = pickOf(row); if (!pk) return null;
   const k = "gpick:" + pk.book, ctx = pcCtx(), name = shown(row.company), who = row.client || "this client";
-  const where = pk.guids.map((g) => pcsOfGuid(g));
+  const fx = pickFacts(pk.book), br = bankRange(row.cid), where = pk.guids.map((g) => pcsOfGuid(g));
   const apart = where.every((w) => w.length === 1) && new Set(where.map((w) => w[0])).size === where.length;
-  const go = (g) => press(k, () => rpc("tally_link_guid_pick", { p_book: pk.book, p_guid: g }).then(() => { if (typeof LinkRec === "object") LinkRec.load(true).then(() => soonDraw()); return "Chosen. FinCom reads and posts only into that company now."; }));
+  const pcW = (ids) => { const ws = ids.map((d) => pcSay(d, ctx)).filter((w) => w && w.toLowerCase() !== "a computer");
+    return ws.length ? "on " + ws.join(", ") : "on a computer FinCom can’t see now"; };
+  const factW = (g) => { const x = fx[g]; if (!x || (!x.from && !Number(x.entries) && !Number(x.ledgers))) return "Nothing read yet";
+    const n = Number(x.entries) || 0, l = Number(x.ledgers) || 0;
+    return [x.from ? "From " + monY(x.from) : "", n + (n === 1 ? " entry" : " entries"), l + (l === 1 ? " ledger" : " ledgers"), x.last ? "last entry " + dayW(x.last) : ""].filter(Boolean).join(" · "); };
+  const go = (g) => { setAsk(""); press(k, () => rpc("tally_link_guid_pick", { p_book: pk.book, p_guid: g }).then(() => { if (typeof LinkRec === "object") LinkRec.load(true).then(() => soonDraw()); return "Chosen. FinCom reads and posts only into that company now."; })); };
+  const held = holdsBank(pk.guids, fx, br);
   return <span className="tpt-why warn" data-tpt-pick={pk.book} role="status">
     {(pk.guids.length === 2 ? "Two companies" : pk.guids.length + " companies") + " named " + name + (apart ? " are open on different computers" : " are in Tally") + " — choose which one belongs to " + who + "."}
-    {owner() ? <span className="tpt-pick-btns">{pk.guids.map((g, i) => <button key={g} type="button" className="btn tpt-btn" data-tpt-pick-guid={g} disabled={!!busyOf(k)} onClick={() => go(g)}>
-      {where[i].length === 1 && apart ? "The one on " + pcSay(where[i][0], ctx) : "Company " + (i + 1) + (where[i].length ? " (on " + where[i].map((d) => pcSay(d, ctx)).join(", ") + ")" : "")}</button>)}</span>
-      : " An owner of the firm chooses; until then nothing is read or posted for it."}
+    {held && <span className="tpt-pick-bank" data-tpt-pick-bank="">{who + "’s bank lines are from " + monY(br.from) + " – " + monY(br.to) + "."}</span>}
+    {!owner() ? " An owner of the firm chooses; until then nothing is read or posted for it."
+      : ask ? <span className="tpt-pick-ask" data-tpt-pick-ask={ask}>{"Post " + who + "’s entries only into " + name + (fx[ask] && fx[ask].from ? " (from " + monY(fx[ask].from) + ")" : "") + "?"}
+          <span className="tpt-pick-btns"><button type="button" className="btn tpt-btn primary" data-tpt-pick-yes="" onClick={() => go(ask)}>Yes</button>
+            <button type="button" className="btn tpt-btn" data-tpt-pick-cancel="" onClick={() => setAsk("")}>Cancel</button></span></span>
+      : <span className="tpt-pick-btns">{pk.guids.map((g, i) => <button key={g} type="button" className="btn tpt-btn tpt-pick-btn" data-tpt-pick-guid={g} disabled={!!busyOf(k)} onClick={() => setAsk(g)}>
+          {factW(g) + " — " + pcW(where[i])}</button>)}</span>}
     <Said k={k} hook="gpick" />
   </span>;
 }

@@ -328,27 +328,51 @@ def main():
         E("() => { Ledgers.status = window.__lstat; }")
 
         print("== 3c (migration 283) two companies of one name: an owner picks")
-        G1, G2 = "a1000000-0000-4000-8000-000000000283", "b2000000-0000-4000-8000-000000000283"
-        E("""([c, g1, g2]) => { window.__lr0 = {rows: LinkRec.st.rows, pick: LinkRec.st.pick, missing: LinkRec.st.missing}; window.__pickCid = c; S.account.me.role = 'owner';
-          LinkRec.st.rows = [].concat(LinkRec.st.rows || []).concat([{book_id: 'bk-pick-283', client_id: c, company_name: 'ORBIT SPACE', company_guid: null, state: 'linked', how: 'person'}]);
-          LinkRec.st.pick = {'bk-pick-283': {guids: [g1, g2]}};
+        G1, G2, G3 = "a1000000-0000-4000-8000-000000000283", "b2000000-0000-4000-8000-000000000283", "c3000000-0000-4000-8000-000000000283"
+        FX = {"picks": [{"guid": G1, "from": "2025-04-01", "entries": 24, "ledgers": 19, "last": "2025-12-23"}, {"guid": G2, "from": "2026-04-01", "entries": 0, "ledgers": 3, "last": None},
+                        {"guid": G3, "from": None, "entries": 0, "ledgers": 0, "last": None}]}
+        chipN = lambda: int((re.findall(r"\d+", txt('#app [data-tpf-chip="need"]')) or ["0"])[-1])
+        need0 = chipN()
+        E("""async ([c, g1, g2, fx]) => { window.__lr0 = {rows: LinkRec.st.rows, pick: LinkRec.st.pick, missing: LinkRec.st.missing}; window.__pickCid = c; S.account.me.role = 'owner';
+          window.__pickRow = (bk, guids) => { LinkRec.st.rows = [].concat(LinkRec.st.rows || []).filter(r => r.book_id !== 'bk-pick-283' && r.book_id !== 'bk-pick-283b')
+              .concat([{book_id: bk, client_id: c, company_name: 'ORBIT SPACE', company_guid: null, state: 'linked', how: 'person'}]); LinkRec.st.pick = {[bk]: {guids}}; };
+          window.__pickRow('bk-pick-283', [g1, g2]);
           const L = [window.__devs, TLight.st.devs, TCloud.pane.devices], d0 = (L.find(x => x && x.length) || [])[0];
-          const d2 = JSON.parse(JSON.stringify(d0)); d2.id = 'd0000000-0000-4000-8000-000000000283'; d2.info.beat.companies = [{name: 'ORBIT SPACE', guid: g2, open: true}];
+          const d2 = JSON.parse(JSON.stringify(d0)); d2.id = 'd0000000-0000-4000-8000-000000000283'; d2.info.beat.companies = [{name: 'ORBIT SPACE', guid: g2, open: true}]; d2.info.beat.windowsUser = 'SRV02\\\\made-up-z'; d2.info.user = 'made-up-z'; d2.info.computer = 'SRV02'; d2.name = 'SRV02'; const bk = Object.keys(d2.info.bridges || {})[0]; if (bk) { d2.info.bridges = {'go-283': Object.assign({}, d2.info.bridges[bk], {user: 'made-up-z', computer: 'SRV02', open: ['ORBIT SPACE']})}; d2.main_bridge = 'go-283'; }
           window.__d0b = []; L.forEach(x => (x || []).forEach(d => { if (d && d.id === d0.id && d.info && d.info.beat) { window.__d0b.push([d.info.beat, d.info.beat.companies]); d.info.beat.companies = [].concat(d.info.beat.companies || []).concat([{name: 'ORBIT SPACE', guid: g1, open: true}]); } }));
           window.__d2 = d2; L.forEach(x => { if (Array.isArray(x) && !x.includes(d2)) x.push(d2); });
-          window.__calls = []; window.__rpcPick = TCloud.rpc; const rpc = TCloud.rpc; TCloud.rpc = async (fn, a) => { if (fn === 'tally_link_guid_pick') { window.__calls.push([fn, a]); return {book_id: a.p_book}; } return rpc(fn, a); }; render(); }""", [cid(ORBIT), G1, G2]); pg.wait_for_timeout(1200)
+          await BankDB.set('stmts:' + c, [{id: 's283'}]);
+          await BankDB.set('stmt:' + c + ':s283', [{date: '2025-08-04', state: 'ready'}, {date: '2026-02-26', state: 'attention'}, {date: '2024-06-01', state: 'ignored'}]);
+          window.__calls = []; window.__rpcPick = TCloud.rpc; const rpc = TCloud.rpc;
+          TCloud.rpc = async (fn, a) => { if (fn === 'tally_link_guid_pick') { window.__calls.push([fn, a]); return {book_id: a.p_book}; }
+            if (fn === 'tally_link_guid_pick_facts') { window.__calls.push([fn, a]); return fx; } return rpc(fn, a); }; render(); }""", [cid(ORBIT), G1, G2, FX]); pg.wait_for_timeout(1500)
+        E("() => render()"); pg.wait_for_timeout(800)
         pkw = txt(R(ORBIT) + " [data-tpt-pick]")
-        ok(pkw.startswith("Two companies named ORBIT SPACE are open on different computers — choose which one belongs to " + ORBIT + ".") and n(R(ORBIT) + " [data-tpt-pick-guid]") == 2,
-           "3c. the pick row says it plainly, one button a company (%s)" % pkw)
+        bt = E("(s) => [...document.querySelectorAll(s + ' [data-tpt-pick-guid]')].map(b => b.innerText.replace(/\\s+/g, ' ').trim())", R(ORBIT))
+        ok(pkw.startswith("Two companies named ORBIT SPACE are open on different computers — choose which one belongs to " + ORBIT + "."), "3c. the pick row says it plainly (%s)" % pkw)
+        ok(len(bt) == 2 and bt[0].startswith("From Apr 2025 · 24 entries · 19 ledgers · last entry 23-Dec-2025 — on ") and bt[1].startswith("From Apr 2026 · 0 entries · 3 ledgers — on ")
+           and not any(re.search(r"\bon a computer$", b) for b in bt), "3c. each button tells the company apart: its year, entries, ledgers, last entry, its computer (%s)" % bt)
+        ok(txt(R(ORBIT) + " [data-tpt-pick-bank]") == ORBIT + "’s bank lines are from Aug 2025 – Feb 2026.", "3c. the bank lines' months, when they fall in one company's years (%s)" % txt(R(ORBIT) + " [data-tpt-pick-bank]"))
+        ok(txt(R(ORBIT) + " [data-tpt-state]") == "Choose the company" and pg.get_attribute(R(ORBIT) + " [data-tpt-state]", "class").count("warn") == 1 and chipN() == need0 + 1,
+           "3c. the State says Choose the company (attention), and the row counts under Needs attention (%s, %s → %s)" % (txt(R(ORBIT) + " [data-tpt-state]"), need0, chipN()))
         if SHOTS: shot("tally-pick.png", 1440, 900)
-        pg.click(R(ORBIT) + ' [data-tpt-pick-guid="%s"]' % G1); pg.wait_for_timeout(800)
-        ok([c[1].get("p_guid") for c in calls("tally_link_guid_pick")] == [G1], "3c. the owner's click picks that exact company (%s)" % calls("tally_link_guid_pick"))
-        E("([g1, g2]) => { S.account.me.role = 'staff'; LinkRec.st.rows = [].concat(LinkRec.st.rows || []).filter(r => r.book_id !== 'bk-pick-283').concat([{book_id: 'bk-pick-283', client_id: window.__pickCid, company_name: 'ORBIT SPACE', company_guid: null, state: 'linked', how: 'person'}]); LinkRec.st.pick = {'bk-pick-283': {guids: [g1, g2]}}; render(); }", [G1, G2]); pg.wait_for_timeout(500)
+        pg.click(R(ORBIT) + ' [data-tpt-pick-guid="%s"]' % G1); pg.wait_for_timeout(500)
+        ok(txt(R(ORBIT) + " [data-tpt-pick-ask]").startswith("Post " + ORBIT + "’s entries only into ORBIT SPACE (from Apr 2025)?") and n(R(ORBIT) + " [data-tpt-pick-yes]") == 1
+           and not calls("tally_link_guid_pick_facts" + "x") and [c for c in calls("tally_link_guid_pick") if c[0] == "tally_link_guid_pick"] == [], "3c. asked first, nothing picked yet (%s)" % txt(R(ORBIT) + " [data-tpt-pick-ask]"))
+        if SHOTS: shot("tally-pick-ask.png", 1440, 900)
+        pg.click(R(ORBIT) + " [data-tpt-pick-cancel]"); pg.wait_for_timeout(400)
+        ok(n(R(ORBIT) + " [data-tpt-pick-guid]") == 2 and [c for c in calls("tally_link_guid_pick") if c[0] == "tally_link_guid_pick"] == [], "3c. Cancel: the buttons again, nothing picked")
+        pg.click(R(ORBIT) + ' [data-tpt-pick-guid="%s"]' % G1); pg.wait_for_timeout(300); pg.click(R(ORBIT) + " [data-tpt-pick-yes]"); pg.wait_for_timeout(800)
+        ok([c[1].get("p_guid") for c in calls("tally_link_guid_pick") if c[0] == "tally_link_guid_pick"] == [G1], "3c. Yes: that exact company picked (%s)" % calls("tally_link_guid_pick"))
+        E("([g1, g2, g3]) => { window.__pickRow('bk-pick-283b', [g1, g3]); render(); }", [G1, G2, G3]); pg.wait_for_timeout(1500); E("() => render()"); pg.wait_for_timeout(600)
+        bt = E("(s) => [...document.querySelectorAll(s + ' [data-tpt-pick-guid]')].map(b => b.innerText.replace(/\\s+/g, ' ').trim())", R(ORBIT))
+        ok(len(bt) == 2 and bt[1] == "Nothing read yet — on a computer FinCom can’t see now", "3c. a company never read, on no computer seen: said so (%s)" % bt)
+        E("([g1, g2]) => { S.account.me.role = 'staff'; window.__pickRow('bk-pick-283', [g1, g2]); render(); }", [G1, G2]); pg.wait_for_timeout(500)
         ok(n(R(ORBIT) + " [data-tpt-pick-guid]") == 0 and "An owner of the firm chooses" in txt(R(ORBIT) + " [data-tpt-pick]"), "3c. not an owner: no buttons, an owner chooses (%s)" % txt(R(ORBIT) + " [data-tpt-pick]"))
-        E("""() => { Object.assign(LinkRec.st, window.__lr0); TCloud.rpc = window.__rpcPick; const L = [window.__devs, TLight.st.devs, TCloud.pane.devices];
+        E("""async (c) => { Object.assign(LinkRec.st, window.__lr0); TCloud.rpc = window.__rpcPick; const L = [window.__devs, TLight.st.devs, TCloud.pane.devices];
           L.forEach(x => { if (Array.isArray(x)) { for (let i = x.indexOf(window.__d2); i >= 0; i = x.indexOf(window.__d2)) x.splice(i, 1); } });
-          window.__d0b.reverse().forEach(([b, c]) => { b.companies = c; }); S.account.me.role = 'owner'; render(); }"""); pg.wait_for_timeout(800)
-        ok(n(R(ORBIT) + " [data-tpt-pick]") == 0, "3c. no mark: no pick row")
+          window.__d0b.reverse().forEach(([b, cs]) => { b.companies = cs; }); await BankDB.set('stmts:' + c, []); S.account.me.role = 'owner'; render(); }""", cid(ORBIT)); pg.wait_for_timeout(800)
+        ok(n(R(ORBIT) + " [data-tpt-pick]") == 0 and txt(R(ORBIT) + " [data-tpt-state]") != "Choose the company", "3c. no mark: no pick row, the State as before")
 
         print("== 4. a phone")
         pg.set_viewport_size({"width": 390, "height": 844}); pg.wait_for_timeout(800)
