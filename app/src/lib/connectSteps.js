@@ -258,6 +258,8 @@ export function connectSteps(opts) {
   // 4. a company open in this login's own Tally
   const ok3 = steps[2].done;
   if (ok3 && names.size) put("company", true, "", null, "", nOf(names.size, "company", "companies") + " open in your Tally");
+  // (next-fix-tally-audit, TALLY-02) a busy Tally names no company until it answers: not "no company open"
+  else if (ok3 && src.tallyState === "busy") put("company", true, "", null, "", "Tally is busy; its companies show when it answers");
   else {
     const e = mineP.find((p) => (p.list === "empty" || p.list === "emptyHeld") && /T\d\d:\d\d/.test(p.askedAt || ""));
     put("company", false, ok3 ? WORDS.noco(e ? e.askedAt.split("T")[1].slice(0, 5) : "", !!e && e.list === "empty") : "", ok3 ? { kind: "check" } : null, ok3 ? "noco" : "");

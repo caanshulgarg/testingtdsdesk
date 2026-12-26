@@ -9,6 +9,7 @@ Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_add_client_tal
 import os, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.sync_api import sync_playwright
+import sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from own_seed import OWN
 HERE = os.path.dirname(os.path.abspath(__file__))
 SITE = os.environ.get("TDSDESK_SITE", os.path.join(HERE, "..", "app", "dist-test"))
 class Q(http.server.SimpleHTTPRequestHandler):
@@ -21,12 +22,18 @@ def ok(c, w):
 with sync_playwright() as p:
     br = p.chromium.launch(); pg = br.new_page(viewport={"width": 1440, "height": 950}); pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.goto("http://localhost:8206/"); pg.wait_for_timeout(2500); pg.evaluate("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"); pg.wait_for_timeout(800)
+    # (next-tally-own-status: the made-up computer is this person's own Tally computer, own_seed.py)
+    pg.evaluate(OWN, ["go-1", "office"]); pg.wait_for_function("() => !!window.FCOwn", timeout=30000)
     pg.evaluate("""() => { const g = newCompany({name: 'Testing AAD'}); S.companies[g.id] = g;
       window.__calls = [];
       Bridge.up = () => true; Bridge.st = Object.assign(Bridge.st || {}, {state: 'ok', open: [{name: 'ZZ TEST'}], sessions: []});
       TCloud.on = () => true; TCloud.refreshPane = async () => {};
       TCloud.pane.devices = [{id: 'd1', name: 'Office computer', revoked: false, info: {computer: 'NWS144', beat: {open: ['ZZ TEST']}}}];
       TCloud.pane.companies = [{company: 'ZZ TEST', client_id: null, gstin: ''}, {company: 'GARG SHEKHAR & COMPANY', client_id: g.id, gstin: '09AANFG3202D1ZR'}];
+      // (the Tally page reads the computers' beats from TLight, the one live read: the same made-up computer there)
+      const now = new Date().toISOString(); TLight.refresh = () => {}; TLight.st.at = Date.now();
+      TLight.st.devs = [{id: 'd1', name: 'Office computer', revoked: false, last_seen: now, main_bridge: 'go-1', info: {beat: {at: now, every: 30, tally: true, tallyState: 'open', open: ['ZZ TEST'], companies: []}, bridges: {'go-1': {at: now, user: 'office'}}}}];
+      TLight.st.cos = TCloud.pane.companies.map((c) => Object.assign({device_id: 'd1', last_seen: now}, c));
       TCloud.link = async (c, id) => { window.__calls.push(['link', c, id]); return true; };
       window.cloudPushNow = async () => { window.__calls.push(['push']); };
       TCloudUp.post = async (b) => { if (b && b.kind === 'link_now') window.__calls.push(['link_now', b.company]); return {ok: true, linked: true, device: 'd-1'}; };   // next-tally-linknow

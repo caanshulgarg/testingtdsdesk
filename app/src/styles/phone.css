@@ -60,7 +60,8 @@ header.top .tbar-title h2, html.nl header.top .tbar-title h2, #app h1, #app .set
   header.top :where(.tb-page button, .tb-page .btn) { min-height: var(--btn-touch) !important; }
   /* …and never lower than a page made it (the Tally page's 44-52 px, the folds, the returns' pickers, Bank's main button) */
   #app :is(.tpt-btn, .tpt-act-in > .btn, .tpt-act-in .tpt-link > .btn, .tpt-more-btn, .tsm-check, .tpg-dl-btn, .lobby-choice .btn, .pos-all, .pos-tk, .pos-q, .pos-o,
-    .pos-act .btn, .pos-btn, .hsn-q, .hsn-box .btn, .hsn-pages .btn, .p-input, [data-nl-confirm-all], .bk .bk-head .bk-actions > .btn.primary) { min-height: 44px !important; }
+    .pos-act .btn, .pos-btn, .hsn-q, .hsn-box .btn, .hsn-pages .btn, .p-input, [data-nl-confirm-all], .bk .bk-head .bk-actions > .btn.primary, .tpt-pick-btn,
+    [data-advanced] button, [data-advanced] .btn, [data-advanced] select) { min-height: 44px !important; }
   #app :is(.fold > summary, .tpf-show) { min-height: 48px !important; }
   #app :is(.tsupport-toggle, .tpg-drop) { min-height: 52px !important; }
   #app .rp-cell { min-height: 64px !important; }

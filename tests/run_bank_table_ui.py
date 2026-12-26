@@ -63,7 +63,8 @@ with sync_playwright() as p:
         ctx = br.new_context(viewport={"width": 1440, "height": 900}, color_scheme=scheme); pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)[:200]))
         start(pg)
         print("1. scrolled down, the header stays on top (%s)" % scheme)
-        ok(pg.locator("#app table.bk-table tbody tr[data-rid]").count() == 200, "200 lines drawn")
+        # (next-fix-bank-speed4: those in sight drawn (a line far up is drawn again once the box is scrolled back to it), the others in the rows standing for them, ListTable's win)
+        ok(pg.locator("#app table.bk-table tbody tr[data-rid]").count() + pg.locator("#app table.bk-table tbody [data-lt-find]").count() == 200, "200 lines drawn")
         box = pg.locator('#app table.bk-table tbody tr[data-rid="r40"]').bounding_box()
         pg.mouse.move(760, min(700, box["y"] if box else 500))
         for _ in range(12): pg.mouse.wheel(0, 500); pg.wait_for_timeout(60)
@@ -83,7 +84,7 @@ with sync_playwright() as p:
             pw = pg.evaluate("document.scrollingElement.scrollWidth - innerWidth")
             ok(pw <= 1, "the page itself has no sideways scroll (%d px)" % pw)
             if sc and not sc["page"]:
-                before = pg.evaluate("() => { const tr = document.querySelector('#app table.bk-table tbody tr[data-rid=\"r20\"]'); tr.scrollIntoView({block: 'center'}); return Math.round(tr.querySelector('td.dt').getBoundingClientRect().left); }")
+                before = pg.evaluate("async () => { const w = document.querySelector('#app .bk-tablewrap'); if (w) w.scrollTop = 0; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); const tr = document.querySelector('#app table.bk-table tbody tr[data-rid=\"r20\"]'); tr.scrollIntoView({block: 'center'}); return Math.round(tr.querySelector('td.dt').getBoundingClientRect().left); }")
                 pg.evaluate("(t) => { const s = (" + SCROLLER + ")(document.querySelector('#app table.bk-table')); s.scrollLeft = 400; }"); pg.wait_for_timeout(300)
                 fr = pg.evaluate("""() => { const t = document.querySelector('#app table.bk-table'), td = t.querySelector('tbody tr[data-rid="r20"] td.dt'), th = t.querySelector('thead th.dt'), r = td.getBoundingClientRect();
                   const at = document.elementFromPoint(r.left + 20, r.top + r.height / 2);
@@ -94,7 +95,7 @@ with sync_playwright() as p:
             pg.set_viewport_size({"width": 1440, "height": 900}); pg.wait_for_timeout(500)
 
             print("3. a long narration is readable in full")
-            pg.evaluate("() => { const tr = document.querySelector('#app tr[data-rid=\"r1\"]'); tr.scrollIntoView({block: 'center'}); }"); pg.wait_for_timeout(400)
+            pg.evaluate("async () => { const w = document.querySelector('#app .bk-tablewrap'); if (w) w.scrollTop = 0; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); const tr = document.querySelector('#app tr[data-rid=\"r1\"]'); tr.scrollIntoView({block: 'center'}); }"); pg.wait_for_timeout(400)
             narr = '#app tr[data-rid="r1"] .bs-narr'
             ok(pg.get_attribute(narr, "title") == LONG, "the whole narration is on the cell's title")
             wraps = pg.evaluate("(s) => { const e = document.querySelector(s); return [...e.querySelectorAll('*')].concat([e]).some((x) => getComputedStyle(x).textOverflow === 'ellipsis' && getComputedStyle(x).whiteSpace === 'nowrap' && x.scrollWidth > x.clientWidth + 1) ? 'cut' : 'wraps'; }", narr)

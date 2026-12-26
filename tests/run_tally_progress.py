@@ -90,6 +90,7 @@ def main():
         E("(c) => { window.__sum = [{book: 'bk-Orbit Space', client: c, company: 'ORBIT SPACE', from: '2026-04-01', devices: [{id: 'd', fetchOn: true}]}]; if (window.tfxRefresh) window.tfxRefresh(); }", cid(ORBIT))
 
         L = lambda name: TB + ' tr[data-tpt-light-of="%s"]' % name
+        P = lambda name: R(name) + " + tr[data-tpt-pick-row]"   # (next-fix-tally-audit, TALLY-14: the pick on its own line under the row)
         def mains(name): return E("(s) => [...document.querySelectorAll(s + ' [data-tpt-main]')].map(b => b.getAttribute('data-tpt-main'))", R(name))
         def calls(prefix): return [c for c in E("() => window.__calls || []") if c[0].startswith(prefix)]
         def more(name):
@@ -116,9 +117,18 @@ def main():
         ok(re.match(r"Up to 12-Oct-2026 \d+ days to bring$", ea), "2. Entries behind: Up to 12-Oct-2026 · N days to bring (%s)" % ea)
         ok(n(R(ACME) + ".tpt-need") == 1 and txt(R(ACME) + " [data-tpt-state]") in ("Not open in Tally", "Not open in Tally on the server") and mains(ACME) == ["again"] and txt(R(ACME) + " [data-tpt-main]") == "Check again"
            and txt(R(ACME) + " [data-tpt-note]") == "Open it in Tally first", "2. Acme (open nowhere, the firm's bridge online): shaded, Not open in Tally, Check again, Open it in Tally first (%s)" % txt(R(ACME) + " .tpt-act"))
+        # TALLY-17: a State line cut to one line on a desktop shows whole when tapped (and says it on hover)
+        wy = R(ACME) + " .tpt-why[title]"
+        if n(wy):
+            h0 = E("(s) => document.querySelector(s).getBoundingClientRect().height", wy); pg.click(wy); pg.wait_for_timeout(200)
+            h1 = E("(s) => document.querySelector(s).getBoundingClientRect().height", wy)
+            ok(E("(s) => document.querySelector(s).hasAttribute('data-full')", wy) and h1 > h0, "TALLY-17. tapped: the State line shows whole (%s -> %s px)" % (h0, h1))
+            pg.click(wy); pg.wait_for_timeout(100)
+        else: ok(False, "TALLY-17. Acme's State line has its words on hover (title)")
+        ok(not E("() => [...document.querySelectorAll('#app [data-tpg-mw], #app [data-tpg-ew]')].some(e => /:\\s*$/.test(e.innerText))"), "TALLY-16. no cell's word ends in a bare colon")
         mn = txt(R(NIMB) + " [data-tpg-masters]")
-        ok(pg.get_attribute(R(NIMB) + " [data-tpg-masters]", "data-tpg-masters") == "waiting" and mn == "Waiting: FinCom reads them at the next quiet moment in Tally" and "warn" in (pg.get_attribute(R(NIMB) + " [data-tpg-mw]", "class") or ""),
-           "2. Masters, never read (next-fix-mastersread: one of four states): Waiting: FinCom reads them at the next quiet moment in Tally (%s)" % mn)
+        ok(pg.get_attribute(R(NIMB) + " [data-tpg-masters]", "data-tpg-masters") == "waiting" and mn.replace("\n", " ") == "Waiting for Tally FinCom reads them at the next quiet moment in Tally" and "warn" in (pg.get_attribute(R(NIMB) + " [data-tpg-mw]", "class") or ""),
+           "2. Masters, never read (next-fix-mastersread: one of four states; TALLY-16: never a bare 'Waiting:'): Waiting for Tally · FinCom reads them at the next quiet moment in Tally (%s)" % mn)
         ok(txt(R(NIMB) + " [data-tpg-entries]") == "Not brought yet Comes after masters", "2. Entries before masters: Not brought yet · Comes after masters (%s)" % txt(R(NIMB) + " [data-tpg-entries]"))
         ok(mains(NIMB) == ["masters"] and txt(R(NIMB) + ' [data-tpt-main="masters"]') == "Read ledgers", "2. Nimbus: Bring masters (the old Bring ledgers & groups) (%s)" % txt(R(NIMB) + " .tpt-act"))
         ok(all(len(mains(nm)) == 1 for nm in (KES, ORBIT, ACME, NIMB)), "2. one main button a row (%s)" % [mains(nm) for nm in (KES, ORBIT, ACME, NIMB)])
@@ -185,7 +195,7 @@ def main():
         E("""([c, w]) => { S.tcoSync[c] = {at: Date.now(), via: 'bridge', company: 'KESTREL TEXTILES'}; const d = window.__devs[0]; d.info.beat.keepWait = {reason: 'userInTally', words: w, since: new Date().toISOString()};
           TLight.st.devs = JSON.parse(JSON.stringify(window.__devs)); TCloud.pane.devices = TLight.st.devs; render(); }""", [cid(KES), WAIT]); pg.wait_for_timeout(2500)
         mw = txt(R(KES) + " [data-tpg-masters]")
-        ok(mw == "Waiting: Tally is busy, it reads when typing stops" and pg.get_attribute(R(KES) + " [data-tpg-masters]", "data-tpg-masters") == "waiting", "1. masters waiting: Waiting: Tally is busy, it reads when typing stops (next-fix-mastersread) (%s)" % mw)
+        ok(mw.replace("\n", " ") == "Waiting for Tally Tally is busy, it reads when typing stops" and pg.get_attribute(R(KES) + " [data-tpg-masters]", "data-tpg-masters") == "waiting", "1. masters waiting: Waiting: Tally is busy, it reads when typing stops (next-fix-mastersread) (%s)" % mw)
 
         print("== 3. More ▾: one light row under the row")
         E("""() => { const t = (m) => new Date(Date.now() - m * 60000).toISOString();
@@ -297,7 +307,7 @@ def main():
           const seen = new Set(); [window.__devs, TLight.st.devs, TCloud.pane.devices].forEach(L => (L || []).forEach(d => { const i = (d && d.info) || {}; [i.beat || {}].concat(Object.values(i.bridges || {})).forEach(b => { if (Array.isArray(b.open) && !seen.has(b)) { seen.add(b); window.__open0.push([b, b.open]); b.open = b.open.filter(c => c !== 'KESTREL TEXTILES'); } }); }));
           if (window.tfxRefresh) window.tfxRefresh(); render(); }"""); pg.wait_for_timeout(1500)
         pw = [txt(R(KES) + " [data-tpg-ew]"), n(R(KES) + " [data-tpg-ewait]"), n(R(KES) + " [data-tpg-pause]") + n(L(KES) + " [data-tpg-pause]")]
-        ok(pw[0] == "Paused — open KESTREL TEXTILES in Tally to continue (3,197 of 3,197 read)" and pw[1] == 0 and pw[2] == 0, "3 (24-Dec). not open anywhere: Paused, open it to continue, no 'Waiting for Tally to be free', no Pause (%s)" % pw)
+        ok(pw[0] == "Paused: all 3,197 read; open KESTREL TEXTILES in Tally to read new entries" and pw[1] == 0 and pw[2] == 0, "3 (24-Dec). not open anywhere: Paused, open it to continue, no 'Waiting for Tally to be free', no Pause (%s)" % pw)
         E("() => { window.__devsKeep = [window.__devs, TLight.st.devs, TCloud.pane.devices]; window.__devs = []; TLight.st.devs = []; TCloud.pane.devices = []; render(); }"); pg.wait_for_timeout(600)
         ok(not txt(R(KES) + " [data-tpg-ew]").startswith("Paused"), "3 (24-Dec). the computers not loaded yet: never 'Paused' (%s)" % txt(R(KES) + " [data-tpg-ew]"))
         E("() => { [window.__devs, TLight.st.devs, TCloud.pane.devices] = window.__devsKeep; render(); }"); pg.wait_for_timeout(600)
@@ -319,12 +329,13 @@ def main():
         ok(mains(KES) == ["pause"] and txt(R(KES) + " [data-tpt-main]") == "Pause" and txt(R(KES) + " [data-tpg-entries]").startswith("Bringing now"), "3. entries running (masters done): Pause is the row's button (%s | %s)" % (mains(KES), txt(R(KES) + " [data-tpg-entries]")))
         E("() => { window.__sum.find(x => x.pull).pull.state = 'stopped'; if (window.tfxRefresh) window.tfxRefresh(); render(); }"); pg.wait_for_timeout(1800)
         ok(mains(KES) == ["books"] and txt(R(KES) + " [data-tpt-main]") == "Bring books" and txt(R(KES) + " [data-tpg-entries]").startswith("Stopped"), "3 (review 3). Bring books stopped: Bring books again, not Update from Tally (%s | %s)" % (mains(KES), txt(R(KES) + " [data-tpg-entries]")))
+        ok("press Resume" not in txt(R(KES)) and n(R(KES) + " [data-tpg-resume]") == 0, "TALLY-08. stopped: the words name the button shown (Bring books), never 'press Resume' (%s)" % txt(R(KES) + " [data-tpg-entries]"))
 
         print("== 3b (review B1)")
         # B1: the ledgers' count not read: "—", never "0 ledgers"
         E("""(c) => { const st = TCloud.st[c]; window.__ledN = st.ledN; delete st.ledN; window.__lstat = Ledgers.status; Ledgers.status = () => ({n: 0}); render(); }""", cid(ACME)); pg.wait_for_timeout(300)
         b1 = txt(R(ACME) + " [data-tpg-masters]")
-        ok(b1.startswith("✓ Up to date — ledgers · 30 groups") and "0 ledgers" not in b1, "3b (B1). the count not known yet: '— ledgers', never '0 ledgers' (%s)" % b1)
+        ok(b1.startswith("✓ Up to date Ledgers not counted yet · 30 groups") and "0 ledgers" not in b1 and "—" not in b1, "3b (B1, TALLY-15). the count not known yet: 'Ledgers not counted yet', never '— ledgers' or '0 ledgers' (%s)" % b1)
         E("() => { Ledgers.status = window.__lstat; }")
 
         print("== 3c (migration 283) two companies of one name: an owner picks")
@@ -347,32 +358,39 @@ def main():
           TCloud.rpc = async (fn, a) => { if (fn === 'tally_link_guid_pick') { window.__calls.push([fn, a]); return {book_id: a.p_book}; }
             if (fn === 'tally_link_guid_pick_facts') { window.__calls.push([fn, a]); return fx; } return rpc(fn, a); }; render(); }""", [cid(ORBIT), G1, G2, FX]); pg.wait_for_timeout(1500)
         E("() => render()"); pg.wait_for_timeout(800)
-        pkw = txt(R(ORBIT) + " [data-tpt-pick]")
-        bt = E("(s) => [...document.querySelectorAll(s + ' [data-tpt-pick-guid]')].map(b => b.innerText.replace(/\\s+/g, ' ').trim())", R(ORBIT))
+        pkw = txt(P(ORBIT) + " [data-tpt-pick]")
+        bt = E("(s) => [...document.querySelectorAll(s + ' [data-tpt-pick-guid]')].map(b => b.innerText.replace(/\\s+/g, ' ').trim())", P(ORBIT))
         ok(pkw.startswith("Two companies named ORBIT SPACE were seen on different computers — choose which one belongs to " + ORBIT + "."), "3c. the pick row says it plainly (%s)" % pkw)
         ok(len(bt) == 2 and bt[0].startswith("From Apr 2025 · 24 entries · 19 ledgers · last entry 23-Dec-2025 — on ") and bt[1].startswith("From Apr 2026 · 0 entries · 3 ledgers — on ")
            and not any(re.search(r"\bon a computer$", b) for b in bt), "3c. each button tells the company apart: its year, entries, ledgers, last entry, its computer (%s)" % bt)
-        ok(txt(R(ORBIT) + " [data-tpt-pick-bank]") == ORBIT + "’s bank lines are from Aug 2025 – Feb 2026.", "3c. the bank lines' months, when they fall in one company's years (%s)" % txt(R(ORBIT) + " [data-tpt-pick-bank]"))
+        ok(txt(P(ORBIT) + " [data-tpt-pick-bank]") == ORBIT + "’s bank lines are from Aug 2025 – Feb 2026.", "3c. the bank lines' months, when they fall in one company's years (%s)" % txt(P(ORBIT) + " [data-tpt-pick-bank]"))
         ok(txt(R(ORBIT) + " [data-tpt-state]") == "Choose the company" and pg.get_attribute(R(ORBIT) + " [data-tpt-state]", "class").count("warn") == 1 and chipN() == need0 + 1,
            "3c. the State says Choose the company (attention), and the row counts under Needs attention (%s, %s → %s)" % (txt(R(ORBIT) + " [data-tpt-state]"), need0, chipN()))
+        # TALLY-05: while the choice waits: no Update from Tally, no "Up to date"; the cells say nothing is read
+        ok(mains(ORBIT) == [] and n(R(ORBIT) + " [data-tpt-pick-wait]") == 2 and "Up to date" not in txt(R(ORBIT)) and txt(R(ORBIT) + " [data-tpt-pick-wait]") == "Nothing is read until an owner chooses",
+           "TALLY-05. pick waiting: no button, Ledgers and Entries say 'Nothing is read until an owner chooses' (%s | %s)" % (mains(ORBIT), txt(R(ORBIT))[:200]))
+        # TALLY-14: the choices on a line of their own, each button wide enough (was ~190 px, 4 lines)
+        bw = E("(s) => [...document.querySelectorAll(s + ' [data-tpt-pick-guid]')].map(b => Math.round(b.getBoundingClientRect().width))", P(ORBIT))
+        ok(len(bw) == 2 and min(bw) >= 240, "TALLY-14. the pick buttons are not cramped (%s px)" % bw)
         if SHOTS: shot("tally-pick.png", 1440, 900)
-        pg.click(R(ORBIT) + ' [data-tpt-pick-guid="%s"]' % G1); pg.wait_for_timeout(500)
-        ok(txt(R(ORBIT) + " [data-tpt-pick-ask]").startswith("Post " + ORBIT + "’s entries only into ORBIT SPACE (from Apr 2025)?") and n(R(ORBIT) + " [data-tpt-pick-yes]") == 1
-           and not calls("tally_link_guid_pick_facts" + "x") and [c for c in calls("tally_link_guid_pick") if c[0] == "tally_link_guid_pick"] == [], "3c. asked first, nothing picked yet (%s)" % txt(R(ORBIT) + " [data-tpt-pick-ask]"))
+        pg.click(P(ORBIT) + ' [data-tpt-pick-guid="%s"]' % G1); pg.wait_for_timeout(500)
+        ok(txt(P(ORBIT) + " [data-tpt-pick-ask]").startswith("Post " + ORBIT + "’s entries only into ORBIT SPACE (from Apr 2025)?") and n(P(ORBIT) + " [data-tpt-pick-yes]") == 1
+           and not calls("tally_link_guid_pick_facts" + "x") and [c for c in calls("tally_link_guid_pick") if c[0] == "tally_link_guid_pick"] == [], "3c. asked first, nothing picked yet (%s)" % txt(P(ORBIT) + " [data-tpt-pick-ask]"))
         if SHOTS: shot("tally-pick-ask.png", 1440, 900)
-        pg.click(R(ORBIT) + " [data-tpt-pick-cancel]"); pg.wait_for_timeout(400)
-        ok(n(R(ORBIT) + " [data-tpt-pick-guid]") == 2 and [c for c in calls("tally_link_guid_pick") if c[0] == "tally_link_guid_pick"] == [], "3c. Cancel: the buttons again, nothing picked")
-        pg.click(R(ORBIT) + ' [data-tpt-pick-guid="%s"]' % G1); pg.wait_for_timeout(300); pg.click(R(ORBIT) + " [data-tpt-pick-yes]"); pg.wait_for_timeout(800)
+        pg.click(P(ORBIT) + " [data-tpt-pick-cancel]"); pg.wait_for_timeout(400)
+        ok(n(P(ORBIT) + " [data-tpt-pick-guid]") == 2 and [c for c in calls("tally_link_guid_pick") if c[0] == "tally_link_guid_pick"] == [], "3c. Cancel: the buttons again, nothing picked")
+        pg.click(P(ORBIT) + ' [data-tpt-pick-guid="%s"]' % G1); pg.wait_for_timeout(300); pg.click(P(ORBIT) + " [data-tpt-pick-yes]"); pg.wait_for_timeout(800)
         ok([c[1].get("p_guid") for c in calls("tally_link_guid_pick") if c[0] == "tally_link_guid_pick"] == [G1], "3c. Yes: that exact company picked (%s)" % calls("tally_link_guid_pick"))
         E("([g1, g2, g3]) => { window.__pickRow('bk-pick-283b', [g1, g3]); render(); }", [G1, G2, G3]); pg.wait_for_timeout(1500); E("() => render()"); pg.wait_for_timeout(600)
-        bt = E("(s) => [...document.querySelectorAll(s + ' [data-tpt-pick-guid]')].map(b => b.innerText.replace(/\\s+/g, ' ').trim())", R(ORBIT))
+        ok("Chosen" not in txt(P(ORBIT)), "TALLY-07. a new question: the earlier 'Chosen.' is not left under it (%s)" % txt(P(ORBIT))[:160])
+        bt = E("(s) => [...document.querySelectorAll(s + ' [data-tpt-pick-guid]')].map(b => b.innerText.replace(/\\s+/g, ' ').trim())", P(ORBIT))
         ok(len(bt) == 2 and bt[1] == "Nothing read yet — on a computer FinCom can’t see now", "3c. a company never read, on no computer seen: said so (%s)" % bt)
         E("([g1, g2]) => { S.account.me.role = 'staff'; window.__pickRow('bk-pick-283', [g1, g2]); render(); }", [G1, G2]); pg.wait_for_timeout(500)
-        ok(n(R(ORBIT) + " [data-tpt-pick-guid]") == 0 and "An owner of the firm chooses" in txt(R(ORBIT) + " [data-tpt-pick]"), "3c. not an owner: no buttons, an owner chooses (%s)" % txt(R(ORBIT) + " [data-tpt-pick]"))
+        ok(n(P(ORBIT) + " [data-tpt-pick-guid]") == 0 and "An owner of the firm chooses" in txt(P(ORBIT) + " [data-tpt-pick]"), "3c. not an owner: no buttons, an owner chooses (%s)" % txt(P(ORBIT) + " [data-tpt-pick]"))
         E("""async (c) => { Object.assign(LinkRec.st, window.__lr0); TCloud.rpc = window.__rpcPick; const L = [window.__devs, TLight.st.devs, TCloud.pane.devices];
           L.forEach(x => { if (Array.isArray(x)) { for (let i = x.indexOf(window.__d2); i >= 0; i = x.indexOf(window.__d2)) x.splice(i, 1); } });
           window.__d0b.reverse().forEach(([b, cs]) => { b.companies = cs; }); await BankDB.set('stmts:' + c, []); S.account.me.role = 'owner'; render(); }""", cid(ORBIT)); pg.wait_for_timeout(800)
-        ok(n(R(ORBIT) + " [data-tpt-pick]") == 0 and txt(R(ORBIT) + " [data-tpt-state]") != "Choose the company", "3c. no mark: no pick row, the State as before")
+        ok(n(P(ORBIT) + " [data-tpt-pick]") == 0 and txt(R(ORBIT) + " [data-tpt-state]") != "Choose the company", "3c. no mark: no pick row, the State as before")
 
         print("== 4. a phone")
         pg.set_viewport_size({"width": 390, "height": 844}); pg.wait_for_timeout(800)
