@@ -94,6 +94,7 @@ export function ProblemTable({ id, items, closed, bulk, tick, help, top, foot, e
           <td className="pt-c-todo" data-label={closed ? "Note" : "What to do"} {...(it.todoAttrs || {})}>{it.todo}{it.eta && <span className="pt-eta" data-pt-eta="">{it.eta}</span>}</td>
           <td className="pt-c-act"><span className="pt-acts">
             <Act a={it.primary} cls="btn small primary pt-primary" />
+            <Act a={it.second} cls="btn small pt-primary" />
             <Menu list={it.menu} />
             {det.length > 0 && <button type="button" className="linkbtn pt-det-btn" aria-expanded={op} data-pt-details={it.key} {...(it.detAttrs || {})} onClick={() => flip(it.key)}>{op ? "Hide details" : "Details"}</button>}
           </span></td>

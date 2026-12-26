@@ -353,7 +353,8 @@ function bankSendWhy(r, b){
   if (!r || r.state !== "ready") return "state";
   // (bank audit BANK-02) a line carrying Tally's receipt or a sentAt went to Tally once: never again until a check with
   // Tally that reads its days clears it (bankClearPosting), whatever this browser or the register says
-  if (r.sentAt || (typeof bankHasReceipt === "function" && bankHasReceipt(r))) return "posted";
+  // (next-bank-held-release) and one Check with Tally held on the register's word (bankCheckKeep): a person's way out only
+  if (r.sentAt || r.checkKeep || (typeof bankHasReceipt === "function" && bankHasReceipt(r))) return "posted";
   if (!toTallyDate(r.date)) return "date";
   if (bankRepOpen(r)) return "repeat";
   if (r.notTally && !r.userSet) return "notTally";
@@ -406,7 +407,7 @@ async function bankCheckReview(opts){
   const acc = (co.bankAccounts || []).find(a => a.id === st.acctId), ledger = acc && exactLedger(acc.ledger);
   if (!ledger){ out.error = "Choose the Tally ledger for this bank account first."; toast(out.error); return out; }
   // (BANK-02) a Ready line still carrying Tally's receipt or a sentAt is checked too: found -> posted, not found -> cleared
-  const wait = r => r.state === "ready" && (r.postReview || bankJobOf(r) || r.sentAt || bankHasReceipt(r));
+  const wait = r => r.state === "ready" && (r.postReview || bankJobOf(r) || r.sentAt || bankHasReceipt(r) || r.checkKeep);
   const rows = b.rows.filter(r => opts.all ? ["sent", "intally"].includes(r.state) || wait(r) : wait(r));
   if (!rows.length){ toast("No lines wait for a check with Tally."); return out; }
   if (!(await postClearReady())){ out.error = "FinCom\u2019s cloud postings could not be read"; return out; }
@@ -450,6 +451,7 @@ async function bankCheckReview(opts){
   });
   rows.forEach(r => {
     const x = hit.get(r.id);
+    delete r.checkKeep;   // (held again below only if this read still cannot prove it gone)
     if (x){
       if (["sent", "intally"].includes(r.state)) return;
       const v = x.v;
@@ -498,10 +500,84 @@ function bankCheckKeep(b, r, proof, coGuid){
   const carries = bankInTally(r) || !!r.sentAt || bankHasReceipt(r), vg = String((r.tally && r.tally.guid) || "").toLowerCase();
   const proven = !!proof && !!coGuid && !!vg && vg.startsWith(String(coGuid).toLowerCase());
   if (!reg && (!carries || proven)) return false;
-  delete r.release;
+  delete r.release; r.checkKeep = new Date().toISOString();   // (next-bank-held-release: its two ways out, bankKeptMark / bankKeptRelease)
   r.postError = reg ? "FinCom\u2019s record says it is in Tally, but the read did not find it \u2014 check in Tally."
     : "FinCom has Tally\u2019s voucher for this line, but this read could not prove it is gone (" + (proof ? "the voucher is not of the linked company" : "read from FinCom\u2019s copy, not from Tally") + ") \u2014 check in Tally.";
   return true;
+}
+// next-bank-held-release (the review of 59c8701ed / 721f3bbaa): a Ready line FinCom will not send because it went to Tally
+// once (Tally's receipt or a sentAt on it, or Check with Tally held it on the register's "in Tally": bankCheckKeep) and no
+// read proved it gone. Under Didn't go through (bankTabOf), with a person's two ways out, each after a look in Tally:
+//   It's in Tally - mark posted (a member who may post): posted, its receipt kept, who and when; nothing sent anywhere
+//   Not in Tally - release (an owner, a reason): FinCom's cloud releases its posting (tally_post_bank_release, migration
+//   285: never while a posting of it is queued or being taken); then back to Ready, where every check of Post applies
+function bankKeptIs(r){ return !!r && r.state === "ready" && !!(r.sentAt || bankHasReceipt(r) || r.checkKeep); }
+// "owner" | "post" (staff) | "look"; no account (this computer alone): the owner
+function bankKeptRole(){ const a = S.account, r = a && (a.me || {}).role; return !a || r === "owner" ? "owner" : r === "staff" ? "post" : "look"; }
+function bankKeptWords(r){ return [fmtDate(r.date), (r.dec && r.dec.name) || r.ledger || String(r.narr || "").slice(0, 40), money0(num(r.debit) || num(r.credit))].filter(Boolean).join(", "); }
+const BANK_KEPT_LOOK = "A look-only member cannot change it: ask a member of the firm who may post.", BANK_KEPT_ASK = "Ask an owner to release it.";
+const BANK_KEPT_UNREAD = "FinCom\u2019s record of what is in Tally hasn\u2019t loaded yet \u2014 try again in a moment.";
+const BANK_KEPT_BUSY = "A posting of this line is queued or being sent to Tally; wait for it to finish, then look again.";
+// a posting of the line waiting or being taken (FinCom's list of postings), or the register has it on its way
+function bankKeptBusy(b, r){
+  const g = typeof postRegBank === "function" ? postRegBank(b.cid, r) : null;
+  if (g && (g.state === "queued" || g.state === "sent")) return true;
+  const ids = [r.postJob, r.tally && r.tally.job, g && g.job_id].filter(Boolean).map(String);
+  return typeof CloudJobs === "object" && (CloudJobs.list || []).some(j => j && ids.includes(String(j.id)) && ["waiting", "taken", "running"].includes(j.status));
+}
+async function bankKeptMark(id){
+  const b = B(), r = bankRow(id);
+  if (!bankKeptIs(r)) return toast("This line is not held for a check in Tally.");
+  if (bankKeptRole() === "look") return toast(BANK_KEPT_LOOK);
+  const a = await askConfirm({title: "It\u2019s in Tally \u2013 mark posted?", ok: "It\u2019s in Tally \u2013 mark posted",
+    body: '<p class="note">' + esc("You found " + bankKeptWords(r) + " in Tally. FinCom marks this line posted and keeps its Tally voucher, with your name, the time and where you saw it. Nothing is sent to Tally.") + "</p>" +
+      '<div class="bk-form one"><label><span>Where you saw it in Tally</span><input id="keptSeen" maxlength="300" placeholder="Day Book, the voucher\u2019s number"></label></div>',
+    read: () => ((document.getElementById("keptSeen") || {}).value || "").trim(), validate: w => w.length < 3 ? "Say where you saw it in Tally." : ""});
+  if (!a || !a.ok || !bankKeptIs(r)) return;
+  const now = new Date().toISOString(), by = (typeof postMyName === "function" && postMyName()) || whoAmI(), fp = fpHash(r.fp || r.id), why = a.data;
+  r.checking = false;   // (first: bankMatched does not count a line still being read back)
+  r.state = "sent"; if (!bankMatched(r)) r.state = "intally";   // (no voucher of Tally's kept: a line in Tally, not one in a Tally file)
+  r.sentAt = r.sentAt || now; r.postError = ""; r.markedPosted = {at: now, by, why};
+  r.tallyHow = "marked posted by " + by + " on " + fmtDate(now.slice(0, 10)) + " (seen in Tally)";
+  delete r.checkKeep; delete r.release;
+  b.postedTags = b.postedTags || {}; if (!b.postedTags[fp]) b.postedTags[fp] = now;
+  auditEvent("bank_marked_posted", bankKeptWords(r) + ": it is in Tally (" + why + "), marked posted by " + by + "; nothing was sent to Tally", b.cid);
+  saveBank({rows: true, posted: true}); toast("Marked posted: it is in Tally."); render();
+}
+async function bankKeptRelease(id){
+  const b = B(), r = bankRow(id);
+  if (!bankKeptIs(r)) return toast("This line is not held for a check in Tally.");
+  const role = bankKeptRole();
+  if (role !== "owner") return toast(role === "look" ? BANK_KEPT_LOOK : BANK_KEPT_ASK);
+  // FinCom's record of what is in Tally read first (with FinCom's cloud on): until then, nothing is released
+  const unread = () => typeof TCloud === "object" && TCloud.on && TCloud.on() && postRegBank(b.cid, r) === undefined;
+  if (unread()) return toast(BANK_KEPT_UNREAD);
+  if (bankKeptBusy(b, r)) return toast(BANK_KEPT_BUSY);
+  const a = await askConfirm({title: "Not in Tally \u2013 release?", ok: "Not in Tally \u2013 release", danger: true,
+    body: '<p class="note" data-kept-warn=""><b>' + esc("Only do this after looking in Tally for " + bankKeptWords(r) + ". If it is there, this will put it in Tally twice.") + "</b></p>" +
+      '<p class="note">' + esc("It goes back to Ready to post, and Post checks it as any line. Your name, the time and the reason are kept.") + "</p>" +
+      '<div class="bk-form one"><label><span>Reason (where you looked in Tally)</span><input id="keptWhy" maxlength="300" placeholder="Not in the bank book for that day"></label></div>',
+    read: () => ((document.getElementById("keptWhy") || {}).value || "").trim(), validate: w => w.length < 3 ? "Say where you looked in Tally." : ""});
+  if (!a || !a.ok || !bankKeptIs(r)) return;
+  if (bankKeptBusy(b, r)) return toast(BANK_KEPT_BUSY);
+  const why = a.data, g = typeof postRegBank === "function" ? postRegBank(b.cid, r) : null, job = String((g && g.job_id) || (r.tally && r.tally.job) || r.postJob || "");
+  // FinCom's cloud first: a line its register or a posting holds is released there, or nothing changes here
+  if (job) try {
+    const j = await TCloud.rpc("tally_post_bank_release", {p_job: job, p_id: String((g && (g.entry_id || g.fincom_id)) || r.id), p_why: why});
+    if (!j || j.ok === false) throw new Error((j && j.error) || "not released");
+  } catch (e){
+    const m = String((e && e.message) || e).replace(/^ERROR:\s*/i, "");
+    return toast("FinCom\u2019s cloud did not release it: " + (/tally_post_bank_release|PGRST202|Could not find the function|does not exist/i.test(m) ? "it is not ready for this yet (migration 285)" : m.replace(/\.$/, "")) + ". Nothing was changed.");
+  }
+  else if (unread()) return toast(BANK_KEPT_UNREAD);
+  else if (g !== null && g !== undefined) return toast("FinCom\u2019s record has this line, but not its posting: open Post to Tally and try again. Nothing was changed.");
+  const now = new Date().toISOString(), by = (typeof postMyName === "function" && postMyName()) || whoAmI(), what = bankKeptWords(r);
+  bankClearPosting(r);
+  r.release = {at: now, by, why: "Not in Tally (an owner looked): " + why};
+  auditEvent("bank_held_released", what + ": released by " + by + ", not in Tally (" + why + "). If it is in Tally, it will be posted twice.", b.cid);
+  saveBank({rows: true, posted: true});
+  if (typeof PostReg === "object" && PostReg.load) PostReg.load(b.cid, true);
+  toast("Released: back in Ready to post; Post checks it as any line."); render();
 }
 // 26-Oct-2026 (ITSEasy, 19-Feb-2026 receipt of 1,500 to "Software"): one request of 41, Tally created 40 (ids up to
 // 2447, the request before ended at 2407) and refused one line; the bridge put all 41 under review with Tally's words, so
@@ -689,5 +765,5 @@ function bankPostSay(rep){
   if (n("notSent")) bits.push(n("notSent") + " not sent: choose the Tally company first");
   return !ok && !bits.length ? "" : (ok || !rep.earlier ? [ok + " posted to Tally"] : []).concat(bits).join(", ") + ".";
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {bankPostSay, reconPost, reconDelete, goneBack, removeTallyDuplicates, bankRepostGone, bankPartialSplit, bankBatchGuesses, bankJobAnswers, bankJobOf, bankSentHeal, bankAlreadyLine, bankHealOpen, bankInReview, bankParkedHeld, bankHeldKind, bankHeldIs, bankHeldFirm, bankHeldUp, bankHeldSay, bankHeldOld, bankHeldFree, bankHeldFreeOk, bankRegHeld, bankNoneMade, bankParked, bankResendKind, bankParkedMark, bankParkedIs, bankParkedSaid, bankNoneWords, bankNoneMark, bankNoneIs, bankNoneHeal, bankSendWhy, bankCheckKeep, bankReviewWords, bankReviewMark, bankCheckReview});
+if (typeof globalThis === "object") Object.assign(globalThis, {bankPostSay, reconPost, reconDelete, goneBack, removeTallyDuplicates, bankRepostGone, bankPartialSplit, bankBatchGuesses, bankJobAnswers, bankJobOf, bankSentHeal, bankAlreadyLine, bankHealOpen, bankInReview, bankParkedHeld, bankHeldKind, bankHeldIs, bankHeldFirm, bankHeldUp, bankHeldSay, bankHeldOld, bankHeldFree, bankHeldFreeOk, bankRegHeld, bankNoneMade, bankParked, bankResendKind, bankParkedMark, bankParkedIs, bankParkedSaid, bankNoneWords, bankNoneMark, bankNoneIs, bankNoneHeal, bankSendWhy, bankCheckKeep, bankReviewWords, bankReviewMark, bankCheckReview, bankKeptIs, bankKeptRole, bankKeptMark, bankKeptRelease, BANK_KEPT_ASK});
 /* @react-lazy: end */
