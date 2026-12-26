@@ -59,12 +59,22 @@ function lastEntryDate(b) {
 // unknown: false on the ledgers page, whose Needs you lists those ledgers one line each (Ledgers.jsx)
 // round 63 (Tally messages only where needed): with fresh books nothing about Tally; one quiet "Books up to <date>"
 // line instead (the held lines and the unknown ledgers stay: the figures are not complete without them)
+// BOOKS-03: the last day the page shows, for the note that the current year is not read yet (booksYearNote): the
+// statements' and the audit's year, MIS's range; "" for the pages of today's figures
+function viewTo() {
+  const tab = booksTab(), end = (fy) => (fy ? String(+fy + 1) + "0331" : "");
+  if (tab === "fs") return typeof fsYearNow === "function" ? end(fsYearNow()) : "";
+  if (tab === "audit" || tab === "tieout") return S.auditRange && S.auditRange.to ? S.auditRange.to : typeof fsLastFull === "function" ? end(S.auditFy || fsLastFull()) : "";
+  if (tab === "mis") return S.misRange && S.misRange.to ? S.misRange.to : "";
+  return "";
+}
+
 function FreshLine({ b, unknown = true }) {
   const quiet = !booksNeedTally(b, S.coId), f = quiet && typeof booksFresh === "function" ? booksFresh(b, S.coId) : null;
   return <>
     <HeldBooks cid={S.coId} where="books" />
     {unknown && <UnknownLedgers cid={S.coId} where="books" byBook />}
-    {quiet ? (f && f.last ? <p className="note books-upto" data-books-upto="" style={{ margin: "4px 0 8px" }}>{"Books up to " + fmtDate(tallyDate(f.last))}</p> : null) : <BooksStale cid={S.coId} />}</>;
+    {quiet ? (f && f.last ? <p className="note books-upto" data-books-upto="" style={{ margin: "4px 0 8px" }}>{"Books up to " + fmtDate(tallyDate(f.last))}</p> : null) : <BooksStale cid={S.coId} upTo={viewTo()} />}</>;
 }
 
 // fast-firstopen (25-Oct-2026): the first opening of these books on this browser shows the latest year as soon as it is in
@@ -142,7 +152,7 @@ function BooksPage() {
   if (tab === "mis" || tab === "fs" || tab === "audit" || tab === "tieout" || tab === "mymis") {
     // the page's title is in the top bar
     return <>
-      {n > 0 ? <FreshLine b={b} /> : <><HeldBooks cid={co.id} where="books" /><UnknownLedgers cid={co.id} where="books" byBook /><BooksStale cid={co.id} /></>}
+      {n > 0 ? <FreshLine b={b} /> : <><HeldBooks cid={co.id} where="books" /><UnknownLedgers cid={co.id} where="books" byBook /><BooksStale cid={co.id} upTo={viewTo()} /></>}
       <JobsNote cid={co.id} active />
       {busy}{foLine}
       {fo && tab !== "mis" ? <FirstOpenWait fo={fo} what={{ fs: "The financial statements", audit: "The audit", tieout: "The tie-out", mymis: "My MIS" }[tab] || "This page"} />

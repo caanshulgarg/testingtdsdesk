@@ -5,7 +5,7 @@ import DocqPanel from "../parts/Docq.jsx";
 import DropZone from "../parts/DropZone.jsx";
 import ReadBadge from "../parts/ReadBadge.jsx";
 import BillDetail from "./Bill.jsx";
-import { EmptyNext } from "../parts/StateBar.jsx";
+import { EmptyNext, notReadEmpty } from "../parts/StateBar.jsx";
 import QueueDone from "../parts/QueueDone.jsx";
 import { AutoChip, AutoWhy, AutoFilter, apRows, apView } from "../parts/AutoPost.jsx";
 import { useGrow } from "../parts/ListTable.jsx";
@@ -87,7 +87,7 @@ export default function Invoices() {
             <strong>No bills yet for {co.name}</strong><div className="note">Drop PDFs or photos here, or click to choose. Several at once is fine.</div>
           </DropZone>
           <p className="note" data-fincom-format="purchase" style={{ textAlign: "center" }}>A purchase register in Excel: <FormatLink kind="purchase" />, {"filled in and uploaded here, it is read directly, with no columns to match."}</p>
-        </>) : S.filter === "draft" ? <EmptyNext what="No bills to review" act={() => doAct("uploadHere")} label="Upload bills" primary />
+        </>) : S.filter === "draft" ? <EmptyNext {...(notReadEmpty() || { what: "No bills to review" })} act={() => doAct("uploadHere")} label="Upload bills" primary />
           : <p className="empty lt-empty" data-list-empty="">{(EMPTY[S.filter] || EMPTY.rejected)(co)}</p>}
       </div>
       <div>

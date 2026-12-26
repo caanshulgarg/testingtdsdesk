@@ -2281,7 +2281,9 @@ function booksFresh(b, cid){
 // round 14c (C6, owner item 5): the cloud copy of a client may hold no entries for the current financial year. The one
 // note for every screen that shows the books' figures (BooksAsOf, app/src/parts/TallyLine.jsx): the last entry known
 // (the books here, else the cloud copy's end) is before 01-Apr of the current year. "" when there is nothing to say
-function booksYearNote(cid){
+// BOOKS-03: upTo (yyyymmdd), the last day the page shows: a page that ends before the current year (the statements of a
+// complete past year, the copy reaching its last day) has nothing incomplete to say; none given (a page of today's figures), as before
+function booksYearNote(cid, upTo){
   cid = cid || S.coId;
   const b = S.books && S.books.cid === cid ? S.books : null;
   let last = "";
@@ -2291,6 +2293,8 @@ function booksYearNote(cid){
   if (!last && bk) last = [d8(bk.to), d8((bk.state || {}).doneTo)].filter(Boolean).sort().pop() || "";
   if (!last) return "";
   const start = d8(fyStartEnd(fyOf(null)).from);
+  // (review of 9384c61c2: only when the copy reaches the page's last day; a past year it stops short of keeps the note)
+  if (upTo && d8(upTo) < start && last >= d8(upTo)) return "";
   return last < start ? "Current year not yet read from Tally; figures incomplete." : "";
 }
 function tallyStatus(co){
