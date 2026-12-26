@@ -24,6 +24,8 @@ r = subprocess.run(["node", os.path.join(HERE, "run_tds_forms_2025.js")], cwd=HE
 ok(r.returncode == 0, "run_tds_forms_2025.js passes and writes the files" + ("" if r.returncode == 0 else ": " + r.stdout[-800:]))
 jar = os.path.join(FVU, "TDS_STANDALONE_FVU_1.2.jar") if FVU else ""
 if not (jar and os.path.exists(jar) and shutil.which("java") and shutil.which("javac") and shutil.which("xvfb-run")):
+    # named but not usable (tests/ci/fvu12.sh names it): a failure, never a pass that ran nothing
+    ok(not FVU, "Protean's FVU 1.2 at TDSDESK_FVU12=%r, java, javac and xvfb-run are here" % FVU)
     print("  skip Protean's FVU 1.2 is not here (TDSDESK_FVU12=%r): nothing run through it" % FVU)
     print("\n" + ("%d FAILED" % len(fails) if fails else "all passed (FVU step skipped)")); sys.exit(1 if fails else 0)
 

@@ -17,6 +17,9 @@ const TDS = {
   NEW_FROM: "2026-27",
   isNew(fy){ return String(fy || "") >= this.NEW_FROM; },
   formNo(kind, fy){ return this.isNew(fy) && this.NEW_FORM[kind] ? this.NEW_FORM[kind] : kind; },
+  // a return FinCom may call fileable: an old form always; a form of the Act of 2025 once NEW_FORMS_VALIDATED (src/js/16)
+  // marks it, else its file is a draft
+  validated(kind, fy){ return !this.isNew(fy) || (typeof NEW_FORMS_VALIDATED === "object" && NEW_FORMS_VALIDATED[this.formNo(kind, fy)] === true); },
   formName(kind, fy){ return this.isNew(fy) && this.NEW_FORM[kind] ? "Form " + this.NEW_FORM[kind] : kind; },
   certName(fy){ return this.isNew(fy) ? "Form 130" : "Form 16"; },
   // names only, for the return pages (redesign of 09-Oct-2026, app/src/screens/Books.jsx and TdsReturn.jsx): nothing here

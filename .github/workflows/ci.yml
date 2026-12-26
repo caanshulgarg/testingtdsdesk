@@ -2,6 +2,8 @@
 #   bridge-linux: the Go bridge vetted for Linux and Windows, its tests, and go.mod/go.sum exactly as `go mod tidy` leaves them
 #   bridge-linux-typed: the bridge's tests again, the stand Tally answering as a real TallyPrime 7.1 (STAND_TALLY_TYPED=1)
 #   app:          the legacy program (build.py) and the React test build (app/dist-test), kept for the tests
+#   fvu12:        Protean's official FVU 1.2 (pinned by SHA-256) on the made-up Forms 138/140/143/144, no network
+#                 (tests/ci/fvu12.sh)
 #   tests:        the tests in tests/ci/tests.txt (those that pass without a client's books in tests/data, which is never in
 #                 git; they read the made-up books in tests/fixtures/books), in parallel shares, by tests/ci/run_ci.sh
 # Tests left out, and why, are in tests/ci/manual.txt. Nothing here publishes anything.
@@ -138,6 +140,57 @@ jobs:
             app/dist-test/
           if-no-files-found: error
           retention-days: 3
+
+  # Protean's official FVU 1.2 on FinCom's made-up Forms 138/140/143/144 (next-fvu12, 26-Dec-2026): tests/ci/fvu12.sh
+  # downloads Protean's zip (pinned by its SHA-256, never committed; kept in the cache by that SHA-256), then with no
+  # network (unshare -n) runs tests/run_fvu12_forms.py under xvfb (book-adjustment and edge-case statements fully valid,
+  # challan statements only T-FV-1041 without a .csi) and the bridge's own FVU 1.2 run (TestFvu12RealJar)
+  fvu12:
+    needs: app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: builds
+          path: .
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: bridge-go/go.mod
+          cache-dependency-path: bridge-go/go.sum
+      - name: Protean's FVU 1.2 zip from the cache (keyed by its pinned SHA-256)
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/fvu12-zip
+          key: fvu12-zip-21f7a5a45b42cdd2c952aa633a0049d6c81612e87d43d1d02720bd781943c06d
+      - name: xvfb
+        timeout-minutes: 10
+        run: |
+          printf '%s\n' 'Acquire::Retries "3";' 'Acquire::http::Timeout "30";' 'Acquire::https::Timeout "30";' | sudo tee /etc/apt/apt.conf.d/99fincom-ci
+          command -v xvfb-run || tests/ci/apt_install.sh xvfb
+      - name: FVU 1.2 on Forms 138, 140, 143, 144 with no network
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          mkdir -p /home/runner/fvu12-zip
+          z=/home/runner/fvu12-zip/TDS_STANDALONE_FVU_1.2.zip
+          [ -f "$z" ] || curl -fsSL --retry 3 --max-time 300 -o "$z" https://tinpan.proteantech.in/downloads/e-tds/download/TDS_STANDALONE_FVU_1.2.zip
+          FVU12_ZIP="$z" tests/ci/fvu12.sh
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fvu12-logs
+          path: tests/out/
+          if-no-files-found: ignore
+          retention-days: 7
 
   tests:
     needs: app
