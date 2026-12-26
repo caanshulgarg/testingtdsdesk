@@ -135,6 +135,11 @@ try:
         hdr = pg.evaluate("(() => { const b = document.querySelector('[data-return-card] [data-problem-count]'); return b ? +b.dataset.problemCount : 0; })()")
         said = pg.evaluate("document.querySelectorAll('[data-rail-problems], [data-val-counts] .bad, [data-val-counts] .warn').length")
         ok(sum(vals) == hdr and said == 0, "2. one problem count: the panel's errors + warnings %s = the header's %d, said only there (%d elsewhere)" % (vals, hdr, said))
+        # the TDS audit of 26-Dec-2026, TDS-03: no green "N checks passed" while there is anything to fix; the passed count after
+        # the lists, plain
+        g = pg.evaluate("""(() => { const v = document.querySelector('[data-validate]'), c = v.querySelector('[data-val-counts]'), l = v.querySelector('[data-val-list]');
+          return {green: !!v.querySelector('[data-val-counts] .ok'), after: !l || !!(l.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING)}; })()""")
+        ok((not hdr or (not g["green"] and g["after"])) and (hdr or g["green"]), "2. TDS-03: %s; no green 'passed' above the errors and warnings, the passed count after them %s" % ("%d to fix" % hdr if hdr else "nothing to fix", g))
         # next-tds-validate-short: the online checks, the year's checks under one folded More checks
         if not pg.evaluate("(document.querySelector('[data-val-morechecks]') || {}).open"): pg.click('[data-val-morechecks] > summary'); pg.wait_for_timeout(200)
         ok(pg.locator('[data-online="pan"] [data-online-run]').is_disabled() and "not connected yet" in pg.inner_text('[data-online="pan"]'), "2. TRACES · verify PANs: not connected yet, Run off")

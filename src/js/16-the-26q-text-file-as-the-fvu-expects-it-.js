@@ -156,10 +156,18 @@ const TDS26Q = {
     if (!(num(r.tds) > 0.005) && /^[TY]$/.test(r.basis || "") && Certs.validPan(r.pan) && form !== "27EQ" && (r.basis === "Y" || /^194C/.test(TDS.sec(r.section)))) return {remark: r.basis, certNo: ""};
     const cert = form === "27EQ" ? TCS27EQ.certFor(r) : Certs.forRow(r);
     if (cert) return {remark: "A", certNo: String(cert.certNo || "").toUpperCase().slice(0, 10), certFull: String(cert.certNo || "").toUpperCase().replace(/\s/g, "")};
-    // (the TDS check of 22-Oct-2026, N10: C only where the higher rate was deducted, 20%, or 5% under 194Q and 194-O; the FVU
-    // refuses C with a lower rate, and a no-PAN deduction at the usual rate is a short deduction, said by Certs.issues)
-    if ((!Certs.validPan(r.pan) || Certs.inoperative(r.pan)) && (form === "27Q" || num(r.rate) >= (/^194[QO]$/.test(TDS.sec(r.section)) ? 5 : 20))) return {remark: "C", certNo: ""};
+    // (the TDS check of 22-Oct-2026, N10: C only where the higher rate was deducted; the FVU refuses C with a lower rate, and
+    // a no-PAN deduction at the usual rate is a short deduction, said by Certs.issues. The TDS audit of 26-Dec-2026, TDS-01:
+    // the section's own higher rate, TCS27EQ.noPanRate for 27EQ, and for TDS the higher of the section's rate and 20%, 5%
+    // for 194Q and 194-O (old 206AA; 397(2)(b)(i) of the 2025 Act), so 194B needs 30%)
+    if ((!Certs.validPan(r.pan) || Certs.inoperative(r.pan)) && (form === "27Q" || num(r.rate) >= TDS26Q.noPanRate(r, form) - 0.005)) return {remark: "C", certNo: ""};
     return {remark: "", certNo: ""};
+  },
+  // the rate a deduction (or collection) with no valid PAN is made at
+  noPanRate(r, form){
+    if (form === "27EQ") return TCS27EQ.noPanRate(r.code, r.date);
+    const sec = TDS.sec(r.section);
+    return noPanRate(/^194[QO]$/.test(sec) ? {noPanRate: 5} : null, Math.max(0, ...TDS.stdOn(sec, r.date)));
   },
   // 27Q: the deductee's details a non-resident return asks for, kept per party in S.books.nrInfo
   nrInfo(party){ return ((S.books || {}).nrInfo || {})[party] || {}; },
@@ -231,15 +239,19 @@ const TCS27EQ = {
     return Certs.all().find(c => /^206C/.test(String(c.section || "")) && normName(c.party) === normName(r.party) &&
       (!c.from || TDS.ymd(r.date) >= TDS.ymd(c.from)) && (!c.to || TDS.ymd(r.date) <= TDS.ymd(c.to))) || null;
   },
+  // no valid PAN (old 206CC; 397(2)(b)(ii) of the 2025 Act): the higher of twice the code's rate and 5%, at most 20%
+  noPanRate(code, date){ return Math.min(20, Math.max(2 * (TDS.tcsRate(code, date) || 0), 5)); },
   // what is missing before a 27EQ can be filed
   checks(fy, q){
     const out = [];
     TDS.tcsRows().filter(r => r.fy === fy && r.q === q).forEach(r => {
       if (!r.code){ out.push({row: r, why: "No collection code for the ledger " + r.ledger + ". Choose one."}); return; }
-      // the rate that applies on the collection's date (overseas tours before April 2026: 5%, or 20% above ₹10 lakh)
-      const want = TDS.tcsRate(r.code, r.date), alt = r.code === "6CO" && TDS.ymd(r.date) < "20260401" ? [5, 20] : [want];
+      // the rate that applies on the collection's date (overseas tours before April 2026: 5%, or 20% above ₹10 lakh); with no
+      // valid PAN the higher rate (TDS-01, 26-Dec-2026: noPanRate; for a tour before April 2026, 10% or 20%)
+      const noPan = !Certs.validPan(r.pan) || Certs.inoperative(r.pan), tour = r.code === "6CO" && TDS.ymd(r.date) < "20260401";
+      const want = TDS.tcsRate(r.code, r.date), alt = want == null ? [] : noPan ? (tour ? [TCS27EQ.noPanRate(r.code, r.date), 20] : [TCS27EQ.noPanRate(r.code, r.date)]) : tour ? [5, 20] : [want];
       if (want != null && r.rate != null && !alt.some(a => Math.abs(a - r.rate) < 0.05))
-        out.push({row: r, why: r.party + " (" + fmtDate(tallyDate(r.date)) + "): TCS at " + r.rate + "%, but " + alt.join("% or ") + "% applies to " + r.code + " on that date."});
+        out.push({row: r, why: r.party + " (" + fmtDate(tallyDate(r.date)) + "): TCS at " + r.rate + "%, but " + alt.join("% or ") + "% applies to " + r.code + " on that date" + (noPan ? " with no valid PAN (206CC)." : ".")});
     });
     return out;
   }
