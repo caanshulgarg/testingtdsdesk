@@ -407,7 +407,7 @@ async function bankCheckReview(opts){
   const acc = (co.bankAccounts || []).find(a => a.id === st.acctId), ledger = acc && exactLedger(acc.ledger);
   if (!ledger){ out.error = "Choose the Tally ledger for this bank account first."; toast(out.error); return out; }
   // (BANK-02) a Ready line still carrying Tally's receipt or a sentAt is checked too: found -> posted, not found -> cleared
-  const wait = r => r.state === "ready" && (r.postReview || bankJobOf(r) || r.sentAt || bankHasReceipt(r));
+  const wait = r => r.state === "ready" && (r.postReview || bankJobOf(r) || r.sentAt || bankHasReceipt(r) || r.checkKeep);
   const rows = b.rows.filter(r => opts.all ? ["sent", "intally"].includes(r.state) || wait(r) : wait(r));
   if (!rows.length){ toast("No lines wait for a check with Tally."); return out; }
   if (!(await postClearReady())){ out.error = "FinCom\u2019s cloud postings could not be read"; return out; }
@@ -516,6 +516,7 @@ function bankKeptIs(r){ return !!r && r.state === "ready" && !!(r.sentAt || bank
 function bankKeptRole(){ const a = S.account, r = a && (a.me || {}).role; return !a || r === "owner" ? "owner" : r === "staff" ? "post" : "look"; }
 function bankKeptWords(r){ return [fmtDate(r.date), (r.dec && r.dec.name) || r.ledger || String(r.narr || "").slice(0, 40), money0(num(r.debit) || num(r.credit))].filter(Boolean).join(", "); }
 const BANK_KEPT_LOOK = "A look-only member cannot change it: ask a member of the firm who may post.", BANK_KEPT_ASK = "Ask an owner to release it.";
+const BANK_KEPT_UNREAD = "FinCom\u2019s record of what is in Tally hasn\u2019t loaded yet \u2014 try again in a moment.";
 const BANK_KEPT_BUSY = "A posting of this line is queued or being sent to Tally; wait for it to finish, then look again.";
 // a posting of the line waiting or being taken (FinCom's list of postings), or the register has it on its way
 function bankKeptBusy(b, r){
@@ -529,15 +530,18 @@ async function bankKeptMark(id){
   if (!bankKeptIs(r)) return toast("This line is not held for a check in Tally.");
   if (bankKeptRole() === "look") return toast(BANK_KEPT_LOOK);
   const a = await askConfirm({title: "It\u2019s in Tally \u2013 mark posted?", ok: "It\u2019s in Tally \u2013 mark posted",
-    body: '<p class="note">' + esc("You found " + bankKeptWords(r) + " in Tally. FinCom marks this line posted and keeps its Tally voucher, with your name and the time. Nothing is sent to Tally.") + "</p>"});
-  if (!a || a.ok === false || !bankKeptIs(r)) return;
-  const now = new Date().toISOString(), by = (typeof postMyName === "function" && postMyName()) || whoAmI(), fp = fpHash(r.fp || r.id);
+    body: '<p class="note">' + esc("You found " + bankKeptWords(r) + " in Tally. FinCom marks this line posted and keeps its Tally voucher, with your name, the time and where you saw it. Nothing is sent to Tally.") + "</p>" +
+      '<div class="bk-form one"><label><span>Where you saw it in Tally</span><input id="keptSeen" maxlength="300" placeholder="Day Book, the voucher\u2019s number"></label></div>',
+    read: () => ((document.getElementById("keptSeen") || {}).value || "").trim(), validate: w => w.length < 3 ? "Say where you saw it in Tally." : ""});
+  if (!a || !a.ok || !bankKeptIs(r)) return;
+  const now = new Date().toISOString(), by = (typeof postMyName === "function" && postMyName()) || whoAmI(), fp = fpHash(r.fp || r.id), why = a.data;
+  r.checking = false;   // (first: bankMatched does not count a line still being read back)
   r.state = "sent"; if (!bankMatched(r)) r.state = "intally";   // (no voucher of Tally's kept: a line in Tally, not one in a Tally file)
-  r.sentAt = r.sentAt || now; r.checking = false; r.postError = ""; r.markedPosted = {at: now, by};
+  r.sentAt = r.sentAt || now; r.postError = ""; r.markedPosted = {at: now, by, why};
   r.tallyHow = "marked posted by " + by + " on " + fmtDate(now.slice(0, 10)) + " (seen in Tally)";
   delete r.checkKeep; delete r.release;
   b.postedTags = b.postedTags || {}; if (!b.postedTags[fp]) b.postedTags[fp] = now;
-  auditEvent("bank_marked_posted", bankKeptWords(r) + ": it is in Tally, marked posted by " + by + "; nothing was sent to Tally", b.cid);
+  auditEvent("bank_marked_posted", bankKeptWords(r) + ": it is in Tally (" + why + "), marked posted by " + by + "; nothing was sent to Tally", b.cid);
   saveBank({rows: true, posted: true}); toast("Marked posted: it is in Tally."); render();
 }
 async function bankKeptRelease(id){
@@ -545,6 +549,9 @@ async function bankKeptRelease(id){
   if (!bankKeptIs(r)) return toast("This line is not held for a check in Tally.");
   const role = bankKeptRole();
   if (role !== "owner") return toast(role === "look" ? BANK_KEPT_LOOK : BANK_KEPT_ASK);
+  // FinCom's record of what is in Tally read first (with FinCom's cloud on): until then, nothing is released
+  const unread = () => typeof TCloud === "object" && TCloud.on && TCloud.on() && postRegBank(b.cid, r) === undefined;
+  if (unread()) return toast(BANK_KEPT_UNREAD);
   if (bankKeptBusy(b, r)) return toast(BANK_KEPT_BUSY);
   const a = await askConfirm({title: "Not in Tally \u2013 release?", ok: "Not in Tally \u2013 release", danger: true,
     body: '<p class="note" data-kept-warn=""><b>' + esc("Only do this after looking in Tally for " + bankKeptWords(r) + ". If it is there, this will put it in Tally twice.") + "</b></p>" +
@@ -562,9 +569,10 @@ async function bankKeptRelease(id){
     const m = String((e && e.message) || e).replace(/^ERROR:\s*/i, "");
     return toast("FinCom\u2019s cloud did not release it: " + (/tally_post_bank_release|PGRST202|Could not find the function|does not exist/i.test(m) ? "it is not ready for this yet (migration 285)" : m.replace(/\.$/, "")) + ". Nothing was changed.");
   }
-  else if (g) return toast("FinCom\u2019s record has this line, but not its posting: open Post to Tally and try again. Nothing was changed.");
+  else if (unread()) return toast(BANK_KEPT_UNREAD);
+  else if (g !== null && g !== undefined) return toast("FinCom\u2019s record has this line, but not its posting: open Post to Tally and try again. Nothing was changed.");
   const now = new Date().toISOString(), by = (typeof postMyName === "function" && postMyName()) || whoAmI(), what = bankKeptWords(r);
-  bankClearPosting(r); delete r.checkKeep;
+  bankClearPosting(r);
   r.release = {at: now, by, why: "Not in Tally (an owner looked): " + why};
   auditEvent("bank_held_released", what + ": released by " + by + ", not in Tally (" + why + "). If it is in Tally, it will be posted twice.", b.cid);
   saveBank({rows: true, posted: true});

@@ -786,7 +786,7 @@ function bankPostLocked(r){
 function bankClearPosting(r, state){
   // (polish 2) its Optional mark too: a line posted again is Optional only if that posting is (NotInTally.optional)
   Object.assign(r, {state: state || (r.ledger ? "ready" : "attention"), sentAt: "", matchedAt: "", postVerified: false, postByReply: false, tally: null, tallyRef: "", tallyHow: "", checking: false, postError: "", postedOptional: false}, postCleared(r.id));
-  delete r.goneFromTally; delete r.goneCheck; delete r.tallyIdx; delete r.postJobNew; delete r.sentOptional;
+  delete r.goneFromTally; delete r.checkKeep; delete r.goneCheck; delete r.tallyIdx; delete r.postJobNew; delete r.sentOptional;
   const b = B(); if (b) bankUntag(b, r);
 }
 // a line's posted tags taken off: its own, and the one by date, amounts and balance (bankTagBal, src/js/96-bank-decide.js)

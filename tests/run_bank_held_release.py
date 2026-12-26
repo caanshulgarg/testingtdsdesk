@@ -104,14 +104,17 @@ with sync_playwright() as p:
 
     print("2. It's in Tally – mark posted (staff, cloud mode)")
     cid, h = fresh("staff")
-    pg.evaluate("() => { bankKeptMark('r21'); }"); pg.wait_for_timeout(300)
+    pg.evaluate("() => { B().rows.find(q => q.id === 'r21').checking = true; bankKeptMark('r21'); }"); pg.wait_for_timeout(300)
     bx = pg.evaluate(BOX); ok(bool(bx) and "Nothing is sent to Tally" in bx["text"], "a confirm, saying nothing is sent (%s)" % (bx and bx["text"][:160]))
-    yes()
+    pg.fill("#keptSeen", "ab"); yes()
+    bx = pg.evaluate(BOX); ok(bool(bx) and bx["err"] and pg.evaluate(LINE, "r21")["kept"], "a reason under 3 characters: not marked, asked for one (%s)" % (bx and bx["err"]))
+    pg.fill("#keptSeen", "Day Book, 22-Apr, receipt no. 88"); yes()
     r21 = pg.evaluate(LINE, "r21")
     ok(r21["state"] in ("sent", "intally") and r21["guid"] == "g21" and r21["sentAt"] and r21["tab"] in ("done", "old") and not r21["kept"], "posted, Tally's receipt kept, under Posted (%s)" % json.dumps(r21))
-    ok(bool(r21["marked"]) and r21["marked"].get("by") and r21["marked"].get("at"), "who and when kept on the line (%s)" % r21["marked"])
+    ok(r21["state"] == "sent", "a line still marked checking: posted as sent with its voucher (checking cleared first) (%s)" % r21["state"])
+    ok(bool(r21["marked"]) and r21["marked"].get("by") and r21["marked"].get("at") and "Day Book" in r21["marked"].get("why", ""), "who, when and where seen kept on the line (%s)" % r21["marked"])
     au = pg.evaluate("() => window.__audit")
-    ok(any(a[0] == "bank_marked_posted" and "r21" not in a[0] and "nothing" in a[1].lower() for a in au), "an audit note written (%s)" % au)
+    ok(any(a[0] == "bank_marked_posted" and "nothing" in a[1].lower() and "Day Book" in a[1] for a in au), "an audit note written, with the reason (%s)" % au)
     ok(pg.evaluate(RPCN) == 0 and pg.evaluate("() => window.__posted.length") == 0, "nothing sent to Tally, FinCom's cloud not asked")
 
     print("3. Not in Tally – release (owner)")
@@ -174,6 +177,32 @@ with sync_playwright() as p:
     pg.evaluate("() => { bankKeptMark('r21'); bankKeptRelease('r21'); }"); pg.wait_for_timeout(300)
     st = [pg.evaluate(BOX), pg.evaluate(LINE, "r21")["kept"], pg.evaluate(RPCN)]
     ok(st[0] is None and st[1] and st[2] == 0, "look-only calling either: nothing done (%s)" % st)
+
+    print("6. the register not read yet: release refused until it is")
+    cid, h = fresh("owner")
+    pg.evaluate(REG, [cid, "never", [], 0]); pg.evaluate("() => { window.__toasts = []; bankKeptRelease('r21'); }"); pg.wait_for_timeout(400)
+    ok(pg.evaluate(BOX) is None and pg.evaluate(RPCN) == 0 and "hasn’t loaded yet" in toasts() and pg.evaluate(LINE, "r21")["kept"], "refused, no confirm, nothing asked (%s)" % toasts()[:120])
+
+    print("7. a line held after Check with Tally on the cloud copy, sent again after 7 days, goes out normally")
+    cid = pg.evaluate(SETUP); pg.wait_for_timeout(300)
+    r = pg.evaluate("""async () => { const b = B(); window.tallyVia = () => 'cloud'; window.postClearReady = async () => true; window.tallyCall = async () => ({ok: true, vouchers: []}); window.linkGuid = async () => ({guid: ''});
+      await bankCheckReview({all: true}); const r = b.rows.find(q => q.id === 'r22'); return [r.state, !!r.checkKeep]; }""")
+    ok(r == ["sent", True], "the line in a Tally file is held by the check (%s)" % r)
+    pg.evaluate(REG, [cid, "now", [], 0]); pg.wait_for_timeout(100)
+    r = pg.evaluate("""async () => { const r = B().rows.find(q => q.id === 'r22'); r.sentAt = new Date(Date.now() - 8 * 864e5).toISOString();
+      window.__posted = []; window.postBankToTally = async ids => { window.__posted.push(...ids); }; window.askConfirm = async () => ({ok: true});
+      await bankFileResend('r22'); return [r.state, bankKeptIs(r), bankTabOf(r), bankSendWhy(r), window.__posted]; }""")
+    ok(r == ["ready", False, "ready", "", ["r22"]], "Send again: Ready, not held, through Post (%s)" % r)
+    pg.evaluate("() => { delete window.askConfirm; }")
+    pg.reload(); pg.wait_for_timeout(2000); pg.evaluate(READY); pg.wait_for_timeout(800)
+
+    print("8. a held line is read again by a later check, and freed when that check proves it gone")
+    cid, h = fresh("owner")
+    pg.evaluate(REG, [cid, "now", [rec("r1", "released", job_id="job-9", source="owner", changed_at="2026-12-26T12:00:00Z")], 0]); pg.wait_for_timeout(100)
+    r = pg.evaluate("""async () => { const b = B(), r = b.rows.find(q => q.id === 'r1'); delete r.postJob;
+      window.tallyVia = () => 'bridge'; window.linkGuid = async () => ({guid: 'COGUID'}); window.tallyCall = async () => ({ok: true, via: 'daybook', vouchers: []});
+      const out = await bankCheckReview(); return [out.missing.map(x => x.id).includes('r1'), bankKeptIs(r), r.state]; }""")
+    ok(r == [True, False, "ready"], "held only by its mark (no posting, no receipt): checked again, not in Tally, freed (%s)" % r)
     ok(not errs, "no page errors (%s)" % errs[:3])
     br.close()
 srv.shutdown()
