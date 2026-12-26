@@ -21,6 +21,7 @@ import { Component, useEffect, useState } from "react";
 import { linkTo, Pick, ChangePick, booksLoad, firstSync, syncPoll, openFromTally } from "./TallyCompanies.jsx";
 import { checkAll, connSig, bridgesOf, NO_TALLY, rowsLast, placeOf, LEDN, ASKED_N, rowsFor, quickRows, openingsAll, openingsDecide, rupees, matches, headWords, ownState, localBridges, rescanLocal, lookOnce, aimLocal, LOCALB, YES, NO, NOTYET } from "../lib/tallySimple.js";
 import { coKey, tallyDevs, pcRawOf, farLine } from "../lib/tallyState.js";
+import { pcSay, pcCtx } from "../lib/pcLabels.js";
 import { bridgeStopped as stopped0, bridgeBack as back0, stoppedWhere } from "../lib/bridgeStop.js";   // bridge 2.5.10: a bridge stopped, or back by itself
 import { ledgersHeld, LED_N, ledBook, cloudLedgerCount, baseKey, stallWhy, companyRows, unlink, runPress, runWords, runSettle, runBusy, keepWaitWords, readOf } from "./TallyCompanies.jsx";
 import { soonDraw } from "../lib/soonDraw.js";
@@ -565,7 +566,7 @@ function MoreRow({ row, linked, e, main, det, running, download, oneDl, onAnswer
       {linked && canWrite() && <button type="button" className="linkbtn" data-tpg-another-year={row.cid} aria-expanded={ex("year")} onClick={() => flip("year")}>Bring another year</button>}
       {linked && <button type="button" className="linkbtn" data-tpt-daybook={row.cid} aria-expanded={ex("daybook")} onClick={() => flip("daybook")}>Upload a Day Book file</button>}
       {linked && <button type="button" className="linkbtn" data-tpt-history={row.cid} aria-expanded={ex("history")} onClick={() => flip("history")}>Update history</button>}
-      {linked && p && <PullButtons e={e} only={["pause", "resume", "stop"].filter((k) => k !== main)} link />}
+      {linked && p && <PullButtons e={e} only={["pause", "resume", "stop"].filter((k) => k !== main)} link company={row.company} />}
       <button type="button" className="linkbtn" data-tpt-details="" aria-expanded={det ? "true" : "false"} onClick={onAnswers}>{det ? "Hide answers" : "Answers"}</button>
       {linked && canWrite() && <button type="button" className="linkbtn tpt-unlink" data-tpt-unlink="" title="The client stays; only its link to Tally goes" disabled={busyOf("unlink:" + row.cid)}
         onClick={() => press("unlink:" + row.cid, async () => { if (typeof TCloud === "object") TCloud.linkErr = ""; const ok = await unlink({ company: row.company, client: row.cid });
@@ -627,7 +628,7 @@ function Row({ row, download, oneDl, seen, cs, x, checkAgain }) {
   // entries wait for them; Pause stays under More)
   else if (pg.btn === "update" && linked && !runningRead && p && e.mastersFirst && ledBook(row.cid) && !ledgersHeld(row.cid)) { btn = <BringMasters row={row} />; main = "masters"; if (!(row.o && row.o.w === YES) && !(readWhere(row.company) || {}).reader) note = "Needs the company open in Tally"; }
   // Bring books going or paused: Pause / Resume (Stop under More)
-  else if (pg.btn === "update" && p && (p.state === "going" || p.state === "paused")) { btn = <PullButtons e={e} only={[p.state === "going" ? "pause" : "resume"]} main />; main = p.state === "going" ? "pause" : "resume"; }
+  else if (pg.btn === "update" && p && (p.state === "going" || p.state === "paused")) { btn = <PullButtons e={e} only={[p.state === "going" ? "pause" : "resume"]} main company={row.company} />; main = p.state === "going" ? "pause" : "resume"; }
   // masters not in FinCom yet: Bring masters (the masters' read; entries follow by themselves). Only for a book FinCom
   // knows with no ledgers: a client whose book is not known yet keeps Update from Tally, which brings them too
   else if (pg.btn === "update" && linked && !runningRead && ledBook(row.cid) && !ledgersHeld(row.cid)) { btn = <BringMasters row={row} />; main = "masters"; if (!(row.o && row.o.w === YES) && !(readWhere(row.company) || {}).reader) note = "Needs the company open in Tally"; }
@@ -669,7 +670,7 @@ function Row({ row, download, oneDl, seen, cs, x, checkAgain }) {
           {aw && aw.step && <>{" "}<button type="button" className="linkbtn" data-tsm-away-steps={aw.step.n} onClick={() => { set({ open: true }); window.scrollTo(0, 0); }}>See step {aw.step.n}</button></>}</span>}
         {!tr && held && <span className="tpt-why" title={held} data-tpt-held="">{held}</span>}
         {/* Tally tell (migration 221): the cloud's one sentence for this company, and its one button */}
-        {row.cid && <TellLine cid={row.cid} company={row.company} />}
+        {row.cid && (pickOf(row) ? <GuidPick row={row} /> : <TellLine cid={row.cid} company={row.company} />)}
         {/* next-bell-tally: opened for a control only Advanced has (the bell's lines waiting, a company in two places): "More settings" to it */}
         {row.focus && S.tallyAdv && S.tallyAdv.cid === row.cid && <span className="tpt-why"><button type="button" className="linkbtn" data-tally-more-go={S.tallyAdv.to}
           onClick={() => moreGo(S.tallyAdv)}>More settings</button></span>}
@@ -696,6 +697,34 @@ function Row({ row, download, oneDl, seen, cs, x, checkAgain }) {
     {more && <tr className={"tpt-light-tr" + (pg.need ? " tpt-need" : "")} data-tpt-light={key} data-tpt-light-of={name}><td colSpan={7}className="tpt-light-td">
       <MoreRow row={row} linked={linked} e={e} main={main} det={det} running={runningRead} download={download} oneDl={oneDl}
         onAnswers={() => set({ details: ui.details === "all" ? "all" : Object.assign({}, ui.details || {}, { [key]: !det }) })} /></td></tr>}</>;
+}
+// migration 203/283 (the owner's report of 24-Dec-2026): a person linked the client, but the firm's computers name that
+// company with two (or more) Tally GUIDs (two companies, e.g. two years, of the same name). FinCom never guesses which:
+// nothing is read for it or posted to it until an owner picks the exact company here (tally_link_guid_pick)
+const pickOf = (row) => { if (!row || !row.cid || typeof LinkRec !== "object" || !LinkRec.st || !LinkRec.st.pick) return null;
+  const r = LinkRec.forClient(row.cid).find((x) => !x.company_guid && LinkRec.isName(x, row.company) && LinkRec.st.pick[x.book_id]);
+  return r ? { book: r.book_id, guids: [].concat(LinkRec.st.pick[r.book_id].guids || []).map(String) } : null; };
+// the computers whose beat names this GUID ("Computer 2", "this computer")
+const pcsOfGuid = (g) => { const out = []; let ds = []; try { ds = tallyDevs(); } catch (e) { ds = []; }
+  ds.forEach((d) => { const i = (d && d.info) || {}, b = i.beat || {};
+    const has = [].concat(b.companies || []).some((c) => c && String(c.guid || "").toLowerCase() === g)
+      || Object.values(i.bridges || {}).some((x) => [].concat((x && x.cos) || []).some((c) => Array.isArray(c) && String(c[1] || "").toLowerCase() === g));
+    if (has && !out.includes(d.id)) out.push(d.id); });
+  return out; };
+export function GuidPick({ row }) {
+  useSaid();
+  const pk = pickOf(row); if (!pk) return null;
+  const k = "gpick:" + pk.book, ctx = pcCtx(), name = shown(row.company), who = row.client || "this client";
+  const where = pk.guids.map((g) => pcsOfGuid(g));
+  const apart = where.every((w) => w.length === 1) && new Set(where.map((w) => w[0])).size === where.length;
+  const go = (g) => press(k, () => rpc("tally_link_guid_pick", { p_book: pk.book, p_guid: g }).then(() => { if (typeof LinkRec === "object") LinkRec.load(true).then(() => soonDraw()); return "Chosen. FinCom reads and posts only into that company now."; }));
+  return <span className="tpt-why warn" data-tpt-pick={pk.book} role="status">
+    {(pk.guids.length === 2 ? "Two companies" : pk.guids.length + " companies") + " named " + name + (apart ? " are open on different computers" : " are in Tally") + " — choose which one belongs to " + who + "."}
+    {owner() ? <span className="tpt-pick-btns">{pk.guids.map((g, i) => <button key={g} type="button" className="btn tpt-btn" data-tpt-pick-guid={g} disabled={!!busyOf(k)} onClick={() => go(g)}>
+      {where[i].length === 1 && apart ? "The one on " + pcSay(where[i][0], ctx) : "Company " + (i + 1) + (where[i].length ? " (on " + where[i].map((d) => pcSay(d, ctx)).join(", ") + ")" : "")}</button>)}</span>
+      : " An owner of the firm chooses; until then nothing is read or posted for it."}
+    <Said k={k} hook="gpick" />
+  </span>;
 }
 // Link (the old row's action: the client picker or the company picker), one button
 function ActLink({ row }) {

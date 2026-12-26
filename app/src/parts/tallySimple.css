@@ -371,3 +371,5 @@
 #app .tsm-allow-steps li { margin: 2px 0; }
 #app .tsm-more { margin-top: 8px; }
 #app .tsm-more > summary { cursor: pointer; font-size: 13px; width: max-content; }
+/* migration 283: the pick row's buttons, one a company */
+#app .tpt-pick-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }

@@ -345,6 +345,9 @@ export function unreadOf(cid, company) {
   const dev = coRows(company).filter((r) => r && r.device_id).sort((x, y) => String(y.last_seen || "").localeCompare(String(x.last_seen || "")))[0];
   return unreadWords(k.v, company, dev ? pcSay(dev.device_id) : "");
 }
+// (the owner, 24-Dec-2026) Bring books going while no Tally of the firm has the company open: nothing moves, so the row
+// says "Paused — open <company> …" and offers no Pause. Only once the computers are known (none loaded yet: not said)
+export const notOpenIdle = (e, company) => { let n = 0; try { n = tallyDevs().length; } catch (x) { n = 0; } return !!e && e.st === "going" && n > 0 && !openNow(company); };
 export function EntriesCell({ row }) {
   // (next-tally-progress-always: with FinCom's cloud's one progress, its bar says the days; the old line is not said too)
   const ms = mastersOf(row.cid, row.company), e = entriesOf(row.cid, ms, row.last), p = e.p, cu = nowOn() || e.run ? "" : catchupOf(row.cid, row.company); const ur = unreadOf(row.cid, row.company);
@@ -357,7 +360,7 @@ export function EntriesCell({ row }) {
   if (e.st === "behind") { head = e.words; cls = e.now ? "" : " warn"; sub = e.sub; }
   else if (e.run === "days") { head = "Reading from Tally now"; cls = " read"; sub = e.sub; }
   // (the owner, 24-Dec-2026: "Bringing now" beside "Not open" read as stuck; no Tally of the firm has it open, so nothing moves)
-  else if (e.st === "going" && !openNow(row.company)) { head = "Paused — open " + row.company + " in Tally to continue" + (p && Number(p.y) ? " (" + xy + " read)" : ""); cls = " warn"; idle = true; }
+  else if (notOpenIdle(e, row.company)) { head = "Paused — open " + row.company + " in Tally to continue" + (p && Number(p.y) ? " (" + xy + " read)" : ""); cls = " warn"; idle = true; }
   else if (e.st === "after" || e.st === "going") { head = e.st === "after" ? "Next, after masters" : "Bringing now"; cls = e.st === "going" ? " read" : " muted";
     sub = e.mastersFirst ? "Starts once the masters are in" : [xy, p.state === "going" && Number(p.etaMin) > 0 ? etaWords(p.etaMin) : ""].filter(Boolean).join(" · "); }
   else if (e.st === "paused" || e.st === "stopped") { head = e.st === "paused" ? "Paused" : "Stopped"; cls = " warn"; sub = [partWords(p), xy].filter(Boolean).join(" · "); }
@@ -402,7 +405,7 @@ export function BringMasters({ row, primary = true, link = false }) {
 }
 // Pause / Resume / Stop of Bring books, the same RPCs as Books › From Tally's (tally_period_pause / cancel). only: the
 // buttons to draw ("pause", "resume", "stop"); main: the row's one main button (its look and data-tpt-main)
-export function PullButtons({ e, only = ["pause", "resume", "stop"], main = false, link = false }) {
+export function PullButtons({ e, only = ["pause", "resume", "stop"], main = false, link = false, company = "" }) {
   useSaid();
   const p = e.p, book = e.b && e.b.book, k = "pull:" + (book || ""), busy = busyOf(k) ? (PULL_ON[k] || "x") : "";
   if (!p || !book || !mayChange() || p.done) return null;
@@ -411,7 +414,7 @@ export function PullButtons({ e, only = ["pause", "resume", "stop"], main = fals
     press(k, () => rpc(fn, args).then((r) => { summary(true); return r && r.ok === false ? { text: "Not done: " + String(r.error || "FinCom did not take it").replace(/[.\s]+$/, "") + ".", bad: true } : DONE[what]; })); };
   const cls = link ? "linkbtn" : "btn tpt-btn", has = (k) => only.includes(k);
   return <>
-    {has("pause") && p.state === "going" && <button type="button" className={cls} data-tpg-pause="" data-tpt-main={main ? "pause" : undefined} disabled={!!busy} onClick={() => act("tally_period_pause", { p_book: book, p_pause: true }, "pause")}>{busy === "pause" ? "Pausing…" : "Pause"}</button>}
+    {has("pause") && p.state === "going" && !(company && notOpenIdle(e, company)) && <button type="button" className={cls} data-tpg-pause="" data-tpt-main={main ? "pause" : undefined} disabled={!!busy} onClick={() => act("tally_period_pause", { p_book: book, p_pause: true }, "pause")}>{busy === "pause" ? "Pausing…" : "Pause"}</button>}
     {has("resume") && p.state === "paused" && <button type="button" className={cls + (main ? " primary" : "")} data-tpg-resume="" data-tpt-main={main ? "resume" : undefined} disabled={!!busy} onClick={() => act("tally_period_pause", { p_book: book, p_pause: false }, "resume")}>{busy === "resume" ? "Resuming…" : "Resume"}</button>}
     {has("stop") && (p.state === "going" || p.state === "paused") && <button type="button" className={cls} data-tpg-stop="" disabled={!!busy} onClick={() => act("tally_period_cancel", { p_book: book }, "stop")}>{busy === "stop" ? "Stopping…" : "Stop"}</button>}
     {(main ? PULL_FROM[k] !== "link" : PULL_FROM[k] === "link") && <Said k={k} hook="pull" className="tsm-note tpg-said" />}

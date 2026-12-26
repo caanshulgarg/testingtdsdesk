@@ -294,10 +294,13 @@ def main():
         ok(ew.startswith("Waiting for Tally to be free"), "3 (2.5.11). Tally reachable, only busy: 'Waiting for Tally to be free' as before (%s)" % ew)
         # (the owner, 24-Dec-2026) the company open in no Tally of the firm: "Paused — open <company> in Tally to continue", never "Bringing now" / "Waiting for Tally to be free"
         E("""() => { const sm = window.__sum.find(x => x.pull); sm.pull.x = 3197; sm.pull.y = 3197; window.__open0 = [];
-          [window.__devs, TLight.st.devs, TCloud.pane.devices].forEach(L => (L || []).forEach(d => { const i = (d && d.info) || {}; [i.beat || {}].concat(Object.values(i.bridges || {})).forEach(b => { if (Array.isArray(b.open)) { window.__open0.push([b, b.open]); b.open = b.open.filter(c => c !== 'KESTREL TEXTILES'); } }); }));
+          const seen = new Set(); [window.__devs, TLight.st.devs, TCloud.pane.devices].forEach(L => (L || []).forEach(d => { const i = (d && d.info) || {}; [i.beat || {}].concat(Object.values(i.bridges || {})).forEach(b => { if (Array.isArray(b.open) && !seen.has(b)) { seen.add(b); window.__open0.push([b, b.open]); b.open = b.open.filter(c => c !== 'KESTREL TEXTILES'); } }); }));
           if (window.tfxRefresh) window.tfxRefresh(); render(); }"""); pg.wait_for_timeout(1500)
-        pw = [txt(R(KES) + " [data-tpg-ew]"), n(R(KES) + " [data-tpg-ewait]")]
-        ok(pw[0] == "Paused — open KESTREL TEXTILES in Tally to continue (3,197 of 3,197 read)" and pw[1] == 0, "3 (24-Dec). not open anywhere: Paused, open it to continue, no 'Waiting for Tally to be free' (%s)" % pw)
+        pw = [txt(R(KES) + " [data-tpg-ew]"), n(R(KES) + " [data-tpg-ewait]"), n(R(KES) + " [data-tpg-pause]") + n(L(KES) + " [data-tpg-pause]")]
+        ok(pw[0] == "Paused — open KESTREL TEXTILES in Tally to continue (3,197 of 3,197 read)" and pw[1] == 0 and pw[2] == 0, "3 (24-Dec). not open anywhere: Paused, open it to continue, no 'Waiting for Tally to be free', no Pause (%s)" % pw)
+        E("() => { window.__devsKeep = [window.__devs, TLight.st.devs, TCloud.pane.devices]; window.__devs = []; TLight.st.devs = []; TCloud.pane.devices = []; render(); }"); pg.wait_for_timeout(600)
+        ok(not txt(R(KES) + " [data-tpg-ew]").startswith("Paused"), "3 (24-Dec). the computers not loaded yet: never 'Paused' (%s)" % txt(R(KES) + " [data-tpg-ew]"))
+        E("() => { [window.__devs, TLight.st.devs, TCloud.pane.devices] = window.__devsKeep; render(); }"); pg.wait_for_timeout(600)
         if SHOTS: shot("tally-status-paused.png", 1440, 900)
         E("""() => { (window.__open0 || []).forEach(([b, o]) => { b.open = o; }); if (window.tfxRefresh) window.tfxRefresh(); render(); }"""); pg.wait_for_timeout(1500)
         ok(txt(R(KES) + " [data-tpg-ew]") == "Bringing now", "3 (24-Dec). open again: Bringing now (%s)" % txt(R(KES) + " [data-tpg-ew]"))
@@ -323,6 +326,29 @@ def main():
         b1 = txt(R(ACME) + " [data-tpg-masters]")
         ok(b1.startswith("✓ Up to date — ledgers · 30 groups") and "0 ledgers" not in b1, "3b (B1). the count not known yet: '— ledgers', never '0 ledgers' (%s)" % b1)
         E("() => { Ledgers.status = window.__lstat; }")
+
+        print("== 3c (migration 283) two companies of one name: an owner picks")
+        G1, G2 = "a1000000-0000-4000-8000-000000000283", "b2000000-0000-4000-8000-000000000283"
+        E("""([c, g1, g2]) => { window.__lr0 = {rows: LinkRec.st.rows, pick: LinkRec.st.pick, missing: LinkRec.st.missing}; window.__pickCid = c; S.account.me.role = 'owner';
+          LinkRec.st.rows = [].concat(LinkRec.st.rows || []).concat([{book_id: 'bk-pick-283', client_id: c, company_name: 'ORBIT SPACE', company_guid: null, state: 'linked', how: 'person'}]);
+          LinkRec.st.pick = {'bk-pick-283': {guids: [g1, g2]}};
+          const L = [window.__devs, TLight.st.devs, TCloud.pane.devices], d0 = (L.find(x => x && x.length) || [])[0];
+          const d2 = JSON.parse(JSON.stringify(d0)); d2.id = 'd0000000-0000-4000-8000-000000000283'; d2.info.beat.companies = [{name: 'ORBIT SPACE', guid: g2, open: true}];
+          window.__d0b = []; L.forEach(x => (x || []).forEach(d => { if (d && d.id === d0.id && d.info && d.info.beat) { window.__d0b.push([d.info.beat, d.info.beat.companies]); d.info.beat.companies = [].concat(d.info.beat.companies || []).concat([{name: 'ORBIT SPACE', guid: g1, open: true}]); } }));
+          window.__d2 = d2; L.forEach(x => { if (Array.isArray(x) && !x.includes(d2)) x.push(d2); });
+          window.__calls = []; window.__rpcPick = TCloud.rpc; const rpc = TCloud.rpc; TCloud.rpc = async (fn, a) => { if (fn === 'tally_link_guid_pick') { window.__calls.push([fn, a]); return {book_id: a.p_book}; } return rpc(fn, a); }; render(); }""", [cid(ORBIT), G1, G2]); pg.wait_for_timeout(1200)
+        pkw = txt(R(ORBIT) + " [data-tpt-pick]")
+        ok(pkw.startswith("Two companies named ORBIT SPACE are open on different computers — choose which one belongs to " + ORBIT + ".") and n(R(ORBIT) + " [data-tpt-pick-guid]") == 2,
+           "3c. the pick row says it plainly, one button a company (%s)" % pkw)
+        if SHOTS: shot("tally-pick.png", 1440, 900)
+        pg.click(R(ORBIT) + ' [data-tpt-pick-guid="%s"]' % G1); pg.wait_for_timeout(800)
+        ok([c[1].get("p_guid") for c in calls("tally_link_guid_pick")] == [G1], "3c. the owner's click picks that exact company (%s)" % calls("tally_link_guid_pick"))
+        E("([g1, g2]) => { S.account.me.role = 'staff'; LinkRec.st.rows = [].concat(LinkRec.st.rows || []).filter(r => r.book_id !== 'bk-pick-283').concat([{book_id: 'bk-pick-283', client_id: window.__pickCid, company_name: 'ORBIT SPACE', company_guid: null, state: 'linked', how: 'person'}]); LinkRec.st.pick = {'bk-pick-283': {guids: [g1, g2]}}; render(); }", [G1, G2]); pg.wait_for_timeout(500)
+        ok(n(R(ORBIT) + " [data-tpt-pick-guid]") == 0 and "An owner of the firm chooses" in txt(R(ORBIT) + " [data-tpt-pick]"), "3c. not an owner: no buttons, an owner chooses (%s)" % txt(R(ORBIT) + " [data-tpt-pick]"))
+        E("""() => { Object.assign(LinkRec.st, window.__lr0); TCloud.rpc = window.__rpcPick; const L = [window.__devs, TLight.st.devs, TCloud.pane.devices];
+          L.forEach(x => { if (Array.isArray(x)) { for (let i = x.indexOf(window.__d2); i >= 0; i = x.indexOf(window.__d2)) x.splice(i, 1); } });
+          window.__d0b.reverse().forEach(([b, c]) => { b.companies = c; }); S.account.me.role = 'owner'; render(); }"""); pg.wait_for_timeout(800)
+        ok(n(R(ORBIT) + " [data-tpt-pick]") == 0, "3c. no mark: no pick row")
 
         print("== 4. a phone")
         pg.set_viewport_size({"width": 390, "height": 844}); pg.wait_for_timeout(800)

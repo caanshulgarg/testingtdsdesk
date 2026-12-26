@@ -48,8 +48,11 @@ const LinkRec = {
     if (!force && this.st.rows && Date.now() - this.st.at < 15000) return Promise.resolve(this.st.rows);
     // (the data locations: the same company in two places, tally_link_places; none on a cloud without them)
     const places = Promise.resolve().then(() => TCloud.restPages("tally_link_places?select=" + this.PCOLS + "&state=neq.not_used")).then(r => [].concat(r || []), () => []);
+    // (migration 203/283: the links an owner must pick the exact company for, guid_pick; a cloud without the column: none)
+    const picks = Promise.resolve().then(() => TCloud.restPages("tally_links?select=book_id,guid_pick&state=eq.linked&guid_pick=not.is.null")).then(r => [].concat(r || []), () => []);
     const p = this.st.p = Promise.resolve().then(() => TCloud.restPages("tally_links?select=" + this.COLS + "&order=company_name.asc"))
       .then(async rows => { this.st.places = (await places).filter(x => x && x.book_id && x.data_loc);
+        this.st.pick = {}; (await picks).forEach(x => { if (x && x.book_id && x.guid_pick && Array.isArray(x.guid_pick.guids)) this.st.pick[x.book_id] = x.guid_pick; });
         this.st.rows = [].concat(rows || []).filter(r => r && r.book_id); this.st.at = Date.now(); this.st.err = ""; return this.st.rows; },
         e => { const m = String((e && e.message) || e); this.st.err = m; if (/tally_links|PGRST205|42P01|does not exist/i.test(m)) this.st.missing = true; return this.st.rows; })
       .finally(() => { if (this.st.p === p) this.st.p = null; });
