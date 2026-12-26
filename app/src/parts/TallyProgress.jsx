@@ -212,7 +212,7 @@ function mastersNow0(cid, company) {
     // read's end), or not checked today and why
     const last = [lastReadOf(company), at, lp && lp.st === "done" ? lp.at : ""].filter((v) => Date.parse(v || "")).sort((a, b) => Date.parse(b) - Date.parse(a))[0] || "";
     const why = isToday(last) ? "" : waitOf(company) || troubleOf(bk) || "FinCom checks at the next quiet moment in Tally";
-    return Object.assign(base, { st: "done", words: "✓ " + (nKnown ? nf(n) + (n === 1 ? " ledger" : " ledgers") : "— ledgers") + " · " + (g != null ? nf(g) + (g === 1 ? " group" : " groups") : "— groups"),
+    return Object.assign(base, { st: "done", words: "✓ " + countWords(nKnown ? n : null, g),
       sub: (at ? "updated " + hhmm(at) + " · " : "") + "changes every 10 min", done: rw && rw.phase === "done" ? rw.text : "", checkedAt: last,
       checked: why ? "Not checked today: " + why : "Checked today " + hhmm(last) });
   }
@@ -269,7 +269,8 @@ function Bar({ pct, kind, label }) {
 }
 // ---------- the table's two columns
 // "N ledgers · M groups" ("—" for a count not known yet, never a made-up 0)
-const countWords = (n, g) => (n == null ? "—" : nf(n)) + (n === 1 ? " ledger" : " ledgers") + " · " + (g == null ? "—" : nf(g)) + (g === 1 ? " group" : " groups");
+// (TALLY-15: a count not known is said in words, never "— ledgers")
+const countWords = (n, g) => [n == null ? "Ledgers not counted yet" : nf(n) + (n === 1 ? " ledger" : " ledgers"), g == null ? "" : nf(g) + (g === 1 ? " group" : " groups")].filter(Boolean).join(" · ");
 export function MastersCell({ row }) {
   const [, tick] = useState(0);
   // the counts of ledgers and groups in FinCom's cloud (each kept a minute; the ledgers' the table's own count)
@@ -291,11 +292,12 @@ export function MastersCell({ row }) {
   // (next-fix-masters-bar: nothing counted yet: the words as they are, the cloud's "Reading from
   // Tally… ledgers next" or the press's "Reading…"; was "0 ledgers so far" for words that began with "Reading")
   else if (m.st === "reading") { head = "Reading from Tally now"; cls = " read"; sub = (m.of > 0 || m.read > 0 ? readingWords(m.read, m.of) : m.words) + (m.held && m.g != null && !m.pre ? " · " + nf(m.g) + (m.g === 1 ? " group" : " groups") : ""); }
-  else if (m.st === "waiting") { head = "Waiting:"; cls = " warn"; sub = m.words.replace(/^Waiting:\s*/, ""); }
+  // (TALLY-16: never a bare "Waiting:")
+  else if (m.st === "waiting") { head = "Waiting for Tally"; cls = " warn"; sub = m.words.replace(/^Waiting:\s*/, ""); }
   // (Not read: Tally's own words under it, two lines at most; the whole of it on hover)
   else if (m.st === "why") { head = "Not read:"; cls = " bad"; sub = m.words.replace(/^Not (done|read):\s*/, ""); }
   // (0 only when FinCom's book for it is known and says no ledger ever came; else "—")
-  else { const bk = ledBook(row.cid); head = "Not brought yet"; cls = " bad"; sub = (m.n != null ? nf(m.n) : bk && !bk.ledgersAt ? "0" : "—") + " ledgers in FinCom"; sub2 = "TDS and GST need these"; }
+  else { const bk = ledBook(row.cid); head = "Not brought yet"; cls = " bad"; sub = m.n != null || (bk && !bk.ledgersAt) ? (m.n != null ? nf(m.n) : "0") + " ledgers in FinCom" : "Ledgers not counted yet"; sub2 = "TDS and GST need these"; }
   let as; [head, cls, as] = known(head, cls, ["light", "prog:" + mBook]); if (as) sub2 = as;
   // next-fix-auto-masters: the list asked of the bridge by itself (lib/autoMasters.js), said where its date is
   const aw = autoMastersText(row.cid); if (aw) sub2 = aw.text;
@@ -360,7 +362,9 @@ export function EntriesCell({ row }) {
   if (e.st === "behind") { head = e.words; cls = e.now ? "" : " warn"; sub = e.sub; }
   else if (e.run === "days") { head = "Reading from Tally now"; cls = " read"; sub = e.sub; }
   // (the owner, 24-Dec-2026: "Bringing now" beside "Not open" read as stuck; no Tally of the firm has it open, so nothing moves)
-  else if (notOpenIdle(e, row.company)) { head = "Paused — open " + row.company + " in Tally to continue" + (p && Number(p.y) ? " (" + xy + " read)" : ""); cls = " warn"; idle = true; }
+  // (TALLY-09: everything read already: said so, and what opening the company brings)
+  else if (notOpenIdle(e, row.company)) { const all = !!p && Number(p.y) > 0 && Number(p.x || 0) >= Number(p.y);
+    head = all ? "Paused: all " + nf(p.y) + " read; open " + row.company + " in Tally to read new entries" : "Paused — open " + row.company + " in Tally to continue" + (p && Number(p.y) ? " (" + xy + " read)" : ""); cls = " warn"; idle = true; }
   else if (e.st === "after" || e.st === "going") { head = e.st === "after" ? "Next, after masters" : "Bringing now"; cls = e.st === "going" ? " read" : " muted";
     sub = e.mastersFirst ? "Starts once the masters are in" : [xy, p.state === "going" && Number(p.etaMin) > 0 ? etaWords(p.etaMin) : ""].filter(Boolean).join(" · "); }
   else if (e.st === "paused" || e.st === "stopped") { head = e.st === "paused" ? "Paused" : "Stopped"; cls = " warn"; sub = [partWords(p), xy].filter(Boolean).join(" · "); }
@@ -371,7 +375,8 @@ export function EntriesCell({ row }) {
   // (Bring books asked, not moving: why, in the words of Books › From Tally: the computer, reading of older entries off,
   // Tally busy, stopped. Not while it waits for the masters, which the head says)
   if (ur && (e.st === "uptodate" || e.st === "done")) { head = "Not all read"; cls = " warn"; }     // next-auto-read: never "Up to date" above the line
-  const wait = p && !p.done && e.st !== "after" && !idle ? whyWords(p, e.b) : "";
+  // (TALLY-08: a stopped Bring books is begun again by the row's Bring books, never a Resume this page does not show)
+  const wait = p && !p.done && e.st !== "after" && !idle ? whyWords(p, e.b).replace(/; press Resume\.$/, "; press Bring books to begin again.") : "";
   let as; [head, cls, as] = known(head, cls, ["light", "sum"]); if (as) sub = [sub, as].filter(Boolean).join(" · ");
   return <div className="tpg-cell" data-tpg-entries={e.st} data-tpg-stale={as ? "" : undefined}>
     {/* (a date never broken over two lines: "12-" / "Oct-2026") */}

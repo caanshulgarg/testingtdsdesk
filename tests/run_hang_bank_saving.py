@@ -91,9 +91,10 @@ try:
         pg.evaluate("(cid) => { openCompany(cid).then(() => goClient('bank')); }", cid)
         pg.wait_for_function("() => typeof B === 'function' && B() && B().rows.length > 0 && !B().sugRun && document.querySelector('#app table[data-list=\\'bank\\'] tbody tr')", timeout=120000)
         pg.evaluate(SIGN_IN); pg.wait_for_timeout(1500)
-        # every line to review drawn, as after scrolling the list to its end
+        # every line to review drawn, as after scrolling the list to its end (next-fix-bank-speed4: the lines in sight drawn,
+        # the others standing in the rows above and below them, their words hidden until found: ListTable's win)
         pg.evaluate("() => { const b = B(); b.filter = 'review'; b.limit = 100000; render(); }"); pg.wait_for_timeout(2500)
-        drawn = pg.evaluate("() => document.querySelectorAll('#app table[data-list=\\'bank\\'] tbody tr:not([data-lt-grow])').length")
+        drawn = pg.evaluate("() => (document.querySelectorAll('#app table[data-list=\\'bank\\'] tbody tr[data-rid]').length + document.querySelectorAll('#app table[data-list=\\'bank\\'] [data-lt-find]').length)")
         print("1. Saving… and Saved on a Bank page of %d lines drawn" % drawn)
         ok(drawn >= LINES * 3 // 5, "the lines to review drawn (%d)" % drawn)
         pg.wait_for_timeout(1500)
@@ -116,7 +117,7 @@ try:
         ok(lt <= LONG_MS, "from the save to its end: the longest task %d ms (within %d)" % (lt, LONG_MS))
 
         print("3. the page as before")
-        n2 = pg.evaluate("() => { render(); return document.querySelectorAll('#app table[data-list=\\'bank\\'] tbody tr:not([data-lt-grow])').length; }")
+        n2 = pg.evaluate("() => { render(); return (document.querySelectorAll('#app table[data-list=\\'bank\\'] tbody tr[data-rid]').length + document.querySelectorAll('#app table[data-list=\\'bank\\'] [data-lt-find]').length); }")
         ok(n2 == drawn, "the same lines drawn after a drawing of the page (%d, %d)" % (drawn, n2))
         pg.evaluate("() => { Live.saving(); render(); }")
         ok(pg.evaluate(CHIP) == "Saving…", "a drawing of the page shows the chip's state (%r)" % pg.evaluate(CHIP))

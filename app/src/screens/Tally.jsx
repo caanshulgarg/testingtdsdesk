@@ -183,15 +183,19 @@ function ReadWho({ r }) {
   const rs = TCloud.resumeFor ? TCloud.resumeFor(r.device.id) : null;
   return rs && rs.at ? <span className="note" data-read-who="">{"Resumed by " + who(rs.by) + " at " + tallyHm(rs.at)}</span> : null;
 }
+// next-fix-tally-audit (TALLY-11): the cloud's "AlterID went back" said plainly (its own words kept on hover, for support).
+// It stays so until an owner clears it (migration 32's safety rule: FinCom never decides by itself that a restore is fine)
+const RESTORED = (at, owner) => "Tally’s data was restored or changed" + (at ? " (" + tallyHm(at) + ")" : "") + "; FinCom will read it again from the start once "
+  + (owner ? "you press Clear it" : "an owner of the firm clears it") + ".";
 // item 10: under a computer, its companies whose reading needs a fresh baseline (why, since when) with the owner's
 // Clear (note), and the ones cleared this week (by whom, when, the note)
 function Baselines({ r, owner }) {
   const list = TCloud.baselines ? TCloud.baselines(r.device.id) : [];
   if (!list.length) return null;
   return <div style={{ marginLeft: 16 }}>{list.map(({ book, company, cur }) => <div key={book} className="row" data-baseline={book} style={{ alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-    {cur.state === "needs_baseline" ? <><span className="tag bad">{company}</span><span className="note">{"Needs a fresh baseline since " + tallyHm(cur.state_at) + ": " + (cur.state_why || "no reason given")}</span>
+    {cur.state === "needs_baseline" ? <><span className="tag bad">{company}</span><span className="note" title={cur.state_why || undefined}>{RESTORED(cur.state_at, owner)}</span>
         {owner && (TCloud.pane.noBaselineClear ? <span className="note" data-not-ready="">{NOT_READY + " (clearing a baseline needs migration 37)."}</span>
-          : <button className="btn small" data-baseline-clear={book} onClick={() => TCloud.baselineClear(book, company)}>Clear (note)</button>)}</>
+          : <button className="btn small" data-baseline-clear={book} onClick={() => TCloud.baselineClear(book, company)}>Clear it</button>)}</>
       : <><span className="tag ok">{company}</span><span className="note" data-baseline-cleared="">{"Cleared by " + who(cur.cleared_by) + " at " + tallyHm(cur.cleared_at) + ": " + (cur.cleared_note || "no note")}</span></>}
   </div>)}</div>;
 }
@@ -452,7 +456,7 @@ function needOf(r, latest, owner, allStopped) {
   if (r.tally === "open" && !(r.open || []).length) return { kind: "nocompany", text: "Tally is open on " + pc + ", but no company is open in it. Open the company in TallyPrime there", act: "check" };
   if (!r.main) return { kind: "main", text: "FinCom Bridge here only reads: another bridge on this computer posts", act: owner ? "makeMain" : "", say: owner ? "" : "An owner of the firm can make it the main bridge." };
   const base = (TCloud.baselines ? TCloud.baselines(r.device.id) : []).filter((x) => x.cur && x.cur.state === "needs_baseline");
-  if (base.length) return { kind: "baseline", text: base[0].company + " needs a fresh starting point on " + pc + ": " + (base[0].cur.state_why || "no reason given"), act: owner && !p.noBaselineClear ? "baseline" : "", say: owner ? "" : "An owner of the firm clears it.", book: base[0].book, company: base[0].company };
+  if (base.length) return { kind: "baseline", text: base[0].company + ": " + RESTORED(base[0].cur.state_at, owner), act: owner && !p.noBaselineClear ? "baseline" : "", say: owner ? "" : "An owner of the firm clears it.", book: base[0].book, company: base[0].company };
   const bodies = r.recorderOff && typeof r.recorderOff.bodies === "object" && verAtLeast(r.version, "2.3.2") ? r.recorderOff.bodies : {};
   const slow = Object.keys(bodies).filter((co) => co && bodies[co] && bodies[co].off === true).sort();
   if (slow.length) return { kind: "slow", text: "Tally on " + pc + " is too slow to send " + slow.join(", ") + "'s entries one by one: FinCom tries again by itself, a day at a time", act: "details" };
@@ -727,6 +731,8 @@ function useThisWatch(rows) {
   return tc;
 }
 function ThisWatch({ rows }) { useThisWatch(rows); return null; }
+const ownFar = () => { try { const o = globalThis.FCOwn ? FCOwn.state() : null; return !!(o && o.state === "ok" && o.far && !o.cloud); } catch (e) { return false; } };
+const coarse = () => { try { return !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches); } catch (e) { return false; } };
 function ThisComputer({ rows, latest, m, codeBelow, allStopped }) {
   const tc = useThisWatch(rows), { local, me, week } = tc, { scope } = scopeOf(tc);
   const c = OC.c, f = OC.f, b = OC.busy, owner = isOwner();
@@ -749,6 +755,11 @@ function ThisComputer({ rows, latest, m, codeBelow, allStopped }) {
   // bridge: never "Offline", "Turn it on" or "Connected" above the leave)
   else if (!local && (Bridge.leaveOff() || (!me && tc.localOn && lnaDenied()))) { word = "Blocked by Chrome"; lv = "bad"; kind = "lna"; need = Bridge.leaveOff() ? "" : Bridge.BLOCKED; }
   // (a computer with no bridge of this person's own, the firm's bridges heard elsewhere: grey, never another's state)
+  // (next-fix-tally-audit, TALLY-02) this person's own bridge beats to FinCom's cloud and this browser is not paired with
+  // it (always so on a phone): connected, from the cloud; pairing this browser is optional, and offered on a computer only
+  else if (!local && !me && ownFar()) { word = "Connected"; lv = "ok"; kind = "far"; const phone = coarse();
+    need = "Shown from FinCom’s cloud: your FinCom Bridge is connected." + (phone ? "" : " This browser is not paired with it (optional).");
+    act = phone ? null : connectBtn("Pair this browser (optional)"); }
   else if (!local && !me) { const far = !tc.localOn && week.length > 0; word = far ? NO_TALLY : "Not connected"; lv = far ? "no" : "bad"; kind = "none";
     need = Bridge.say(null, tc.localOn ? "This browser is not connected to FinCom Bridge on this computer: " + ((Bridge.st && Bridge.st.error) || "it did not answer") + "." : week.length ? "FinCom is not open on a Tally computer here." : "FinCom Bridge is not connected on this computer yet: the steps below take a minute.");
     act = tc.localOn || !week.length ? connectBtn() : null; }
@@ -769,7 +780,7 @@ function ThisComputer({ rows, latest, m, codeBelow, allStopped }) {
   // next-tally-connect-steps: Tally not open, its connection or no company: this login's step and its words (one source)
   let st = null; try { st = ["tally", "noco", ""].includes(kind) && (local || me) ? connectNow(latest) : null; } catch (e) { st = null; }
   if (st && st.n >= 2 && st.n <= 4) { if (st.n === 3) { word = "Connection off"; lv = "warn"; kind = "port"; } need = stepLine(st); }
-  const tallyLine = kind === "none" || kind === "refused" || kind === "lna" ? "" : tallyUp ? "Tally open: " + (openHere.length ? nOf(openHere.length, "company", "companies") : "no company open") : "Tally not open";
+  const tallyLine = kind === "none" || kind === "refused" || kind === "lna" || kind === "far" ? "" : tallyUp ? "Tally open: " + (openHere.length ? nOf(openHere.length, "company", "companies") : "no company open") : "Tally not open";
   const refresh = () => doRefresh(checkAgain);
   const calm = !kind && scope !== "all" && !needsItems().length;
   const g0 = S.tallyGuide || {}, gOpen = !!(g0.at && (g0.step || 0) > 0 && (g0.step || 0) < 3), setupOk = !!(local || me || week.length) && !["none", "refused", "unlinked", "checking", "lna"].includes(kind);
@@ -855,7 +866,8 @@ function NeedsYou({ sources = null }) {
 }
 // the card's state in words
 function cardState(r, n) {
-  if (r.go && !r.old && !r.online) return ["bad", "Not connected"];
+  // (TALLY-10: a computer switched off is grey; red only while a posting waits for Tally)
+  if (r.go && !r.old && !r.online) return [(typeof CloudJobs === "object" && [].concat(CloudJobs.list || []).some((j) => j && j.status === "waiting" && !j.dismissed_at)) ? "bad" : "no", "Not connected"];
   if (n) return ["warn", "Needs you"];
   return ["ok", "Connected"];
 }
