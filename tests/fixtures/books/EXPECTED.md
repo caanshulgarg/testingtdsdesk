@@ -44,7 +44,7 @@ All amounts are in rupees. Dates are in 2025-26, and the books run from 01-Apr-2
 | Reverse charge on godown rent from an unregistered landlord, journals at each month's end (CGST + SGST) | Rukmini Sethuraman, 31-Jan, 28-Feb, 31-Mar; paid 31-Mar |
 | Reverse charge with IGST in March on the Delhi registration: legal services from an advocate in Rajasthan | Keshav Rathore, Advocate, 12-Mar; paid 25-Mar |
 | An invoice at two rates (5% and 18%) to a customer with bill-wise off, paid in the month | Wisteria Banquets Pvt Ltd, LFE/25-26/016, 24-Mar |
-| A bill unpaid 180 days after its date (rule 37) | Nightjar's NSL/112 of 08-May-2025: November 2025 |
+| A bill unpaid 180 days after its date (rule 37) | Nightjar's NSL/112 of 08-May-2025: day 180 in November, reversed in December 2025 |
 | A director's loan under her own sub-group of Loans (Liability), named as her Capital Account ledger names her (the cash flow's rule 28: Partners' accounts, flagged) | Devika Larkspur - Loan (sub-group Devika Larkspur; Devika Larkspur Capital A/c, nil), 10-Feb, 50,000 |
 | A loan given to a staff member, under Loans & Advances (Asset) (rule 26: operating by default; investing "Loans given" only when marked on the Mapping tab) | Loan to Staff - Ravi Menon, 15-Feb, 50,000 |
 | Net salary through a payable ledger directly under Current Liabilities (rule 27: its name decides, flagged) | Salary Payable, 31-Mar: 44,000 credited and paid |
@@ -346,10 +346,12 @@ to Wisteria goes out as two items: 1,00,000 at 5% (CGST 2,500 + SGST 2,500) and 
 | 998596 | 18 | 1,00,000 | 9,000 | 4,500 | 4,500 |
 | 6304 | 5 | 1,00,000 | 0 | 2,500 | 2,500 |
 
-**Rule 37, November 2025, 07.** Nightjar's NSL/112 was entered twice, 1,16,000 each (2,32,000 billed, tax CGST 18,000 + SGST
-18,000). 1,16,000 was paid on 15-Jun, and the ledger still owes 1,16,000 at November's end, so half is unpaid. 180 days
-from the bill of 08-May-2025 is 04-Nov-2025. So November reverses, in 4(B)(2), half the credit: CGST 9,000 and SGST
-9,000. With rule 37 off (the default) nothing is reversed.
+**Rule 37, December 2025, 07.** Nightjar's NSL/112 was entered twice, 1,16,000 each (2,32,000 billed, tax CGST 18,000 + SGST
+18,000). 1,16,000 was paid on 15-Jun, and the ledger still owes 1,16,000 at December's end, so half is unpaid. 180 days
+from the bill of 08-May-2025 is 04-Nov-2025. Rule 37(2), as amended by Notification 19/2022-CT (from 01-10-2022), reverses
+the credit in the return for the tax period immediately following the one in which the 180 days end, with interest under
+section 50. So December (not November) reverses, in 4(B)(2), half the credit: CGST 9,000 and SGST 9,000. A QRMP filer
+reverses it in the quarter after October-December. With rule 37 off (the default) nothing is reversed.
 
 **An opening credit typed for Uttar Pradesh.** The 09 registration first has tax in June: CGST 4,500, less credit 1,800,
 is 2,700 in cash. With an opening CGST credit of 5,00,000 typed in GST settings, carried from April, June's CGST in cash

@@ -648,7 +648,18 @@ function postReconcile(cid, quiet){
       return;
     }
     const r = rowOf(id);
-    if (!r || r.goneFromTally || r.postVerified === true || r.postByReply === true) return;
+    if (!r || r.goneFromTally) return;
+    // (bank audit BANK-02) a line put back to Ready while it kept Tally's receipt (Clear all decisions, BANK-01: postByReply
+    // true, postedVia kept, so neither the skip below nor postOld would ever let it through) that the register has in
+    // Tally: posted again, as it was, its receipt kept. A line released by a check with Tally has no receipt (cleared there)
+    // (never a line Tally's read-back did not find, bankAfterCheck: it stays with its warning until a look in Tally)
+    if (r.state === "ready" && (r.postError === BANK_READBACK_MISS || /^unconfirmed:/.test(String((b.postedTags || {})[fpHash(r.fp || r.id)] || "")))) return;
+    if (v.reg && r.state === "ready" && (r.sentAt || bankHasReceipt(r)) && !r.release && !r.postReview){
+      r.state = "sent"; r.postError = ""; delete r.postJob; if (!r.sentAt) r.sentAt = at;
+      if (b.postedTags && !b.postedTags[fpHash(r.fp || r.id)]) b.postedTags[fpHash(r.fp || r.id)] = r.sentAt;
+      lines++; return;
+    }
+    if (r.postVerified === true || r.postByReply === true) return;
     if (!((r.state === "ready" && !postOld(r, j)) || (r.state === "sent" && !r.checking))) return;
     if (typeof bankPosted === "function"){ bankPosted(cid, r, x, j.company || "", at, {by, quiet: true, queuedAt: j.created_at || ""}); lines++; }
   });
