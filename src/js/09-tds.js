@@ -72,9 +72,9 @@ const TDS = {
   NR: /^(195|194E|194LBA?|194LC|194LD|196[A-D])$/,
   sec(s){ return String(s || "").replace(/\s.*$/, "").replace(/-/g, "").toUpperCase(); },
   // the usual rates on a day (the TDS check of 22-Oct-2026, M7: a return or correction of FY 2024-25 at that year's rates):
-  // before 1-Oct-2024 194H, 194-IB, 194DA and 194G 5%, 194-O 1% (Finance (No. 2) Act, 2024); before 1-Apr-2025 194D 5% for
+  // before 1-Oct-2024 194H, 194-IB, 194DA, 194G and 194M 5%, 194-O 1% (Finance (No. 2) Act, 2024); before 1-Apr-2025 194D 5% for
   // others than companies
-  STD_OLD: [["20241001", {"194H": [5], "194IB": [5], "194DA": [5], "194G": [5], "194O": [1]}], ["20250401", {"194D": [5, 10]}]],
+  STD_OLD: [["20241001", {"194H": [5], "194IB": [5], "194DA": [5], "194G": [5], "194M": [5], "194O": [1]}], ["20250401", {"194D": [5, 10]}]],
   stdOn(section, d){ const s = this.sec(section), t = this.ymd(d), o = this.STD_OLD.find(([to, m]) => t && t < to && m[s]); return o ? o[1][s] : this.STD[s] || []; },
   // what was paid or credited (the TDS check of 22-Oct-2026, H1 and N4: never worked back from a ledger's rate while the
   // entry says it): Tally's assessable amount for the TDS (tallyBase); else the entry's expense (net of GST) or another of
