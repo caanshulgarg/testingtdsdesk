@@ -19,7 +19,7 @@
 // No AI here: M2B.aiLinks only reads the pairs the gst-2b-match function already stored for the year.
 // GST3B_SRC: this file's and names.js's text (this value left out), hashed (tests/run_gst_cloud.js keeps it so): a 3B the
 // cloud worked out carries it, and the 3B page uses the cloud's only when its own is the same (app/src/screens/gst/cloud3b.js)
-const GST3B_SRC = "sf018070d93b40f9f";
+const GST3B_SRC = "see1673d2d6362d24";
 function num(v){ if (typeof v === "number") return isFinite(v) ? v : 0; const n = parseFloat(String(v == null ? "" : v).replace(/[^0-9.\-]/g, "")); return isFinite(n) ? n : 0; }
 function r2(n){ return Math.round((n + Number.EPSILON) * 100) / 100; }
 const INR = new Intl.NumberFormat("en-IN", {minimumFractionDigits:2, maximumFractionDigits:2});
@@ -1488,7 +1488,7 @@ const GSTF = {
   //   8. filed, nothing to go by: there (the old rule), listed as unclear (rule37's unclear, on that period's and the
   //      next period's card)
   // R37_RELEASE: the day this rule ships (the one constant to change if it ships on another day)
-  R37_RELEASE: "20261228",
+  R37_RELEASE: "20261226",
   filedOf(reg){
     const b = S.books, cache = {}, keys = {}, g = (GSTR.gstins(b) || []).find(z => z.slice(0, 2) === reg) || "";
     // the bills each 3B kept as filed reversed (the quarter's under its last month)
