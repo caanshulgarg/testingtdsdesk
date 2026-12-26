@@ -64,6 +64,27 @@ if (x.TDSMatch && x.TDSReg){
     "T. the Interest screen: 2 months at 1% = 200, 3 months at 1.5% = 450, interest 650 (" + J(r && [r.months1, r.int1, r.months2, r.int2, r.interest]) + ")");
 }
 
+// F: the reviewer's follow-up: a FILED 27EQ quarter with the split gets the calm note (TDSMatch.FILED_SPLIT) in place of
+// the red "short" / "not allocated"; an unfiled one, or one with no split, none
+if (x.TDSMatch && x.TDSReg && x.TDSMatch.FILED_SPLIT){
+  const note = (rows, filed) => { T.formRows = () => rows; T.challans = () => [ch("ca", "20250610"), ch("cb", "20250320")];
+    ctx.S.books.tdsFiled = filed ? {"2024-25|Q4|27EQ": {on: "20250715"}} : {};
+    try { return x.TDSMatch.interestTable("27EQ", "2024-25", "Q4").filedNote; } catch (e){ return "ERR " + e.message; } };
+  ok(/^Filed\. Interest now worked at 1% to March 2025 and 1\.5% after/.test(note([row("a", "20250215", "ca")], true)), "F. filed 27EQ, A split: the calm note");
+  ok(note([row("a", "20250215", "ca")], false) === "", "F. unfiled 27EQ, A split: no note (the red short stays)");
+  ok(note([row("b", "20250110", "cb")], true) === "", "F. filed 27EQ, B all before April 2025: no note");
+  ctx.S.books.tdsFiled = {};
+}
+
+// W: tmCodeOf's words from the earliest and the latest month: Feb + Apr 2025 on one challan paid 10-Jun-2025
+if (x.tmCodeOf){
+  const rowBy = {f: {id: "f", date: "20250215", sec: "206C1H", tds: 10000}, p: {id: "p", date: "20250410", sec: "206C1H", tds: 10000}};
+  const w = x.tmCodeOf({rule: "c", ids: ["f", "p"]}, {id: "c1", date: "20250610", sec: "206C1H"}, rowBy, []).warn;
+  ok(/interest at 1% a month to March 2025 and 1\.5% a month/.test(w), "W. Feb + Apr 2025 paid 10-Jun-2025: \"1% a month to March 2025 and 1.5%\" (" + w + ")");
+  const w2 = x.tmCodeOf({rule: "c", ids: ["p"]}, {id: "c1", date: "20250610", sec: "206C1H"}, rowBy, []).warn;
+  ok(/interest at 1\.5% a month/.test(w2) && !/March 2025/.test(w2), "W. Apr 2025 alone: 1.5% (" + w2 + ")");
+}
+
 // S: the server's challan matcher (paise, whole rupees)
 if (x.tmLateInterest){
   const s = (d, today) => x.tmLateInterest({date: d, tds: 10000}, today, 1) / 100;

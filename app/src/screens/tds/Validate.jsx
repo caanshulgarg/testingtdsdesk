@@ -140,9 +140,11 @@ export function checkReturn(fy, q, form) {
   const filed = TDSFiled.get(fy, q, form);
   let it = null; try { it = TDSMatch.interestTable(form, fy, q); } catch (e) { /* the matcher not loaded */ }
   const T = it ? it.totals : { interest: 0, short: 0, unpaid: 0, feeShort: 0 }, big = (v) => TDSMatch.warnShort(v);
-  const intOn = it && (big(T.short) || big(T.unpaid)), feeShort = it && !filed ? T.feeShort : 0;
-  put(out.warnings, { k: "interest", n: intOn ? 1 : 0, pri: 4, short: "Interest " + money(T.interest) + " due" + (big(T.short) ? " · " + money(T.short) + " not allocated" : ""), total: T.interest, notAlloc: T.short,
-    words: "Interest under " + (form === "27EQ" ? "206C(7)" : "201(1A)") + " of this return, worked out deduction by deduction below.", review: true, dlabel: "Details", step: "challans" });
+  // a filed 27EQ short only by the new 206C(7) split (TDSMatch.FILED_SPLIT): a calm note among the info, not a warning
+  const calm = it && it.filedNote && big(T.short) && !big(T.unpaid), intOn = it && !calm && (big(T.short) || big(T.unpaid)), feeShort = it && !filed ? T.feeShort : 0;
+  const intLine = { k: "interest", n: intOn || calm ? 1 : 0, pri: 4, short: "Interest " + money(T.interest) + " due" + (calm ? " · " + it.filedNote : big(T.short) ? " · " + money(T.short) + " not allocated" : ""), total: T.interest, notAlloc: T.short,
+    words: "Interest under " + (form === "27EQ" ? "206C(7)" : "201(1A)") + " of this return, worked out deduction by deduction below.", review: true, dlabel: "Details", step: "challans" };
+  if (calm) { out.kinds++; out.passed++; out.info.push(intLine); } else put(out.warnings, intLine);
   if (big(feeShort)) out.warnings.push({ k: "fee", n: 1, pri: 5, short: "Late fee 234E " + amt(feeShort) + (T.feeAllocated > 0.005 ? " still to allocate" : ""), review: true, dlabel: "Details", step: "challans" });
   // the matcher's warnings (interest not allocated by a person, a challan used by an earlier return): suggestions
   mc.warn.forEach((x, i) => out.info.push({ k: "m-" + x.k + i, n: 1, short: x.k === "portion" ? "Interest allocated by FinCom on a challan: check it on Challans" : x.k === "earlier" ? "A challan an earlier return used too: check its balance" : cut(x.words), words: x.words, step: "challans" }));

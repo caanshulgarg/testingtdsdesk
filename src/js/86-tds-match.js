@@ -541,9 +541,13 @@ const TDSMatch = {
     // interest: the whole 201(1A) (206C(7)) of the return = due (on its challans) + unpaid (the rest: on deductions on no
     // challan, to today); short: due less allocated
     const interest = r2(L.reduce((a, x) => a + x.amount, 0));
-    return {rows, perChallan, filed, fee, totals: {interest, unpaid: r2(interest - due), due, allocated, short: r2(Math.max(0, due - allocated)),
+    // the reviewer (next-tcs-interest-split): a filed 27EQ with TCS collected before April 2025 and paid after it was allocated
+    // at the old 1%; its short now is no error to correct, a calm note in place of the red "short" / "not allocated"
+    const filedNote = form === "27EQ" && filed && rows.some(r => r.int1 > 0 && r.int2 > 0) ? TDSMatch.FILED_SPLIT : "";
+    return {rows, perChallan, filed, filedNote, fee, totals: {interest, unpaid: r2(interest - due), due, allocated, short: r2(Math.max(0, due - allocated)),
       feeDue, feeAllocated, feeShort: r2(Math.max(0, feeDue - feeAllocated))}};
   },
+  FILED_SPLIT: "Filed. Interest now worked at 1% to March 2025 and 1.5% after; this is more than was allocated when filed. TRACES' demand decides — no correction needed just for this.",
   // a money difference worth a warning: TDS.MIN_WARN (₹10, the owner, 20-Oct-2026) or more
   warnShort(v){ return num(v) >= TDS.MIN_WARN; },
   // the most a return may have of a challan's interest, its 234E fee and its others (TDSReg.setPortion's limit): its own,

@@ -560,9 +560,11 @@ function tmSubsetRule(rows, chs, opt){
 // a placing's rule (R1-R9) and whether it is placed by itself: {code, auto, warn}. rowBy: id -> row; leftRows: the rows no
 // placing took (R5 is automatic only when none of its section and months is among them)
 function tmCodeOf(s, c, rowBy, leftRows){
-  const rs = (s.ids || []).map(id => rowBy[id]).filter(Boolean), d = tmYmd(c && c.date), yms = rs.map(r => tmYmd(r.date).slice(0, 6)), lastYm = yms.slice().sort().pop() || "";
+  const rs = (s.ids || []).map(id => rowBy[id]).filter(Boolean), d = tmYmd(c && c.date), yms = rs.map(r => tmYmd(r.date).slice(0, 6)), sYms = yms.slice().sort(), firstYm = sYms[0] || "", lastYm = sYms.pop() || "";
   const tcs = rs.some(r => /^206C/.test(r.sec)), due = lastYm ? tmDue(lastYm, tcs) : "", onTime = !!d && !!due && d <= due;
-  const late = () => "Paid " + tmDmy(d) + ", after the due date " + tmDmy(due) + ": interest at " + (tcs ? tmTcsRate(lastYm, d) : "1.5%") + " a month is due on these";
+  const late = () => "Paid " + tmDmy(d) + ", after the due date " + tmDmy(due) + ": interest at " + (tcs ? tcsRate() : "1.5%") + " a month is due on these";
+  // the rate words from the earliest and the latest month: a group of Feb and Apr 2025 is "1% a month to March 2025 and 1.5%"
+  const tcsRate = () => firstYm < "202504" && (lastYm >= "202504" || d >= "20250401") ? "1% a month to March 2025 and 1.5%" : tmTcsRate(lastYm, d);
   const sure = !!c && tmTdsHead(c) && rs.length > 0 && rs.every(r => tmYmd(r.date) <= d) && !s.parts;
   const R = (code, auto, warn) => ({code, auto: !!auto && sure, warn: warn != null ? warn : s.warn || ""});
   switch (s.rule){

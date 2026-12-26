@@ -21,10 +21,11 @@ const chW = (c) => (c ? c.serial + " · " + day(c.date) : "");
 const pct = (v) => r2(v) + "%";
 
 // the status of a figure due against what is allocated
-function Status({ due, alloc }) {
+function Status({ due, alloc, filedNote }) {
   const short = r2(due - alloc);
   if (short <= 0.005) return <span className="ok" data-status="covered">Covered ✓{short < -0.005 && <small className="note vf-snote">{money(-short)} more than due</small>}</span>;
   if (!TDSMatch.warnShort(short)) return <span className="note" data-status="within">Within ₹10</span>;
+  if (filedNote) return <span className="note" data-status="filed">{filedNote}</span>;
   return <span className="bad" data-status="short">{alloc > 0.005 ? money(short) + " short" : "Not allocated"}</span>;
 }
 
@@ -56,14 +57,14 @@ export function InterestFee({ fy, q, form }) {
     {(chs.length > 0 || T.feeDue > 0 || T.feeAllocated > 0) && <div className="bk-tablewrap"><table className="bk-table vf-itable" data-int-chs="">
       <thead><tr><th>Challan</th><th className="n">Interest due</th><th className="n">Fee due</th><th className="n">Allocated to this return</th><th>Status</th></tr></thead>
       <tbody>{chs.map((x) => <tr key={x.c.id} data-int-ch={x.c.id} data-due={x.due} data-alloc={x.allocated} data-diff={x.diff}>
-        <td>{chW(x.c)}</td><td className="n">{money(x.due)}</td><td className="n"></td><td className="n">{money(x.allocated)}</td><td><Status due={x.due} alloc={x.allocated} /></td></tr>)}
+        <td>{chW(x.c)}</td><td className="n">{money(x.due)}</td><td className="n"></td><td className="n">{money(x.allocated)}</td><td><Status due={x.due} alloc={x.allocated} filedNote={t.filedNote} /></td></tr>)}
         {(T.feeDue > 0 || T.feeAllocated > 0) && <tr data-int-fee={T.feeDue} data-fee-alloc={T.feeAllocated} title={p271 || undefined}>
           <td>Late fee 234E{fee && fee.days > 0 && <small className="note vf-snote" data-int-feenote="">{fee.days} day{fee.days === 1 ? "" : "s"} past {day(fee.due)} at ₹200/day, capped at the quarter's tax{t.filed ? " (filed " + day(t.filed.on) + ")" : ""}</small>}</td>
           <td className="n"></td><td className="n">{money(T.feeDue)}</td><td className="n">{money(T.feeAllocated)}</td><td><Status due={T.feeDue} alloc={T.feeAllocated} /></td></tr>}</tbody>
     </table></div>}
     <dl className="vf-isum" data-int-sum="">
       <dt>Interest {sec}</dt><dd data-int-total={T.interest}><b>{money(T.interest)}</b></dd>
-      <dt>on this return’s challans</dt><dd data-int-due={T.due}>{money(T.due)} · allocated {money(T.allocated)} · <span className={TDSMatch.warnShort(T.short) ? "bad" : ""} data-int-short={T.short}>not allocated {money(T.short)}</span></dd>
+      <dt>on this return’s challans</dt><dd data-int-due={T.due}>{money(T.due)} · allocated {money(T.allocated)} · {t.filedNote && TDSMatch.warnShort(T.short) ? <span className="note" data-int-short={T.short} data-int-filednote="">{t.filedNote}</span> : <span className={TDSMatch.warnShort(T.short) ? "bad" : ""} data-int-short={T.short}>not allocated {money(T.short)}</span>}</dd>
       {T.unpaid > 0.005 && <><dt>on {tcs ? "collections" : "deductions"} not yet paid</dt><dd data-int-unpaid={T.unpaid}>{money(T.unpaid)} to {day(TDS.ymd(t.rows.filter((r) => r.unpaid).map((r) => r.to).sort().pop() || ""))}, more each month till paid</dd></>}
       {fee && (T.feeDue > 0 || T.feeAllocated > 0) && <><dt>Late fee 234E</dt><dd data-int-feework={T.feeDue}>{fee.days > 0 ? <>{fee.days} day{fee.days === 1 ? "" : "s"} ({day(d1)} to {day(fee.filed)}) × ₹200 = {money(200 * fee.days)}{200 * fee.days > fee.cap ? <>, capped at the quarter’s {tcs ? "TCS" : "TDS"} {money(fee.cap)}</> : null}: <b>{money(T.feeDue)}</b> · allocated {money(T.feeAllocated)}</> : <>none: {t.filed ? "filed" : "due"} by {day(fee.due)}</>}</dd></>}
     </dl>
