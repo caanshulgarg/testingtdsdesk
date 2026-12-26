@@ -351,6 +351,9 @@ function bankNoneHeal(rows){
 function bankSendWhy(r, b){
   b = b || (typeof B === "function" ? B() : null);
   if (!r || r.state !== "ready") return "state";
+  // (bank audit BANK-02) a line carrying Tally's receipt or a sentAt went to Tally once: never again until a check with
+  // Tally that reads its days clears it (bankClearPosting), whatever this browser or the register says
+  if (r.sentAt || (typeof bankHasReceipt === "function" && bankHasReceipt(r))) return "posted";
   if (!toTallyDate(r.date)) return "date";
   if (bankRepOpen(r)) return "repeat";
   if (r.notTally && !r.userSet) return "notTally";
@@ -402,12 +405,19 @@ async function bankCheckReview(opts){
   if (!st) return out;
   const acc = (co.bankAccounts || []).find(a => a.id === st.acctId), ledger = acc && exactLedger(acc.ledger);
   if (!ledger){ out.error = "Choose the Tally ledger for this bank account first."; toast(out.error); return out; }
-  const rows = b.rows.filter(r => opts.all ? ["sent", "intally"].includes(r.state) || (r.state === "ready" && (r.postReview || bankJobOf(r))) : r.state === "ready" && (r.postReview || bankJobOf(r)));
+  // (BANK-02) a Ready line still carrying Tally's receipt or a sentAt is checked too: found -> posted, not found -> cleared
+  const wait = r => r.state === "ready" && (r.postReview || bankJobOf(r) || r.sentAt || bankHasReceipt(r));
+  const rows = b.rows.filter(r => opts.all ? ["sent", "intally"].includes(r.state) || wait(r) : wait(r));
   if (!rows.length){ toast("No lines wait for a check with Tally."); return out; }
   if (!(await postClearReady())){ out.error = "FinCom\u2019s cloud postings could not be read"; return out; }
   const ds = rows.map(r => r.date).filter(Boolean).sort(), from = addDays(ds[0], -15), to = addDays(ds[ds.length - 1], 15);
   const tname = (typeof tallyCoName === "function" ? tallyCoName(co) : "") || co.tallyName || co.name;
   b.busy = "Reading " + ledger + " from Tally for " + fmtDate(from) + " to " + fmtDate(to) + "…"; render();
+  // (review of ed5bbc156, HOLD) only a read of Tally itself, through the FinCom Bridge here, in the linked company (its GUID),
+  // may take Tally's receipt off a line it did not find: FinCom's cloud copy (tallyVia "cloud") can be empty for those days
+  // or another year's book (a March line read in the April company), and "not found" there proves nothing
+  const live = typeof tallyVia === "function" && tallyVia(co) === "bridge";
+  let lg = {guid: ""}; if (live) try { lg = (await linkGuid(co, tname)) || {guid: ""}; } catch (e){ lg = {guid: ""}; }
   let j;
   try { j = await tallyCall(co, ledgerLinesUrl(tname, ledger, from, to), null, 600000); }
   catch (e){ b.busy = ""; out.error = "Tally could not be read (" + ((e && e.message) || e) + "); nothing was changed."; b.reviewCheck = Object.assign({at: Date.now()}, out); render(); return out; }
@@ -457,11 +467,15 @@ async function bankCheckReview(opts){
         r.postError = "Not in " + ledger + " at a check with Tally on " + fmtDate(now.slice(0, 10)) + ": Tally made only some of the batch this line was sent in; this one may be in its Import Exceptions. If it is there, accept it in Tally; if you deleted it there, press ‘Deleted in Tally – post again’ on Post to Tally. FinCom will not send it again by itself.";
       }
       out.held = (out.held || []).concat([r]);
+    } else if (bankCheckKeep(b, r, live && j.readDays !== false && /^(copy|daybook)$/.test(String(j.via || "")), lg.guid)){
+      // FinCom's posting record has it in Tally, or it carries Tally's receipt and this read cannot prove it gone: held, its
+      // receipt kept, never released (never in a Tally file or a Post): a person looks in Tally
+      out.kept = (out.kept || []).concat([r]);
     } else {
       const was = r.postReview && r.postReview.words && r.postReview.words.length ? " (Tally had said: " + r.postReview.words.join("; ") + ")" : "";
       // (fourth review, 3) Tally's words name a ledger it does not have and nothing shows an exception: said as a refusal
       const led = [...new Set((((r.postReview && r.postReview.words) || []).join(" | ").match(BANK_LEDNM_RE) || []))].map(m => m.replace(BANK_LEDNM_RE, "$1").trim());
-      if (bankInTally(r)) bankClearPosting(r, "ready");
+      if (bankInTally(r) || r.sentAt || bankHasReceipt(r)) bankClearPosting(r, "ready");   // (BANK-02: proven gone by bankCheckKeep)
       r.release = {at: now, by: me || "FinCom", why: "Not in " + ledger + " at a check with Tally on " + fmtDate(now.slice(0, 10))};
       r.postError = led.length === 1 ? "Not in " + ledger + " at a check with Tally on " + fmtDate(now.slice(0, 10)) + ". Tally did not take this entry because the ledger '" + led[0] + "' is not in Tally. Create the ledger in Tally, then press Post again."
         : "Not in Tally: " + ledger + " read on " + fmtDate(now.slice(0, 10)) + " for " + fmtDate(from) + " to " + fmtDate(to) + " has no entry for this line" + was + ". Post it again: the FinCom Bridge looks in Tally for it once more just before it posts it.";
@@ -470,9 +484,24 @@ async function bankCheckReview(opts){
   });
   if (out.found.length) learnRows(out.found, "sent");
   saveBank({rows: true, posted: true});
-  b.reviewCheck = {at: Date.now(), ledger, from, to, n: rows.length, found: out.found.map(r => r.id), missing: out.missing.map(r => r.id), held: (out.held || []).map(r => r.id), notCovered: false, error: ""};
+  b.reviewCheck = {at: Date.now(), ledger, from, to, n: rows.length, found: out.found.map(r => r.id), missing: out.missing.map(r => r.id), held: (out.held || []).map(r => r.id), kept: (out.kept || []).map(r => r.id), notCovered: false, error: ""};
   render();
   return out;
+}
+// (review of ed5bbc156, HOLD) a line Check with Tally did not find that must not be released: FinCom's posting register has
+// it in Tally (this client's company), or it carries Tally's receipt (sent, in Tally, a sentAt, a voucher) and the read is
+// not proof (proof: a read of Tally by the bridge here that covered the days, in the linked company whose GUID starts the
+// receipt's voucher GUID). Marked with why, held as it is; true when kept
+function bankCheckKeep(b, r, proof, coGuid){
+  const g = typeof postRegBank === "function" ? postRegBank(b.cid, r) : null;
+  const reg = !!g && g.state === "in_tally" && (typeof postRegMine !== "function" || postRegMine(b.cid, g));
+  const carries = bankInTally(r) || !!r.sentAt || bankHasReceipt(r), vg = String((r.tally && r.tally.guid) || "").toLowerCase();
+  const proven = !!proof && !!coGuid && !!vg && vg.startsWith(String(coGuid).toLowerCase());
+  if (!reg && (!carries || proven)) return false;
+  delete r.release;
+  r.postError = reg ? "FinCom\u2019s record says it is in Tally, but the read did not find it \u2014 check in Tally."
+    : "FinCom has Tally\u2019s voucher for this line, but this read could not prove it is gone (" + (proof ? "the voucher is not of the linked company" : "read from FinCom\u2019s copy, not from Tally") + ") \u2014 check in Tally.";
+  return true;
 }
 // 26-Oct-2026 (ITSEasy, 19-Feb-2026 receipt of 1,500 to "Software"): one request of 41, Tally created 40 (ids up to
 // 2447, the request before ended at 2407) and refused one line; the bridge put all 41 under review with Tally's words, so
@@ -482,9 +511,10 @@ async function bankCheckReview(opts){
 // Map id -> {taken: result, guess} | {refused: words}
 function bankPartialSplit(results, rowOf){
   const out = new Map(), groups = new Map();
-  // migration 111: with the cloud's posting register a partly made batch is needs_review for every line (the 7.2 proof: Tally's
-  // reply never says which voucher failed); the register, not this page, settles each line
-  if (typeof PostReg === "object" && PostReg.readable === true) return out;
+  // (bank audit BANK-04) also with the cloud's posting register read: its record of each line of the batch is needs_review
+  // (Tally's reply never says which voucher failed), so a line refused here stays held by that record until settled (never
+  // sent again by Post), while the lines the split proves made are posted instead of waiting with it. Only the proof below
+  // splits: every line error names a missing ledger, and exactly the lines using those ledgers make up the shortfall
   [].concat(results || []).forEach(x => { if (x && !x.ok && x.needsReview && x.accepted && /^\d+$/.test(String(x.batchEnd || ""))){ const k = x.batchEnd + "|" + (x.sentAt || ""); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x); } });
   const nm = v => ledNm(v || "").toLowerCase();
   groups.forEach(g => {
@@ -659,5 +689,5 @@ function bankPostSay(rep){
   if (n("notSent")) bits.push(n("notSent") + " not sent: choose the Tally company first");
   return !ok && !bits.length ? "" : (ok || !rep.earlier ? [ok + " posted to Tally"] : []).concat(bits).join(", ") + ".";
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {bankPostSay, reconPost, reconDelete, goneBack, removeTallyDuplicates, bankRepostGone, bankPartialSplit, bankBatchGuesses, bankJobAnswers, bankJobOf, bankSentHeal, bankAlreadyLine, bankHealOpen, bankInReview, bankParkedHeld, bankHeldKind, bankHeldIs, bankHeldFirm, bankHeldUp, bankHeldSay, bankHeldOld, bankHeldFree, bankHeldFreeOk, bankRegHeld, bankNoneMade, bankParked, bankResendKind, bankParkedMark, bankParkedIs, bankParkedSaid, bankNoneWords, bankNoneMark, bankNoneIs, bankNoneHeal, bankSendWhy, bankReviewWords, bankReviewMark, bankCheckReview});
+if (typeof globalThis === "object") Object.assign(globalThis, {bankPostSay, reconPost, reconDelete, goneBack, removeTallyDuplicates, bankRepostGone, bankPartialSplit, bankBatchGuesses, bankJobAnswers, bankJobOf, bankSentHeal, bankAlreadyLine, bankHealOpen, bankInReview, bankParkedHeld, bankHeldKind, bankHeldIs, bankHeldFirm, bankHeldUp, bankHeldSay, bankHeldOld, bankHeldFree, bankHeldFreeOk, bankRegHeld, bankNoneMade, bankParked, bankResendKind, bankParkedMark, bankParkedIs, bankParkedSaid, bankNoneWords, bankNoneMark, bankNoneIs, bankNoneHeal, bankSendWhy, bankCheckKeep, bankReviewWords, bankReviewMark, bankCheckReview});
 /* @react-lazy: end */

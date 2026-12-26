@@ -326,7 +326,7 @@ const clone = (o) => JSON.parse(JSON.stringify(o));
     const inp = itcInputs(s5, R5, "07", {}); inp.docs = inp.docs.filter((d) => d.guid !== G5.late);
     const c1 = eng.itcCompare(E5["202510"], eng.itcMonths(stepIn(R5, s5, inp, P5.ref.out), "07", ["202510"]).months[0].result);
     const inp2 = itcInputs(s5, R5, "07", {}); delete inp2.moves["Glenrock Tools"];
-    const c2 = eng.itcCompare(E5["202511"], eng.itcMonths(stepIn(R5, s5, inp2, P5.ref.out), "07", ["202511"]).months[0].result);
+    const c2 = eng.itcCompare(E5["202512"], eng.itcMonths(stepIn(R5, s5, inp2, P5.ref.out), "07", ["202512"]).months[0].result);
     ok(!c1.ok && c1.diffs.some((d) => d.table === "4" && /^held\./.test(d.box)) && !c2.ok && c2.diffs.some((d) => /^r37\./.test(d.box)) && c2.diffs.some((d) => d.table === "6"),
       "a difference is seen and placed: a document left out moves October's held credit (table 4: " + c1.diffs.length + " boxes), a supplier's movement left out moves rule 37 and the payment (tables " + Object.keys(c2.tables).join(", ") + ")");
     // the month step from the credit kept for the months before (gst_itc_month), not working them out again

@@ -963,6 +963,8 @@ function bankPosted(cid, r, x, tname, now, o){
   markSalesReceived(r);
 }
 /* ---------- after a posting: the bridge's read-back arrives in the background ---------- */
+// (a line Tally said it made but its read-back did not find: never marked posted again from a record, only by a look in Tally)
+const BANK_READBACK_MISS = "Failed: not found in Tally when read back after posting, so it is not counted as posted. Look in Tally before posting it again.";
 // (review 3: called when the read-back ends, outside the run: b0 is the run's bank data, used when it is not open)
 async function bankAfterCheck(cid, sid, chk, tname, b0){
   const at = x => x && x.cid === cid && x.cur === sid ? x : null, b = at(S.bank) || at(b0), here = !!b;
@@ -980,7 +982,7 @@ async function bankAfterCheck(cid, sid, chk, tname, b0){
     } else if (x && !x.ok){
       // Tally said it made it, but it is not there: not counted as posted, and not sent again without a look
       r.state = "ready"; r.postVerified = false;
-      r.postError = "Failed: not found in Tally when read back after posting, so it is not counted as posted. Look in Tally before posting it again.";
+      r.postError = BANK_READBACK_MISS;
       if (here){ b.postedTags = b.postedTags || {}; b.postedTags[fpHash(r.fp || r.id)] = "unconfirmed:" + now; }
       notFound.push({id: r.id, what: fmtDate(r.date) + " " + (r.dec.name || "") + " " + INR.format(r.debit || r.credit), msg: "not found in Tally after posting \u2014 check Tally before posting again"});
     } else { unread++; r.postVerified = false; }
@@ -1144,6 +1146,16 @@ function bankPostCarry(rows, into){
 // (next-fix-basics-2, the second review) the run is bound to the client, statement and bank data of the press
 // (PostRun, src/js/00-core.js): its checks, its sending and the marking and saving of each line are that client's to the
 // end, whatever is opened meanwhile
+// (bank audit BANK-02) the Bank page's Post and Tally file wait for the posting register's first read (src/js/98
+// postRegReady): false, and said, when it could not be read
+function* bankRegHold(b, tail){
+  if (typeof postRegReady !== "function") return true;
+  b.busy = "Reading FinCom\u2019s record of what is already in Tally\u2026"; render();
+  let ok = false; try { ok = yield postRegReady(b.cid, b, true); } catch (e){ console.error(e); }
+  b.busy = ""; render();
+  if (!ok) toast(POST_REG_UNREAD + ", " + tail);
+  return ok;
+}
 function postBankToTally(ids){ const b = B(); return b ? PostRun.run({cid: b.cid, b, sid: b.cur, what: "bank lines"}, postBankRun(ids)) : Promise.resolve(); }
 function* postBankRun(ids){
   const b = B(), co = CO(b.cid), st = curStmt();
@@ -1154,6 +1166,9 @@ function* postBankRun(ids){
   if (b.sugRun && b.cur === st.id){ b.busy = "Waiting for the lines\u2019 suggestions\u2026"; render(); while (b.sugRun && b.cur === st.id) yield b.sugRun.p; b.busy = ""; }
   if (moved()) return;
   if (!(yield* needPart("bankdecide", () => typeof bankAnswer === "function", t => { b.busy = t; render(); }))) return;
+  // (bank audit BANK-02) FinCom's posting register read first: not read, nothing is posted (never sent twice unread)
+  if (!(yield* bankRegHold(b, "nothing was posted. Press Post again in a moment."))) return;
+  if (moved()) return;
   // a line marked Possible repeat — check is never sent until confirmed (bankRepOpen, src/js/22)
   const want = r => r.state === "ready" && (!ids || ids.includes(r.id)), heldRep = b.rows.filter(r => want(r) && bankRepOpen(r)), repN = heldRep.length;
   if (heldRep.length){
@@ -1251,7 +1266,7 @@ function* postBankRun(ids){
       failed.push({id: r.id, what, msg: r.postError, needLedger: true});
       return false;
     }
-    if (why0 && why0 !== "vch"){ failed.push({id: r.id, what, msg: why0 === "nolist" ? "FinCom has no ledger list for this client yet (More \u203a Reload ledgers from Tally)" : r.postError || regSay(r) || "Not ready to post", needLedger: why0 === "nolist"}); return false; }
+    if (why0 && why0 !== "vch"){ failed.push({id: r.id, what, msg: why0 === "nolist" ? "FinCom has no ledger list for this client yet (More \u203a Reload ledgers from Tally)" : r.postError || regSay(r) || (why0 === "posted" ? "Already sent to Tally (FinCom has Tally\u2019s voucher for it): not sent again" : "Not ready to post"), needLedger: why0 === "nolist"}); return false; }
     r.ledger = exactLedger(r.ledger);
     if (r.tdsAtPay) r.tdsLedger = exactLedger(r.tdsLedger || bankLedgers(co).tds);
     // re-review of the bank audit: a voucher that does not add up (a split with TDS at payment, a split other than the

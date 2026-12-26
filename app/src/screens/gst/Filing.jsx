@@ -39,6 +39,7 @@ function Rule37({ b, reg, r }) {
     {on && <>{r && (r.rev.n || r.re.n) ? <ListRows name="rule37" className="bk-table compact" unit={["bill", "bills"]} head={[{ label: "Supplier", role: "party" }, { label: "Bill", role: "number" }, { label: "Date", role: "date", cls: "dt" }, { label: "Why" }, { label: "Tax", role: "amount", cls: "n" }, { label: "In 3B", role: "status" }]}>
       {rows(r.rev.list, "4(B)(2) reversed")}{rows(r.re.list, "4(A)(5) and 4(D)(1) reclaimed")}</ListRows>
       : <p className="note">No bill reaches 180 days unpaid this month, and none reversed earlier was paid.</p>}
+      {r && (r.unclear || []).map((m) => <p key={m} className="note" data-r37-unclear={m}><b>{"Rule 37 month unclear for " + GSTR.label(m) + " — check the filed 3B"}</b>: it is filed, but FinCom has no record of how, so its bills are reversed there as FinCom's earlier versions did, not again in the next month.</p>)}
       <p className="note">Only bills kept bill-wise in Tally can be followed. Interest under section 50 applies to credit reversed here only where it was used to pay tax (rule 88B).</p></>}
   </>;
 }

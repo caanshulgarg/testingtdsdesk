@@ -239,6 +239,30 @@ insert into tax_rates (area, code, item, value, effective_from, effective_to, st
     check(one("select count(*) from tax_rates where source_url = '%s' and value->>'note' like 'Chart and Act agree%%'" % CH) == "18", "seed 282: every chart row records its check against the Gazette Acts (value.note)")
     check(one("select count(*) from tax_rates where code = '194D' and source_url = '%s'" % CH) == "0"
           and one("select value->>'rate_pct' from tax_rates where code = '194D' and item like '%%non-company%%' and effective_from = '2025-04-01' and value->>'verified' = 'true'") == "2", "seed 282: the chart's 194D 5% is never used; FY 2025-26 non-company stays 2% (Finance Act 2025)")
+    # seed 284 (the TDS audit of 26-Dec-2026), twice: 194A by payer, 194-O's Rs 5 lakh for an individual/HUF, the FY 2025-26
+    # tour rate as a number, the 393(1) Sl. 6(iii) column note; nothing deleted
+    before284 = int(one("select count(*) from tax_rates"))
+    m = open(os.path.join(ROOT, "server/tax-watch/seed-284-tax-rates-tds-audit.sql")).read()
+    db.sql(m); n284 = int(one("select count(*) from tax_rates")); db.sql(m)
+    check(n284 == before284 + 8 and int(one("select count(*) from tax_rates")) == n284, "seed 284 twice: 8 rows added once, none deleted (%d -> %d)" % (before284, n284))
+    A = lambda code, day: db.rows("select value->>'payee_type' p, value->>'threshold_aggregate_inr' th from jsonb_array_elements(coalesce(tax_rate_at('tds_tcs', '%s', '%s')->'rules', jsonb_build_array(tax_rate_at('tds_tcs', '%s', '%s')))) r(x), lateral (select r.x->'value' as value) v order by 1" % (code, day, code, day))
+    a25 = {r["p"]: r["th"] for r in A("194A", "2025-06-01")}
+    check(a25 == {"resident (any), paid by a bank, co-operative bank or post office": "50000", "resident (any), paid by others": "10000", "resident individual/HUF (senior citizen)": "100000"},
+          "seed 284: 194A FY 2025-26 by payer: bank 50,000, others 10,000, senior citizen 1,00,000 " + json.dumps(a25))
+    a24 = {r["p"]: r["th"] for r in A("194A", "2024-06-01")}
+    check(a24.get("resident (any), paid by a bank, co-operative bank or post office") == "40000" and a24.get("resident (any), paid by others") == "5000", "seed 284: 194A FY 2024-25: 40,000 / 5,000 " + json.dumps(a24))
+    check(A("393(1) Sl.5(ii)", "2026-06-01") and {r["p"] for r in A("393(1) Sl.5(iii)", "2026-06-01")} == {"resident (any), paid by others"}, "seed 284: 393(1) Sl. 5(iii) from 2026-27: the others' row alone")
+    check(one("select count(*) from tax_rates where code in ('194A', '393(1) Sl.5(ii)', '393(1) Sl.5(iii)', '206C(1G) tour') and status = 'superseded' and value->>'verified' = 'false' and value ? 'superseded_by'") == "7",
+          "seed 284: the 7 rows replaced are kept, superseded and not verified")
+    o = {r["p"]: r["th"] for r in A("393(1) Sl.8(v)", "2026-06-01")}
+    check(o == {"resident (any)": "0", "resident individual/HUF": "500000"}, "seed 284: 194-O from 2026-27: Rs 5 lakh for an individual/HUF " + json.dumps(o))
+    t = json.loads(one("select tax_rate_at('tds_tcs', '206C(1G) tour', '2025-06-01')") or "{}").get("value") or {}
+    check(t.get("rate_pct") == 5 and t.get("rate_above_pct") == 20 and t.get("threshold_above_inr") == 1000000, "seed 284: the FY 2025-26 tour rate as numbers: 5, 20 above Rs 10 lakh " + json.dumps(t)[:200])
+    check(one("select count(*) from tax_rates where value->>'seed' = '284' and source_url not like 'https://egazette.gov.in/%'") == "0", "seed 284: every row added cites the Gazette")
+    check(t.get("rate_source") == "https://wm.incometaxindia.gov.in/w/tcs-rates" and "not Gazette-read" in t.get("rate_note", ""), "seed 284: the tour rates cite the ITD page, not the Gazette " + json.dumps(t.get("rate_note")))
+    check(db.rows("select code, value->>'nature_ref' n from tax_rates where code like '393(1) Sl.6(iii)(_)' and value ? 'nature_ref' order by code") ==
+          [{"code": "393(1) Sl.6(iii)(a)", "n": "393(1) Sl.6(iii).B(b) technical services"}, {"code": "393(1) Sl.6(iii)(b)", "n": "393(1) Sl.6(iii).B(a) professional services"}],
+          "seed 284: 393(1) Sl. 6(iii): column B's letter beside the code (technical (b), professional (a))")
 finally:
     db.stop()
 

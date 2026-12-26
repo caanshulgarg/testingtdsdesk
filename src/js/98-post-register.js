@@ -11,7 +11,7 @@
 // without it (an older cloud, the table not readable) every one of them works as before. Kept out of legacy.js (its size
 // budget, tests/run_stability.py): callers in src/js/59, 62 and 96 check that these names exist.
 const PostReg = {
-  by: {}, readable: null, busy: {}, missingAt: 0, GIVE_UP: 30000,
+  by: {}, readable: null, busy: {}, missingAt: 0, GIVE_UP: 30000, WAIT_MS: 20000,   // (WAIT_MS: a Bank Post or Tally file waits this long for its first read)
   COLS: "fincom_id,entry_id,kind,company,state,master_id,id_inferred,vch_type,vch_no,vch_date,amount,tally_words,job_id,source,changed_by,changed_at,queued_at,sent_at,settled_at,book_id",   // book_id: 2.5.39, Tally's parked list of its book (migration 259)
   // (next-problem-tabs) the reason's code (migration 240) and an owner's close (migration 243), in the same one read; a cloud
   // without them: read without them (MORE off for the page), nothing else changes
@@ -508,18 +508,23 @@ function postRegSendingNow(page){
 }
 // (review M2) asked by a Post press before it chooses what to send: the lines brought in step with the register. Only
 // when FinCom's cloud is on and the register has never been read for this client (the first moments after a page is
-// opened) it waits for that read, 2 seconds at most; read already, nothing is waited for; not come in time, or no
-// register: the press goes on as before
-async function postRegReady(cid, b){
-  if (!cid || typeof TCloud !== "object" || !TCloud.on()) return;
-  const W = PostStep.waited = PostStep.waited || {};
+// opened) it waits for that read; read already, nothing is waited for. Bills and sales: 2 seconds at most, then the press
+// goes on as before. (bank audit BANK-02) the Bank page's Post and Tally file pass hold: they wait up to PostReg.WAIT_MS
+// and get false when the register could not be read, so nothing is sent unread (a phone, or another computer, has no
+// record of its own of the lines posted: the register is the only one). A cloud without the register: true, as before
+async function postRegReady(cid, b, hold){
+  if (!cid || typeof TCloud !== "object" || !TCloud.on()) return true;
+  const W = PostStep.waited = PostStep.waited || {}, ms = hold ? PostReg.WAIT_MS : 2000;
   // (re-check, low) a read that did not come in time is not waited for again in this page: later presses go at once
-  if (!PostReg.by[cid] && PostReg.readable !== false && !W[cid]){
-    PostReg.load(cid);
-    for (const t0 = Date.now(); !PostReg.by[cid] && PostReg.busy[cid];){ if (Date.now() - t0 >= 2000){ W[cid] = 1; break; } await new Promise(r => setTimeout(r, 40)); }
+  // (a held press always asks again: it never goes on unread)
+  if (!PostReg.by[cid] && PostReg.readable !== false && (hold || !W[cid])){
+    PostReg.load(cid, !!hold);
+    for (const t0 = Date.now(); !PostReg.by[cid] && PostReg.busy[cid];){ if (Date.now() - t0 >= ms){ W[cid] = 1; break; } await new Promise(r => setTimeout(r, 40)); }
   }
-  if (PostReg.readable === true && PostReg.by[cid]) await postRegStep(cid, {quiet: true, run: true, b: b || (typeof B === "function" ? B() : null)});
+  if (PostReg.readable === true && PostReg.by[cid]){ await postRegStep(cid, {quiet: true, run: true, b: b || (typeof B === "function" ? B() : null)}); return true; }
+  return PostReg.readable === false || !hold;
 }
+const POST_REG_UNREAD = "FinCom could not read its record of what is already in Tally (the posting register), so to be sure nothing goes to Tally twice";
 // an invoice the Post press leaves out: the register has it waiting, with the Tally computer, in Tally or in review
 // (next-problem-tabs) nor one under Didn't go through (sent only by its own Send again) or closed by an owner
 // (next-problem-tabs) nor one deleted from the list (ntDel: also when the register is not read), closed, or under Didn't go
@@ -715,5 +720,5 @@ async function postRegStep(cid, o){
   }
   return n;
 }
-if (typeof globalThis === "object") Object.assign(globalThis, {PostReg, postRegOn, postRegOf, postRegJob, postRegStates, postRegBucket, postRegResult, postRegMark, postRegLine, postRegStatus, postRegBank, postRegShow, postRegSales, postRegHeld, postRegExcHeld, postRegBill, postRegStep, postRegStepSoon, postRegTwins, postRegSalesTwins, postRegTab, postRegSt, postRegReady, postRegMine, postRegSending, postRegMemo, postRegNotThis, postRegOtherOk, PostStep, postRegGone, postRegWait, postRegTag, postRegAfresh, postRegDelTag, postRegAfreshFor, postRegClaims, postRegSidOf, postRegHolderGone});
+if (typeof globalThis === "object") Object.assign(globalThis, {PostReg, postRegOn, postRegOf, postRegJob, postRegStates, postRegBucket, postRegResult, postRegMark, postRegLine, postRegStatus, postRegBank, postRegShow, postRegSales, postRegHeld, postRegExcHeld, postRegBill, postRegStep, postRegStepSoon, postRegTwins, postRegSalesTwins, postRegTab, postRegSt, postRegReady, POST_REG_UNREAD, postRegMine, postRegSending, postRegMemo, postRegNotThis, postRegOtherOk, PostStep, postRegGone, postRegWait, postRegTag, postRegAfresh, postRegDelTag, postRegAfreshFor, postRegClaims, postRegSidOf, postRegHolderGone});
 /* @react-lazy: end */
