@@ -1,0 +1,121 @@
+/* next-design-phone: a DESIGN PROPOSAL, not a release (scratchpad/design/TOKENS.md has the why and the before/after).
+   1. One set of tokens, built from what the app already uses most (arc-tokens.css: Inter, radius 8, the control heights;
+      the status tints). 2. One phone pattern for wide tables: a row is a compact card (src/js/53-phone.js names the
+      cells), tabs are a strip that scrolls with a fade, the page's main buttons sit in a bar at the foot.
+   Nothing is removed from a screen: a card's other cells open with a tap; a strip's other tabs scroll into view. */
+:root {
+  /* type: one family (Inter, the body face on 29 of 35 rules); figures in it with tabular digits */
+  --font-display: var(--sans);
+  --fs-caption: 12px;   /* labels, column names, meta */
+  --fs-body: 14px;      /* text, table cells, buttons */
+  --fs-title: 16px;     /* card and section titles (h3) */
+  --fs-page: 22px;      /* the page title (h2) */
+  /* buttons: three sizes, one radius; on a touch screen none is under 40 px */
+  --btn-sm: 32px; --btn-md: 36px; --btn-lg: 40px; --btn-touch: 40px; --btn-radius: var(--radius-control, 8px);
+  /* one number style */
+  --num-features: "tnum" 1, "lnum" 1;
+  /* one status pill */
+  --pill-h: 22px; --pill-pad: 0 8px; --pill-radius: 9999px; --pill-fs: 12px; --pill-fw: 600;
+}
+
+/* ---------- numbers: right-aligned under right-aligned headings, tabular figures (every width) ---------- */
+#app td.n, #app th.n, #app td[data-numeric], #app th[data-numeric] { text-align: right; font-variant-numeric: tabular-nums; font-feature-settings: var(--num-features); }
+#app th.n > .lt-sort, #app th[data-numeric] > .lt-sort, #app th[data-numeric] > .gfl { margin-left: auto; }
+#app th.n .lt-sort > span, #app th[data-numeric] .lt-sort > span { justify-content: flex-end; }
+#app th.n > .colh, #app th[data-numeric] > .colh { justify-content: flex-end; }
+#app table.lt.lt thead th[data-numeric] > .colh > .lt-sort { display: flex; justify-content: flex-end; text-align: right; }
+/* column totals at a table's foot are never cut (BANK-09): a size smaller, and free to use the cell's padding */
+#app tfoot td.n { overflow: visible; text-overflow: clip; white-space: nowrap; font-size: 12.5px; letter-spacing: -.01em; padding-left: 2px; padding-right: 4px; }
+
+/* ---------- one status pill (the existing .tag look, one size) ---------- */
+#app .tag, #app .pill, #app td .src { display: inline-flex; align-items: center; min-height: var(--pill-h); padding: var(--pill-pad); border-radius: var(--pill-radius);
+  font-size: var(--pill-fs); font-weight: var(--pill-fw); line-height: 1; white-space: nowrap; }
+
+@media (max-width: 600px) {
+  /* ---------- tap targets: 40 px on a phone (SHELL-03, BANK-08, GST-06, TDS-06, TALLY-18) ---------- */
+  #app .btn, #app button.btn, #app summary.btn, #app select, #app input[type="text"], #app input[type="search"], #app input[type="date"], #app input:not([type]),
+  #app [role="tab"], #app nav.sbar > button, #app .cp-chip, #app .bs-line button, header .iconbtn, header button { min-height: var(--btn-touch); }
+  #app .btn, #app button.btn, #app summary.btn { border-radius: var(--btn-radius); }
+  #app input[type="checkbox"] { width: 20px; height: 20px; }
+
+  /* ---------- tabs: one strip that scrolls, with a fade while more tabs wait (BANK-06, GST-06, BOOKS) ---------- */
+  #app nav.sbar:not([aria-label="Status"]), #app [role="tablist"] { display: flex; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; scroll-snap-type: x proximity; max-width: 100%; }
+  #app nav.sbar:not([aria-label="Status"])::-webkit-scrollbar, #app [role="tablist"]::-webkit-scrollbar { display: none; }
+  #app nav.sbar:not([aria-label="Status"]) > *, #app [role="tablist"] > * { flex: 0 0 auto; scroll-snap-align: start; }
+  /* the fade is a sticky end piece, not a mask: a mask would trap the strip's fixed "More" menu inside the strip */
+  #app nav.sbar:not([aria-label="Status"])[data-more]::after, #app [role="tablist"][data-more]::after { content: ""; position: sticky; right: 0; flex: 0 0 40px; align-self: stretch; margin-left: -40px;
+    pointer-events: none; background: linear-gradient(90deg, transparent, var(--background) 85%); }
+
+  /* ---------- the compact card: one row of a wide table (bank lines, 3B rows, TDS deductions, clients) ---------- */
+  #app table.cards tr[data-card] { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 10px; row-gap: 2px; align-items: center;
+    padding: 10px 12px; min-height: 72px; cursor: pointer; }
+  #app table.cards tr[data-card="more"] { padding-right: 34px; }
+  #app table.cards tr[data-card] > td { padding: 0; white-space: normal; border: 0 !important; box-shadow: none !important; background: none; }
+  #app table.cards tr[data-card] > td::before { content: none; }
+  #app table.cards tr[data-card] > td[data-k="chk"] { grid-column: 1; grid-row: 1 / span 2; justify-content: center; align-items: center; width: 40px; height: 40px; margin-left: -8px; }
+  #app table.cards tr[data-card] > td[data-k="label"] { grid-column: 2; grid-row: 1; display: block; text-align: left; font-size: var(--fs-body); font-weight: 600; color: var(--ink);
+    overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; max-height: 2.6em; }
+  #app table.cards tr[data-card] > td[data-k="amt"] { grid-column: 3; grid-row: 1; display: block; text-align: right; font-size: var(--fs-title); font-weight: 600;
+    font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #app table.cards tr[data-card] > td[data-k="amt"]::before { content: attr(data-label); display: block; font-size: 11px; font-weight: 500; color: var(--muted); line-height: 1.2; }
+  #app table.cards tr[data-card] > td[data-k^="sub"] { grid-column: 2; grid-row: 2; display: block; text-align: left; font-size: var(--fs-caption); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #app table.cards tr[data-card] > td[data-k^="sub"] ~ td[data-k^="sub"] { grid-column: 3; text-align: right; }
+  #app table.cards tr[data-card] > td[data-k="subn"]::before { content: attr(data-label) " "; display: inline; font-size: inherit; color: var(--muted); }
+  #app table.cards tr[data-card] > td[data-k^="sub"] * { display: inline; font-size: inherit; padding: 0; border: 0; background: none; min-height: 0; white-space: nowrap; }
+  /* the other cells wait for a tap; opened, each is a full-width line with its column's name, as before */
+  #app table.cards tr[data-card] > td[data-k="more"] { display: none; }
+  #app table.cards tr[data-card][data-open] > td[data-k="more"] { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0 0; text-align: right; }
+  #app table.cards tr[data-card][data-open] > td[data-k="more"]::before { content: attr(data-label); flex: 0 0 auto; text-align: left; color: var(--muted); font-size: var(--fs-caption); font-weight: 500; }
+  #app table.cards tr[data-card][data-open] > td[data-k="more"] { border-top: 1px solid var(--rule-soft) !important; }
+  #app table.cards tr[data-card="more"]::after { content: ""; position: absolute; right: 12px; top: 50%; width: 8px; height: 8px; margin-top: -6px; border: solid var(--muted);
+    border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .15s; }
+  #app table.cards tr[data-card="more"][data-open]::after { transform: rotate(-135deg); top: 26px; }
+  #app table.cards tr[data-card][data-open] > td .linkbtn, #app table.cards tr[data-card][data-open] > td .btn { min-height: var(--btn-touch); }
+  /* the opted-in tables that used to scroll in their own box ([data-phone-scroll]) */
+  #app [data-phone-scroll] table.cards { min-width: 0 !important; width: 100%; }
+  #app [data-phone-scroll] table.cards td { white-space: normal; min-width: 0; }
+  #app [data-phone-scroll] .bk-tablewrap:has(> table.cards), #app [data-phone-scroll] .lt-wrap:has(> table.cards) { overflow-x: visible; }
+
+  /* ---------- the bottom action bar: the page's main buttons always in reach, never cut (BANK-07, BOOKS-08) ---------- */
+  #app .actionbar { flex-wrap: wrap; }
+  #app .actionbar .btn { flex: 1 1 auto; min-height: var(--btn-touch); }
+  /* Bank: the main button (Create Tally file) sits in the bar above the bottom tabs; the others stay in one row in the summary */
+  body:has(.side:not(.hidden)) #app .bk:not(:has(.actionbar:not(.nl-bankbar-quiet))) .bk-head .bk-actions > .btn.primary {
+    position: fixed; left: 12px; right: auto; width: calc(100% - 24px); z-index: 6; bottom: calc(var(--bottom-banner-h, 0px) + 82px + env(safe-area-inset-bottom)); margin: 0; min-height: 44px; justify-content: center;
+    box-shadow: 0 0 0 8px var(--paper), 0 -8px 20px 8px rgb(var(--shade) / .08); }
+  body:has(.side:not(.hidden)):has(#app .bk .bk-actions > .btn.primary) .mainwrap { padding-bottom: calc(140px + var(--bottom-banner-h, 0px)); }
+  #app .bk.bk-space .bs-head.bk-head .bk-actions { display: flex; flex-wrap: nowrap; gap: 6px; width: 100%; }
+  #app .bk.bk-space .bs-head.bk-head .bk-actions > :not(.primary) { flex: 1 1 0; min-width: 0; }
+  #app .bk.bk-space .bs-head.bk-head .bk-actions > details > summary { width: 100%; justify-content: center; }
+  #app .bk .bk-head .bk-actions .bk-menu-list { left: auto; right: 0; }
+  /* the statement's summary folded to its four figures (BANK-07) */
+  #app .bk .bk-head.bs-head { padding: 10px 12px; gap: 6px; }
+  #app .bk .bk-head .bk-title { font-size: var(--fs-title); margin: 0; }
+  #app .bk .bk-head .bk-sub { font-size: var(--fs-caption); line-height: 1.35; }
+  #app .bk .bk-head .bk-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; margin: 0; }
+  #app .bk .bk-head .bk-figs dt { font-size: 11px; line-height: 1.3; }
+  #app .bk .bk-head .bk-figs dd { font-size: var(--fs-body); line-height: 1.3; font-family: var(--sans); font-variant-numeric: tabular-nums; }
+  /* the ledger question in two lines: the question, then the pick and Confirm side by side */
+  #app .bk .bsp-pre .bk-setup { padding: 10px 12px; gap: 6px; flex-direction: column; align-items: stretch; }
+  #app .bk .bsp-pre .bk-setup > div > .note { font-size: var(--fs-caption); }
+  #app .bk .bsp-pre .bk-setup > .row { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+  #app .bk .bsp-pre .bk-setup > .row > :first-child { flex: 1 1 0; min-width: 0; margin: 0; }
+  #app .bk .bsp-pre .bk-setup > .row > .note { flex-basis: 100%; font-size: var(--fs-caption); }
+  /* the status tabs: 44 px, no band of empty space above them */
+  #app .sbar-band { padding: 2px 4px 0; margin-bottom: 8px; }
+  #app .sbar-band [role="tab"] { min-height: 44px; height: 44px !important; padding-top: 0; padding-bottom: 0; }
+
+  /* ---------- statements (P&L, balance sheet, cash flow): every column fits 358 px, no sideways scroll (BOOKS-04) ---------- */
+  #app table.fin-t:is([data-fin-table="bs"],[data-fin-table="pl"],[data-fin-table="cf"]) { min-width: 0; width: 100%; table-layout: fixed; font-size: 12.5px; }
+  #app table.fin-t:is([data-fin-table="bs"],[data-fin-table="pl"],[data-fin-table="cf"]) th, #app table.fin-t:is([data-fin-table="bs"],[data-fin-table="pl"],[data-fin-table="cf"]) td { padding: 6px 4px; }
+  #app table.fin-t:is([data-fin-table="bs"],[data-fin-table="pl"],[data-fin-table="cf"]) th { white-space: normal; line-height: 1.25; vertical-align: bottom; }
+  #app table.fin-t:is([data-fin-table="bs"],[data-fin-table="pl"],[data-fin-table="cf"]) th.no, #app table.fin-t:is([data-fin-table="bs"],[data-fin-table="pl"],[data-fin-table="cf"]) td.no { width: 26px; padding: 6px 0; font-size: 11px; color: var(--muted); }
+  #app table.fin-t:is([data-fin-table="bs"],[data-fin-table="pl"],[data-fin-table="cf"]) col.fig, #app table.fin-t:is([data-fin-table="bs"],[data-fin-table="pl"],[data-fin-table="cf"]) th.n { width: 84px; }
+  #app table.fin-t:is([data-fin-table="bs"],[data-fin-table="pl"],[data-fin-table="cf"]) td.n { white-space: nowrap; font-size: 12px; letter-spacing: -.01em; }
+  #app table.fin-t:is([data-fin-table="bs"],[data-fin-table="pl"],[data-fin-table="cf"]) td:first-child { overflow-wrap: anywhere; }
+  #app table.fin-t:is([data-fin-table="bs"],[data-fin-table="pl"],[data-fin-table="cf"]) tr.l1 td:first-child { padding-left: 10px; }
+  #app table.fin-t:is([data-fin-table="bs"],[data-fin-table="pl"],[data-fin-table="cf"]) tr.l2 td:first-child { padding-left: 18px; }
+
+  /* ---------- GST 3B summary lines wrap instead of being cut (GST-05) ---------- */
+  #app [data-phone-scroll] .note, #app .r3b-sum, #app .r3b-sum * { white-space: normal; overflow: visible; text-overflow: clip; }
+}

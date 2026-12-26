@@ -13,7 +13,8 @@
    9. Clean-up batch 3, "Polish": one tab style, one width, the tables, one banner, the bars (arc-clean.css).
   10. ui-tidy: one filter bar, one table, details beside the row, the answer first (tidy.css).
   11. The pages before sign-in in one frame (signin.css, 27-Oct-2026).
-  12. Compact rows and the column filters' own bits (dense.css, next-ui-table-filters). */
+  12. Compact rows and the column filters' own bits (dense.css, next-ui-table-filters).
+  13. Design proposal next-design-phone: one set of tokens and one phone pattern for wide tables (phone.css). */
 @import "./fonts.css";
 @import "../../legacy/app.css" layer(fincom);
 @import "../arc/foundation.css";
@@ -29,3 +30,4 @@
 @import "./upload.css";
 @import "./signin.css";
 @import "./dense.css";
+@import "./phone.css";
