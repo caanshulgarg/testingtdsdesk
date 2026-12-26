@@ -202,7 +202,7 @@ func TestR2516FvuClassPathCopied(t *testing.T) {
 	}
 	for _, bad := range []string{"../x.jar", "/abs/x.jar", "file:/x.jar"} {
 		mk(bad)
-		if _, err := fvuFingerprint(jar); err == nil {
+		if _, err := fvuFingerprint(jar, false); err == nil {
 			t.Errorf("Class-Path %s taken", bad)
 		}
 	}

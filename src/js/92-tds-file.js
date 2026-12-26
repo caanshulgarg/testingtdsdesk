@@ -80,8 +80,8 @@ const TDS26QFile = {
       });
     });
     return {text: lines.join("\r\n") + "\r\n", rows: rows.length, challans: live.length,
-      name: (firm.tan || "TAN") + "_" + (isNew ? "Form" + fno : form) + "_" + q + "_" + fy.replace("-", "") + (isNew && !NEW_FORMS_VALIDATED ? "_DRAFT" : "") + ".txt", form,
-      formNo: fno, isNew, draft: isNew && !NEW_FORMS_VALIDATED, missingCodes: Array.from(missing), leftOut, notes: lo.length ? [this.leftNote(lo)] : [],
+      name: (firm.tan || "TAN") + "_" + (isNew ? "Form" + fno : form) + "_" + q + "_" + fy.replace("-", "") + (!TDS.validated(form, fy) ? "_DRAFT" : "") + ".txt", form,
+      formNo: fno, isNew, draft: !TDS.validated(form, fy), missingCodes: Array.from(missing), leftOut, notes: lo.length ? [this.leftNote(lo)] : [],
       remarks: rows.filter(r => this.remark(r, form).remark).length};
   },
   // what is missing before a 27Q can be filed

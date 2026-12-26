@@ -36,8 +36,8 @@ Codes: `PAY_CODES` had only 194J (1026/1027), 194T (1067) and six TCS codes; ren
   message); what FinCom read rather than was told is in `notes` (e.g. the category from the PAN).
 - `TRF.parseConso` (`src/js/70`) reads a TRACES consolidated file in the new layout by field number (it took the
   assessment year for the tax year and the minor head for the challan serial).
-- The file stays a draft (`NEW_FORMS_VALIDATED` false, file name `_DRAFT`, not sent to the FVU from FinCom) until the
-  owner decides; see question 1.
+- The file stays a draft (`NEW_FORMS_VALIDATED` false, file name `_DRAFT`) until the owner decides; see question 1.
+  Since `next-fvu12` the flag is by form and a draft can be checked by "Validate with FVU only" (section 5a).
 
 ## 3. What FVU 1.2 says (run on FinCom's files)
 
@@ -95,6 +95,59 @@ non-Government (K, M, P, T, J, B, Q, F)→1002; statutory, autonomous and local 
 - Remarks other than A and C (B 15G/15H, Y threshold, T transporter, …), cash-withdrawal amounts (1064 / 1065), the
   in-kind columns of the Gazette annexures, nil challans, corrections: not made.
 - A challan file (.csi) cannot be made by FinCom; FVU 1.2 needs the deductor's own for a "C" statement.
+
+## 5a. Phase 1 of the FVU 1.2 plan (branch `next-fvu12`, 26-Dec-2026)
+
+Closed:
+
+- **The bridge runs FVU 1.2 as Protean ships it** (`bridge-go/fvu.go`, `fvu12Run`; tests `bridge-go/fvu12_test.go`).
+  Found with `javap` on `com.tin.FVU.FVU.main` (Main-Class in the manifest): it takes 6, 7 or 8 arguments ("Invalid
+  Number of arguments passed in Main()" otherwise). FinCom passes 7: the statement, the error file, the upload file
+  (.fvu), `0` (check a statement), `1.2` (any other value gives "Incorrect FVU Version of JAR"), `0`, and the .csi or `""`
+  (with 6 the challan file is left unset and it stops). The statement, error file and .fvu share one short name
+  (`140Q1.txt` …: FVU 1.2 takes 12 characters at most, and otherwise stops at a message on the screen); a .csi is copied
+  beside it as its own name when that is at most 25 characters without `_` or spaces, else `challan.csi`.
+- **pdfbox-app-1.8.8.jar**: named in FVU 1.2's Class-Path but not in Protean's zip, and no class in FVU 1.2 refers to
+  pdfbox (Form 27A is made with pd4ml). FinCom runs it with an explicit class path of the jars that are there (as Java
+  itself skips a missing entry), from a copy holding only the fingerprinted files. Also allowed: a jar it loads that names
+  one of FVU 1.2's own jars (pd4ml.jar names ss_css2.jar) or a jar that is not there (VersionValidator.jar names
+  bcprov-jdk15to18-172.jar). `e-mudhra.cer` is part of the fingerprint and of the copy (FVU 1.2 reads it from the folder
+  it runs in).
+- **The online version check**: before checking, FVU 1.2 asks `onlineservices.tin.egov.proteantech.in` which FVU is
+  current (`VersionValidator.jar`, its source in the jar). When the site is not reached it goes on and checks the file
+  with no message (the official Windows FVU does the same: its `fvu.log` says "the proxy validator is false"); when the
+  site names a newer version it shows "This FVU version is old" on the screen before checking. The bridge says either in
+  words (`note` in the answer), and a run held by that message ends at the time limit with what to do. ("Incorrect FVU
+  Version of JAR", seen in the plan's trial, came from the 5th argument not being `1.2`, not from the network.)
+- FVU 1.2 leaves its window's thread running after writing its answer: the bridge ends the run when its log says
+  END TIME (it is always a process of its own with a time limit; Tally's requests are answered while it runs, tested).
+- **One FVU per regime**, picked by the statement's year (BH field 17: the FY in the old forms, the tax year in the new):
+  `FvuJar12` / `FvuJar12Sha256` (standard place `TDS-Desk\TDS_STANDALONE_FVU_1.2\`) for tax year 2026-27 on, `FvuJar` /
+  `FvuJarSha256` (FVU 9.5 or 8.7) up to FY 2025-26, each confirmed on its own in the tray (Confirm the FVU...). Needs
+  FinCom Bridge 2.5.42 (FinCom says so when an older bridge answers for a new form).
+- **Per-form flag**: `NEW_FORMS_VALIDATED` is now `{"138": false, "140": false, "143": false, "144": false}`, read
+  through `TDS.validated(kind, fy)`. A draft (`_DRAFT`, "do not file") gets **Validate with FVU only** on the File step:
+  the bridge's FVU 1.2 checks it (with the CSI file set under Validate) and FinCom shows "no errors" or the errors line by
+  line in words; the file stays a draft.
+- **CI**: job `fvu12` (`tests/ci/fvu12.sh`): Protean's zip pinned by SHA-256 `21f7a5a4…c06d`, no network (`unshare -n`),
+  `tests/run_fvu12_forms.py` under xvfb (V, B, I, S, X, R valid; F only T-FV-1041) and the bridge's own run
+  (`TestFvu12RealJar`: V140 accepted with its .fvu, F140 only T-FV-1041).
+
+Still open:
+
+- **A real .csi run, one per form**: the owner's (see the plan's section 6); only then is a form marked true.
+- **Payment codes to confirm** (no code in DD field 15 until answered): 194B (1058/1059), 194BA (1060/1061), 194R
+  (1033/1034), 194S (1037/1038), 194N (1064/1065 and the cash amounts in DD 22/23), 194LBA (1014/1015/1016), 194A by a
+  bank (1020/1021, the deductee's age), TCS 6CO (1088/1089), luxury goods 1076-1085 and LRS 1086/1087, Form 144's
+  194LB/LC/LD and 196A-D (1040-1056), and Form 138's categories D, E, G, H, L, N.
+- **Form 138 Q4**: Protean has not published its format (site: "Version 1.0, expected to be released soon"), nor a
+  sample; FVU 1.2 expects SD records (T-FV-2133). FinCom refuses it. Due 31-May-2027.
+- **The party-facts screen** (Forms 143, 144): opting out under 202(1) (DD 14), grossing up under 393(10) (DD 21), PE in
+  India (DD 13), status or collectee code when the PAN does not say it. Read from `S.books.nrInfo` when present, else
+  listed as problems.
+- **Remarks D, E, N, O, P, Q, S, Z** (nil or lower deduction, spec note 11): not made (A, B, C, T, Y are).
+- **Corrections (C1-C9)** for the new forms: not made.
+- **File sequence number** (FH field 6, "unique across all files"): always `1`; FVU accepts it; a counter is still to do.
 
 ## 6. The owner's answers (17-Oct-2026), as built
 
