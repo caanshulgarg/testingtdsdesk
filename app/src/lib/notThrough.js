@@ -22,6 +22,12 @@ import { moduleOf } from "./problemTable.js";
 
 export const PROBLEM = { refused: "Refused", exception: "Held in Import Exceptions", stuck: "Stuck" };
 export const SILENT_MS = 2 * 3600000;
+// (bank audit BANK-03: 532 staging lines queued, untouched for weeks, shown only as a grey wait) a posting queued with no
+// word from any computer is a wait for a working day at most: a firm opens Tally on some computer every working day, and
+// FinCom Bridge takes a queued posting within minutes of that, so a day without it means no computer will (the one it was
+// meant for is gone, or the posting was missed). Then it is stuck, under Didn't go through, with a Send again that looks
+// at the register first (sendAgainQueued). A wait FinCom knows the reason of (Tally closed, the bridge off) keeps its words
+export const QUEUED_MS = 24 * 3600000;
 const OPEN = { refused: 1, needs_review: 1, queued: 1, sent: 1 };
 const MON = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
 const ms = (v) => Date.parse(String(v || "")) || 0;
@@ -42,6 +48,13 @@ export function problem(g, cid, now = Date.now(), names) {
     // on its way: only words that say it is stuck make it a problem; no words at all, only after 2 hours with no word
     if (main !== "stuck") main = "waiting";
     else if (r.sub === "no_answer" && !String(g.tally_words || "").trim() && now - ms(g.sent_at || g.changed_at || g.queued_at) < SILENT_MS) main = "waiting";
+    const at = ms(g.queued_at || g.changed_at);
+    if (g.state === "queued" && r.sub === "not_sent_yet" && !String(g.tally_words || "").trim() && at && now - at > QUEUED_MS) {
+      main = "stuck";
+      r = { sub: "not_sent_long", words: "Not sent to Tally for more than a day: no computer of the firm has taken this posting since " + (dayWords(at) || "it was queued") + ".",
+        fix: "Press Send again: FinCom first takes back the old posting (only if no Tally computer has taken it meanwhile), then sends this entry once, so it is never sent twice. Or open Tally with the company and FinCom Bridge on a computer of the firm.",
+        action: "resend" };
+    }
   }
   const p = { main, sub: r.sub, words: r.words, fix: r.fix, action: r.action || "", name: r.name || "", raw: r.raw || "",
     closed: !!g.closed_at, closedAs: g.closed_as || "", closedNote: g.closed_note || "", closedAt: g.closed_at || "", reg: g,
@@ -129,6 +142,34 @@ export function heldEta(g, p, rk, ck, now = Date.now(), jobs, devs) {
   return /Mark posted/i.test(w) ? w.replace(/\.?$/, ".") : (w ? w.replace(/\.?$/, ". ") : "") + "Once that is done, it posts within a few minutes of Check Tally and send again.";
 }
 
+// (BANK-03) Send again of an entry whose posting stayed queued (not_sent_long): never blind. The register is read again; only
+// while it still says queued is the old posting taken back (tally_post_cancel refuses one a Tally computer took, and its
+// record becomes released), and only then is send() pressed, once. -> {sent, why}
+export async function sendAgainQueued(g, cid, send) {
+  const find = () => { const s = G.PostReg && G.PostReg.by[cid]; return s ? s.rows.find((x) => String(x.fincom_id) === String(g.fincom_id)) : null; };
+  const say = (why) => { if (typeof G.toast === "function") G.toast(why); return { sent: false, why }; };
+  try { await G.PostReg.load(cid, true); } catch (e) { /* checked below */ }
+  const now = find();
+  if (!now) return say("Not sent: FinCom could not read its record of this entry. Try again in a moment.");
+  if (now.state !== "queued") return say(now.state === "in_tally" ? "Not sent: this entry is in Tally now." : "Not sent: this entry has moved on since (" + now.state + "); see where it stands now.");
+  // (review of ed5bbc156) the posting is cancelled whole: one holding other entries (a real one held 443, some already made)
+  // is cancelled only on a yes that names them
+  const all = ((G.PostReg.by[cid] || {}).rows || []).filter((x) => x && x.job_id && String(x.job_id) === String(now.job_id));
+  const ids = new Set(all.map((x) => String(x.fincom_id))), n = Math.max(1, ids.size), made = new Set(all.filter((x) => x.state !== "queued").map((x) => String(x.fincom_id))).size;
+  if (n > 1) {
+    const a = typeof G.askConfirm === "function" ? await G.askConfirm({ title: "Cancel the whole posting?", ok: "Cancel it and check them", danger: true,
+      body: "<p>This posting holds " + n + " entries (" + made + " may already be in Tally). Cancel it and check them?</p><p>Only this entry is sent again now; the others go back to Ready to post" + (made ? ", except the " + made + " that may already be in Tally: those go to Needs review, to be checked there" : "") + ".</p>" }) : null;
+    if (!a || !a.ok) return { sent: false, why: "Nothing was cancelled or sent." };
+  }
+  let c = null;
+  try { c = await G.TCloud.rpc("tally_post_cancel", { p_id: now.job_id }); } catch (e) { return say("Not sent: the old posting could not be taken back (" + String((e && e.message) || e).slice(0, 120) + "). Nothing was sent twice."); }
+  // (a posting its bridge had started: cancelled, but part of it may be in Tally; never sent again from here)
+  if (c && c.warn) { const k = Array.isArray(c.entries) && c.entries.length ? c.entries.length : made || n; try { await G.PostReg.load(cid, true); } catch (e) { /* the next read */ }
+    return say("Posting cancelled; " + k + (k === 1 ? " entry" : " entries") + " may be in Tally \u2014 check them before sending again."); }
+  if (!c || c.ok === false) return say("Not sent: a Tally computer has taken the old posting meanwhile, so nothing was cancelled and it is not sent again.");
+  try { await G.PostReg.load(cid, true); } catch (e) { /* the send's own checks */ }
+  return { sent: true, why: "", r: await send() };
+}
 // the entries one press of Send again lets through the page's own hold (bankSendWhy, postRegHeld): kept a minute
 export const SEND_NOW = new Map();
 export function sendNow(ids) { const t = Date.now(); [].concat(ids || []).forEach((i) => SEND_NOW.set(String(i), t)); }
@@ -313,5 +354,5 @@ export function billGone(x, cid) {
 // every row of Post to Tally as worked out once a drawing (postEntryRows, src/js/62), for Purchase's Didn't go through
 export function postRowsAll(cid) { return typeof G.postEntryRows === "function" ? G.postEntryRows(cid) : null; }
 
-G.FCGone = { problem, isGone, tabOf, waitLine, sendingNow, sendNow, PROBLEM, installHolds, bankPostIds, bridgeOf, claimAll };
+G.FCGone = { problem, isGone, tabOf, waitLine, sendingNow, sendNow, PROBLEM, installHolds, bankPostIds, bridgeOf, claimAll, sendAgainQueued };
 installHolds();

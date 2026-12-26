@@ -51,7 +51,7 @@ try:
         c = cell(pg, "GSTR-1|202504")
         ok(c and c[0] == "ready" and "Ready" in c[1], "Apr-2025 GSTR-1, nothing to fix: Ready (%s)" % c)
         c = cell(pg, "GSTR-3B|202602")
-        ok(c and c[0] == "bad" and "Errors 2" in c[1], "Feb-2026 3B: two purchases with no supplier GSTIN are errors to fix, 'Errors 2' (reverse charge is not counted) (%s)" % c)
+        ok(c and c[0] != "bad" and "Errors" not in c[1], "Feb-2026 3B: its two purchases with no supplier GSTIN are reverse charge from the unregistered (GTA freight, rent), no error (%s)" % c)
 
         # G-A1: a buyer's GSTIN with a wrong check digit
         pg.evaluate("(a) => { const v = (" + SALE + ")(a); v.gstin = '07AAJFQ3158R1ZJ'; }", "LFE/25-26/001")

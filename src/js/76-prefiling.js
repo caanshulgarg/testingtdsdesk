@@ -52,13 +52,14 @@ const PreFile = {
         () => {
           // the deductions not yet paid are added below, to today (TDS.interest's "unpaid" lines, since the TDS review L1, are the same)
           const rows = TDS.interest(fy, q, form).filter(x => x.kind !== "unpaid").map(x => ({vid: x.row.voucherId || "", date: x.row.date, no: x.row.voucher || "", party: x.row.party, type: x.row.section, amount: x.amount,
-            note: x.kind === "deduct" ? "deducted " + x.months + " month(s) late at 1%" : "paid " + fmtDate(tallyDate(x.challan.date)) + ", due " + fmtDate(tallyDate(x.due)) + ": " + x.months + " month(s) at " + x.rate + "%"}));
+            note: x.kind === "deduct" ? "deducted " + x.months + " month(s) late at 1%" : "paid " + fmtDate(tallyDate(x.challan.date)) + ", due " + fmtDate(tallyDate(x.due)) + ": " + (x.months1 && x.months1 < x.months ? x.months1 + " month(s) at 1% and " + (x.months - x.months1) + " at 1.5%" : x.months + " month(s) at " + x.rate + "%")}));
           TDS.formRows(form).filter(r => r.fy === fy && r.q === q && !r.challan).forEach(r => {
-            const pct = form === "27EQ" && TDS.ymd(r.date) < "20250401" ? 1 : 1.5;   // 206C(7) from 1-Apr-2025
             const due = TDS.dueDate(r.date);
             if (TDS.ymd(due) >= today) return;
-            const months = TDS.monthsBetween(r.date, today), amount = r2(r.tds * pct / 100 * months);
-            if (amount >= 1) rows.push({vid: r.voucherId || "", date: r.date, no: r.voucher || "", party: r.party, type: r.section, amount, note: "not paid yet: " + months + " month(s) at " + pct + "% to today"});
+            // 206C(7): the months before April 2025 at 1%, from it at 1.5% (TDS.tcsMonths); TDS 1.5%
+            const t = form === "27EQ" ? TDS.tcsMonths(r.date, today) : {months: TDS.monthsBetween(r.date, today), months1: 0, rate: 1.5}, amount = r2(r.tds * (t.pct != null ? t.pct : 1.5 * t.months) / 100);
+            const how = t.months1 && t.months1 < t.months ? t.months1 + " month(s) at 1% and " + (t.months - t.months1) + " at 1.5%" : t.months + " month(s) at " + t.rate + "%";
+            if (amount >= 1) rows.push({vid: r.voucherId || "", date: r.date, no: r.voucher || "", party: r.party, type: r.section, amount, note: "not paid yet: " + how + " to today"});
           });
           return [{title: "Interest", amount: r2(rows.reduce((s, x) => s + x.amount, 0)), rows, problem: rows.length ? rows.length + " deductions; interest " + INR.format(r2(rows.reduce((s, x) => s + x.amount, 0))) + "." : ""}];
         }));

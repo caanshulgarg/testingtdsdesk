@@ -122,7 +122,9 @@ try:
         pg.evaluate(LOAD, books); pg.wait_for_timeout(1000); pg.evaluate("S.books = window.__bk; render();"); pg.wait_for_timeout(500)
 
         # ---- the fixture, with errors planted: a buyer's GSTIN with a wrong check digit and an invoice number too long in
-        # Apr-2025 and Jul-2025; Feb-2026's 3B has two purchases with no supplier GSTIN of its own
+        # Apr-2025 and Jul-2025; in Feb-2026's 3B Juniper's bill JLA/388 loses its supplier GSTIN (the month's other two
+        # purchases with none, the GTA freight and the landlord's rent, are reverse charge from the unregistered: no error)
+        pg.evaluate("() => { const v = S.books.vouchers.find(v => v.ref === 'JLA/388'); v.gstin = ''; S.books.gstins = Object.assign({}, S.books.gstins, {[v.party]: ''}); }")
         before = {m: pg.evaluate(ALLCHECKS, [m, "07"]) for m in ["202509", "202602"]}
         pg.evaluate("(a) => { const v = (" + SALE + ")(a); v.gstin = '07AAJFQ3158R1ZJ'; }", "LFE/25-26/001")
         pg.evaluate("(a) => { (" + SALE + ")(a).no = 'LFE/2025-26/000001'; }", "LFE/25-26/006")

@@ -41,7 +41,7 @@ export function rowTally(r) {
     : words ? words + (r.checking ? " · checking in Tally…" : "")
     : regLine ? regLine
     : r.state === "sent" && r.postByReply === true && !bankMatched(r) ? "Posted to Tally (Tally's reply) · " + (r.sentAt ? shortDate(r.sentAt.slice(0, 10)) : "")
-    : r.state === "sent" && !bankMatched(r) ? (r.postedVia === "bridge" ? "Sent to Tally " : "In a Tally file ") + (r.sentAt ? shortDate(r.sentAt.slice(0, 10)) : "") + (r.checking ? " · checking in Tally…" : " · not found in Tally yet")
+    : r.state === "sent" && !bankMatched(r) ? (r.postedVia === "bridge" ? "Sent to Tally " : "In a Tally file ") + (r.sentAt ? shortDate(r.sentAt.slice(0, 10)) : "") + (r.checking ? " · checking in Tally…" : " · not seen in Tally yet")
     : r.state === "sent" ? "In Tally · posted " + (r.sentAt ? shortDate(r.sentAt.slice(0, 10)) : "") + (r.tally && r.tally.number ? " · voucher " + r.tally.number : "")
     : r.state === "intally" ? "Already in Tally" + (r.tallyRef ? ": " + r.tallyRef : "") + (r.tallyHow ? " (" + r.tallyHow + ")" : "") : "Ignored";
   return { status, words, rg, regLine, mark, matched };
@@ -235,7 +235,7 @@ export function Drawer({ rows }) {
   useEffect(() => { if (r && box.current) box.current.focus({ preventScroll: true }); }, [id]);
   if (!r) return null;
   const rg = typeof postRegShow === "function" ? postRegShow(b.cid, r) : null;   // (next-fix-posted-marks: the posting register's word for an open line)
-  const amt = r.debit ? "Withdrawal " + money(r.debit) : "Deposit " + money(r.credit), w = (rg && rg.old) || (goneChecking(r) && GoneSure.TAG) || BST[r.state] || ["no", r.state];
+  const amt = r.debit ? "Withdrawal " + money(r.debit) : "Deposit " + money(r.credit), w = (rg && rg.old) || (goneChecking(r) && GoneSure.TAG) || (bankFiled(r) && bankFiledTag(r)) || BST[r.state] || ["no", r.state];
   const rule = r.ruleId && (allRules().find((x) => x.id === r.ruleId) || { name: "gone" });
   const isOpen = ["attention", "suggested", "ready"].includes(r.state);
   const t = isOpen ? null : rowTally(r);

@@ -75,9 +75,9 @@ const TDS = {
   NR: /^(195|194E|194LBA?|194LC|194LD|196[A-D])$/,
   sec(s){ return String(s || "").replace(/\s.*$/, "").replace(/-/g, "").toUpperCase(); },
   // the usual rates on a day (the TDS check of 22-Oct-2026, M7: a return or correction of FY 2024-25 at that year's rates):
-  // before 1-Oct-2024 194H, 194-IB, 194DA and 194G 5%, 194-O 1% (Finance (No. 2) Act, 2024); before 1-Apr-2025 194D 5% for
+  // before 1-Oct-2024 194H, 194-IB, 194DA, 194G and 194M 5%, 194-O 1% (Finance (No. 2) Act, 2024); before 1-Apr-2025 194D 5% for
   // others than companies
-  STD_OLD: [["20241001", {"194H": [5], "194IB": [5], "194DA": [5], "194G": [5], "194O": [1]}], ["20250401", {"194D": [5, 10]}]],
+  STD_OLD: [["20241001", {"194H": [5], "194IB": [5], "194DA": [5], "194G": [5], "194M": [5], "194O": [1]}], ["20250401", {"194D": [5, 10]}]],
   stdOn(section, d){ const s = this.sec(section), t = this.ymd(d), o = this.STD_OLD.find(([to, m]) => t && t < to && m[s]); return o ? o[1][s] : this.STD[s] || []; },
   // what was paid or credited (the TDS check of 22-Oct-2026, H1 and N4: never worked back from a ledger's rate while the
   // entry says it): Tally's assessable amount for the TDS (tallyBase); else the entry's expense (net of GST) or another of
@@ -464,6 +464,14 @@ const TDS = {
     const ay = num(A.slice(0, 4)), am = num(A.slice(4, 6)), by = num(B.slice(0, 4)), bm = num(B.slice(4, 6));
     return (by - ay) * 12 + (bm - am) + 1;                       // part of a month counts as a month
   },
+  // next-tcs-interest-split (the owner, 26-Dec-2026): 206C(7) on TCS collected from a, paid (or to) b: the months (as
+  // monthsBetween counts them) before April 2025 at 1%, the rest at 1.5%. {months, months1, rate, pct}: rate the 1.5% when
+  // any month bears it, pct the interest in % of the tax (1 x months1 + 1.5 x the rest)
+  tcsMonths(a, b){
+    const months = this.monthsBetween(a, b), A = this.ymd(a);
+    const months1 = A && A < "20250401" ? Math.min(months, (2025 - num(A.slice(0, 4))) * 12 + (3 - num(A.slice(4, 6))) + 1) : 0;
+    return {months, months1, rate: months > months1 ? 1.5 : 1, pct: months1 + 1.5 * (months - months1)};
+  },
   // the rows of a return: 26Q, 27Q, 27EQ, or 24Q (salary TDS the books carry under 192)
   formRows(form){
     if (form === "24Q") return this.salaryRows();
@@ -471,7 +479,8 @@ const TDS = {
   },
   // interest under section 201(1A), for each form (T-S3, 10-Oct-2026): 1% a month (or part of one) for deducting late, from
   // the bill to the TDS entry (TDSInt, src/js/66), and 1.5% a month for paying late, from the deduction to the challan when
-  // the challan is after the due date. TCS (27EQ) under 206C(7): 1% a month, 1.5% if collected from 1-Apr-2025. Each entry says which (kind "deduct" or "pay")
+  // the challan is after the due date. TCS (27EQ) under 206C(7): 1% a month before April 2025, 1.5% a month from it (tcsMonths;
+  // months1 the months at 1%). Each entry says which (kind "deduct" or "pay")
   // (the TDS review, L1) a deduction past its due date and still on no challan: 1.5% a month to date (asOf, else today),
   // kind "unpaid"
   interest(fy, q, form, asOf){
@@ -481,7 +490,9 @@ const TDS = {
     this.challans().forEach(c => { ch[c.id] = c; });
     const out = [];
     this.formRows(form).filter(r => (!fy || r.fy === fy) && (!q || r.q === q)).forEach(r => {
-      const pct = form === "27EQ" && this.ymd(r.date) < "20250401" ? 1 : 1.5;   // 206C(7) from 1-Apr-2025: Finance (No. 2) Act 2024 s.70(d)
+      // 206C(7) from 1-Apr-2025 (Finance (No. 2) Act 2024 s.70(d)): the months from April 2025 at 1.5%, those before at 1%
+      const late = to => { if (form !== "27EQ"){ const months = this.monthsBetween(r.date, to); return {months, rate: 1.5, amount: r2(r.tds * 1.5 / 100 * months)}; }
+        const t = this.tcsMonths(r.date, to); return {months: t.months, months1: t.months1, rate: t.rate, amount: r2(r.tds * t.pct / 100)}; };
       if (form !== "27EQ" && typeof TDSInt === "object"){
         const L = TDSInt.lateDeduct(r);
         if (L){ const amount = r2(r.tds * 0.01 * L.months); if (amount >= 1) out.push({kind: "deduct", rate: 1, row: r, from: L.date, bill: L.voucher, to: r.date, months: L.months, amount}); }
@@ -490,16 +501,15 @@ const TDS = {
       if (!c){
         const due = this.dueDate(r.date, form);
         if (!(r.tds > 0) || !today || today <= this.ymd(due)) return;
-        const months = this.monthsBetween(r.date, today), amount = r2(r.tds * pct / 100 * months);
-        if (amount >= 1) out.push({kind: "unpaid", rate: pct, row: r, due, to: today, months, amount});
+        const L = late(today);
+        if (L.amount >= 1) out.push(Object.assign({kind: "unpaid", row: r, due, to: today}, L));
         return;
       }
       const due = this.dueDate(r.date, form);
       if (this.ymd(c.date) <= this.ymd(due)) return;
-      const months = this.monthsBetween(r.date, c.date);
-      const amount = r2(r.tds * pct / 100 * months);
-      if (amount < 1) return;
-      out.push({kind: "pay", rate: pct, row: r, challan: c, due, months, amount});
+      const L = late(c.date);
+      if (L.amount < 1) return;
+      out.push(Object.assign({kind: "pay", row: r, challan: c, due}, L));
     });
     return out.sort((a, b) => b.amount - a.amount);
   },
