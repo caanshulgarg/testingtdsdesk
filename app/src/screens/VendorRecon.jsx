@@ -15,7 +15,7 @@ const side = (v) => v === null ? "" : v > 0.004 ? " payable" : v < -0.004 ? " ad
 const amt = (x) => m(Math.abs(x.eff)), kind = (x) => x.eff > 0 ? "bill" : "payment / note";
 
 function Form({ V0 }) {
-  const file = useRef(null), live = Bridge.on() && Bridge.up();
+  const file = useRef(null), live = Bridge.on() && Bridge.up(), copy = !live && VR.copy();
   return <>
     <div className="vr-form">
       <label><span>Vendor ledger in Tally</span>
@@ -26,9 +26,9 @@ function Form({ V0 }) {
       <label><span>Up to</span><DateBox aria-label="Up to" value={V0.to || ""} onChange={(ev) => vrSet("to", ev.target.value)} /></label>
       <label><span>Vendor’s ledger file</span><button className="btn small" onClick={() => file.current.click()}>{V0.fileName || "Choose Excel, CSV or PDF"}</button>
         <input ref={file} type="file" hidden aria-label="Vendor’s ledger file" accept=".xlsx,.xls,.xlsm,.csv,.txt,.pdf,image/*" onChange={(ev) => vrFile(ev.target.files && ev.target.files[0])} /></label>
-      <div style={{ alignSelf: "end" }}><button className="btn primary" disabled={!live || !!V0.busy} onClick={() => runVendorRecon()}>Reconcile</button></div>
+      <div style={{ alignSelf: "end" }}><button className="btn primary" disabled={!(live || copy) || !!V0.busy} onClick={() => runVendorRecon()}>Reconcile</button></div>
     </div>
-    {!live && <p className="note">{Bridge.say(null, "Connect FinCom Bridge and open the company in Tally to reconcile.")}</p>}
+    {!live && <p className="note" data-vr-copy={copy ? "" : undefined}>{copy ? copy.say : Bridge.say(null, "Connect FinCom Bridge and open the company in Tally to reconcile.")}</p>}
   </>;
 }
 
@@ -62,7 +62,7 @@ function Statement({ R }) {
 function Result({ R }) {
   const V = R.V, T = R.T;
   const agreed = R.unexplained !== null && Math.abs(R.vClose - R.tClose) < 0.01 && !R.onlyV.length && !R.onlyT.length && !R.differ.length && !(R.openDiff && Math.abs(R.openDiff) >= 0.01);
-  const head = <div className="note" style={{ margin: "6px 0 10px" }}>{R.ledger + " in " + R.company + " · " + fmtDate(R.from) + " to " + fmtDate(R.to) + " · " + R.file + " read as " + R.sides + " · " + R.pairs.length + " entries matched"}</div>;
+  const head = <div className="note" style={{ margin: "6px 0 10px" }}>{R.ledger + " in " + R.company + " · " + fmtDate(R.from) + " to " + fmtDate(R.to) + " · " + R.file + " read as " + R.sides + " · " + R.pairs.length + " entries matched" + (R.src === "copy" ? " · " + R.copySay : "")}</div>;
   if (agreed) return <>{head}<div className="bk-bal ok"><div>✔ <b>The ledgers agree.</b>{" Every entry is on both sides, and the balance on " + fmtDate(R.to) + " is " + m(R.tClose) + side(R.tClose) + " in both."}</div></div></>;
   // what to look at first
   const openDiffers = R.openDiff !== null && Math.abs(R.openDiff) >= 0.01;

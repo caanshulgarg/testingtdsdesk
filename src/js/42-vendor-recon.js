@@ -20,6 +20,21 @@ const VR = {
     const cred = l => /creditor|debtor|payable|supplier/i.test(l.group || "");
     return list.slice().sort((a, b) => (cred(b) - cred(a)) || a.name.localeCompare(b.name));
   },
+  // BOOKS-06: with no Bridge here (a phone), the party's ledger from FinCom's copy of the books, as Look up reads it:
+  // the copy's entries in the dates and its balance on the last day, in the shape the Bridge gives them
+  copy(){
+    const b = S.books;
+    if (!b || b.cid !== S.coId || !(b.vouchers || []).length) return null;
+    const f = typeof booksFresh === "function" ? booksFresh(b, b.cid) : {}, at = f.at || (b.tb && b.tb.at) || (b.meta && b.meta.at) || "";
+    return {say: "No Bridge here: reconciled against FinCom’s copy of the books" + (f.last ? ", entries up to " + fmtDate(tallyDate(f.last)) : "") + (at ? ", read from Tally " + fmtDateTime(at) : ", when it was read from Tally not known") + "."};
+  },
+  fromCopy(ledger, from, to){
+    const f = isoToTally(from), t = isoToTally(to), B = Audit.balances(f, t);
+    if (!B.ok) throw {message: "FinCom’s copy of the books has no balance for " + ledger + ": " + B.why + "."};
+    const vouchers = S.books.vouchers.filter(v => v.date >= f && v.date <= t && !v.opt && v.ent.some(e => e.l === ledger))
+      .map(v => ({date: v.date, type: v.type, number: v.no, reference: v.ref, narration: v.narr, cancelled: v.cancel ? "Yes" : "", entries: v.ent.map(e => ({ledger: e.l, amount: e.a, bills: (e.b || []).map(x => x[0])}))}));
+    return {tb: {close: -r2(B.at(t)[ledger] || 0), how: "FinCom’s copy"}, jl: {vouchers}};
+  },
   refs(s){
     // document numbers in a line: tokens with a digit, at least 3 long, without spaces or leading zeros
     return Array.from(new Set(String(s || "").toUpperCase().split(/[\s,;:()|]+/).map(t => t.replace(/[^A-Z0-9\/-]/g, "").replace(/^0+/, ""))
@@ -35,7 +50,9 @@ async function runVendorRecon(){
   if (!ledger){ toast("Choose the vendor's ledger as it is in Tally (start typing its name)."); return; }
   if (!V0.file){ toast("Choose the vendor's ledger file (Excel, CSV or PDF)."); return; }
   if (!V0.from || !V0.to || V0.from > V0.to){ toast("Choose the dates: from, and up to."); return; }
-  const tname = await ensureTallyCompany(co);
+  const live = Bridge.on() && Bridge.up(), copy = !live && VR.copy();
+  if (!live && !copy){ toast("Connect FinCom Bridge, or bring the books into FinCom first, to reconcile."); return; }
+  const tname = live ? await ensureTallyCompany(co) : co.tallyName || co.name;
   if (!tname) return;
   const setBusy = t => { V0.busy = t; render(); };
   try {
@@ -45,9 +62,10 @@ async function runVendorRecon(){
     const parsed = await readStatement(V0.file, p => setBusy("Reading the vendor's ledger… " + (p && p.page ? "page " + p.page + (p.pages ? " of " + p.pages : "") : "")));
     const vrows = [].concat(parsed.rows || []).filter(r => r.date && (num(r.debit) || num(r.credit)));
     if (!vrows.length) throw {message: "No entries could be read from " + V0.fileName + "."};
-    setBusy("Reading " + ledger + " from Tally…");
-    const tb = await tallyBankBalance(tname, ledger, V0.to);                 // -(Tally's figure): a credit balance comes out negative
-    const jl = await Bridge.call(ledgerLinesUrl(tname, ledger, V0.from, V0.to), null, 600000);
+    setBusy("Reading " + ledger + (live ? " from Tally…" : " from FinCom’s copy…"));
+    const fc = live ? null : VR.fromCopy(ledger, V0.from, V0.to);
+    const tb = fc ? fc.tb : await tallyBankBalance(tname, ledger, V0.to);                 // -(Tally's figure): a credit balance comes out negative
+    const jl = fc ? fc.jl : await Bridge.call(ledgerLinesUrl(tname, ledger, V0.from, V0.to), null, 600000);
     if (!Array.isArray(jl.vouchers)) throw {message: "Tally did not return the entries of " + ledger + "."};
     setBusy("Matching the entries…");
     const T = [];
@@ -124,7 +142,7 @@ async function runVendorRecon(){
       });
     }
     V0.res = {at: Date.now(), company: tname, ledger, from: V0.from, to: V0.to, file: V0.fileName, method: parsed.method || "", sides: s === 1 ? "vendor's books (their debit is a bill to us)" : "our account copy (credit is a bill)",
-      V, T, pairs, differ, onlyV: onlyV.map(x => x.i), onlyT: onlyT.map(x => x.i), tOpen, tClose, vOpen, vClose, openDiff, vEff, tEff, dEff, unexplained, timeline, how: tb.how};
+      V, T, pairs, differ, onlyV: onlyV.map(x => x.i), onlyT: onlyT.map(x => x.i), tOpen, tClose, vOpen, vClose, openDiff, vEff, tEff, dEff, unexplained, timeline, how: tb.how, src: live ? "tally" : "copy", copySay: copy ? copy.say : ""};
     V0.busy = "";
     render();
   } catch (e){ V0.busy = ""; toast("Could not reconcile: " + (e.message || e.code || e)); render(); }

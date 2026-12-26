@@ -1467,8 +1467,11 @@ const SheetImport = {
       }
       const g = st.read.grid || [];
       st.hi = SheetFmt.head(g); st.head = (g[st.hi] || []).map(h => String(h == null ? "" : h));
+      // BOOKS-12: a sheet with nothing in it, or a header and no row under it, said so (never "Add 0 to To review")
+      const filled = r => r && r.some(c => String(c == null ? "" : c).trim());
+      if (!g.some(filled)) throw new Error("This sheet has no rows: " + f.name + " is empty.");
       if (st.head.filter(Boolean).length < 2) throw new Error("No header row was found in " + f.name + ".");
-      { const n = g.slice(st.hi + 1).filter(r => r && r.some(c => String(c == null ? "" : c).trim())).length; st.upLines = n; await say("Read " + n + " line" + (n === 1 ? "" : "s"), 40, "lines"); }
+      { const n = g.slice(st.hi + 1).filter(filled).length; if (!n) throw new Error("This sheet has no rows under its header."); st.upLines = n; await say("Read " + n + " line" + (n === 1 ? "" : "s"), 40, "lines"); }
       const found = SheetFmt.find(st.head, st.read.sheet, S.coId, side);
       // FinCom's own format of the other register: said, nothing read; one like this side's with a column taken out,
       // renamed or added: read by the matching below, as any sheet, and the panel says why (st.fincomNote)
@@ -1730,13 +1733,22 @@ const SheetImport = {
     });
     st.questions = qs; render();
   },
-  answer(id, v, ledger){
+  answer(id, v, ledger, later){
     const st = this.st(); if (!st) return;
     st.answers = Object.assign({}, st.answers, {[id]: {v, ledger: ledger || ""}});
     const q = (st.questions || []).find(x => x.id === id);
     // a party's answer is remembered for the client (a choice, as every confirmed ledger is)
-    if (q && q.kind === "party" && v === "map" && ledger && exactLedger(ledger)) choiceConfirm(CO(st.cid), "party:" + id.slice(6), exactLedger(ledger));
-    if (q && q.kind === "sledger" && v === "map" && ledger && exactLedger(ledger)) choiceConfirm(CO(st.cid), id, exactLedger(ledger));
+    if (q && q.kind === "party" && v === "map" && ledger && exactLedger(ledger)) choiceConfirm(CO(st.cid), "party:" + id.slice(6), exactLedger(ledger), {nosave: later});
+    if (q && q.kind === "sledger" && v === "map" && ledger && exactLedger(ledger)) choiceConfirm(CO(st.cid), id, exactLedger(ledger), {nosave: later});
+    if (!later) render();
+  },
+  // BOOKS-02 (a register with 400 customers not in Tally: 400 taps): one answer for every party still open, as each
+  // row's own answer gives it ("create", or "map" to a ledger); nothing is sent to Tally until the entries are posted
+  answerAll(v, ledger){
+    const st = this.st(); if (!st) return;
+    const qs = this.open().filter(q => q.kind === "party");
+    qs.forEach(q => this.answer(q.id, v, ledger, true));
+    if (v === "map" && qs.length && CO(st.cid)) Store.saveCompany(CO(st.cid));   // the choices kept, saved once
     render();
   },
   open(){ const st = this.st(); return (st && st.questions || []).filter(q => !(st.answers || {})[q.id] || (st.answers[q.id].v === "map" && !st.answers[q.id].ledger)); },

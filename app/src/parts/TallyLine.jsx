@@ -62,8 +62,8 @@ export function staleWords(cid) {
 // next-tally-icon (27-Oct-2026; the owner: "don't need everywhere tally status"): how fresh the books are from Tally is no
 // line on the pages any more: it is in the header's Tally icon's popover (parts/TallyIcon.jsx, staleWords) and the Tally
 // panel. Left here: the books hold nothing of this financial year (round 14c C6), a note about the figures themselves
-export function BooksStale({ cid }) {
-  const y = typeof booksYearNote === "function" ? booksYearNote(cid) : "";
+export function BooksStale({ cid, upTo }) {
+  const y = typeof booksYearNote === "function" ? booksYearNote(cid, upTo) : "";
   if (!y) return null;
   return <p className="books-stale" data-books-year="" role="status"><span data-books-year-note="">{y}</span></p>;
 }

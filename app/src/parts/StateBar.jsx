@@ -60,6 +60,13 @@ export function EmptyNext({ what, act, label, note, primary }) {
   </div>;
 }
 
+// BOOKS-15: Purchase's empty list under bills that could not be read (UploadLine's red rows) never says "No bills to
+// review"; null when no bill failed
+export function notReadEmpty() {
+  const n = typeof uploadProgress === "function" ? uploadProgress().failed.length : 0;
+  return n ? { what: "No other bills to review", note: n === 1 ? "The bill above was not read: Retry it, or Type it in." : "The " + n + " bills above were not read: Retry them, or Type them in." } : null;
+}
+
 const UP_WORD = { ok: "read", dup: "duplicate", bad: "not read", info: "sales" };
 const UP_CLS = { ok: "ok", dup: "warn", bad: "bad", info: "" };
 function openUploaded(l) {

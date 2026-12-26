@@ -86,7 +86,8 @@ async function uploadSales(files){
       });
       added++;
     } catch (e){
-      toast(file.name + of + ": " + (e && e.code === "sales_unreadable" ? "the invoice could not be read. Create it by hand with Create invoice." : e && e.code === "sales_type" ? "use a PDF or a photo." : errCopy(e && e.code)));
+      // BOOKS-05: a broken or empty PDF in Purchase's words (errCopy's "(pdf_broken)" made the toast say it could not tell why)
+      toast(file.name + of + ": " + (e && e.code === "sales_unreadable" ? "the invoice could not be read. Create it by hand with Create invoice." : e && e.code === "sales_type" ? "use a PDF or a photo." : e && e.code === "pdf_broken" ? errText("pdf_broken") + " Create it by hand with Create invoice." : errCopy(e && e.code)));
     }
   }
   const s = now();
