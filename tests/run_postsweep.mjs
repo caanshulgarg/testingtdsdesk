@@ -74,8 +74,16 @@ function stand(rows, o = {}) {
     if (p === "/rest/v1/tally_devices") return Object.entries(db.beats).map(([id, at]) => ({ id, at }));
     if (p === "/rest/v1/rpc/tally_post_link_guid" && o.links) { const a = JSON.parse(init.body), l = o.links[a.p_firm + "|" + a.p_client]; return l ? l.guid : null; }
     if (p === "/rest/v1/rpc/tally_post_link_paused" && o.links) { const a = JSON.parse(init.body), l = o.links[a.p_firm + "|" + a.p_client]; return !!(l && l.paused); }
-    if (p === "/rest/v1/tally_post_ids") { const j = val(q.get("job_id").slice(3)); return (o.ids || {})[j] || []; }
-    if (p === "/rest/v1/tally_post_register") { const j = val(q.get("job_id").slice(3)); return (o.register || {})[j] || []; }
+    // (PostgREST answers 1000 rows at most, whatever the limit asked; limit and offset honoured)
+    const page = (all) => { const off = Number(q.get("offset") || 0), lim = Math.min(1000, Number(q.get("limit") || 1000)); return all.slice(off, off + lim); };
+    if (p === "/rest/v1/tally_post_ids") { const j = val(q.get("job_id").slice(3)); return page((o.ids || {})[j] || []); }
+    if (p === "/rest/v1/tally_post_register") { const j = val(q.get("job_id").slice(3)); return page((o.register || {})[j] || []); }
+    // the register's judge of a posting (migration 111/201's tally_post_register_apply): a failed posting once taken: each
+    // line not in Tally needs review; done: as it is
+    if (p === "/rest/v1/rpc/tally_post_register_apply") { const a = JSON.parse(init.body), jb = db.jobs.find((x) => x.id === a.p_job);
+      db.applied = (db.applied || []).concat([[a.p_job, jb && jb.status]]);
+      if (jb && jb.status === "failed" && jb.first_taken_at) ((o.register || {})[a.p_job] || []).forEach((r) => { if (r.state !== "in_tally" && r.state !== "released") r.state = "needs_review"; });
+      return { ok: true }; }
     if (p === "/rest/v1/tally_post_checks") { const j = val(q.get("job_id").slice(3)); return (o.checks || {})[j] || []; }
     if (p === "/rest/v1/clients") { const f = val(q.get("firm_id").slice(3)); return Object.entries(db.clients).filter(([k]) => k.startsWith(f + "|")).map(([k, name]) => ({ id: k.split("|")[1], name })); }
     if (p === "/rest/v1/tally_alerts" && m === "POST") {
@@ -209,7 +217,8 @@ ok(st(s10.db, K4.id).status === "failed" && /2 of 4 entries are in Tally; the ot
 ok(st(s10.db, K5.id).status === "failed", "the register short of the posting's ids: never done");
 ok(st(s10.db, K6.id).status === "waiting", "an entry being checked: left to the checks");
 ok(st(s10.db, K7.id).status === "waiting" && st(s10.db, K8.id).status === "waiting", "stopped, or a person's Post now 2 days ago: left");
-ok(!s10.db.calls.some((c) => /tally_post_ids|tally_post_register/.test(c) && /PATCH|POST/.test(c)), "no entry marked posted, nothing sent again");
+// (the register's own judge, tally_post_register_apply, is called: it reads the evidence; no row is written here)
+ok(!s10.db.calls.some((c) => /^(PATCH|POST) \/rest\/v1\/(tally_post_ids|tally_post_register|rpc\/tally_post_enqueue|rpc\/tally_post_register_(put|mark_posted|confirm))$/.test(c)), "no entry marked posted, nothing sent again");
 ok(r10.settled === 1 && r10.stuck === 3, "the answer counts them: " + JSON.stringify(r10));
 ok(isQuiet(K3, [], NOW) === false && isQuiet(K4, [], NOW) === true && STUCK_MS === 7 * D, "the 7-day rule");
 const before10 = JSON.stringify(s10.db.jobs); await sweep({ rest: s10.rest, now: NOW + 60000 });
@@ -222,5 +231,34 @@ const s11 = stand([K9], { links: { [F1 + "|c-sample"]: { guid: "g", paused: fals
 await sweep({ rest: s11.rest, now: NOW });
 ok(st(s11.db, K9.id).status === "taken", "taken meanwhile: the bridge wins");
 
+
+// ---- 11 (review of 5ae77d64f, 1): a posting larger than PostgREST's 1000 rows: all its ids and register lines read (paged),
+// never "done" on a cut read
+seq = 1200;
+const K10 = taken({ n: 1500, done: 1500 });
+const big = Array.from({ length: 1500 }, (_, i) => ({ fincom_id: "big-" + String(i).padStart(4, "0"), accepted_at: iso(NOW - 30 * D), released_at: null }));
+const s12 = stand([K10], { links: { [F1 + "|c-sample"]: { guid: "g", paused: false } }, devices: DV(NOW - 60000, []), ids: { [K10.id]: big },
+  register: { [K10.id]: big.map((r, i) => ({ fincom_id: r.fincom_id, state: i < 1000 ? "in_tally" : "queued" })) } });
+await sweep({ rest: s12.rest, now: NOW });
+ok(st(s12.db, K10.id).status !== "done", "1,500 entries, 1,000 in Tally: never marked done on a read cut at 1,000 (" + st(s12.db, K10.id).status + ")");
+ok(st(s12.db, K10.id).status === "failed" && /1000 of 1500 entries are in Tally; the other 500 were not finished/.test(st(s12.db, K10.id).message), "every row read: 1000 of 1500 in Tally, failed with the reason: " + st(s12.db, K10.id).message);
+
+// ---- 12 (review of 5ae77d64f, 3): the register judged in the same step as the fail, so a Retry right after is refused
+seq = 1300;
+const K11 = taken({});
+const reg11 = reg(K11, 2, 2);
+const s13 = stand([K11], { links: { [F1 + "|c-sample"]: { guid: "g", paused: false } }, devices: DV(NOW - 60000, []), ids: { [K11.id]: ids(K11, 4) }, register: { [K11.id]: reg11 } });
+await sweep({ rest: s13.rest, now: NOW });
+const at = s13.db.calls.indexOf("PATCH /rest/v1/tally_post_jobs"), ap = s13.db.calls.indexOf("POST /rest/v1/rpc/tally_post_register_apply");
+ok(st(s13.db, K11.id).status === "failed" && ap > at && at >= 0 && JSON.stringify(s13.db.applied) === JSON.stringify([[K11.id, "failed"]]), "the register judged right after the fail, before the sweep returns (" + JSON.stringify(s13.db.applied) + ")");
+// the retry guard (tally_post_register_retry_guard): back to waiting refused while a line needs review
+const retry = (r) => { const w = r.filter((x) => x.state === "needs_review").map((x) => x.fincom_id); return w.length ? "Not sent again: " + w.join(", ") : "queued again"; };
+ok(retry(reg11).startsWith("Not sent again: ") && reg11.filter((x) => x.state === "in_tally").length === 2 && reg11.filter((x) => x.state === "queued").length === 0, "right after the fail: a Retry or Post of its lines is refused (" + retry(reg11) + ")");
+// settled done: judged too
+seq = 1400;
+const K12 = taken({});
+const s14 = stand([K12], { links: { [F1 + "|c-sample"]: { guid: "g", paused: false } }, devices: DV(NOW - 60000, []), ids: { [K12.id]: ids(K12, 4) }, register: { [K12.id]: reg(K12, 4, 0) } });
+await sweep({ rest: s14.rest, now: NOW });
+ok(st(s14.db, K12.id).status === "done" && JSON.stringify(s14.db.applied) === JSON.stringify([[K12.id, "done"]]), "settled done: the register judged in the same step");
 console.log(fails ? fails + " of " + n + " FAILED" : "all " + n + " passed");
 process.exit(fails ? 1 : 0);

@@ -155,6 +155,18 @@ async function namesOf(rest, groups) {
   return names;
 }
 const many = (k, one, more) => k === 1 ? one : more;
+// every row of a read, a page of 1000 at a time (PostgREST answers 1000 rows at most: one read with a larger limit is cut
+// at 1000; handover.js pageAll): the rows, or null when there were more than max (the caller leaves the posting alone)
+export async function allRows(rest, path, max = 50000) {
+  const out = [];
+  for (let off = 0; ; off += 1000) {
+    if (off >= max) return null;
+    const r = await rest(path + "&order=fincom_id.asc&limit=1000&offset=" + off);
+    if (!Array.isArray(r)) return null;
+    out.push(...r);
+    if (r.length < 1000) return out;
+  }
+}
 // TALLY-04: postings once taken, waiting, that nothing settles (see the top). Each posting is read with its ids, its
 // register rows and its open checks; written by one compare-and-set on what was read (row_version), so a bridge or a
 // person that acts meanwhile wins
@@ -172,17 +184,25 @@ async function settleTaken({ rest, now, scope, cache, limit = 100 }) {
     const q = "?job_id=eq." + enc(j.id);
     let ids, reg, chk;
     try {
-      [ids, reg, chk] = await Promise.all([rest("/rest/v1/tally_post_ids" + q + "&select=fincom_id,accepted_at,released_at&limit=50000"),
-        rest("/rest/v1/tally_post_register" + q + "&select=fincom_id,state&limit=50000"),
+      [ids, reg, chk] = await Promise.all([allRows(rest, "/rest/v1/tally_post_ids" + q + "&select=fincom_id,accepted_at,released_at"),
+        allRows(rest, "/rest/v1/tally_post_register" + q + "&select=fincom_id,state"),
         rest("/rest/v1/tally_post_checks" + q + "&state=in.(waiting,notseen,confirmed)&resent=not.is.true&select=id&limit=1")]);
     } catch { continue; }
-    ids = Array.isArray(ids) ? ids : []; reg = Array.isArray(reg) ? reg : [];
-    if (!ids.length || (Array.isArray(chk) && chk.length)) continue;   // an entry being checked: the checks settle it
+    // (a read cut short, or a posting larger than the pages read: never judged on part of it)
+    if (!ids || !reg || !ids.length || (Array.isArray(chk) && chk.length)) continue;   // an entry being checked: the checks settle it
     const st = new Map(reg.map((r) => [r.fincom_id, r.state]));
     const inT = ids.filter((i) => !i.released_at && st.get(i.fincom_id) === "in_tally").length;
     const owed = (Array.isArray(j.resend_only) && j.resend_only.length > 0) || ids.some((i) => i.released_at);
     const guard = "/rest/v1/tally_post_jobs?id=eq." + enc(j.id) + "&status=eq.waiting&stop_reason=is.null&checking=not.is.true&row_version=eq." + j.row_version + "&select=id";
-    const write = async (body) => { try { const got = await rest(guard, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify(Object.assign(body, { updated_at: new Date(now).toISOString() })) }); return Array.isArray(got) && got.length > 0; } catch { return false; } };
+    const write = async (body) => {
+      let done = false;
+      try { const got = await rest(guard, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify(Object.assign(body, { updated_at: new Date(now).toISOString() })) }); done = Array.isArray(got) && got.length > 0; } catch { return false; }
+      // (review of 5ae77d64f, 3) the posting register judged in the same step: its lines needs_review / in_tally before the
+      // sweep returns, so a Retry or Post right after is refused by tally_post_register_retry_guard (the status trigger does
+      // it for a posting of 2,000 entries or fewer; a larger one waited for the register's worker)
+      if (done) { try { await rest("/rest/v1/rpc/tally_post_register_apply", { method: "POST", body: JSON.stringify({ p_job: j.id }) }); } catch (e) { console.log("post sweep: the register not judged now (its worker follows)", j.id, String((e && e.message) || e).slice(0, 160)); } }
+      return done;
+    };
     if (!owed && inT === ids.length && isQuiet(j, ids, now, DONE_MS)) {
       if (await write({ status: "done", checking: false, message: "Settled on " + istWhen(now) + ": all " + ids.length + " " + many(ids.length, "entry is", "entries are") + " in Tally (FinCom's posting register shows each one); nothing was sent again." })) out.settled++;
       continue;
