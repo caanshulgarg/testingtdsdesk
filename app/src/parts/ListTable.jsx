@@ -452,7 +452,7 @@ function useWin(on, keys, name, tref, onWin) {
     return () => { removeEventListener("scroll", go, { capture: true }); removeEventListener("resize", go); removeEventListener("beforematch", found, true); if (f) cancelAnimationFrame(f); };
   }, [on]);
   useEffect(() => () => { if (WIN[name] && WIN[name].keys === st.current.keys) delete WIN[name]; }, [name]);
-  return { a: on ? s.a : 0, z: on ? s.z : n, h: s.h || 40, top, bot };
+  return { a: on ? s.a : 0, z: on ? s.z : n, h: s.h || 40, top, bot, keys };
 }
 // a row standing for the rows not drawn: as tall as they are, their words there hidden until found (each row's in its own
 // element, to know which was found; all in one hidden until found too, whose contents the browser then neither styles nor
@@ -525,7 +525,13 @@ export default function ListTable({ name, cols, rows, rowKey, rowProps, prep, un
   const winOn = !!win && !id && !ALL && shown.length > WIN_MIN;
   if (winOn) hookPrint();
   const wv = useWin(winOn, win ? shown.map((r, i) => (rowKey ? rowKey(r, i) : i)) : EMPTY_KEYS, name, tref, onWin);
-  const drawn = winOn ? shown.slice(wv.a, wv.z) : shown;
+  // (review of 846230a08) drawn wherever it is: the row whose box has the keys (what is typed in it, and the keys, are kept
+  // when it is scrolled away) and a row with something opened under it (Bank's split: its parts are read from the page)
+  const pins = [];
+  if (winOn) {
+    const fa = document.activeElement, ftr = fa && tref.current && tref.current.contains(fa) && fa.closest("tr[data-lt-key]");
+    shown.forEach((r, i) => { if ((i < wv.a || i >= wv.z) && ((ftr && String(wv.keys[i]) === ftr.dataset.ltKey) || (after && after(r, prep ? prep(r) : undefined)))) pins.push(i); });
+  }
   if (loading) return <Loading what={typeof loading === "string" ? loading : unit[1]} rows={4} cols={cs.length} />;
   if (!rows.length && fOn) return <><PhoneFunnels name={name} cs={cs} />{fbar}<Wrap><table className={tcls} data-list={name} style={tstyle} id={id} ref={tref}>
     {heads}
@@ -535,6 +541,34 @@ export default function ListTable({ name, cols, rows, rowKey, rowProps, prep, un
     {heads}
     <tbody><tr className="lt-none"><td colSpan={cs.length}><EmptyNote className="bk-none lt-empty" data-list-empty="" what={empty || "Nothing here yet."} />{keepHead !== true ? keepHead : null}</td></tr></tbody></table></Wrap>;
   if (!rows.length) return empty === null ? null : <EmptyNote className="bk-none lt-empty" data-list-empty="" what={empty || "Nothing here yet."} />;
+  const rowOut = (r, i) => {
+    const p = prep ? prep(r) : undefined, rp = rowProps ? rowProps(r, p) : {}, k = rowKey ? rowKey(r, i) : i;
+    const tr = <tr key={k} data-lt-key={win ? k : undefined} {...rp}>{cs.map((c, ci) => {
+      const { className: ec, ...extra } = (c.td && c.td(r, p)) || {};
+      return <td key={c.k} {...arcCell(c, sorted && sorted.k === c.k)} {...frz(ci, freeze)} data-nw={c.role === "date" ? "" : undefined} {...extra} className={[c.cls, ec].filter(Boolean).join(" ") || undefined} data-sort={sortable(c) ? sortVal(c.v(r)) : undefined}>{c.cell(r, p, i)}</td>;
+    })}</tr>;
+    // a row opened under its row (a challan's deductions): one cell across the table
+    const open = after && after(r, p);
+    // round 86: a group's header line above its first row (the Deductions step's "Not matched" by section and month)
+    const head = before && before(r, i);
+    const rowsOut = open ? [tr, <tr key={k + ":open"} className="lt-open"><td colSpan={cs.length} style={{ background: "var(--paper)", padding: 0 }}>{open}</td></tr>] : [tr];
+    return head ? [<tr key={k + ":head"} className="lt-grp"><td colSpan={cs.length}>{head}</td></tr>, ...rowsOut] : rowsOut.length === 1 ? tr : rowsOut;
+  };
+  const body = [], put = (r, i) => { const o = rowOut(r, i); if (Array.isArray(o)) body.push(...o); else body.push(o); };
+  if (!winOn) shown.forEach(put);
+  else {
+    // the gaps between what is drawn; the two around the window are measured (top, bot). Each keyed by where it starts: a
+    // row kept drawn (pins) is then never the one React moves when the window passes it (moved, a box with the keys lost
+    // them, and the ledger box put back what it had)
+    const gap = (from, to, key, ref) => { if (ref || to > from) body.push(<WinGap key={key} gref={ref} h={(to - from) * wv.h} span={cs.length} rows={shown.slice(from, to)} from={from} text={findText} />); };
+    let at = 0;
+    pins.filter((p) => p < wv.a).forEach((p) => { gap(at, p, "gap:" + at); put(shown[p], p); at = p + 1; });
+    gap(at, wv.a, "gap:" + at, wv.top);
+    for (let i = wv.a; i < wv.z; i++) put(shown[i], i);
+    const below = pins.filter((p) => p >= wv.z);
+    gap(wv.z, below.length ? below[0] : shown.length, "gap:" + wv.z, wv.bot);
+    below.forEach((p, j) => { put(shown[p], p); gap(p + 1, j + 1 < below.length ? below[j + 1] : shown.length, "gap:" + (p + 1)); });
+  }
   return <>
     {lf && <PhoneFunnels name={name} cs={cs} />}
     {fbar}
@@ -542,20 +576,7 @@ export default function ListTable({ name, cols, rows, rowKey, rowProps, prep, un
       <table className={tcls} data-list={name} style={tstyle} id={id} ref={tref}>
         {cs.some((c) => c.w) && !tw && <colgroup>{cs.map((c) => <col key={c.k} style={c.w ? { width: c.w + "%" } : undefined} />)}</colgroup>}
         {heads}
-        <tbody>{winOn && <WinGap gref={wv.top} h={wv.a * wv.h} span={cs.length} rows={shown.slice(0, wv.a)} from={0} text={findText} />}{drawn.map((r, j) => {
-          const i = winOn ? wv.a + j : j;
-          const p = prep ? prep(r) : undefined, rp = rowProps ? rowProps(r, p) : {}, k = rowKey ? rowKey(r, i) : i;
-          const tr = <tr key={k} data-lt-key={win ? k : undefined} {...rp}>{cs.map((c, ci) => {
-            const { className: ec, ...extra } = (c.td && c.td(r, p)) || {};
-            return <td key={c.k} {...arcCell(c, sorted && sorted.k === c.k)} {...frz(ci, freeze)} data-nw={c.role === "date" ? "" : undefined} {...extra} className={[c.cls, ec].filter(Boolean).join(" ") || undefined} data-sort={sortable(c) ? sortVal(c.v(r)) : undefined}>{c.cell(r, p, i)}</td>;
-          })}</tr>;
-          // a row opened under its row (a challan's deductions): one cell across the table
-          const open = after && after(r, p);
-          // round 86: a group's header line above its first row (the Deductions step's "Not matched" by section and month)
-          const head = before && before(r, i);
-          const rowsOut = open ? [tr, <tr key={k + ":open"} className="lt-open"><td colSpan={cs.length} style={{ background: "var(--paper)", padding: 0 }}>{open}</td></tr>] : [tr];
-          return head ? [<tr key={k + ":head"} className="lt-grp"><td colSpan={cs.length}>{head}</td></tr>, ...rowsOut] : rowsOut.length === 1 ? tr : rowsOut;
-        })}{winOn && <WinGap gref={wv.bot} h={(shown.length - wv.z) * wv.h} span={cs.length} rows={shown.slice(wv.z)} from={wv.z} text={findText} />}{grow && shown.length < all.length && <tr ref={gref} data-lt-grow={all.length - shown.length} data-lt-n={shown.length} aria-hidden="true"><td colSpan={cs.length} style={{ padding: 0, border: 0 }} /></tr>}{tail}</tbody>
+        <tbody>{body}{grow && shown.length < all.length && <tr ref={gref} data-lt-grow={all.length - shown.length} data-lt-n={shown.length} aria-hidden="true"><td colSpan={cs.length} style={{ padding: 0, border: 0 }} /></tr>}{tail}</tbody>
         {foot && <Foot cols={cs} rows={all} unit={unit} of={of} note={footNote} counted={counted} end={footEnd} hidden={hidden ? new Set(hidden.split(",")) : null} />}
       </table>
     </Wrap>

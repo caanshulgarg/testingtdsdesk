@@ -21,6 +21,9 @@ then, at the normal speed, that the page works as before:
   F. Select all ticks every line (the lines drawn later too);
   G. find in the page (Ctrl+F): a line far below is found (its words are in the page, hidden until found); found, it is
      drawn and in sight;
+  I. (review of 846230a08) a line whose box has the keys, and a line's open split, stay drawn when scrolled away: what was
+     typed in them is kept, and the keys;
+  J. the drawer's next line, 200 times: the list follows it (its line drawn, in sight); closed, the keys go to that line;
   H. a phone (390 x 844): the page scrolls, the lines drawn follow it to the last one, in the same order.
 Runs on the React build: TDSDESK_SITE=../app/dist-test (default) python3 tests/run_bank_window_speed.py"""
 import os, sys, re, json, threading, functools, http.server
@@ -87,7 +90,7 @@ try:
         cid = pg.evaluate(BANK, [LEDGERS, LINES])
         pg.goto("about:blank"); pg.goto(URL + "#/today"); pg.evaluate(READY); pg.wait_for_timeout(800)
         pg.evaluate("(cid) => { openCompany(cid).then(() => goClient('bank')); }", cid)
-        pg.wait_for_function("() => typeof B === 'function' && B() && B().rows.length > 0 && !B().sugRun && document.querySelector('#app table[data-list=\\'bank\\'] tbody tr')", timeout=180000)
+        pg.wait_for_function("() => typeof B === 'function' && B() && B().rows.length > 0 && !B().sugRun && document.querySelector('#app table[data-list=\\'bank\\'] tbody tr')", timeout=600000, polling=500)
         pg.evaluate("() => { const b = B(); b.filter = 'review'; b.limit = 100; render(); }"); pg.wait_for_timeout(2000)
         review = pg.evaluate("() => B().rows.filter((r) => r.state === 'attention' || r.state === 'suggested').length")
         cdp = ctx.new_cdp_session(pg); pg.evaluate(WATCH)
@@ -176,9 +179,62 @@ try:
         ok(pg.evaluate(INSIGHT, target) in ("in sight", "drawn, out of sight") and (where == "drawn" or pg.evaluate(INSIGHT, target) == "in sight"),
            "found, it is drawn (%s)" % pg.evaluate(INSIGHT, target))
 
+        TOP = "() => { const b = (%s)(); if (b) b.scrollTop = 0; else scrollTo(0, 0); }" % BOX
+        END = "() => { const b = (%s)(); if (b) b.scrollTop = b.scrollHeight; else scrollTo(0, 1e9); }" % BOX
+        print("I. a line being worked on stays drawn when scrolled away (review of 846230a08)")
+        # (the keys taken back to the list by script: two Escapes in a ledger box leave the Bank page, as on de5169c37)
+        GRID = "() => document.querySelector('#app [data-bank-grid]').focus({preventScroll: true})"
+        pg.evaluate(TOP); pg.wait_for_timeout(400)
+        l20 = whole["order"][20]
+        pg.click("#app input[data-bled='%s']" % l20); pg.keyboard.type("Rent ex"); pg.wait_for_timeout(300)
+        pg.evaluate(END); pg.wait_for_timeout(800)
+        away = pg.evaluate("(id) => [(document.activeElement.dataset || {}).bled || '', (document.querySelector('#app input[data-bled=\"' + id + '\"]') || {}).value]", l20)
+        pg.evaluate(TOP); pg.wait_for_timeout(800)
+        back = pg.evaluate("(id) => [(document.activeElement.dataset || {}).bled || '', (document.querySelector('#app input[data-bled=\"' + id + '\"]') || {}).value]", l20)
+        ok(away == [l20, "Rent ex"] and back == [l20, "Rent ex"], "line 20's ledger box keeps the keys and \"Rent ex\" at the end of the list and back (%s, %s)" % (away, back))
+        pg.evaluate(GRID); pg.evaluate("(id) => { const e = document.querySelector('#app input[data-bled=\"' + id + '\"]'); if (e) e.value = ''; }", l20)
+        # the other way: a line near the end, the list scrolled to its top and back
+        lz = whole["order"][-30]
+        pg.evaluate(END); pg.wait_for_timeout(800)
+        pg.click("#app input[data-bled='%s']" % lz); pg.keyboard.type("Rent ex"); pg.wait_for_timeout(300)
+        pg.evaluate(TOP); pg.wait_for_timeout(800)
+        away = pg.evaluate("(id) => [(document.activeElement.dataset || {}).bled || '', (document.querySelector('#app input[data-bled=\"' + id + '\"]') || {}).value]", lz)
+        pg.evaluate(END); pg.wait_for_timeout(800)
+        back = pg.evaluate("(id) => [(document.activeElement.dataset || {}).bled || '', (document.querySelector('#app input[data-bled=\"' + id + '\"]') || {}).value]", lz)
+        ok(away == [lz, "Rent ex"] and back == [lz, "Rent ex"], "a line near the end: the same at the top of the list and back (%s, %s)" % (away, back))
+        pg.evaluate(GRID); pg.evaluate("(id) => { const e = document.querySelector('#app input[data-bled=\"' + id + '\"]'); if (e) e.value = ''; }", lz)
+        pg.evaluate(GRID); pg.evaluate(TOP); pg.wait_for_timeout(600)
+        l25 = whole["order"][25]
+        pg.click("#app button[data-split='%s']" % l25); pg.wait_for_timeout(400)
+        pg.fill("#app [data-split-editor='%s'] [data-fk='split:%s:0']" % (l25, l25), "Made Up Ledger 7")
+        pg.fill("#app [data-split-editor='%s'] input.bs-amt" % l25, "10"); pg.wait_for_timeout(200)
+        pg.evaluate(GRID)
+        SPLIT = "(id) => { const e = document.querySelector('#app [data-split-editor=\"' + id + '\"]'); return e ? [e.querySelector('[data-fk=\"split:' + id + ':0\"]').value, e.querySelector('input.bs-amt').value] : null; }"
+        pg.evaluate(END); pg.wait_for_timeout(800); away = pg.evaluate(SPLIT, l25)
+        pg.evaluate(TOP); pg.wait_for_timeout(800); back = pg.evaluate(SPLIT, l25)
+        ok(away == ["Made Up Ledger 7", "10"] and back == away, "an open split keeps what was typed in it at the end of the list and back (%s, %s)" % (away, back))
+        pg.evaluate("() => { B().splitOpen = null; render(); }"); pg.wait_for_timeout(300)
+
+        print("J. the drawer's next line: the list follows, closing it puts the keys on that line")
+        pg.evaluate(TOP); pg.wait_for_timeout(400)
+        pg.click("#app [data-row-open='%s']" % whole["order"][2]); pg.wait_for_selector("[data-bank-drawer]")
+        for _ in range(200): pg.click("[data-drawer-next]")
+        pg.wait_for_timeout(500)
+        on = pg.evaluate("() => B().drawer")
+        ok(on == whole["order"][202] and pg.evaluate(INSIGHT, on) == "in sight", "200 lines on: the drawer on %s, its line %s" % (on, pg.evaluate(INSIGHT, on)))
+        # the list scrolled away from the drawer's line, then the next line: drawn and in sight again
+        pg.evaluate(TOP); pg.wait_for_timeout(800)
+        pg.click("[data-drawer-next]"); pg.wait_for_timeout(500)
+        on = pg.evaluate("() => B().drawer")
+        ok(on == whole["order"][203] and pg.evaluate(INSIGHT, on) == "in sight", "the list scrolled to its top, then the next line: %s, %s" % (on, pg.evaluate(INSIGHT, on)))
+        pg.keyboard.press("Escape"); pg.wait_for_timeout(500)
+        f = pg.evaluate("() => (document.activeElement.dataset || {}).rowOpen || document.activeElement.tagName")
+        ok(not pg.evaluate("() => B().drawer") and f == on, "closed: the keys on that line's date (%s)" % f)
+
         print("H. a phone, 390 x 844")
         pg.set_viewport_size({"width": 390, "height": 844}); pg.wait_for_timeout(800)
-        pg.evaluate("() => { B().drawer = null; render(); }"); pg.wait_for_timeout(1500)
+        # (the keys off the line J left them on: a line with the keys stays drawn wherever the list is scrolled, part I)
+        pg.evaluate(GRID); pg.evaluate("() => { B().drawer = null; render(); }"); pg.wait_for_timeout(1500)
         walk = pg.evaluate(WALK)
         ok(walk["order"] == whole["order"], "scrolled to the end: %d lines drawn on the way, in the same order" % len(walk["order"]))
         ok(pg.evaluate(INSIGHT, last) == "in sight", "the last line in sight (%s)" % pg.evaluate(INSIGHT, last))

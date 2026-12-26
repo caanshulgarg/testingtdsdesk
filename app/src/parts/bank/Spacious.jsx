@@ -15,6 +15,7 @@ import { keep, kept } from "./Rail.jsx";
 import { RepMark } from "./Overlap.jsx";
 import { BankOverlap } from "../../lib/bankOverlap.js";
 import { kbMark, gridIds } from "./smart.js";
+import { winShow } from "../ListTable.jsx";
 import { nlOnHint } from "./nlPlace.js";
 import "./spacious.css";
 
@@ -239,7 +240,11 @@ export function Drawer({ rows }) {
   const rule = r.ruleId && (allRules().find((x) => x.id === r.ruleId) || { name: "gone" });
   const isOpen = ["attention", "suggested", "ready"].includes(r.state);
   const t = isOpen ? null : rowTally(r);
-  const idx = rows.findIndex((x) => x.id === r.id), step = (d) => { const n = rows[idx + d]; if (n) { b.drawer = n.id; render(); } };
+  const idx = rows.findIndex((x) => x.id === r.id), step = (d) => { const n = rows[idx + d]; if (!n) return; b.drawer = n.id;
+    // (review of 846230a08) the list follows the drawer: its line drawn (ListTable's win) and in sight, so closing the drawer
+    // can put the keys back on it
+    winShow("bank", n.id); render();
+    const tr = document.querySelector('#app [data-bank-grid] tr[data-rid="' + CSS.escape(n.id) + '"]'); if (tr) tr.scrollIntoView({ block: "nearest" }); };
   const act = (a) => () => bankRowAct(a, r.id);
   const why = [].concat(r.why || []).filter(Boolean).join(" ");
   return <aside ref={box} className="bsp-drawer" role="dialog" aria-label={"Line details: " + fmtDate(r.date)} data-bank-drawer={r.id} tabIndex={-1}>
