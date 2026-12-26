@@ -60,19 +60,27 @@ function CodeBtn({ r, kind, open, onOpen }) {
 
 // BOOKS-01 (4,000 ledgers: 1.1 s to open, 0.3-0.6 s a key typed): the box keeps what is typed itself; the list is
 // filtered (S.fin.q) once typing pauses, and only about 300 rows are drawn, more as the list is scrolled (useGrow)
+// (review of 9384c61c2) what is typed and not filtered yet: Tick all, within the pause, acts on it (flushFind)
+const findWait = { t: 0, v: "" };
+function flushFind() {
+  if (!findWait.t) return null;
+  clearTimeout(findWait.t); findWait.t = 0; st().q = findWait.v;
+  return String(findWait.v).toLowerCase().trim();
+}
 function FindBox({ q }) {
-  const [v, setV] = useState(q), t = useRef(0);
-  useEffect(() => { if (!t.current) setV(q); }, [q]);
-  useEffect(() => () => clearTimeout(t.current), []);
+  const [v, setV] = useState(q);
+  useEffect(() => { if (!findWait.t) setV(q); }, [q]);
+  useEffect(() => () => { clearTimeout(findWait.t); findWait.t = 0; }, []);
   return <input type="search" id="finq" aria-label="Find a ledger" data-fk="finq" placeholder="Find a ledger or group" value={v}
-    onChange={(ev) => { const x = ev.target.value; setV(x); clearTimeout(t.current); t.current = setTimeout(() => { t.current = 0; setFin({ q: x }); }, 250); }} />;
+    onChange={(ev) => { const x = ev.target.value; setV(x); clearTimeout(findWait.t); findWait.v = x; findWait.t = setTimeout(() => { findWait.t = 0; setFin({ q: x }); }, 250); }} />;
 }
 
 export function Tb({ d, kind, fy }) {
   const s = st(), T = d.tb, rows = T.rows, f = s.tbF, mapBy = ((S.books || {}).fs || {}).mapBy || {};   // who chose a code (the AI mapping: "<user>, AI-assisted")
   const [pick, setPick] = useState(null);            // {ledger | "*bulk", at}
   const q = String(s.q || "").toLowerCase().trim();
-  const shown = rows.filter((r) => (!f || f.codes.includes(r.code)) && (!s.src || (s.src === "none" ? !r.code : r.code && r.codeSrc === s.src)) && (!q || r.ledger.toLowerCase().includes(q) || String(r.group).toLowerCase().includes(q)));
+  const shownBy = (q) => rows.filter((r) => (!f || f.codes.includes(r.code)) && (!s.src || (s.src === "none" ? !r.code : r.code && r.codeSrc === s.src)) && (!q || r.ledger.toLowerCase().includes(q) || String(r.group).toLowerCase().includes(q)));
+  const shown = shownBy(q);
   const n = { none: rows.filter((r) => !r.code).length, suggested: rows.filter((r) => r.code && r.codeSrc === "suggested").length, hand: rows.filter((r) => r.code && r.codeSrc === "hand").length };
   const unm = rows.filter((r) => !r.code).reduce((a, r) => a + Math.abs(r.final), 0);
   const lent = rows.some((r) => !r.synthetic && isLent(r.ledger));
@@ -106,7 +114,7 @@ export function Tb({ d, kind, fy }) {
     </div>
     <div className="fin-box"><table className="fin-t fin-tb" data-statement="" data-fin-table="tb">
       <thead><tr>
-        <th style={{ width: 28 }}><input type="checkbox" aria-label="Tick every ledger shown" checked={allOn} onChange={(ev) => { const x = Object.assign({}, s.sel); shown.forEach((r) => { if (r.synthetic) return; if (ev.target.checked) x[r.ledger] = 1; else delete x[r.ledger]; }); setFin({ sel: x }); }} /></th>
+        <th style={{ width: 28 }}><input type="checkbox" aria-label="Tick every ledger shown" checked={allOn} onChange={(ev) => { const x = Object.assign({}, s.sel), typed = flushFind(); (typed === null ? shown : shownBy(typed)).forEach((r) => { if (r.synthetic) return; if (ev.target.checked) x[r.ledger] = 1; else delete x[r.ledger]; }); setFin({ sel: x }); }} /></th>
         <th>Ledger</th><th>Tally group</th><th className="n">PY</th><th className="n">CY</th><th className="n">Adj</th><th className="n">Final</th>
         <th><select aria-label="Show codes" data-fin-src="" value={s.src || ""} onChange={(ev) => setFin({ src: ev.target.value })}>{SRC.map(([v, l]) => <option key={v} value={v}>{v === "" ? "Code" : l}</option>)}</select></th>
         {lent && <th>Loan given</th>}

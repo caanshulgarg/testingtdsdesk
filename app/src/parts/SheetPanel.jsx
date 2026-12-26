@@ -92,11 +92,19 @@ function BulkParties({ st, n }) {
       body: "<p>Each of the " + n + " parties not in Tally is created in Tally under <b>" + grp + "</b> when the entries that use it are posted.</p><p>Nothing is sent to Tally now: the " + (st.side === "sales" ? "invoices" : "bills") + " go to To review when you press Add.</p>" });
     if (r && r.ok) SheetImport.answerAll("create");
   };
+  // a ledger with a GSTIN is refused for customers without their own (SheetImport.mapAllWhy); else asked once, and kept
+  const mapAll = async (l) => {
+    const why = SheetImport.mapAllWhy(l);
+    if (why) { toast(why); return; }
+    const r = await askConfirm({ title: "Map all " + n + " parties to " + l + "?", ok: "Map all " + n,
+      body: "<p>The " + n + " parties not in Tally are posted to <b>" + esc(l) + "</b>. A party with its own GSTIN keeps it.</p><p>This is remembered for this client: the same parties in later sheets go to " + esc(l) + " too. Nothing is sent to Tally now.</p>" });
+    if (r && r.ok) { SheetImport.answerAll("map", l); setMap(false); }
+  };
   return <div className="row" data-sheet-bulk="" style={{ gap: 8, flexWrap: "wrap", margin: "0 0 8px", alignItems: "center" }}>
     <Button className="btn small primary" data-sheet-bulk-create="" onClick={createAll}>{"Create all " + n + " new parties"}</Button>
     <Button className="btn small" data-sheet-bulk-map="" aria-expanded={map} onClick={() => setMap(!map)}>Map all to one ledger…</Button>
     {map && <LedgerBox className="lgbox" value="" fk="sheetq:*all" data-sheet-bulk-ledger="" placeholder="A ledger from Tally" aria-label="One ledger for every new party" autoFocus
-      onCommit={(v) => { if (!exactLedger(v)) { toast("“" + v + "” is not a Tally ledger."); return false; } SheetImport.answerAll("map", v); setMap(false); return true; }} />}
+      onCommit={(v) => { if (!exactLedger(v)) { toast("“" + v + "” is not a Tally ledger."); return false; } mapAll(exactLedger(v)); return true; }} />}
   </div>;
 }
 

@@ -38,8 +38,13 @@ WANT_PBT, WANT_BS = 76728852, 208248038.71
 # the upload files: a sales register with 40 invoices to 15 customers not in Tally, an empty sheet, a header only, broken PDFs
 wb = openpyxl.Workbook(); ws = wb.active
 ws.append(["Invoice No", "Invoice Date", "Customer Name", "Customer GSTIN", "Taxable Value", "IGST", "CGST", "SGST", "Invoice Value"])
+def gstin(body):  # a made-up GSTIN with a right check digit
+    C = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"; t = 0
+    for i, ch in enumerate(body): v = C.index(ch) * (2 if i % 2 else 1); t += v // 36 + v % 36
+    return body + C[(36 - t % 36) % 36]
+OWN = {13: gstin("07AAACB1234Q1Z"), 14: gstin("07AAACB5678R1Z")}
 for i in range(40):
-    t = 1000 + i * 10; ws.append(["BA/%03d" % (i + 1), "15-%02d-2026" % (4 + i % 8), "Brand New Buyer %02d" % (i % 15), None, t, 0, t * 0.09, t * 0.09, round(t * 1.18, 2)])
+    t = 1000 + i * 10; ws.append(["BA/%03d" % (i + 1), "15-%02d-2026" % (4 + i % 8), "Brand New Buyer %02d" % (i % 15), OWN.get(i % 15), t, 0, t * 0.09, t * 0.09, round(t * 1.18, 2)])
 wb.save(os.path.join(FILES, "many_new.xlsx"))
 wb = openpyxl.Workbook(); wb.save(os.path.join(FILES, "empty.xlsx"))
 wb = openpyxl.Workbook(); wb.active.append(["Invoice No", "Invoice Date", "Customer Name", "Taxable Value", "Invoice Value"]); wb.save(os.path.join(FILES, "header_only.xlsx"))
@@ -91,6 +96,8 @@ with sync_playwright() as p:
     ok(pg.locator("#app [data-books-year-note]").count() == 0, "BOOKS-03: no 'figures incomplete' over the complete 2025-26 statements")
     ok(E("booksYearNote(S.coId, '20260331')") == "" and E("booksYearNote(S.coId, '20270331')") == NOTE and E("booksYearNote(S.coId)") == NOTE,
        "BOOKS-03: the note for a view reaching into 2026-27 (and with no year given), none for one ending 31-Mar-2026")
+    ok(E("() => { const all = S.books.vouchers; S.books.vouchers = all.filter(v => v.date <= '20251231'); try { return booksYearNote(S.coId, '20260331'); } finally { S.books.vouchers = all; } }") == NOTE,
+       "BOOKS-03: a past year the copy does not cover to its end (entries to 31-Dec-2025, year to 31-Mar-2026) keeps the note")
     tot = E("() => { const d = FinSt.build('2025', {unit: 1, dec: 2}); return {bs: d.bs.total.eqL.cy, assets: d.bs.total.assets.cy, pbt: d.pl.pbt.cy, tb: d.tb.rows.reduce((a, x) => a + x.final, 0)}; }")
     ok(abs(tot["bs"] - WANT_BS) < 0.01 and abs(tot["assets"] - WANT_BS) < 0.01, "the balance sheet total as before (%s: %s)" % (WANT_BS, tot))
     ok(abs(tot["pbt"] - WANT_PBT) < 0.01, "the profit before tax as before (%s)" % WANT_PBT)
@@ -123,7 +130,17 @@ with sync_playwright() as p:
     pg.locator("#finq").fill(""); pg.wait_for_timeout(700)
     for i in range(10): pg.mouse.wheel(0, 15000); pg.wait_for_timeout(250)
     ok(E("document.querySelectorAll('[data-fin-table=tb] tbody tr[data-key]').length") > drawn, "scrolled down: more rows drawn")
-    E("() => { S.fin.tab = 'bs'; render(); }")
+    pg.evaluate("window.scrollTo(0, 0)"); pg.wait_for_timeout(300)
+    E("() => { S.fin.q = 'zzzz'; render(); S.fin.q = ''; render(); }"); pg.wait_for_timeout(800)
+    ok(E("document.querySelectorAll('[data-fin-table=tb] tbody tr[data-key]').length") < T["n"], "before Print: drawn in parts")
+    E("() => { window.dispatchEvent(new Event('beforeprint')); }"); pg.wait_for_timeout(1500)
+    ok(E("document.querySelectorAll('[data-fin-table=tb] tbody tr[data-key]').length") == T["n"], "Print: every row is drawn (%d of %d)" % (E("document.querySelectorAll('[data-fin-table=tb] tbody tr[data-key]').length"), T["n"]))
+    E("() => { window.dispatchEvent(new Event('afterprint')); }"); pg.wait_for_timeout(1500)
+    ok(E("document.querySelectorAll('[data-fin-table=tb] tbody tr[data-key]').length") < T["n"], "after Print: drawn in parts again")
+    pg.locator("#finq").fill("Traders 00"); pg.locator("[data-fin-table=tb] thead input[type=checkbox]").check(); pg.wait_for_timeout(600)
+    nt = E("Object.keys(S.fin.sel || {}).filter(k => S.fin.sel[k]).length")
+    ok(nt == F["n"], "tick all straight after typing acts on what is typed: %d ticked (want %d)" % (nt, F["n"]))
+    E("() => { S.fin.sel = {}; S.fin.q = ''; S.fin.tab = 'bs'; render(); }")
 
     print("\nBOOKS-09, 10, 11: the words")
     E("goClient('books:lookup')"); pg.wait_for_timeout(2000)
@@ -172,6 +189,7 @@ with sync_playwright() as p:
     with open(os.path.join(FILES, "vendor.csv"), "w", newline="") as fh:
         w = csv.writer(fh); w.writerow(["Date", "Particulars", "Debit", "Credit"])
         for d, n, dr, cr in lines: w.writerow([d, n, dr or "", cr or ""])
+        w.writerow(["2025-06-15", "Bill XTRA-999 vendor only", 4321, ""])
     ok(not E("Bridge.on() && Bridge.up()"), "the Bridge is not live here")
     rb = pg.locator('#app .vrec button:text-is("Reconcile")')
     ok(rb.count() == 1 and rb.is_enabled(), "Reconcile can be pressed with no Bridge")
@@ -182,7 +200,21 @@ with sync_playwright() as p:
     want_close = E("(l) => Math.round((Audit.balances('20250401', '20260331').at('20260331')[l] || 0) * 100) / 100", sup)
     ok(R and R["T"] == len(lines) and R["pairs"] >= len(lines) - 2 and R["src"] == "copy" and abs(R["tClose"] - want_close) < 0.01,
        "reconciled from FinCom’s copy: every entry of %s, the balance on 31-Mar-2026 (%s; want %d entries, %s)" % (sup, R, len(lines), want_close))
-    E("() => vrClose()")
+    vt = pg.inner_text("#app .vrec")
+    ok("not in FinCom’s copy of Tally" in vt and "not in Tally" not in vt, "from the copy, the section says 'not in FinCom’s copy of Tally', never 'not in Tally'")
+    # A: up to a day past the copy's last day: cut at 31-Mar-2026 and said
+    E("() => vrSet('to', '2026-09-30')"); E("async () => { await runVendorRecon(); }"); pg.wait_for_timeout(1200)
+    R = E("() => { const R = (VR.st() || {}).res; return R ? {to: R.to, T: R.T.length, cut: R.cut || ''} : null; }"); vt = pg.inner_text("#app .vrec")
+    ok(R and R["to"] == "2026-03-31" and R["T"] == len(lines) and "goes up to 31-Mar-2026" in R["cut"] and "reconciled up to 31-Mar-2026 only" in vt,
+       "A: a period past the copy's last day is cut there and said (%s)" % R)
+    # B: a day the copy has not read inside the period: cut the day before it
+    E("() => { window.__tb = TCloud.book; TCloud.book = (cid) => ({to: '2026-03-31', state: {doneTo: '20260331', skipped: ['20251015']}}); vrSet('to', '2026-03-31'); }")
+    E("async () => { await runVendorRecon(); }"); pg.wait_for_timeout(1200)
+    want_b = len([l for l in lines if l[0] <= "2025-10-14"])
+    R = E("() => { const R = (VR.st() || {}).res; return R ? {to: R.to, T: R.T.length, cut: R.cut || ''} : null; }"); vt = pg.inner_text("#app .vrec")
+    ok(R and R["to"] == "2025-10-14" and R["T"] == want_b and "15-Oct-2025" in R["cut"] and "reconciled up to 14-Oct-2025 only" in vt and "The ledgers agree." not in vt,
+       "B: a day not read (15-Oct-2025) cuts the period the day before and says so (%s, want %d entries)" % (R, want_b))
+    E("() => { TCloud.book = window.__tb; vrClose(); }")
 
     print("\nBOOKS-02, 05, 12: Sales uploads")
     E("goClient('sales')"); pg.wait_for_timeout(3000)
@@ -206,14 +238,28 @@ with sync_playwright() as p:
     E("async () => { const fs = await (" + MK + ")(['many_new.xlsx']); uploadSales(fs); }"); pg.wait_for_timeout(4000)
     sv = pg.locator('button:text-is("Save for this client only")')
     if sv.count(): sv.first.click(); pg.wait_for_timeout(4000)
-    target = E("() => Object.keys(S.books.ledInfo).find(n => /Debtors/.test(S.books.ledInfo[n].group || '') && exactLedger(n))")
+    withg = E("() => Object.keys(S.books.ledInfo).find(n => /Debtors/.test(S.books.ledInfo[n].group || '') && exactLedger(n) && partyMaster(n) && partyMaster(n).gstin)")
+    target = E("() => Object.keys(S.books.ledInfo).find(n => /Debtors/.test(S.books.ledInfo[n].group || '') && exactLedger(n) && !(partyMaster(n) || {}).gstin)")
     mb = pg.locator("#app [data-sheet-bulk-map]")
-    ok(mb.count() == 1, "BOOKS-02: 'Map all to one ledger…' is there")
-    if mb.count():
-        mb.click(); pg.wait_for_timeout(300)
+    ok(mb.count() == 1 and withg and target, "BOOKS-02: 'Map all to one ledger…' is there (ledgers %s / %s)" % (withg, target))
+    def map_all(l):
+        if not pg.locator("#app [data-sheet-bulk-ledger]").count(): mb.click(); pg.wait_for_timeout(300)
         box = pg.locator("#app [data-sheet-bulk-ledger] input, #app input[data-sheet-bulk-ledger]").first
-        box.fill(target); box.press("Enter"); pg.wait_for_timeout(600)
+        box.fill(l); box.press("Enter"); pg.wait_for_timeout(600)
+    E("() => { window.__toasts = []; }")
+    map_all(withg)
+    said = " | ".join(E("window.__toasts"))
+    ok(E("SheetImport.open().length") == 15 and pg.locator("#confirmBox .cbx").count() == 0 and "This ledger has a GSTIN; mapping 13 customers without their own GSTIN to it would show them as B2B sales to that GSTIN in GSTR-1" in said,
+       "a ledger with a GSTIN is refused for 13 customers with none of their own (%s)" % said[:240])
+    map_all(target)
+    bt = pg.locator("#confirmBox .cbx").inner_text() if pg.locator("#confirmBox .cbx").count() else ""
+    ok("15" in bt and "remembered" in bt, "Map all asks first: names 15 and says it is remembered for this client (%s)" % bt[:240].replace("\n", " | "))
+    if bt: pg.locator('#confirmBox [data-cbx="yes"]').click(); pg.wait_for_timeout(600)
     ok(E("SheetImport.open().length") == 0 and E("(l) => SheetImport.docsToAdd().every(d => d.mapped === exactLedger(l))", target), "every party mapped to %s" % target)
+    pg.locator("#app [data-sheet-add]").click(); pg.wait_for_timeout(2500)
+    gs = E("() => (S.sales.list || []).filter(v => /^BA\//.test(v.x.number)).map(v => [v.x.customerName, v.x.customerGstin || ''])")
+    own = dict((n, g) for n, g in gs if n in ("Brand New Buyer 13", "Brand New Buyer 14")); rest = set(g for n, g in gs if n not in own)
+    ok(len(gs) == 40 and own == {"Brand New Buyer 13": OWN[13], "Brand New Buyer 14": OWN[14]} and rest == {""}, "rows with their own GSTIN keep it; the others stay without one (%s, %s)" % (own, rest))
     E("() => SheetImport.close()"); pg.wait_for_timeout(500)
 
     E("async () => { const fs = await (" + MK + ")(['empty.xlsx']); uploadSales(fs); }"); pg.wait_for_timeout(2500)

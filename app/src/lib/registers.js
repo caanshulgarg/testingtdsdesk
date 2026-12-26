@@ -1751,6 +1751,14 @@ const SheetImport = {
     if (v === "map" && qs.length && CO(st.cid)) Store.saveCompany(CO(st.cid));   // the choices kept, saved once
     render();
   },
+  // (review of 9384c61c2) a Sales ledger with a GSTIN gives it to every invoice whose sheet has none (salesPartyFill,
+  // src/js/25): customers without their own GSTIN mapped to it would be B2B sales to that GSTIN in GSTR-1. "" when fine
+  mapAllWhy(ledger){
+    const st = this.st(); if (!st || st.side !== "sales") return "";
+    let g = ""; try { g = typeof partyMaster === "function" ? ((partyMaster(ledger) || {}).gstin || "") : ""; } catch (e){ g = ""; }
+    const n = this.open().filter(q => q.kind === "party" && !q.gstin).length;
+    return g && n ? "This ledger has a GSTIN; mapping " + n + " customer" + (n === 1 ? "" : "s") + " without their own GSTIN to it would show them as B2B sales to that GSTIN in GSTR-1. Pick a ledger without a GSTIN (e.g. a cash/retail sales ledger) or answer them one by one." : "";
+  },
   open(){ const st = this.st(); return (st && st.questions || []).filter(q => !(st.answers || {})[q.id] || (st.answers[q.id].v === "map" && !st.answers[q.id].ledger)); },
   // the documents that go in, after the answers
   docsToAdd(){
