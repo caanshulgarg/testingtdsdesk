@@ -8,6 +8,16 @@ import ListTable from "./ListTable.jsx";
 const supportPc = (d, name) => (globalThis.FCPcs && FCPcs.supportPc ? FCPcs.supportPc(d, name) : S.account && S.account.me && S.account.me.role === "owner" ? name : d && typeof PcName === "object" ? PcName.label(d.id) : "A computer");
 const BRIDGE = { online: ["ok", "● Connected"], reconnecting: ["warn", "◐ Reconnecting…"], offline: ["bad", "○ Offline"], none: ["bad", "○ Not set up"] };
 const TALLY = { open: ["ok", "● Open"], busy: ["warn", "◐ Busy"], closed: ["bad", "○ Not open"] };
+// next-fix-tally-audit (TALLY-10): a closed Tally or a computer switched off is the normal end of a day: a calm grey, with
+// since when; red only while something of FinCom waits on it (a posting waiting for Tally)
+const waits = (co) => { try { return (typeof CloudJobs === "object" && CloudJobs.list ? CloudJobs.list : []).some((j) => j && j.status === "waiting" && !j.dismissed_at && (!co || j.client_id === co.id)); } catch (e) { return false; } };
+const calm = (lv, v, co) => ((v === "closed" || v === "offline") && lv === "bad" && !waits(co) ? "no" : lv);
+// the last time the history saw Tally close (or the bridge go offline), while it still is so
+function since(kind, state) {
+  let h = []; try { h = typeof tallyHistory === "function" ? tallyHistory() : []; } catch (e) { h = []; }
+  const last = h.filter((e) => e && e.kind === kind).sort((a, b) => String(a.at).localeCompare(String(b.at))).pop();
+  return last && last.state === state && last.at ? fmtTime(last.at) : "";
+}
 const COMPANY = { linked: ["ok", "● Linked"], unlinked: ["warn", "○ Not linked"] };
 const SAY = {
   bridge: { online: "FinCom Bridge answers: its heartbeat comes about every minute.", reconnecting: "A heartbeat is late. Nothing is lost; FinCom shows Offline only after three missed heartbeats (about two minutes).", offline: "Three heartbeats missed: the Tally computer or its bridge is off, or it has no internet.", none: "FinCom Bridge is not set up. Install FinCom Bridge from the Tally page." },
@@ -18,7 +28,8 @@ const SAY = {
 export function TallyStates({ co }) {
   const t = tallyStatus(co || null), p = t.parts || {};
   const chip = (what, map, v) => {
-    const [lv, txt] = map[v] || ["bad", v];
+    const [lv0, txt0] = map[v] || ["bad", v], lv = calm(lv0, v, co);
+    const at = lv === "no" ? since(what, v) : "", txt = lv === "no" ? (what === "tally" ? "○ Tally closed" : "○ Off") + (at ? " since " + at : "") : txt0;
     return <span className={"tag " + lv} data-part={what} data-state={v} title={(SAY[what] || {})[v] || ""}>{txt}</span>;
   };
   return <div className="row tstates" style={{ gap: 14, flexWrap: "wrap", alignItems: "center" }}>
@@ -33,9 +44,9 @@ export function TallyStates({ co }) {
 const hm = (iso) => fmtTime(iso);   // IST, the one formatter (src/js/01)
 const span = (a, b) => { const m = Math.round((Date.parse(b) - Date.parse(a)) / 60000); return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min"; };
 function words(e) {
-  if (e.kind === "bridge" && e.state === "offline") return e.now ? ["bad", "Bridge offline since " + hm(e.at) + " (" + span(e.at, new Date().toISOString()) + " so far)"] : ["bad", "Bridge offline " + hm(e.at) + " – " + hm(e.to) + " (" + span(e.at, e.to) + ")"];
+  if (e.kind === "bridge" && e.state === "offline") return e.now ? [waits(null) ? "bad" : "no", "Bridge offline since " + hm(e.at) + " (" + span(e.at, new Date().toISOString()) + " so far)"] : ["no", "Bridge offline " + hm(e.at) + " – " + hm(e.to) + " (" + span(e.at, e.to) + ")"];
   if (e.kind === "bridge") return ["ok", "Bridge connected"];
-  if (e.kind === "tally") return [{ open: "ok", busy: "warn", closed: "bad" }[e.state] || "warn", { open: "Tally open", busy: "Tally busy (open, answering slowly)", closed: "Tally closed" }[e.state] || "Tally " + e.state];
+  if (e.kind === "tally") return [{ open: "ok", busy: "warn", closed: "no" }[e.state] || "warn", { open: "Tally open", busy: "Tally busy (open, answering slowly)", closed: "Tally closed" }[e.state] || "Tally " + e.state];
   if (e.kind === "company") return ["ok", (e.state === "open" ? "Opened in Tally: " : "Closed in Tally: ") + e.name];
   return ["note", e.kind + " " + e.state];
 }

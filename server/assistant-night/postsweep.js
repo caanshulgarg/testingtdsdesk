@@ -21,6 +21,64 @@
 //     line once even if it is written again.
 export const SWEEP_MS = 6 * 3600000;
 export const JOB_WORDS = "Tally could not be reached for over 6 hours (FinCom Bridge off, or the company not open in Tally), so this was not posted. Send it again once both are on.";
+// next-fix-tally-audit (TALLY-01): the real reason, from the facts the Tally page and tally_post_linked_ok go by: the link's
+// Tally company (tally_post_link_guid: none until an owner chooses), its pause (tally_post_link_paused), and the firm's
+// computers' last beats (tally_devices.info.beat: when, and which companies are open). The old words only when none of
+// these explains it (or they cannot be read). Never sent again by itself: the person's Send again, as before.
+// TALLY-04: a posting once taken that nothing settles: every entry in Tally by the posting register -> done (24 hours
+// quiet); quiet for 7 days -> failed, with how many are in Tally and the real reason (the register then shows each entry
+// not finished as needing a look, as the requeue's own fail after 5 tries does). Nothing is marked posted that the
+// register does not already hold as in Tally, and nothing is handed to a bridge.
+export const OFF_MS = 10 * 60000, DONE_MS = 24 * 3600000, STUCK_MS = 7 * 24 * 3600000;
+const nm = (x) => String(x || "").replace(/[\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+// facts {company, guid (null: no Tally company; undefined: not known), paused, devs: [{at, open: [names], cos: [{name, open}]}]}
+// -> {code: nolink | paused | off | closed, last?} | null (nothing known explains it)
+export function causeOf(f, now) {
+  if (!f) return null;
+  if (f.guid === null) return { code: "nolink" };
+  if (f.paused === true) return { code: "paused" };
+  if (!Array.isArray(f.devs)) return null;
+  const on = f.devs.filter((d) => now - (t(d && d.at) || 0) <= OFF_MS);
+  if (!on.length) { const last = Math.max(0, ...f.devs.map((d) => t(d && d.at) || 0)); return { code: "off", last: last || null }; }
+  const c = nm(f.company);
+  const open = on.some((d) => (Array.isArray(d.open) ? d.open : []).some((x) => nm(x) === c) || (Array.isArray(d.cos) ? d.cos : []).some((x) => x && x.open !== false && nm(x.name) === c));
+  return open ? null : { code: "closed" };
+}
+// the reason in plain words (never a computer's name)
+export function whyWords(c, co) {
+  if (!c) return "";
+  if (c.code === "nolink") return "the company isn't linked to a Tally company yet: an owner must choose it on the Tally page";
+  if (c.code === "paused") return "posting into " + co + " is paused on the Tally page: an owner resumes it there";
+  if (c.code === "closed") return "the company " + co + " was not open in Tally";
+  return "the Tally computer was off (FinCom Bridge off" + (c.last ? ", last heard " + istWhen(c.last) : "") + ")";
+}
+// the posting's words (the first part is what the Post page and the shared reasons read: postreasons.js posting_blocked,
+// company_not_open, bridge_off)
+export function jobWords(c, co) {
+  if (!c) return JOB_WORDS;
+  if (c.code === "nolink" || c.code === "paused") return ("Posting into Tally is not allowed for this posting now: " + whyWords(c, co) + ". Nothing was posted; send it again after that.").slice(0, 500);
+  if (c.code === "closed") return ("Not posted: for over 6 hours the company " + co + " was not open in Tally on any computer with FinCom Bridge. Send it again once it is open.").slice(0, 500);
+  return ("Not posted: for over 6 hours " + whyWords(c, co) + ". Send it again once it is on with " + co + " open in Tally.").slice(0, 500);
+}
+// the facts of one posting's company (read once a sweep per client, company and computer); null when the link cannot be read
+async function factsOf(rest, j, cache, anyDevice) {
+  const k = [j.firm_id, j.client_id, j.company, anyDevice ? "" : j.device_id || ""].join("|");
+  if (!cache.has(k)) cache.set(k, (async () => {
+    const a = { p_firm: j.firm_id, p_client: j.client_id, p_company: j.company }, f = { company: j.company };
+    try { const g = await rest("/rest/v1/rpc/tally_post_link_guid", { method: "POST", body: JSON.stringify(a) }); f.guid = g ? String(g) : null; } catch { return null; }
+    try { f.paused = (await rest("/rest/v1/rpc/tally_post_link_paused", { method: "POST", body: JSON.stringify(Object.assign({ p_guid: f.guid }, a)) })) === true; } catch { /* not known */ }
+    try {
+      const d = await rest("/rest/v1/tally_devices?select=id,at:info->beat->>at,open:info->beat->open,cos:info->beat->companies&firm_id=eq." + enc(j.firm_id) + "&revoked=not.is.true");
+      f.devs = (Array.isArray(d) ? d : []).filter((x) => x && (anyDevice || !j.device_id || x.id === j.device_id));
+    } catch { /* not known */ }
+    return f;
+  })());
+  return cache.get(k);
+}
+// quiet since: the last thing that happened to the posting (made, taken, a person's Post now, an entry accepted or released)
+export const quietSince = (j, ids) => Math.max(t(j.created_at) || 0, t(j.taken_at) || 0, t(j.first_taken_at) || 0, t(j.confirmed_at) || 0,
+  ...[].concat(ids || []).map((i) => Math.max(t(i && i.accepted_at) || 0, t(i && i.released_at) || 0)));
+export const isQuiet = (j, ids, now, ms = STUCK_MS) => now - quietSince(j, ids) > ms;
 const COLS = "id,firm_id,client_id,company,device_id,status,n,created_at,updated_at,taken_by,taken_at,first_taken_at,seq,stop_reason,checking,message";
 const enc = encodeURIComponent;
 const t = (x) => { const v = Date.parse(x || ""); return Number.isFinite(v) ? v : null; };
@@ -46,17 +104,19 @@ export function noticesOf(failed, beats = {}) {
   const by = new Map();
   for (const j of failed) {
     const k = j.firm_id + "|" + j.client_id;
-    if (!by.has(k)) by.set(k, { firm_id: j.firm_id, client_id: j.client_id, ids: [], n: 0, since: null });
+    if (!by.has(k)) by.set(k, { firm_id: j.firm_id, client_id: j.client_id, ids: [], n: 0, since: null, cause: j.cause || null, company: j.company });
     const g = by.get(k), w = waitStart(j), b = j.device_id ? t(beats[j.device_id]) : null;
     g.ids.push(j.id); g.n += Math.max(1, Number(j.n) || 0);
     // the bridge's last word when it is older than the wait (it was off before the posting was made), else the wait's start
     const s = b && w && b < w ? b : w;
     if (s && (g.since === null || s < g.since)) g.since = s;
   }
-  return [...by.values()].map((g) => Object.assign(g, { ids: g.ids.sort() }));
+  return [...by.values()].map((g) => { const o = Object.assign(g, { ids: g.ids.sort() }); if (!o.cause) { delete o.cause; delete o.company; } return o; });
 }
 export function noticeWords(g, client) {
   const who = client || "this client";
+  if (g.cause) return (g.n === 1 ? "1 entry for " + who + " was not posted: " : g.n + " entries for " + who + " were not posted: ") + whyWords(g.cause, g.company) + ". Send " + (g.n === 1 ? "it" : "them") + " again on Post to Tally " +
+    (g.cause.code === "off" ? "once that computer is on with the company open in Tally." : g.cause.code === "closed" ? "once the company is open in Tally." : "after that.");
   return (g.n === 1 ? "1 entry for " + who + " was not posted" : g.n + " entries for " + who + " were not posted") +
     ": Tally could not be reached since " + (g.since ? istWhen(g.since) : "more than 6 hours ago") + ". Send " + (g.n === 1 ? "it" : "them") + " again on Post to Tally once FinCom Bridge is on and the company is open in Tally.";
 }
@@ -66,6 +126,75 @@ async function hex(s) {
 }
 const uuidOfHex = (h) => h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20, 32);
 const missingCol = (e) => /confirmed_at|42703|PGRST204|schema cache|does not exist/i.test(String((e && e.message) || e));
+
+// rest(path, init?): PostgREST as the service role (assistant-night's own), throwing on an error answer.
+// scope: {firm, client} for one client's night run; none: the whole cloud (at most `limit` postings a run, oldest first)
+// the bell's line, once (its key: a hash of the postings it names)
+async function bell(rest, now, groups, names, what, words) {
+  let notices = 0;
+  for (const g of groups) {
+    const key = uuidOfHex(await hex((what === "post_bridge_off" ? "tally_post_bridge_off:" : what + ":") + g.firm_id + ":" + g.client_id + ":" + g.ids.join(",")));
+    try {
+      await rest("/rest/v1/tally_alerts", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ firm_id: g.firm_id, client_id: g.client_id, book_id: null, device_id: key,
+        kind: "summary", day: istDay(now), words: words(g, names[g.firm_id + "|" + g.client_id]),
+        data: { what, jobs: g.ids, n: g.n, since: g.since ? new Date(g.since).toISOString() : null } }) });
+      notices++;
+    } catch (e) { if (/duplicate|23505|409/i.test(String((e && e.message) || e) + String((e && e.status) || ""))) continue; console.log("post sweep: the bell line not kept", g.firm_id, g.client_id, String((e && e.message) || e).slice(0, 160)); }
+  }
+  return notices;
+}
+// the clients' names (by firm: a client's id is its firm's own)
+async function namesOf(rest, groups) {
+  const names = {};
+  for (const f of [...new Set(groups.map((g) => g.firm_id))]) {
+    try {
+      const cs = await rest("/rest/v1/clients?select=id,name&firm_id=eq." + enc(f) + "&id=in.(" + [...new Set(groups.filter((g) => g.firm_id === f).map((g) => g.client_id))].map((c) => enc('"' + String(c).replace(/"/g, "") + '"')).join(",") + ")");
+      (Array.isArray(cs) ? cs : []).forEach((c) => { if (c && c.name) names[f + "|" + c.id] = String(c.name); });
+    } catch { /* the line says "this client" */ }
+  }
+  return names;
+}
+const many = (k, one, more) => k === 1 ? one : more;
+// TALLY-04: postings once taken, waiting, that nothing settles (see the top). Each posting is read with its ids, its
+// register rows and its open checks; written by one compare-and-set on what was read (row_version), so a bridge or a
+// person that acts meanwhile wins
+async function settleTaken({ rest, now, scope, cache, limit = 100 }) {
+  const out = { settled: 0, stuck: [] };
+  let rows;
+  const read = (c) => rest("/rest/v1/tally_post_jobs?select=id,firm_id,client_id,company,device_id,status,n,created_at,updated_at,taken_by,taken_at,first_taken_at,seq,stop_reason,checking,message,row_version,resend_only" + c +
+      "&status=eq.waiting&first_taken_at=not.is.null&stop_reason=is.null&checking=not.is.true&created_at=lt." + enc(new Date(now - DONE_MS).toISOString()) +
+      (scope ? "&firm_id=eq." + enc(scope.firm) + "&client_id=eq." + enc(scope.client) : "") + "&order=created_at.asc&limit=" + limit);
+  try { try { rows = await read(",confirmed_at"); } catch (e) { if (!missingCol(e)) throw e; rows = await read(""); } }
+  catch (e) { console.log("post sweep: taken postings not read", String((e && e.message) || e).slice(0, 160)); return out; }
+  for (const j of Array.isArray(rows) ? rows : []) {
+    if (!j || j.status !== "waiting" || !j.first_taken_at || j.stop_reason || j.checking === true || typeof j.row_version !== "number") continue;
+    if (/^Started on /.test(String(j.message || ""))) continue;   // a held posting's words (174): its own way forward
+    const q = "?job_id=eq." + enc(j.id);
+    let ids, reg, chk;
+    try {
+      [ids, reg, chk] = await Promise.all([rest("/rest/v1/tally_post_ids" + q + "&select=fincom_id,accepted_at,released_at&limit=50000"),
+        rest("/rest/v1/tally_post_register" + q + "&select=fincom_id,state&limit=50000"),
+        rest("/rest/v1/tally_post_checks" + q + "&state=in.(waiting,notseen,confirmed)&resent=not.is.true&select=id&limit=1")]);
+    } catch { continue; }
+    ids = Array.isArray(ids) ? ids : []; reg = Array.isArray(reg) ? reg : [];
+    if (!ids.length || (Array.isArray(chk) && chk.length)) continue;   // an entry being checked: the checks settle it
+    const st = new Map(reg.map((r) => [r.fincom_id, r.state]));
+    const inT = ids.filter((i) => !i.released_at && st.get(i.fincom_id) === "in_tally").length;
+    const owed = (Array.isArray(j.resend_only) && j.resend_only.length > 0) || ids.some((i) => i.released_at);
+    const guard = "/rest/v1/tally_post_jobs?id=eq." + enc(j.id) + "&status=eq.waiting&stop_reason=is.null&checking=not.is.true&row_version=eq." + j.row_version + "&select=id";
+    const write = async (body) => { try { const got = await rest(guard, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify(Object.assign(body, { updated_at: new Date(now).toISOString() })) }); return Array.isArray(got) && got.length > 0; } catch { return false; } };
+    if (!owed && inT === ids.length && isQuiet(j, ids, now, DONE_MS)) {
+      if (await write({ status: "done", checking: false, message: "Settled on " + istWhen(now) + ": all " + ids.length + " " + many(ids.length, "entry is", "entries are") + " in Tally (FinCom's posting register shows each one); nothing was sent again." })) out.settled++;
+      continue;
+    }
+    if (!isQuiet(j, ids, now)) continue;
+    const cause = causeOf(await factsOf(rest, j, cache, true), now), left = ids.length - inT;
+    const msg = ("Stopped waiting on " + istWhen(now) + " (nothing happened since " + istWhen(quietSince(j, ids)) + "): " + inT + " of " + ids.length + " " + many(ids.length, "entry is", "entries are") + " in Tally; the other " + left + " " + many(left, "was", "were") + " not finished: " +
+      (cause ? whyWords(cause, j.company) : "no computer of the firm with FinCom Bridge finished it") + ". Look in Tally before you send " + many(left, "it", "them") + " again: mark posted what is there, then send the rest again.").slice(0, 500);
+    if (await write({ status: "failed", message: msg })) out.stuck.push(Object.assign({}, j, { n: left, cause, quiet: quietSince(j, ids) }));
+  }
+  return out;
+}
 
 // rest(path, init?): PostgREST as the service role (assistant-night's own), throwing on an error answer.
 // scope: {firm, client} for one client's night run; none: the whole cloud (at most `limit` postings a run, oldest first)
@@ -79,43 +208,41 @@ export async function sweep({ rest, now = Date.now(), scope = null, limit = 500 
   try { rows = await rest("/rest/v1/tally_post_jobs?select=" + COLS + ",confirmed_at&" + where + "&order=created_at.asc&limit=" + limit); }
   catch (e) { if (!missingCol(e)) throw e; conf = false; rows = await rest("/rest/v1/tally_post_jobs?select=" + COLS + "&" + where + "&order=created_at.asc&limit=" + limit); }
   const stale = (Array.isArray(rows) ? rows : []).filter((j) => isStale(j, now));
-  const failed = [];
+  const failed = [], cache = new Map();
+  // each posting's reason (TALLY-01), then one update per reason and 100 postings
+  for (const j of stale) j.cause = causeOf(await factsOf(rest, j, cache, false), now);
   // the same conditions in the update itself (and the wait read again: a Retry or Post now since the read moves it)
   const guard = "status=eq.waiting&taken_by=is.null&taken_at=is.null&first_taken_at=is.null&seq=is.null&stop_reason=is.null&checking=not.is.true&created_at=lt." + enc(cut) +
     "&and=" + enc("(or(updated_at.is.null,updated_at.lt.\"" + cut + "\")" + (conf ? ",or(confirmed_at.is.null,confirmed_at.lt.\"" + cut + "\")" : "") + ")");
-  for (let i = 0; i < stale.length; i += 100) {
-    const part = stale.slice(i, i + 100);
-    const got = await rest("/rest/v1/tally_post_jobs?id=in.(" + part.map((j) => enc(j.id)).join(",") + ")&" + guard + "&select=id",
-      { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ status: "failed", message: JOB_WORDS, updated_at: new Date(now).toISOString() }) });
-    const ok = new Set((Array.isArray(got) ? got : []).map((x) => x && x.id));
-    part.forEach((j) => { if (ok.has(j.id)) failed.push(j); });
+  const byWords = new Map();
+  for (const j of stale) { const w = jobWords(j.cause, j.company); if (!byWords.has(w)) byWords.set(w, []); byWords.get(w).push(j); }
+  for (const [words, js] of byWords) {
+    for (let i = 0; i < js.length; i += 100) {
+      const part = js.slice(i, i + 100);
+      const got = await rest("/rest/v1/tally_post_jobs?id=in.(" + part.map((j) => enc(j.id)).join(",") + ")&" + guard + "&select=id",
+        { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ status: "failed", message: words, updated_at: new Date(now).toISOString() }) });
+      const ok = new Set((Array.isArray(got) ? got : []).map((x) => x && x.id));
+      part.forEach((j) => { if (ok.has(j.id)) failed.push(j); });
+    }
   }
-  if (!failed.length) return { ok: true, looked: stale.length, failed: 0, notices: 0 };
-  // when each bridge was last heard (tally_devices.info.beat.at, kept by tally-ingest), for "off since"
-  const devs = [...new Set(failed.map((j) => j.device_id).filter(Boolean))];
-  let beats = {};
-  if (devs.length) {
-    try { const d = await rest("/rest/v1/tally_devices?select=id,at:info->beat->>at&id=in.(" + devs.map(enc).join(",") + ")"); (Array.isArray(d) ? d : []).forEach((x) => { if (x && x.at) beats[x.id] = x.at; }); }
-    catch { beats = {}; }
-  }
-  const groups = noticesOf(failed, beats);
-  // the clients' names (by firm: a client's id is its firm's own)
-  const names = {};
-  for (const f of [...new Set(groups.map((g) => g.firm_id))]) {
-    try {
-      const cs = await rest("/rest/v1/clients?select=id,name&firm_id=eq." + enc(f) + "&id=in.(" + [...new Set(groups.filter((g) => g.firm_id === f).map((g) => g.client_id))].map((c) => enc('"' + String(c).replace(/"/g, "") + '"')).join(",") + ")");
-      (Array.isArray(cs) ? cs : []).forEach((c) => { if (c && c.name) names[f + "|" + c.id] = String(c.name); });
-    } catch { /* the line says "this client" */ }
-  }
+  // TALLY-04: the postings once taken
+  const tk = await settleTaken({ rest, now, scope, cache });
   let notices = 0;
-  for (const g of groups) {
-    const key = uuidOfHex(await hex("tally_post_bridge_off:" + g.firm_id + ":" + g.client_id + ":" + g.ids.join(",")));
-    try {
-      await rest("/rest/v1/tally_alerts", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ firm_id: g.firm_id, client_id: g.client_id, book_id: null, device_id: key,
-        kind: "summary", day: istDay(now), words: noticeWords(g, names[g.firm_id + "|" + g.client_id]),
-        data: { what: "post_bridge_off", jobs: g.ids, n: g.n, since: g.since ? new Date(g.since).toISOString() : null } }) });
-      notices++;
-    } catch (e) { if (/duplicate|23505|409/i.test(String((e && e.message) || e) + String((e && e.status) || ""))) continue; console.log("post sweep: the bell line not kept", g.firm_id, g.client_id, String((e && e.message) || e).slice(0, 160)); }
+  if (failed.length) {
+    // when each bridge was last heard (tally_devices.info.beat.at, kept by tally-ingest), for "off since"
+    const devs = [...new Set(failed.map((j) => j.device_id).filter(Boolean))];
+    let beats = {};
+    if (devs.length) {
+      try { const d = await rest("/rest/v1/tally_devices?select=id,at:info->beat->>at&id=in.(" + devs.map(enc).join(",") + ")"); (Array.isArray(d) ? d : []).forEach((x) => { if (x && x.at) beats[x.id] = x.at; }); }
+      catch { beats = {}; }
+    }
+    const groups = noticesOf(failed, beats);
+    notices += await bell(rest, now, groups, await namesOf(rest, groups), "post_bridge_off", noticeWords);
   }
-  return { ok: true, looked: stale.length, failed: failed.length, notices };
+  if (tk.stuck.length) {
+    const groups = noticesOf(tk.stuck.map((j) => Object.assign({}, j, { created_at: new Date(j.quiet).toISOString(), updated_at: null, confirmed_at: null })), {});
+    notices += await bell(rest, now, groups, await namesOf(rest, groups), "post_stuck", (g, client) => (g.n === 1 ? "1 entry for " + (client || "this client") + " was" : g.n + " entries for " + (client || "this client") + " were") +
+      " not finished in Tally since " + (g.since ? istWhen(g.since) : "a week ago") + ": " + (g.cause ? whyWords(g.cause, g.company) : "no computer of the firm with FinCom Bridge finished them") + ". Look in Tally on Post to Tally before you send " + (g.n === 1 ? "it" : "them") + " again.");
+  }
+  return { ok: true, looked: stale.length, failed: failed.length, notices, settled: tk.settled, stuck: tk.stuck.length };
 }

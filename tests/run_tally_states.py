@@ -8,7 +8,7 @@ between connected and disconnected while the bridge was busy with Tally):
     two minutes;
   - Settings → Tally Bridge: the connection history of the last 24 hours.
 Offline, a made-up client, the React test build (app/dist-test)."""
-import os, sys, threading, functools, http.server, datetime
+import os, sys, re, threading, functools, http.server, datetime
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.sync_api import sync_playwright
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -83,6 +83,34 @@ with sync_playwright() as p:
     ok("Offline 1 time" in hp, "with a summary: offline once")
     top = pg.evaluate("() => { render(); return document.querySelector('[data-tally]') ? document.querySelector('[data-tally]').getAttribute('data-tally') : ''; }")
     ok(top in ("busy", "ok", "unlinked", "waiting"), "the top bar follows: %s, not offline" % top)
+    # next-fix-tally-audit. TALLY-02: this person's own bridge beats (Tally busy, the company linked), this browser is not paired
+    # with it (a phone): one status, from the cloud: never "Not connected yet: step 4 of 6" nor a red "Not connected"
+    tt = pg.inner_text("#app [data-tsm-top-title]") if pg.locator("#app [data-tsm-top-title]").count() else ""
+    ok(tt == "Connected to Tally", "TALLY-02. the top: Connected to Tally (%s)" % tt)
+    w = pg.inner_text('#app [data-tsc-word]') if pg.locator('#app [data-tsc-word]').count() else ""
+    ok(w == "Connected" and "bad" not in (pg.get_attribute('#app [data-tsc-word]', "class") or ""), "TALLY-02. FinCom Bridge (this computer): Connected, not a red Not connected (%s)" % w)
+    # TALLY-10: Tally closed after hours (nothing waiting for it): a calm grey, with since when; never red
+    pg.evaluate(setup, [cid, {"at": iso(3), "every": 30, "tally": False, "tallyState": "closed", "companies": []},
+                        [{"kind": "tally", "state": "open", "at": iso(4000)}, {"kind": "tally", "state": "closed", "at": iso(1200), "was": "open"}]])
+    pg.evaluate("() => { TallySteady.reset(); CloudJobs.list = []; render(); }"); pg.wait_for_timeout(800)
+    tg = pg.locator('[data-part="tally"][data-state="closed"]')
+    cls, tx = (tg.first.get_attribute("class") or "", tg.first.inner_text()) if tg.count() else ("", "")
+    ok(tg.count() >= 1 and "bad" not in cls and tx.startswith("○ Tally closed since "), "TALLY-10. Tally closed: grey, 'Tally closed since <time>' (%s %s)" % (cls, tx))
+    hp = pg.locator('[data-pane="tally-history"] .tag.bad')
+    ok(hp.count() == 0, "TALLY-10. the history: Tally closed and the bridge off are grey (%d red)" % hp.count())
+    # TALLY-03: a linked company open only on an old FinCom Bridge, nothing of it ever read: said plainly (no computer's name)
+    ob = pg.evaluate("""(cid) => { const d = TLight.st.devs[0]; d.info.beat = Object.assign({}, d.info.beat, {at: new Date().toISOString(), version: '2.5.20', open: ['TESTING AAD']});
+      const row = {kind: 'client', cid, company: 'TESTING AAD', c: {w: 'Yes'}, last: ''};
+      return [FCOldReader(row, null, '2.5.41'), FCOldReader(row, null, '2.5.20'), FCOldReader(Object.assign({}, row, {last: new Date().toISOString()}), null, '2.5.41')]; }""", cid)
+    ok(re.match(r"^(This computer|Your Tally computer|Computer [A-Z0-9]+|The computer that has it open) runs an old FinCom Bridge \(2\.5\.20\): install the latest to read this company$", ob[0] or "") and "OFFICE" not in ob[0] and ob[1] == "" and ob[2] == "",
+       "TALLY-03. an old bridge with nothing read: said, never for the newest or once entries came (%s)" % ob)
+    # TALLY-18: every button of Advanced at least 40 px tall on a phone
+    pg.set_viewport_size({"width": 390, "height": 844}); pg.wait_for_timeout(800)
+    small = pg.evaluate("""() => [...document.querySelectorAll('#app [data-advanced] button')].filter(b => b.offsetParent).map(b => [b.innerText.trim().slice(0, 30), Math.round(b.getBoundingClientRect().height)]).filter(x => x[1] < 40)""")
+    ok(not small, "TALLY-18. Advanced on a phone: no button under 40 px (%s)" % small[:6])
+    ok(pg.evaluate("() => document.documentElement.scrollWidth") <= 390, "TALLY-18. no sideways scroll on a phone")
+    if os.environ.get("SHOTDIR"):
+        pg.set_viewport_size({"width": 1400, "height": 950}); pg.wait_for_timeout(500)
     ok(not errors, "no page errors " + str(errors[:2]))
     br.close()
 print("\nall passed" if not fails else "\nFAILED: %d" % len(fails)); sys.exit(1 if fails else 0)

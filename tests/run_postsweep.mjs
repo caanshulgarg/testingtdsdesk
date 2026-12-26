@@ -11,7 +11,11 @@
 //   6. a Retry or "Post now" (migration 228) since: the wait starts again, left waiting
 //   7. a cloud without migration 228's confirmed_at: read without it, the same
 //   8. one client's night run touches that client's postings only
-import { sweep, isStale, noticesOf, noticeWords, JOB_WORDS, istWhen } from "../server/assistant-night/postsweep.js";
+//   9. (TALLY-01) the real reason, from the link and the computers' beats: not linked (an owner must choose), paused,
+//      the company not open in Tally, the computer off; else the old words. Never sent again by itself
+//  10. (TALLY-04) a posting once taken and quiet: every entry in Tally by the register -> done; quiet for 7 days -> failed
+//      with how many are in Tally and the real reason; held checks, a stop, or a person's recent action: left
+import { sweep, isStale, noticesOf, noticeWords, JOB_WORDS, istWhen, causeOf, isQuiet, STUCK_MS } from "../server/assistant-night/postsweep.js";
 
 let fails = 0, n = 0;
 const ok = (c, w) => { n++; console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
@@ -66,7 +70,13 @@ function stand(rows, o = {}) {
       hit.forEach((r) => Object.assign(r, b));
       return hit.map((r) => ({ id: r.id }));
     }
+    if (p === "/rest/v1/tally_devices" && o.devices) { const f = q.get("firm_id"); return o.devices.filter((d) => !f || "eq." + d.firm_id === f).map((d) => ({ id: d.id, at: d.at, open: d.open || [], cos: d.cos || null })); }
     if (p === "/rest/v1/tally_devices") return Object.entries(db.beats).map(([id, at]) => ({ id, at }));
+    if (p === "/rest/v1/rpc/tally_post_link_guid" && o.links) { const a = JSON.parse(init.body), l = o.links[a.p_firm + "|" + a.p_client]; return l ? l.guid : null; }
+    if (p === "/rest/v1/rpc/tally_post_link_paused" && o.links) { const a = JSON.parse(init.body), l = o.links[a.p_firm + "|" + a.p_client]; return !!(l && l.paused); }
+    if (p === "/rest/v1/tally_post_ids") { const j = val(q.get("job_id").slice(3)); return (o.ids || {})[j] || []; }
+    if (p === "/rest/v1/tally_post_register") { const j = val(q.get("job_id").slice(3)); return (o.register || {})[j] || []; }
+    if (p === "/rest/v1/tally_post_checks") { const j = val(q.get("job_id").slice(3)); return (o.checks || {})[j] || []; }
     if (p === "/rest/v1/clients") { const f = val(q.get("firm_id").slice(3)); return Object.entries(db.clients).filter(([k]) => k.startsWith(f + "|")).map(([k, name]) => ({ id: k.split("|")[1], name })); }
     if (p === "/rest/v1/tally_alerts" && m === "POST") {
       const a = JSON.parse(init.body), key = [a.firm_id, a.kind, a.book_id || "0", a.device_id || "0", a.day].join("|");
@@ -151,6 +161,66 @@ ok(r6.failed === 1 && st(s6.db, G1.id).status === "failed" && st(s6.db, G2.id).s
 // ---- the words, by themselves
 const g = noticesOf([job({ n: 1, created_at: iso(NOW - 7 * H), updated_at: iso(NOW - 7 * H) })], {})[0];
 ok(noticeWords(g, "") .startsWith("1 entry for this client was not posted: Tally could not be reached since "), "no name read: \"this client\"");
+
+// ---- 9. the real reason (TALLY-01)
+const L = (guid, paused) => ({ [F1 + "|c-sample"]: { guid, paused } });
+const DV = (at, open) => [{ id: D1, firm_id: F1, at: iso(at), open }];
+const CO = "Sample Traders Pvt Ltd";
+let k9 = 0;
+const w9 = async (links, devices, jo = {}) => { seq = 900 + 10 * (++k9); const j = job(jo); const s9 = stand([j], { links, devices }); const r = await sweep({ rest: s9.rest, now: NOW }); return { r, j: st(s9.db, j.id), a: s9.db.alerts[0], calls: s9.db.calls }; };
+let x9 = await w9(L(null, false), DV(NOW - 60000, [CO]));
+ok(x9.j.status === "failed" && /^Posting into Tally is not allowed for this posting now: the company isn't linked to a Tally company yet: an owner must choose it on the Tally page\./.test(x9.j.message), "no GUID: an owner must choose it: " + x9.j.message);
+ok(/the company isn't linked to a Tally company yet: an owner must choose it on the Tally page/.test(x9.a.words) && !/could not be reached/.test(x9.a.words), "the bell says the same: " + x9.a.words);
+x9 = await w9(L("guid-1", true), DV(NOW - 60000, [CO]));
+ok(/^Posting into Tally is not allowed for this posting now: posting into Sample Traders Pvt Ltd is paused on the Tally page/.test(x9.j.message), "paused: " + x9.j.message);
+x9 = await w9(L("guid-1", false), DV(NOW - 60000, ["Another Co"]));
+ok(/^Not posted: for over 6 hours the company Sample Traders Pvt Ltd was not open in Tally/.test(x9.j.message), "not open: " + x9.j.message);
+ok(/Sample Traders Pvt Ltd was not open in Tally/.test(x9.a.words), "the bell: " + x9.a.words);
+x9 = await w9(L("guid-1", false), [{ id: D1, firm_id: F1, at: iso(NOW - 60000), cos: [{ name: "  sample traders pvt ltd ", open: false }] }]);
+ok(/was not open in Tally/.test(x9.j.message), "a company the beat lists closed: not open");
+x9 = await w9(L("guid-1", false), DV(NOW - 3 * H, [CO]));
+ok(/^Not posted: for over 6 hours the Tally computer was off \(FinCom Bridge off, last heard 11-Dec-2026 09:00 IST\)/.test(x9.j.message), "the computer off: " + x9.j.message);
+ok(!/DESKTOP|dddddddd/i.test(x9.j.message + x9.a.words), "no computer named");
+x9 = await w9(L("guid-1", false), DV(NOW - 60000, [CO]));
+ok(x9.j.message === JOB_WORDS, "on, open and linked: the old words");
+x9 = await w9(null, null);
+ok(x9.j.message === JOB_WORDS, "the facts not readable: the old words");
+x9 = await w9(L("guid-1", false), [{ id: D1, firm_id: F1, at: iso(NOW - 3 * H), open: [] }, { id: "dddddddd-0000-4000-8000-000000000002", firm_id: F1, at: iso(NOW - 60000), open: [] }], { device_id: null });
+ok(/was not open in Tally/.test(x9.j.message), "queued for any computer: one is on, the company open on none: not open");
+ok(!x9.calls.some((c) => /rpc\/tally_post_enqueue|POST \/rest\/v1\/tally_post_jobs/.test(c)), "nothing sent again");
+ok(causeOf({ company: CO, guid: null, paused: true, devs: [] }, NOW).code === "nolink" && causeOf({ company: CO, guid: "g", paused: true, devs: [] }, NOW).code === "paused" && causeOf({ company: CO, guid: "g", paused: false, devs: [] }, NOW).code === "off", "the order: link, pause, computer");
+
+// ---- 10. a posting once taken and stuck (TALLY-04)
+seq = 1000;
+const D = 24 * H, taken = (o) => job(Object.assign({ n: 4, done: 4, created_at: iso(NOW - 30 * D), updated_at: iso(NOW - 60000), taken_by: "go-abc123", taken_at: null, first_taken_at: iso(NOW - 30 * D), seq: 9, row_version: 3, attempts: 1, resend_only: null }, o));
+const K1 = taken({}), K2 = taken({ n: 3, done: 3, resend_only: ["e-2"] }), K3 = taken({ created_at: iso(NOW - 3 * D), first_taken_at: iso(NOW - 3 * D) }), K4 = taken({}), K5 = taken({}), K6 = taken({}), K7 = taken({ stop_reason: "Stopped." }), K8 = taken({ confirmed_at: iso(NOW - 2 * D) });
+const ids = (j, k, o = {}) => Array.from({ length: k }, (_, i) => Object.assign({ fincom_id: j.id.slice(-4) + "-" + i, accepted_at: iso(NOW - 30 * D), released_at: null }, o.at && o.at(i)));
+const reg = (j, nIn, nQ) => ids(j, nIn + nQ).map((r, i) => ({ fincom_id: r.fincom_id, state: i < nIn ? "in_tally" : "queued" }));
+const s10 = stand([K1, K2, K3, K4, K5, K6, K7, K8], { links: { [F1 + "|c-sample"]: { guid: "g", paused: false } }, devices: DV(NOW - 60000, []),
+  ids: { [K1.id]: ids(K1, 4), [K2.id]: ids(K2, 3, { at: (i) => i === 2 ? { released_at: iso(NOW - 26 * D) } : {} }), [K3.id]: ids(K3, 4), [K4.id]: ids(K4, 4, { at: (i) => i > 1 ? { accepted_at: null } : {} }), [K5.id]: ids(K5, 4), [K6.id]: ids(K6, 4), [K8.id]: ids(K8, 4) },
+  register: { [K1.id]: reg(K1, 4, 0), [K2.id]: reg(K2, 2, 1), [K3.id]: reg(K3, 1, 3), [K4.id]: reg(K4, 2, 2), [K5.id]: reg(K5, 3, 0), [K6.id]: reg(K6, 1, 3), [K8.id]: reg(K8, 1, 3) },
+  checks: { [K6.id]: [{ id: 1 }] } });
+const r10 = await sweep({ rest: s10.rest, now: NOW });
+ok(st(s10.db, K1.id).status === "done" && st(s10.db, K1.id).checking === false && /^Settled on 11-Dec-2026 12:00 IST: all 4 entries are in Tally/.test(st(s10.db, K1.id).message), "every entry in Tally by the register: done: " + st(s10.db, K1.id).message);
+ok(st(s10.db, K2.id).status === "failed" && /2 of 3 entries are in Tally; the other 1 was not finished: the company Sample Traders Pvt Ltd was not open in Tally/.test(st(s10.db, K2.id).message), "done = n but one released to go again: failed with the reason: " + st(s10.db, K2.id).message);
+ok(/Look in Tally before you send/.test(st(s10.db, K2.id).message) && /nothing happened since 15-Nov-2026/.test(st(s10.db, K2.id).message), "says to look in Tally first, and since when (its last release)");
+ok(st(s10.db, K3.id).status === "waiting", "quiet 3 days: left waiting");
+ok(st(s10.db, K4.id).status === "failed" && /2 of 4 entries are in Tally; the other 2 were not finished/.test(st(s10.db, K4.id).message), "part-way for a month: failed: " + st(s10.db, K4.id).message);
+ok(st(s10.db, K5.id).status === "failed", "the register short of the posting's ids: never done");
+ok(st(s10.db, K6.id).status === "waiting", "an entry being checked: left to the checks");
+ok(st(s10.db, K7.id).status === "waiting" && st(s10.db, K8.id).status === "waiting", "stopped, or a person's Post now 2 days ago: left");
+ok(!s10.db.calls.some((c) => /tally_post_ids|tally_post_register/.test(c) && /PATCH|POST/.test(c)), "no entry marked posted, nothing sent again");
+ok(r10.settled === 1 && r10.stuck === 3, "the answer counts them: " + JSON.stringify(r10));
+ok(isQuiet(K3, [], NOW) === false && isQuiet(K4, [], NOW) === true && STUCK_MS === 7 * D, "the 7-day rule");
+const before10 = JSON.stringify(s10.db.jobs); await sweep({ rest: s10.rest, now: NOW + 60000 });
+ok(JSON.stringify(s10.db.jobs) === before10, "twice: nothing more");
+// a bridge takes it between the read and the write (its row_version moves): left
+seq = 1100;
+const K9 = taken({});
+const s11 = stand([K9], { links: { [F1 + "|c-sample"]: { guid: "g", paused: false } }, devices: DV(NOW - 60000, []), ids: { [K9.id]: ids(K9, 4) }, register: { [K9.id]: reg(K9, 1, 3) },
+  afterRead: (db) => Object.assign(db.jobs.find((j) => j.id === K9.id), { row_version: 4, status: "taken" }) });
+await sweep({ rest: s11.rest, now: NOW });
+ok(st(s11.db, K9.id).status === "taken", "taken meanwhile: the bridge wins");
 
 console.log(fails ? fails + " of " + n + " FAILED" : "all " + n + " passed");
 process.exit(fails ? 1 : 0);

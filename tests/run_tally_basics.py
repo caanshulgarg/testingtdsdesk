@@ -156,9 +156,9 @@ def main():
                     {"company": NOVA, "client_id": None, "device_id": dA["id"], "gstin": "", "last_seen": "ago:0.5"}]
         ids = ids0 = scene([dA, bdev()], c2, CL, A_PINGS)
         R2 = RW(ORBIT)
-        ok(attr(R2, "data-tsm-kind") == "client" and txt(R2 + " [data-tsm-client]") == ORBIT and mains(ORBIT) in (["update"], ["reading"]), "2. linked: client, Update from Tally (%s)" % txt(R2)[:160])
+        ok(attr(R2, "data-tsm-kind") == "client" and txt(R2 + " [data-tsm-client]") == ORBIT and mains(ORBIT) in (["update"], ["reading"], []), "2. linked: client, Update from Tally, or no button while its masters are read (next-fix-mastersread) (%s)" % txt(R2)[:160])
         st = attr(R2 + " [data-tpt-state]", "data-tpt-state")
-        ok(st in ("reading", "ok", "need") and re.search(r"Connected|Needs you|Entries", txt(R2 + " [data-tpt-state]")), "2. its state in words (%s: %s)" % (st, txt(R2 + " [data-tpt-state]")))
+        ok(st in ("reading", "ok", "need") and re.search(r"Connected|Needs you|Entries|Reading from Tally", txt(R2 + " [data-tpt-state]")), "2. its state in words (%s: %s)" % (st, txt(R2 + " [data-tpt-state]")))
         E("() => { window.__upd = []; window.__tun0 = window.tallyUpdateNow; window.tallyUpdateNow = (c) => window.__upd.push(c); S.tcoSync = {}; render(); }"); pg.wait_for_timeout(400)
         if n(R2 + ' [data-tpt-main="update"]'): pg.click(R2 + ' [data-tpt-main="update"]'); pg.wait_for_timeout(1500)
         ok(E("() => window.__upd") == [ids[ORBIT]], "2. Update from Tally asks the existing update for that client (%s)" % E("() => window.__upd"))
@@ -172,11 +172,12 @@ def main():
         ids = scene([dA3, bdev()], c3, CL, A_PINGS)
         AW = RW(ACME)
         ok(mains(ACME) == ["again"] and n(AW + " [data-tsm-away-again]") == 1 and AOLD in txt(AW), "3. Acme Traders with Connect again, in the table (%s)" % txt(AW)[:200])
-        ok(n(AW + ' [data-tsm-away-near="%s"] [data-tsm-away-relink]' % ANEW) == 1, "3. the close name open in A's Tally: Link Acme Traders to it")
+        # (bdad990b5, next-link-choose: the close name offers the list of companies, "Choose the Tally company…", never one click)
+        ok(n(AW + ' [data-tsm-away-near="%s"] [data-tsm-away-choose]' % ANEW) == 1, "3. the close name open in A's Tally: Choose the Tally company… for Acme Traders")
         E("() => { window.__probed = []; }")
         pg.click(AW + " [data-tsm-away-again]"); pg.wait_for_timeout(2500)
         why = txt(AW + " .tpt-why")
-        ok(why.startswith("“ACME TRADERS 2025-26” is not open in Tally.") or why.startswith("Step "), "3. Connect again: what is missing, plainly (%s)" % why)
+        ok(why.startswith("“ACME TRADERS 2025-26” is not open in Tally.") or why.startswith("Step ") or re.match(r"(?i)^open ACME TRADERS 2025-26 in ", why), "3. Connect again: what is missing, plainly (%s)" % why)
         ok(len(E("() => window.__probed || []")) >= 1, "3. Connect again looks again (the shared look of this login's bridge)")
         ok(E("() => document.querySelectorAll('#app [data-tsm-table] [data-tsm-away-again]').length") == 1, "3. only the client not connected has Connect again")
 
@@ -261,7 +262,7 @@ def main():
         E("() => { S.tsm = Object.assign(S.tsm || {}, {open: true}); render(); }"); pg.wait_for_timeout(600)   # (See the 6 steps)
         g1 = guide()
         ok(g1["now"] != "1" and g1["states"][:4] == ["done"] * 4, "9. steps 1-4 done again by themselves (%s %s)" % (g1["now"], g1["states"]))
-        ok(attr(RW(ORBIT), "data-tsm-kind") == "client" and mains(ORBIT) in (["update"], ["reading"]), "9. the linked company is linked and reading again (%s)" % mains(ORBIT))
+        ok(attr(RW(ORBIT), "data-tsm-kind") == "client" and mains(ORBIT) in (["update"], ["reading"], []), "9. the linked company is linked and reading again (%s)" % mains(ORBIT))
 
         print("== 4. A's Tally running, its connection off, or its port held by B's Tally")
         own9000 = {"port": 9000, "ok": False, "skipped": False, "n": 0, "error": "Tally is not open (nothing listens on this port)", "reason": "closed"}
