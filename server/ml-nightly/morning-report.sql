@@ -12,13 +12,16 @@
 -- and with that weight.
 -- models: the three models on the same holdout (linear: the current one; trees; meaning), top-1 / at98 coverage /
 -- at98 accuracy each, and served_model: the one whose suggestions staff see (the linear one for the first 7 nights).
+-- A night the job could not reach the database (train.py --nightly: retried hourly to 06:30 IST) has no client rows: its
+-- ml_runs row says 'database unreachable since HH:MM'; the last section, "last night", says so in one plain line.
 -- Then (each section starts with a "-- section:" line) "rolled back": every client model, task model or the shared model
 -- the last run measured worse than the last good one, with why (its suggestions were not written: the last good one's
 -- stay); and "shared model": its holdout precision and coverage, and the cold-start clients it served.
 --   psql "$FINCOM_ML_DSN" -f morning-report.sql        (as ml_worker or service_role; changes nothing)
 begin transaction read only;
 with last as (select id, started_at from public.ml_runs where finished_at is not null order by id desc limit 1),
-before as (select max(r.started_at) as at from public.ml_runs r, last where r.finished_at is not null and r.id < last.id)
+before as (select max(r.started_at) as at from public.ml_runs r, last where r.finished_at is not null and r.id < last.id
+                                                                 and coalesce(r.error, '') not like 'database unreachable since %')
 select m.firm_id, m.client_id, m.status, m.examples, m.holdout,
        round(m.all_top1::numeric * 100, 1) as top1_pct,
        round(m.all_top3::numeric * 100, 1) as top3_pct,
@@ -109,3 +112,18 @@ begin transaction read only;
 select firm_id, client_id, posted, corrected, rate_pct, by_kind, by_who from public.tally_corrections_report(7);
 commit;
 \endif
+
+-- Last night in one line (26-Dec-2026): did the learning run, when, on a retry, or why not. The job (train.py --nightly)
+-- retries hourly to 06:30 IST when the database cannot be reached, and at 07:00 records 'database unreachable since HH:MM'.
+begin transaction read only;
+-- section: last night
+with r as (select * from public.ml_runs where finished_at is not null order by id desc limit 1)
+select case when r.id is null or r.started_at < now() - interval '20 hours'
+              then 'Last night''s learning did not run: no run recorded since ' || coalesce(to_char(r.started_at at time zone 'Asia/Kolkata', 'DD-Mon HH24:MI') || ' IST', 'ever')
+                   || ' (the server could not reach the database to record it, or the job did not start)'
+            when r.error like 'database unreachable since %' then 'Last night''s learning did not run: ' || r.error
+            when r.error like '%ran on retry at %' then 'Last night''s learning ' || substring(r.error from 'ran on retry at .*$') || ': ' || r.status
+            else 'Last night''s learning ran at ' || to_char(r.started_at at time zone 'Asia/Kolkata', 'HH24:MI') || ' IST: ' || r.status || coalesce(' (' || r.error || ')', '')
+       end as last_night
+  from (select 1) one left join r on true;
+commit;
