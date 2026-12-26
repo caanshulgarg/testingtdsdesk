@@ -378,3 +378,7 @@ html.lt-resizing, html.lt-resizing * { cursor: col-resize !important; user-selec
 #cobar .tbar-title .crumbs { padding-block: 6px; margin-block: -6px; min-height: 32px; }   /* (20 px of line as before: the header keeps its height) */
 #cobar .tbar-title .crumbs .linkbtn { padding-block: 6px; margin-block: -6px; }
 #app [data-due-open], #app [data-led-change] { display: inline-flex; align-items: center; min-height: 32px; }
+/* BOOKS-13: Reports' filter bar: no Clear filters with nothing filtered, and the search wide enough for its words */
+#app .rpt-find .fb-clear[data-idle] { display: none; }
+#app .rpt-find .fb-search { flex: 0 1 300px; }
+@media (max-width: 600px) { #app .rpt-find .fb-search { flex: 1 1 100%; } }

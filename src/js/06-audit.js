@@ -448,7 +448,7 @@ Object.assign(Audit, {
           rows.push(A.row(v, {amount: p ? p.a : 0, note: "same bill " + v.ref + " as voucher " + l[0].no + " of " + fmtDate(tallyDate(l[0].date))}));
           je.push({date: v.date, narr: "Reversal of voucher " + v.no + ", a second entry of bill " + v.ref, lines: v.ent.map(e => e.a < 0 ? {l: e.l, cr: r2(-e.a)} : {l: e.l, dr: r2(e.a)})});
         }));
-        out.push({key: "dupRef", area: "books", sev: "high", clause: "", title: "The same supplier bill entered twice", problem: rows.length + " bills are in the books more than once.",
+        out.push({key: "dupRef", area: "books", sev: "high", clause: "", title: "The same supplier bill entered twice", problem: (rows.length === 1 ? "1 bill is" : rows.length + " bills are") + " in the books more than once.",
           impact: "Expense and input tax are overstated by these amounts, and the supplier's balance is wrong.", amount: rows.reduce((s, r) => s + r.amount, 0),
           suggestion: "Check each pair; delete the second entry in Tally, or pass the reversal below.", je, rows});
       }

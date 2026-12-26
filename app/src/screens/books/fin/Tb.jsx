@@ -10,6 +10,7 @@ import "../../../../../src/js/99-screen-parts.js";
 import { useEffect, useRef, useState } from "react";
 import Button from "../../../parts/Button.jsx";
 import Tag from "../../../parts/Tag.jsx";
+import { useGrow } from "../../../parts/ListTable.jsx";
 import { rs, inr, st, setFin, codeGroups, fig } from "./util.js";
 import AiMapSlot, { earlierMapping } from "./aimapSlot.jsx";
 
@@ -57,11 +58,29 @@ function CodeBtn({ r, kind, open, onOpen }) {
     onClick={(ev) => onOpen(ev.currentTarget.getBoundingClientRect())}>{C ? <><b>{r.code}</b><span>{C.label}</span></> : <span>No code</span>}</button>;
 }
 
+// BOOKS-01 (4,000 ledgers: 1.1 s to open, 0.3-0.6 s a key typed): the box keeps what is typed itself; the list is
+// filtered (S.fin.q) once typing pauses, and only about 300 rows are drawn, more as the list is scrolled (useGrow)
+// (review of 9384c61c2) what is typed and not filtered yet: Tick all, within the pause, acts on it (flushFind)
+const findWait = { t: 0, v: "" };
+function flushFind() {
+  if (!findWait.t) return null;
+  clearTimeout(findWait.t); findWait.t = 0; st().q = findWait.v;
+  return String(findWait.v).toLowerCase().trim();
+}
+function FindBox({ q }) {
+  const [v, setV] = useState(q);
+  useEffect(() => { if (!findWait.t) setV(q); }, [q]);
+  useEffect(() => () => { clearTimeout(findWait.t); findWait.t = 0; }, []);
+  return <input type="search" id="finq" aria-label="Find a ledger" data-fk="finq" placeholder="Find a ledger or group" value={v}
+    onChange={(ev) => { const x = ev.target.value; setV(x); clearTimeout(findWait.t); findWait.v = x; findWait.t = setTimeout(() => { findWait.t = 0; setFin({ q: x }); }, 250); }} />;
+}
+
 export function Tb({ d, kind, fy }) {
   const s = st(), T = d.tb, rows = T.rows, f = s.tbF, mapBy = ((S.books || {}).fs || {}).mapBy || {};   // who chose a code (the AI mapping: "<user>, AI-assisted")
   const [pick, setPick] = useState(null);            // {ledger | "*bulk", at}
   const q = String(s.q || "").toLowerCase().trim();
-  const shown = rows.filter((r) => (!f || f.codes.includes(r.code)) && (!s.src || (s.src === "none" ? !r.code : r.code && r.codeSrc === s.src)) && (!q || r.ledger.toLowerCase().includes(q) || String(r.group).toLowerCase().includes(q)));
+  const shownBy = (q) => rows.filter((r) => (!f || f.codes.includes(r.code)) && (!s.src || (s.src === "none" ? !r.code : r.code && r.codeSrc === s.src)) && (!q || r.ledger.toLowerCase().includes(q) || String(r.group).toLowerCase().includes(q)));
+  const shown = shownBy(q);
   const n = { none: rows.filter((r) => !r.code).length, suggested: rows.filter((r) => r.code && r.codeSrc === "suggested").length, hand: rows.filter((r) => r.code && r.codeSrc === "hand").length };
   const unm = rows.filter((r) => !r.code).reduce((a, r) => a + Math.abs(r.final), 0);
   const lent = rows.some((r) => !r.synthetic && isLent(r.ledger));
@@ -75,6 +94,9 @@ export function Tb({ d, kind, fy }) {
     setPick(null); if (ls.length > 1) s.sel = {}; render();
   };
   const tot = (k) => shown.reduce((a, r) => a + (+r[k] || 0), 0);
+  // the totals, the count and Tick every ledger shown are over every row in shown; only the drawing is in parts
+  const many = shown.length > 500 && typeof IntersectionObserver === "function", [grown, gref] = useGrow(shown.length, "fin-tb:" + q + "|" + (s.src || "") + "|" + (f ? f.label : ""), 300);
+  const drawn = many ? shown.slice(0, grown) : shown;
   const SRC = [["", "All codes"], ["none", "Unmapped (" + n.none + ")"], ["suggested", "Suggested (" + n.suggested + ")"], ["hand", "By hand (" + n.hand + ")"]];
   return <section className="fin-sheet" data-fin-tb="">
     <header><h3>{"Trial balance and mapping, " + (T.period && !T.period.full ? T.period.range : FC.fyLabel(fy))}</h3><p data-fin-pysrc={T.pySrc}>{"In rupees, a debit positive" + (T.period && !T.period.full ? ": balance sheet ledgers as on " + T.period.asAt + ", income and expenses for the period" : "") + ". " + ({
@@ -84,7 +106,7 @@ export function Tb({ d, kind, fy }) {
     {T.carried && <p className="note" data-fin-carried="">{T.carried.note + ": " + T.carried.list.map((a) => "Dr " + a.dr + " / Cr " + a.cr + " " + rs(a.amt)).join("; ") + ". Pass them in Tally, then tick it on last year’s Checks tab."}</p>}
     {unm >= 0.005 && <p className="fin-unmapped" data-fin-unmapped="">{"Unmapped balance " + inr(unm)}{s.src !== "none" && <button type="button" className="linkbtn" onClick={() => setFin({ src: "none", tbF: null })}>Show them</button>}</p>}
     <div className="fin-tools">
-      <input type="search" id="finq" aria-label="Find a ledger" data-fk="finq" placeholder="Find a ledger or group" value={s.q || ""} onChange={(ev) => { st().q = ev.target.value; setAndShow("fin", st(), true); }} />
+      <FindBox q={s.q || ""} />
       {f && <span className="fin-chipf" data-fin-tbfilter="">{f.label}<button type="button" aria-label="Show every ledger" onClick={() => setFin({ tbF: null })}>×</button></span>}
       {f && f.want && (() => { const w = f.want, tot = shown.reduce((a, r) => a + (+r.final || 0), 0), pres = w.sign * tot + (w.profit || 0), inUnit = pres / w.unit, same = Math.abs(inUnit - w.v) <= 0.5 * Math.pow(10, -w.dec) * Math.max(2, shown.length + 1);
         return <span className={"note " + (same ? "fin-ok" : "fin-bad")} data-fin-tbtotal={pres.toFixed(2)} data-want={w.v} data-same={same ? 1 : 0}>{shown.length + " ledger" + (shown.length === 1 ? "" : "s") + ": " + inr(w.sign * tot) + (w.profit ? " + the year’s profit " + inr(w.profit) : "") + (same ? " = the figure " : " ≠ the figure ") + fig(w.v, w.dec) + (w.unit > 1 ? " (" + ({ 1000: "thousands", 100000: "lakhs", 10000000: "crores" })[w.unit] + ")" : "")}</span>; })()}
@@ -92,12 +114,12 @@ export function Tb({ d, kind, fy }) {
     </div>
     <div className="fin-box"><table className="fin-t fin-tb" data-statement="" data-fin-table="tb">
       <thead><tr>
-        <th style={{ width: 28 }}><input type="checkbox" aria-label="Tick every ledger shown" checked={allOn} onChange={(ev) => { const x = Object.assign({}, s.sel); shown.forEach((r) => { if (r.synthetic) return; if (ev.target.checked) x[r.ledger] = 1; else delete x[r.ledger]; }); setFin({ sel: x }); }} /></th>
+        <th style={{ width: 28 }}><input type="checkbox" aria-label="Tick every ledger shown" checked={allOn} onChange={(ev) => { const x = Object.assign({}, s.sel), typed = flushFind(); (typed === null ? shown : shownBy(typed)).forEach((r) => { if (r.synthetic) return; if (ev.target.checked) x[r.ledger] = 1; else delete x[r.ledger]; }); setFin({ sel: x }); }} /></th>
         <th>Ledger</th><th>Tally group</th><th className="n">PY</th><th className="n">CY</th><th className="n">Adj</th><th className="n">Final</th>
         <th><select aria-label="Show codes" data-fin-src="" value={s.src || ""} onChange={(ev) => setFin({ src: ev.target.value })}>{SRC.map(([v, l]) => <option key={v} value={v}>{v === "" ? "Code" : l}</option>)}</select></th>
         {lent && <th>Loan given</th>}
       </tr></thead>
-      <tbody>{shown.map((r) => <tr key={r.ledger} data-key={r.ledger} data-src={r.code ? r.codeSrc : "none"}>
+      <tbody>{drawn.map((r) => <tr key={r.ledger} data-key={r.ledger} data-src={r.code ? r.codeSrc : "none"}>
         <td>{!r.synthetic && <input type="checkbox" aria-label={"Tick " + r.ledger} checked={!!s.sel[r.ledger]} onChange={(ev) => tick(r.ledger, ev.target.checked)} />}</td>
         <td className="led">{r.ledger}</td><td className="grp" title={r.group}>{r.group}</td>
         <td className="n">{rs(r.py)}</td><td className="n">{rs(r.cy)}</td><td className="n">{r.adj ? rs(r.adj) : ""}</td><td className="n">{rs(r.final)}</td>
@@ -108,6 +130,7 @@ export function Tb({ d, kind, fy }) {
           {r.code && r.codeSrc === "hand" && mapBy[r.ledger] && mapBy[r.ledger].code === r.code && <span className="fin-why" data-fin-mapby={r.ledger}>{mapBy[r.ledger].by + ", " + dmyIso(mapBy[r.ledger].at)}</span>}</>}</td>
         {lent && <td>{!r.synthetic && isLent(r.ledger) && <input type="checkbox" aria-label={"Loan given (investing): " + r.ledger} checked={MIS.flowMark(r.ledger) === "loan_given"} onChange={(ev) => loanGiven(r.ledger, ev.target.checked)} />}</td>}
       </tr>)}
+        {drawn.length < shown.length && <tr ref={gref} data-lt-grow={shown.length - drawn.length} data-lt-n={drawn.length} aria-hidden="true"><td colSpan={lent ? 9 : 8} style={{ padding: 0, border: 0 }} /></tr>}
         {!shown.length && <tr><td colSpan={lent ? 9 : 8} className="note">No ledger here. <button type="button" className="linkbtn" onClick={() => setFin({ tbF: null, src: "", q: "" })}>Show every ledger</button></td></tr>}
       </tbody>
       {shown.length > 0 && <tfoot><tr><td /><td>Total</td><td /><td className="n">{rs(tot("py"))}</td><td className="n">{rs(tot("cy"))}</td><td className="n">{rs(tot("adj"))}</td><td className="n">{rs(tot("final"))}</td><td colSpan={lent ? 2 : 1} /></tr></tfoot>}
