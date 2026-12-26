@@ -354,7 +354,8 @@ function suggestAll(rows, onlyOpen, go){
   ledgerList.forEach(l => { const n = String(l.acNo || "").replace(/\D/g, "").replace(/^0+/, ""); if (n.length >= 8 && !BANK_GROUPS.test(l.group || "")) acIndex.set(n, l); });
   const partyCompact = ledgerList.filter(l => !BANK_GROUPS.test(l.group || "") && !/duties|taxes|capital|reserves|provisions|suspense/i.test(l.group || "")).map(l => ({l, c: normName(l.name).replace(/ /g, "")})).filter(x => x.c.length >= 4);
   // the lines suggested again; a bill or invoice any other line holds (here or in another statement) is not offered again
-  const pick = r => !(bankAside(r) || (onlyOpen && !["attention", "suggested"].includes(r.state)) || (r.userSet && exactLedger(r.ledger) && !isOwnBank(r, r.ledger)));
+  // (bank audit BANK-01: Clear all decisions put 345 posted lines back to Ready) a line in Tally or on its way is never redone
+  const pick = r => !(bankAside(r) || bankPostLocked(r) || (onlyOpen && !["attention", "suggested"].includes(r.state)) || (r.userSet && exactLedger(r.ledger) && !isOwnBank(r, r.ledger)));
   const redo = new Set(rows.filter(pick)), cl = bankClaims(b, rows, redo);
   const ctx = {co, hasList: hasLedgerList() || b.newLed.length > 0, rules: b.rules, ruleMap, bills: openBills(b.cid), taken: cl.t, known, ledgerExact, simCache: new Map(), acIndex, partyCompact, salesInvs: openSalesInvoices(), takenSales: cl.s, takenPay: cl.p};
   const stNow = curStmt();
@@ -364,13 +365,14 @@ function suggestAll(rows, onlyOpen, go){
   const stamp = r => [r.state, r.ledger, !!r.userSet, r.billId || "", r.salesIds || "", r.sal ? r.sal.keys : ""].join("|"), was = go && new Map(rows.map(r => [r, stamp(r)]));
   const moved = () => was.forEach((v, r) => { if (stamp(r) === v) return; redo.delete(r); was.set(r, stamp(r)); const l = bankLinks([r]); l.b.forEach(x => ctx.taken.add(x)); l.s.forEach(x => ctx.takenSales.add(x)); l.p.forEach(x => ctx.takenPay.add(x)); });
   // a line a person said is not the Tally entry it was matched to is never made ready but by a person
-  const nt = r => { if (r.notTally && !r.userSet && r.state === "ready") r.state = "suggested"; };
+  const nt = r => { if (r.notTally && !r.userSet && r.state === "ready" && !bankPostLocked(r)) r.state = "suggested"; };
   const one = r => {
     if (!redo.has(r) || (go && !pick(r))) return;
     sug(r); nt(r);
     if (was) was.set(r, stamp(r));
   };
   const sug = r => {
+    if (bankPostLocked(r)) return;                 // (BANK-01: whoever calls, a posted line keeps its state and receipt)
     const rule = matchRule(r, co, accNow);          // a written rule beats every guess
     if (rule){ applyRule(rule, r, co, accNow); if (isOwnBank(r, r.ledger)) dropOwnBank(r); return; }
     const wasRule = r.ruleId;
@@ -768,11 +770,23 @@ function sameParty(a, b){
 }
 // a line in Tally is never taken back to an earlier state (Undo, bulk or a line's button): never posted twice
 function bankInTally(r){ return !!r && (r.state === "sent" || r.state === "intally"); }
+// (bank audit BANK-01/02) Tally's receipt on a line: the voucher Tally gave back (bankPosted); kept until bankClearPosting
+function bankHasReceipt(r){ const t = r && r.tally; return !!t && !!(t.guid || t.masterId || t.vch != null || t.batchEnd != null); }
+// a line in Tally, carrying Tally's receipt or a sentAt, or with a posting on its way: never suggested again. A posting this
+// page knows ended (done, failed, cancelled) with no register record of the line no longer holds it (one not known: held)
+function bankPostLocked(r){
+  if (!r) return false;
+  if (bankInTally(r) || r.sentAt || bankHasReceipt(r)) return true;
+  if (!r.postJob) return false;
+  const j = typeof CloudJobs === "object" ? (CloudJobs.list || []).find(x => x && x.id === r.postJob) : null;
+  if (!j || !["done", "failed", "cancelled"].includes(j.status)) return true;
+  const b = B(); return !!(b && typeof postRegOf === "function" && postRegOf(b.cid, r.id));
+}
 // the one way from Tally back to "ready": every posting field cleared alike
 function bankClearPosting(r, state){
   // (polish 2) its Optional mark too: a line posted again is Optional only if that posting is (NotInTally.optional)
   Object.assign(r, {state: state || (r.ledger ? "ready" : "attention"), sentAt: "", matchedAt: "", postVerified: false, postByReply: false, tally: null, tallyRef: "", tallyHow: "", checking: false, postError: "", postedOptional: false}, postCleared(r.id));
-  delete r.goneFromTally; delete r.goneCheck; delete r.tallyIdx; delete r.postJobNew; delete r.sentOptional;
+  delete r.goneFromTally; delete r.checkKeep; delete r.goneCheck; delete r.tallyIdx; delete r.postJobNew; delete r.sentOptional;
   const b = B(); if (b) bankUntag(b, r);
 }
 // a line's posted tags taken off: its own, and the one by date, amounts and balance (bankTagBal, src/js/96-bank-decide.js)
@@ -1089,6 +1103,8 @@ function* exportBankRun(ids){
   const b = B(), st = curStmt(), co = CO(b.cid);
   if (!st) return;
   if (!(yield* needPart("bankdecide", () => typeof bankStmtWhy === "function", t => { b.busy = t; render(); }))) return;
+  // (bank audit BANK-02) the posting register read first, as Post does: a line it has in Tally never goes in a file
+  if (!(yield* bankRegHold(b, "no Tally file was made. Try again in a moment."))) return;
   const acc = (co.bankAccounts || []).find(a => a.id === st.acctId), only = Array.isArray(ids) ? new Set(ids) : null;
   let rows = b.rows.filter(r => r.state === "ready" && (!only || only.has(r.id)));
   if (!rows.length && only){ const all = b.rows.filter(r => r.state === "ready").length; if (all){ toast("No Ready line shown: clear filters to include all " + all + "."); return; } }
@@ -1099,7 +1115,10 @@ function* exportBankRun(ids){
   // (next-fix-basics-2) a line that cannot go (no ledger, not a Tally ledger, a repeat to answer) is left out, said after;
   // the others go in the file
   // (F5 of the review of 03-Dec-2026: by the ONE answer the number on the button was counted with, bankSendWhy, src/js/96)
-  const sendWhy = r => (typeof bankSendWhy === "function" ? bankSendWhy(r, b) : "");
+  // (review of ed5bbc156, HOLD) and FinCom's posting register itself: a line it has in Tally (this client's company) never
+  // goes in a file, whatever the line says here (released, cleared, a record kept quiet by a release or a clear)
+  const regIn = r => { const g = typeof postRegBank === "function" ? postRegBank(b.cid, r) : null; return !!g && g.state === "in_tally" && (typeof postRegMine !== "function" || postRegMine(b.cid, g)); };
+  const sendWhy = r => regIn(r) ? "posted" : (typeof bankSendWhy === "function" ? bankSendWhy(r, b) : "");
   const bad = rows.filter(r => sendWhy(r) || bankExportProblems([r]).length), needLed = bad.filter(r => sendWhy(r) === "ledger").length;
   const other = bad.filter(r => sendWhy(r) !== "ledger"), otherWhy = other.length ? (bankExportProblems(other)[0] || (sendWhy(other[0]) === "posted" ? "already posted" : "not ready to post")) : "";
   const left = (needLed ? "; " + needLed + (needLed === 1 ? " needs a ledger" : " need a ledger") : "") + (other.length ? "; " + other.length + " left out: " + otherWhy : "");
@@ -1158,11 +1177,41 @@ function bankRepOpen(r){ return !!(r && r.rep && !r.rep.ok && !["ignored", "sent
 function bankAside(r){ return !!(r && r.rep && r.state === "ignored" && (r.rep.gone || (r.rep.kind === "strong" && !r.rep.ok))); }
 function bankTabOf(r){
   if (bankAside(r)) return "aside";
+  if (typeof bankKeptIs === "function" && bankKeptIs(r)) return "gone";   // (held for a check in Tally: its ways out, src/js/96)
   { const g = typeof postRegTab === "function" && postRegTab(r); if (g) return g; }   // (a line the posting register holds: src/js/98)
   if (r.state === "attention" || r.state === "suggested") return "review";
-  if (r.state === "ready" || ((r.state === "sent" || r.state === "intally") && !bankMatched(r))) return "ready";
+  // (bank audit BANK-05) a line put in a Tally file and not seen in Tally yet is done here (never sent again by Post, so it
+  // is not counted under Ready to post: the tab and the button agree), tagged apart (bankFiled); one gone from Tally is Ready
+  if (bankFiledStale(r)) return "gone";
+  if (r.state === "ready" || ((r.state === "sent" || r.state === "intally") && !bankMatched(r) && !bankFiled(r))) return "ready";
   return r.state === "ignored" ? "ignored" : bankOld(r) ? "old" : "done";
 }
+function bankFiled(r){ return !!r && r.state === "sent" && !r.goneFromTally && !r.checking && !bankMatched(r); }
+// (review of ed5bbc156) a Tally file is imported within days or not at all: one not seen in Tally 7 days after it was made,
+// with no record of FinCom's posting register in Tally, is under Didn't go through (import it, or send it again)
+const BANK_FILE_DAYS = 7;
+function bankFiledStale(r, now){
+  if (!bankFiled(r) || r.postedVia === "bridge" || !r.sentAt || (now || Date.now()) - Date.parse(r.sentAt) < BANK_FILE_DAYS * 864e5) return false;
+  const b = B(), g = b && typeof postRegBank === "function" ? postRegBank(b.cid, r) : null;
+  return !(g && g.state === "in_tally");
+}
+// Send again of such a line (Didn't go through): the register read first (a line it has in Tally is never sent), asked once,
+// then back to Ready and posted through FinCom Bridge, with every check of a Post
+async function bankFileResend(id){
+  const b = B(), r = b && b.rows.find(x => String(x.id) === String(id));
+  if (!r || !bankFiledStale(r)) return toast("This line is not waiting for a Tally file any more.");
+  if (typeof postRegReady === "function" && !(await postRegReady(b.cid, b, true))) return toast(POST_REG_UNREAD + ", nothing was sent.");
+  const g = typeof postRegBank === "function" ? postRegBank(b.cid, r) : null;
+  if (g && g.state === "in_tally") return toast("Not sent: FinCom\u2019s record says this line is in Tally.");
+  const a = await askConfirm({title: "Send this line to Tally again?", ok: "Send again",
+    body: "<p>It was put in a Tally file on " + esc(fmtDate(String(r.sentAt).slice(0, 10))) + " and has not been seen in Tally since. If you imported that file into Tally, do not send it again: update FinCom\u2019s copy of Tally instead.</p>"});
+  if (!a) return;
+  bankClearPosting(r, "ready"); saveBank({rows: true, posted: true});
+  return postBankToTally([r.id]);
+}
+// its tag: amber, never the green "In Tally"
+// (short: the Status pill's width; its line says "not seen in Tally yet")
+function bankFiledTag(r){ return ["warn", r.postedVia === "bridge" ? "Sent to Tally" : "In a Tally file"]; }
 function bankTab(){ const b = B(); return ["review", "ready", "done", "ignored", "all", "rules"].includes(b.filter) ? b.filter : "review"; }
 function tabCounts(rows){
   const c = countStates(rows);

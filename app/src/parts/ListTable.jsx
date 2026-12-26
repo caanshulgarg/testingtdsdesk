@@ -386,7 +386,8 @@ export function useGrow(len, name, step) {
     });
     return () => { stop(); if (io) io.disconnect(); };
   });
-  return [at.current.n, ref];
+  // printing (ALL): every row, as ListTable draws them (review of 9384c61c2: the trial balance printed only what was drawn)
+  return [ALL ? Math.max(len, at.current.n) : at.current.n, ref];
 }
 
 export default function ListTable({ name, cols, rows, rowKey, rowProps, prep, unit = ["entry", "entries"], of, empty, loading, limit, more,

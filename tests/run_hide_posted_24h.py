@@ -92,12 +92,14 @@ BANKROWS = "#app table.bk-table tbody tr[data-rid]"
 
 def bank_checks(pg, look):
     go(pg, "goClient('bank'); bankTabGo('done');")
-    ok(STN(pg, "intally") == "2" and pg.evaluate("bankStates().intally") == 2, look + "Bank: Posted counts 2: posted 2 hours ago, found in Tally 3 hours ago (not the 25-hour one, nor the one found with no time kept)")
+    # (bank audit BANK-05, 26-Dec-2026) a line in a Tally file not seen in Tally (r3) is under Posted, tagged apart, whatever its
+    # age (never Ready to post: Post never sends it again, so the tab and the button agree)
+    ok(STN(pg, "intally") == "3" and pg.evaluate("bankStates().intally") == 3, look + "Bank: Posted counts 3: posted 2 hours ago, found in Tally 3 hours ago, in a Tally file 2 days ago (not the 25-hour one, nor the one found with no time kept)")
     ids = pg.evaluate("[...document.querySelectorAll('%s')].map(t => t.dataset.rid)" % BANKROWS)
-    ok(sorted(ids) == ["r0", "r8"], look + "Bank: Posted lists the line posted 2 hours ago and the one found in Tally 3 hours ago: %s" % ids)
+    ok(sorted(ids) == ["r0", "r3", "r8"], look + "Bank: Posted lists the line posted 2 hours ago, the one found in Tally 3 hours ago and the one in a Tally file: %s" % ids)
     go(pg, "bankTabGo('ready');")
     ids = pg.evaluate("[...document.querySelectorAll('%s')].map(t => t.dataset.rid)" % BANKROWS)
-    ok(set(ids) == {"r3", "r5", "r7"}, look + "Bank: Ready to post keeps the unconfirmed old lines (in a Tally file 2 days ago, gone from Tally): %s" % ids)
+    ok(set(ids) == {"r5", "r7"}, look + "Bank: Ready to post keeps the old line gone from Tally, and no line in a Tally file: %s" % ids)
     go(pg, "bankTabGo('review');")
     ok(pg.evaluate("[...document.querySelectorAll('%s')].map(t => t.dataset.rid)" % BANKROWS) == ["r4"] and STN(pg, "review") == "1", look + "Bank: To do keeps the old line with no ledger")
     ok(pg.evaluate("(() => { B().filter = 'all'; const v = bankVisibleRows().map(r => r.id); B().filter = 'review'; return v.join(); })()") == "r0,r3,r4,r5,r6,r7,r8", look + "Bank: the All view leaves out only the two confirmed old lines")
@@ -117,7 +119,7 @@ def balance_checks(pg, look):
     chk = pg.evaluate("(() => { const rows = JSON.parse(JSON.stringify(B().rows)); const c = checkBalances(rows, {opening: 50000}); return {bad: c.bad, ok: rows.filter(r => r.balOk === true).length}; })()")
     ok(chk["bad"] == 0 and chk["ok"] == 9, look + "Bank: checkBalances over every line: 0 bad, all 9 agree (%s)" % chk)
     tc = pg.evaluate("tabCounts(B().rows)")
-    ok(tc["inTally"] == 4 and tc["done"] == 2 and tc.get("old") == 2, look + "Bank: matched with Tally still counts all 4 matched lines; the Posted tab 2; 2 only in Transactions (%s)" % {k: tc.get(k) for k in ("inTally", "done", "old")})
+    ok(tc["inTally"] == 4 and tc["done"] == 3 and tc.get("old") == 2, look + "Bank: matched with Tally still counts all 4 matched lines; the Posted tab 3 (one in a Tally file); 2 only in Transactions (%s)" % {k: tc.get(k) for k in ("inTally", "done", "old")})
 
 def register_checks(pg, look, kind, want):
     got = pg.evaluate("[S.tab, txnTab(), document.querySelectorAll('#app table.txntbl tbody tr').length]")
@@ -198,7 +200,8 @@ with sync_playwright() as p:
         tc = pg.evaluate("tabCounts(B().rows)")
         try: pg.get_by_role("button", name="Check they are still in Tally").wait_for(timeout=5000)   # (slow under load)
         except Exception: pass
-        ok(tc["done"] == 0 and tc["old"] == 4 and pg.get_by_role("button", name="Check they are still in Tally").count() == 1, look + "Bank: every posted line older than 24 hours: Check they are still in Tally is still there (%s)" % {k: tc.get(k) for k in ("done", "old")})
+        # (BANK-05) the line in a Tally file (r3) is under Posted, never hidden: done 1
+        ok(tc["done"] == 1 and tc["old"] == 4 and pg.get_by_role("button", name="Check they are still in Tally").count() == 1, look + "Bank: every posted line older than 24 hours: Check they are still in Tally is still there (%s)" % {k: tc.get(k) for k in ("done", "old")})
         go(pg, "Bridge.on = window.__br[0]; Bridge.up = window.__br[1]; const b = B(); b.rows.find(r => r.id === 'r0').tally.at = new Date(Date.now() - 2 * 3600e3).toISOString(); b.rows.find(r => r.id === 'r8').matchedAt = new Date(Date.now() - 3 * 3600e3).toISOString(); render();", 600)
         # 2. the statement reloaded while Tally worked: a line found in Tally keeps when it was found
         m = pg.evaluate("""() => { const at = new Date().toISOString(), r = {id: "q1", state: "intally", matchedAt: at, tallyHow: "posted by FinCom earlier"}, q = {id: "q1", state: "ready"};
@@ -282,7 +285,7 @@ with sync_playwright() as p:
         # 4. Sticky rows: a line or invoice kept in place by a click is not kept once it is older than 24 hours
         go(pg, "S.apView = {}; const b = B(); b.sticky.add('r1'); b.sticky.add('r2'); render();", 1000)
         ids = pg.evaluate("[...document.querySelectorAll('%s')].map(t => t.dataset.rid).sort()" % BANKROWS)
-        ok(ids == ["r0", "r8"], look + "Bank: lines kept in place (sticky) but older than 24 hours are not listed: %s" % ids)
+        ok(ids == ["r0", "r3", "r8"], look + "Bank: lines kept in place (sticky) but older than 24 hours are not listed (r3: in a Tally file, BANK-05): %s" % ids)
         go(pg, "B().sticky.clear(); goClient('sales'); salesTabGo('done'); const s = SL(); s.sticky.add('s2'); s.sticky.add('s3'); render();", 1200)
         t = pg.inner_text("#app table.bk-table tbody")
         ok("SI-s2" not in t and "SI-s3" not in t, look + "Sales: invoices kept in place (sticky) but older than 24 hours are not listed")

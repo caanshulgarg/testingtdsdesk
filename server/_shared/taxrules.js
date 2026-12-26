@@ -38,7 +38,7 @@ export function taxRules(rowsOf) {
     const rows = rowsOf("gst"), d = isoDay(date);
     const live = (rows || []).filter((r) => !/^(rcm|any|nil):/.test(r.code) && inForce(r, d) && rateOf(r) !== null);
     // (no rules, or none in force that day: an empty answer is no answer, the built-in list)
-    if (!live.length) return BUILT_IN.slice();
+    if (!live.length) return (d < GST_RATE_CHANGE ? BEFORE : BUILT_IN).slice();
     const set = new Set(SCHEMES.concat(d < GST_RATE_CHANGE ? BEFORE : []));
     live.forEach((r) => set.add(rateOf(r)));
     return [...set].sort((a, b) => a - b);

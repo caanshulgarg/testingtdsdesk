@@ -150,8 +150,8 @@ const same = (a, b, w) => ok(JSON.stringify(a) === JSON.stringify(b), w + ": " +
   const j = x.GSTR.toJson("202603", "07", {plain: true}), w16 = (j.b2b || []).flatMap(g => g.inv).find(i => i.inum === "LFE/25-26/016");
   same(w16 && w16.itms.map(z => [z.itm_det.rt, z.itm_det.txval, z.itm_det.camt, z.itm_det.samt]), [[5, 100000, 2500, 2500], [18, 50000, 4500, 4500]], "GSTR-1, Mar-2026: LFE/25-26/016 as two items, 5% and 18%");
   same((j.hsn.hsn_b2b || []).map(h => [h.hsn_sc, h.rt, h.txval, h.iamt, h.camt, h.samt]), [["998596", 18, 100000, 9000, 4500, 4500], ["6304", 5, 100000, 0, 2500, 2500]], "HSN summary, B2B, Mar-2026");
-  b.rule37On = {"07": true}; const r37 = x.GSTR.threeB("202511", "07").r37; b.rule37On = {};
-  same(r37 && [r37.rev.cgst, r37.rev.sgst, r37.rev.list.map(z => [z.party, z.ref])], [9000, 9000, [["Nightjar Sound & Light Co", "NSL/112"]]], "rule 37, Nov-2025: NSL/112 half unpaid 180 days after 08-May-2025: CGST 9,000 and SGST 9,000 reversed");
+  b.rule37On = {"07": true}; const r37n = x.GSTR.threeB("202511", "07").r37, r37 = x.GSTR.threeB("202512", "07").r37; b.rule37On = {};
+  same(r37 && [r37n.rev.n, r37.rev.cgst, r37.rev.sgst, r37.rev.list.map(z => [z.party, z.ref])], [0, 9000, 9000, [["Nightjar Sound & Light Co", "NSL/112"]]], "rule 37, Dec-2025 (the month after day 180's, rule 37(2) as amended by 19/2022-CT): NSL/112 half unpaid 180 days after 08-May-2025: CGST 9,000 and SGST 9,000 reversed, none in November");
   const t09 = x.GSTR.threeB("202506", "09"), t07j = x.GSTR.threeB("202506", "07");
   ok(t09.pay.cash.cgst === 2700 && t09.pay.cash.sgst === 2700 && t07j.adv.cgst === 9000, "Jun-2025: UP pays 5,400; Delhi's 11A on the advance is 9,000 + 9,000");
   ok(x.GSTR.threeB("202507", "07").adv.cgst === -9000 && x.GSTR.threeB("202508", "07").adv.cgst === 4500 && x.GSTR.threeB("202509", "07").adv.igst === 0, "11B in July; Zinnia's advance with no invoice in August; same-month advance in September: none");
