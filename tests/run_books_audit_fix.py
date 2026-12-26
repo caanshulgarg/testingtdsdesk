@@ -43,8 +43,9 @@ def gstin(body):  # a made-up GSTIN with a right check digit
     for i, ch in enumerate(body): v = C.index(ch) * (2 if i % 2 else 1); t += v // 36 + v % 36
     return body + C[(36 - t % 36) % 36]
 OWN = {13: gstin("07AAACB1234Q1Z"), 14: gstin("07AAACB5678R1Z")}
+BAD = "07AAACB12Q"   # buyer 12: a malformed sheet GSTIN, refused by Map all the same as a blank one
 for i in range(40):
-    t = 1000 + i * 10; ws.append(["BA/%03d" % (i + 1), "15-%02d-2026" % (4 + i % 8), "Brand New Buyer %02d" % (i % 15), OWN.get(i % 15), t, 0, t * 0.09, t * 0.09, round(t * 1.18, 2)])
+    t = 1000 + i * 10; ws.append(["BA/%03d" % (i + 1), "15-%02d-2026" % (4 + i % 8), "Brand New Buyer %02d" % (i % 15), OWN.get(i % 15, BAD if i % 15 == 12 else None), t, 0, t * 0.09, t * 0.09, round(t * 1.18, 2)])
 wb.save(os.path.join(FILES, "many_new.xlsx"))
 wb = openpyxl.Workbook(); wb.save(os.path.join(FILES, "empty.xlsx"))
 wb = openpyxl.Workbook(); wb.active.append(["Invoice No", "Invoice Date", "Customer Name", "Taxable Value", "Invoice Value"]); wb.save(os.path.join(FILES, "header_only.xlsx"))
@@ -214,6 +215,11 @@ with sync_playwright() as p:
     R = E("() => { const R = (VR.st() || {}).res; return R ? {to: R.to, T: R.T.length, cut: R.cut || ''} : null; }"); vt = pg.inner_text("#app .vrec")
     ok(R and R["to"] == "2025-10-14" and R["T"] == want_b and "15-Oct-2025" in R["cut"] and "reconciled up to 14-Oct-2025 only" in vt and "The ledgers agree." not in vt,
        "B: a day not read (15-Oct-2025) cuts the period the day before and says so (%s, want %d entries)" % (R, want_b))
+    # C: a copy read on 30-Sep-2026 holding a post-dated cheque dated 31-Dec-2026 is still cut at 30-Sep
+    E("() => { TCloud.book = (cid) => ({state: {}}); const m = S.books.meta; window.__m = {at: m.at, to: m.to}; m.at = '2026-09-30T10:00:00'; m.to = ''; S.books.vouchers.push({date: '20261231', type: 'Payment', no: 'PDC-1', ent: [], __pdc: 1}); }")
+    R = E("() => VR.cover('2026-04-01', '2026-12-31')")
+    ok(R["to"] == "2026-09-30" and "goes up to 30-Sep-2026" in R["say"], "C: a post-dated cheque (31-Dec-2026) in a copy read on 30-Sep-2026 does not extend the period: cut at 30-Sep (%s)" % R)
+    E("() => { S.books.vouchers = S.books.vouchers.filter(v => !v.__pdc); Object.assign(S.books.meta, window.__m); }")
     E("() => { TCloud.book = window.__tb; vrClose(); }")
 
     print("\nBOOKS-02, 05, 12: Sales uploads")
@@ -251,6 +257,8 @@ with sync_playwright() as p:
     said = " | ".join(E("window.__toasts"))
     ok(E("SheetImport.open().length") == 15 and pg.locator("#confirmBox .cbx").count() == 0 and "This ledger has a GSTIN; mapping 13 customers without their own GSTIN to it would show them as B2B sales to that GSTIN in GSTR-1" in said,
        "a ledger with a GSTIN is refused for 13 customers with none of their own (%s)" % said[:240])
+    q12 = E("() => (SheetImport.open().find(q => q.party === 'Brand New Buyer 12') || {}).gstin")
+    ok(q12 == BAD, "buyer 12 keeps its malformed sheet GSTIN on its question (%s), and is counted among the 13 refused as having none" % q12)
     map_all(target)
     bt = pg.locator("#confirmBox .cbx").inner_text() if pg.locator("#confirmBox .cbx").count() else ""
     ok("15" in bt and "remembered" in bt, "Map all asks first: names 15 and says it is remembered for this client (%s)" % bt[:240].replace("\n", " | "))

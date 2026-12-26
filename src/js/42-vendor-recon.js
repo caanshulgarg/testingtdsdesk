@@ -32,7 +32,8 @@ const VR = {
   // read; the period is cut there and the cut said ({to: "" when nothing of the period is covered})
   cover(from, to){
     const f = typeof booksFresh === "function" ? booksFresh(S.books, S.coId) : {}, F = isoToTally(from), T = isoToTally(to), day = d => fmtDate(tallyDate(d));
-    const end = [f.last, f.checked].filter(Boolean).sort().pop() || T, gap = (f.skipped || []).map(isoToTally).filter(d => d >= F && d <= T).sort()[0];
+    const read = String(f.at || "").replace(/-/g, "").slice(0, 8), end = [f.checked || f.last, /^\d{8}$/.test(read) ? read : ""].filter(Boolean).sort()[0] || T,   // a post-dated voucher never takes the copy past the day it was read
+      gap = (f.skipped || []).map(isoToTally).filter(d => d >= F && d <= T).sort()[0];
     let upto = T, why = "";
     if (end < upto){ upto = end; why = "FinCom’s copy goes up to " + day(end); }
     if (gap && Audit.dayBefore(gap) < upto){ upto = Audit.dayBefore(gap); why = "FinCom’s copy has not read " + day(gap) + " from Tally yet"; }

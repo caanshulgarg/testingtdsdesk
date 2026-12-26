@@ -1756,7 +1756,7 @@ const SheetImport = {
   mapAllWhy(ledger){
     const st = this.st(); if (!st || st.side !== "sales") return "";
     let g = ""; try { g = typeof partyMaster === "function" ? ((partyMaster(ledger) || {}).gstin || "") : ""; } catch (e){ g = ""; }
-    const n = this.open().filter(q => q.kind === "party" && !q.gstin).length;
+    const n = this.open().filter(q => q.kind === "party" && !SheetPost.goodGstin(q.gstin)).length;   // a malformed GSTIN is none
     return g && n ? "This ledger has a GSTIN; mapping " + n + " customer" + (n === 1 ? "" : "s") + " without their own GSTIN to it would show them as B2B sales to that GSTIN in GSTR-1. Pick a ledger without a GSTIN (e.g. a cash/retail sales ledger) or answer them one by one." : "";
   },
   open(){ const st = this.st(); return (st && st.questions || []).filter(q => !(st.answers || {})[q.id] || (st.answers[q.id].v === "map" && !st.answers[q.id].ledger)); },
