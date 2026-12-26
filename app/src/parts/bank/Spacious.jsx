@@ -214,6 +214,17 @@ export function drawerGone(b) {
   });
 }
 
+// (next-bank-held-release) a Ready line held for a check in Tally (src/js/96 bankKeptIs): its two ways out, by who may
+export const keptOn = (r) => typeof bankKeptIs === "function" && bankKeptIs(r);
+export function KeptActs({ r, cls }) {
+  const role = keptOn(r) ? bankKeptRole() : "look";
+  if (role === "look") return null;
+  return <>
+    <button className={cls} data-drawer-act="keptmark" data-kept-mark={r.id} onClick={() => bankKeptMark(r.id)}>It’s in Tally – mark posted</button>
+    {role === "owner" ? <button className={cls} data-drawer-act="keptrelease" data-kept-release={r.id} onClick={() => bankKeptRelease(r.id)}>Not in Tally – release</button>
+      : <span className="note" data-kept-ask="">{BANK_KEPT_ASK}</span>}
+  </>;
+}
 export function Drawer({ rows }) {
   const b = B(), box = useRef(null), id = b.drawer, r = id ? b.rows.find((x) => x.id === id) : null;
   // closed from inside it (✕, Esc): focus goes back to the line's date, so the keyboard carries on from the line
@@ -273,7 +284,8 @@ export function Drawer({ rows }) {
     <div className="bsp-hist" data-drawer-history=""><b>History</b>{history(b, r).map((x, i) => <div key={i}>{x}</div>)}</div>
     {!isAuto(r) && <div className="bsp-acts" data-drawer-acts="">
       {r.state === "suggested" && <button className="btn small primary" data-drawer-act="accept" onClick={act("accept")}>Confirm {r.ledger}</button>}
-      {r.state === "ready" && live() && !BankOverlap.isOpen(r) && <button className="btn small" data-drawer-act="post" onClick={act("post")}>Post</button>}
+      {r.state === "ready" && live() && !BankOverlap.isOpen(r) && !keptOn(r) && <button className="btn small" data-drawer-act="post" onClick={act("post")}>Post</button>}
+      <KeptActs r={r} cls="btn small" />
       {r.state === "ready" && <button className="btn small" data-drawer-act="unready" onClick={act("unready")}>Undo</button>}
       {isOpen && <button className="btn small" data-drawer-act="rule" onClick={act("rule")}>Make a rule</button>}
       {isOpen && <button className="btn small" data-drawer-act="split" onClick={() => { b.splitOpen = r.id; b.drawer = null; render(); }}>Split</button>}

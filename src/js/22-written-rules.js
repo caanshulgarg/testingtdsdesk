@@ -786,7 +786,7 @@ function bankPostLocked(r){
 function bankClearPosting(r, state){
   // (polish 2) its Optional mark too: a line posted again is Optional only if that posting is (NotInTally.optional)
   Object.assign(r, {state: state || (r.ledger ? "ready" : "attention"), sentAt: "", matchedAt: "", postVerified: false, postByReply: false, tally: null, tallyRef: "", tallyHow: "", checking: false, postError: "", postedOptional: false}, postCleared(r.id));
-  delete r.goneFromTally; delete r.goneCheck; delete r.tallyIdx; delete r.postJobNew; delete r.sentOptional;
+  delete r.goneFromTally; delete r.checkKeep; delete r.goneCheck; delete r.tallyIdx; delete r.postJobNew; delete r.sentOptional;
   const b = B(); if (b) bankUntag(b, r);
 }
 // a line's posted tags taken off: its own, and the one by date, amounts and balance (bankTagBal, src/js/96-bank-decide.js)
@@ -1177,6 +1177,7 @@ function bankRepOpen(r){ return !!(r && r.rep && !r.rep.ok && !["ignored", "sent
 function bankAside(r){ return !!(r && r.rep && r.state === "ignored" && (r.rep.gone || (r.rep.kind === "strong" && !r.rep.ok))); }
 function bankTabOf(r){
   if (bankAside(r)) return "aside";
+  if (typeof bankKeptIs === "function" && bankKeptIs(r)) return "gone";   // (held for a check in Tally: its ways out, src/js/96)
   { const g = typeof postRegTab === "function" && postRegTab(r); if (g) return g; }   // (a line the posting register holds: src/js/98)
   if (r.state === "attention" || r.state === "suggested") return "review";
   // (bank audit BANK-05) a line put in a Tally file and not seen in Tally yet is done here (never sent again by Post, so it
