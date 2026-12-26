@@ -2,7 +2,7 @@
   1. Purchase › To review: the row's Select tick is the one at the tick's place (Book TDS never on top of it: a tap meant
      to select the row dropped TDS from the bill); opened, the card shows Book TDS with its own label
   2. TDS deductions: a warning (a chip, a missing PAN, a shortfall) shows on the card without opening it
-  3. Bank: the ledger shows on the card, "Suggested: <ledger>" when only suggested
+  3. Bank: the ledger shows on the card once, in its live box (a suggestion with its own border), and follows a change
   4. GSTR-3B 6.1 opened: the ITC columns say they are paid through ITC
 TDSDESK_SITE, PHONE_CARDS_PORT; screenshots to tests/out/phone-cards/."""
 import os, sys, json, threading, functools, http.server
@@ -106,8 +106,19 @@ try:
             pg.screenshot(path=os.path.join(OUT, "tds-%s.png" % look))
             print("== 3. Bank " + L)
             pg.evaluate(BANK); pg.wait_for_timeout(1500)
-            b = pg.evaluate("""(vis) => { vis = eval(vis); return [...document.querySelectorAll('#app .bs-grid table.cards tbody tr')].map(r => { const c = r.querySelector('td[data-k=led]'); return c && vis(c) ? (c.getAttribute('data-card-led') || '') : ''; }); }""", VIS)
-            ok("Suggested: Sundry Creditors" in b and "Debtors" in b, L + "each card shows its ledger, a suggestion as such (%s)" % b)
+            # the ledger once a card, in its live box (a copy of its words beside the box doubled it and went stale)
+            LED = """(vis) => { vis = eval(vis); return [...document.querySelectorAll('#app .bs-grid table.cards tbody tr[data-card]')].map(r => {
+              const c = r.querySelector('td[data-k=led]'), boxes = c ? [...c.querySelectorAll('input')].filter(vis) : [], row = B().rows.find(x => x.id === (boxes[0] && boxes[0].getAttribute('data-bled')));
+              const live = row ? row.ledger : '', txt = r.innerText + ' ' + (c ? getComputedStyle(c, '::after').content : '');
+              return {id: row && row.id, live, box: boxes.map(i => i.value), sugg: boxes.length === 1 && boxes[0].classList.contains('sugg'), words: live ? txt.split(live).length - 1 : -1, h: Math.round(r.getBoundingClientRect().height)}; }); }"""
+            once = lambda b: all(x["live"] and x["box"] == [x["live"]] and x["words"] == 0 for x in b)
+            b = pg.evaluate(LED, VIS)
+            ok(len(b) == 3 and once(b) and [x["sugg"] for x in b] == [True, False, False], L + "each card shows its ledger once, in its live box; a suggestion marked as one (%s)" % b)
+            # the line's ledger changed (no re-render of the menu): the card follows it
+            pg.evaluate("() => { const r = B().rows.find(x => x.id === 'r1'); r.ledger = 'Sundry Creditors'; r.state = 'suggested'; render(); }"); pg.wait_for_timeout(800)
+            b = pg.evaluate(LED, VIS); r1 = [x for x in b if x["id"] == "r1"]
+            ok(once(b) and r1 and r1[0]["box"] == ["Sundry Creditors"] and r1[0]["sugg"], L + "a changed ledger: the card shows the new one, once (%s)" % r1)
+            pg.screenshot(path=os.path.join(OUT, "bank-%s.png" % look))
             print("== 4. GSTR-3B 6.1 " + L)
             pg.evaluate("() => { S.tab = 'books'; S.gstYm = GSTR.months().slice(-1)[0]; S.booksTab = 'gst'; render(); }"); pg.wait_for_timeout(800)
             pg.evaluate("gstPartGo('r3b')"); pg.wait_for_timeout(1500)

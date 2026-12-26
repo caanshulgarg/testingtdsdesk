@@ -115,8 +115,8 @@ header.top .tbar-title h2, html.nl header.top .tbar-title h2, #app h1, #app .set
   #app table.cards tr[data-card] > td[data-k="warn"]::before { content: attr(data-label) " "; color: var(--muted); }
   #app table.cards tr[data-card] > td[data-k="warn"] * { display: inline; }
   #app table.cards tr[data-card] > td[data-k="warn"] [data-pan-box] input { display: inline-block; width: 120px; min-height: 32px !important; }
-  #app table.cards tr[data-card] > td[data-k="led"] > * { display: none; }
-  #app table.cards tr[data-card] > td[data-k="led"]::after { content: attr(data-card-led); color: var(--ink); font-weight: 500; }
+  /* a bank line's ledger: the live box only (real, and a tap to change or confirm it; a suggestion has its .sugg border) */
+  #app table.cards tr[data-card] > td[data-k="led"] > :not(.bs-led) { display: none; }
   /* the other cells wait for a tap; opened, each is a full-width line with its column's name, as before */
   #app table.cards tr[data-card] > td[data-k="more"] { display: none; }
   #app table.cards tr[data-card][data-open] > td[data-k="more"] { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0 0; text-align: right; }
@@ -200,9 +200,10 @@ header.top .tbar-title h2, html.nl header.top .tbar-title h2, #app h1, #app .set
   #app table.fin-t:is([data-fin-table="bs"],[data-fin-table="pl"],[data-fin-table="cf"]) tr.l1 td:first-child { padding-left: 10px; }
   #app table.fin-t:is([data-fin-table="bs"],[data-fin-table="pl"],[data-fin-table="cf"]) tr.l2 td:first-child { padding-left: 18px; }
 
-  /* ---------- the header (new look): Back and the signs on the first line, the client and the page's title on the next,
+  /* ---------- the header (new look): Back and the signs on the first line, the client and the page's title under them,
      in full (the title was under the search button: "Purcha") ---------- */
-  header.top .headrow:has(.nl-top), header.top .headrow:not(.headrow-sbar):has(.nl-top) { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "b c g" "t t p"; }
+  /* (the client on a line of its own, the full width: beside the signs it had 64 px, "Alpha Traders…" — shell audit SHELL-05) */
+  header.top .headrow:has(.nl-top), header.top .headrow:not(.headrow-sbar):has(.nl-top) { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "b . g" "c c c" "t t p"; }
   header.top .headrow:has(.nl-top) > .tbar, header.top .headrow:has(.nl-top) > .tbar > .tbar-title { display: contents; }
   header.top .headrow:has(.nl-top) > .tbar > .tbar-back { grid-area: b; }
   header.top .headrow:has(.nl-top) > .tbar > .tbar-title > .note { grid-area: c; min-width: 0; align-self: center; }

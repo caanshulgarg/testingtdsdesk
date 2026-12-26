@@ -42,9 +42,9 @@ function cardKeys(r){
   // a table names its key amount by its column heading (data-card-amt); otherwise the first figure in the row
   const want = (r.closest("table") || r).getAttribute("data-card-amt");
   const amt = cs.find(c => free(c) && (want ? c.getAttribute("data-label") === want : NUM_RE.test(txt(c)))); if (amt) k.set(amt, "amt");
-  // a bank line's ledger, said as such when only suggested (Confirm all suggestions confirms what the cards show)
+  // a bank line's ledger: its live box on the card, once (no copy of its words beside it: a copy went stale and doubled the card)
   const led = r.closest(CARDS_OWN_TAP) && cs.find(c => free(c) && /^ledger$/i.test(head(c))), li = led && led.querySelector("input");
-  if (li && li.value){ const w = (li.classList.contains("sugg") ? "Suggested: " : "") + li.value; if (led.getAttribute("data-card-led") !== w) led.setAttribute("data-card-led", w); k.set(led, "led"); }
+  if (li && li.value) k.set(led, "led");
   // a warning (a chip, a red figure, a missing PAN) never waits for the tap: a line of its own
   cs.forEach(c => { if (free(c) && (txt(c) || c.querySelector("[data-pan-box]")) && (c.matches(WARN) || c.querySelector(WARN))) k.set(c, "warn"); });
   // the two facts: the date and the status first, when the row has them
@@ -73,7 +73,7 @@ if (typeof document !== "undefined" && PHONE && typeof MutationObserver === "fun
   let queued = false;
   const run = () => { queued = false; cardLabels(); document.querySelectorAll(STRIPS).forEach(stripMore); };
   const watch = () => { const app = document.getElementById("app"); if (!app) return setTimeout(watch, 300);
-    new MutationObserver(() => { if (PHONE.matches && !queued){ queued = true; requestAnimationFrame(run); } }).observe(app, {childList: true, subtree: true}); run(); };
+    new MutationObserver(() => { if (PHONE.matches && !queued){ queued = true; requestAnimationFrame(run); } }).observe(app, {childList: true, subtree: true, attributes: true, attributeFilter: ["class"]}); run(); };  // class too: a card's keys follow the row's state (a ledger chosen, a warning), not only a re-render
   watch();
   const flip = () => { if (PHONE.matches) cardLabels(); else cardsOff(); };
   if (PHONE.addEventListener) PHONE.addEventListener("change", flip); else if (PHONE.addListener) PHONE.addListener(flip);
