@@ -349,7 +349,7 @@ def main():
         E("() => render()"); pg.wait_for_timeout(800)
         pkw = txt(R(ORBIT) + " [data-tpt-pick]")
         bt = E("(s) => [...document.querySelectorAll(s + ' [data-tpt-pick-guid]')].map(b => b.innerText.replace(/\\s+/g, ' ').trim())", R(ORBIT))
-        ok(pkw.startswith("Two companies named ORBIT SPACE are open on different computers — choose which one belongs to " + ORBIT + "."), "3c. the pick row says it plainly (%s)" % pkw)
+        ok(pkw.startswith("Two companies named ORBIT SPACE were seen on different computers — choose which one belongs to " + ORBIT + "."), "3c. the pick row says it plainly (%s)" % pkw)
         ok(len(bt) == 2 and bt[0].startswith("From Apr 2025 · 24 entries · 19 ledgers · last entry 23-Dec-2025 — on ") and bt[1].startswith("From Apr 2026 · 0 entries · 3 ledgers — on ")
            and not any(re.search(r"\bon a computer$", b) for b in bt), "3c. each button tells the company apart: its year, entries, ledgers, last entry, its computer (%s)" % bt)
         ok(txt(R(ORBIT) + " [data-tpt-pick-bank]") == ORBIT + "’s bank lines are from Aug 2025 – Feb 2026.", "3c. the bank lines' months, when they fall in one company's years (%s)" % txt(R(ORBIT) + " [data-tpt-pick-bank]"))

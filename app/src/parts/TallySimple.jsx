@@ -751,7 +751,7 @@ export function GuidPick({ row }) {
   const go = (g) => { setAsk(""); press(k, () => rpc("tally_link_guid_pick", { p_book: pk.book, p_guid: g }).then(() => { if (typeof LinkRec === "object") LinkRec.load(true).then(() => soonDraw()); return "Chosen. FinCom reads and posts only into that company now."; })); };
   const held = holdsBank(pk.guids, fx, br);
   return <span className="tpt-why warn" data-tpt-pick={pk.book} role="status">
-    {(pk.guids.length === 2 ? "Two companies" : pk.guids.length + " companies") + " named " + name + (apart ? " are open on different computers" : " are in Tally") + " — choose which one belongs to " + who + "."}
+    {(pk.guids.length === 2 ? "Two companies" : pk.guids.length + " companies") + " named " + name + (apart ? " were seen on different computers" : " are in Tally") + " — choose which one belongs to " + who + "."}
     {held && <span className="tpt-pick-bank" data-tpt-pick-bank="">{who + "’s bank lines are from " + monY(br.from) + " – " + monY(br.to) + "."}</span>}
     {!owner() ? " An owner of the firm chooses; until then nothing is read or posted for it."
       : ask ? <span className="tpt-pick-ask" data-tpt-pick-ask={ask}>{"Post " + who + "’s entries only into " + name + (fx[ask] && fx[ask].from ? " (from " + monY(fx[ask].from) + ")" : "") + "?"}
