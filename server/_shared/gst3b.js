@@ -19,7 +19,7 @@
 // No AI here: M2B.aiLinks only reads the pairs the gst-2b-match function already stored for the year.
 // GST3B_SRC: this file's and names.js's text (this value left out), hashed (tests/run_gst_cloud.js keeps it so): a 3B the
 // cloud worked out carries it, and the 3B page uses the cloud's only when its own is the same (app/src/screens/gst/cloud3b.js)
-const GST3B_SRC = "s2327966be5f107a4";
+const GST3B_SRC = "sf018070d93b40f9f";
 function num(v){ if (typeof v === "number") return isFinite(v) ? v : 0; const n = parseFloat(String(v == null ? "" : v).replace(/[^0-9.\-]/g, "")); return isFinite(n) ? n : 0; }
 function r2(n){ return Math.round((n + Number.EPSILON) * 100) / 100; }
 const INR = new Intl.NumberFormat("en-IN", {minimumFractionDigits:2, maximumFractionDigits:2});
@@ -1476,11 +1476,12 @@ const GSTF = {
   // filer). Before this rule FinCom reversed in day 180's own period, so a period already filed decides by what is known
   // of how it was filed (F: filedOf, once a rule37 call), first to last:
   //   1. a 3B kept as filed with the bill's key (snapOf keeps r37.rev.keys): reversed in that month, never again;
-  //   2. stamped "old" (a filing date typed before R37_RELEASE, or a mark taken off an old kept copy): there;
-  //   3. day 180's period kept as filed by this version (its copy has keys, not this bill's): the next period; kept by
-  //      the old version (a copy without keys): there;
-  //   4. the real date it was filed (the portal's date of filing, the ARN date of its PDF, a GST API filing): before
-  //      R37_RELEASE there, on or after it the next period;
+  //   2. stamped "old-date" (a filing date typed before R37_RELEASE) or "old-copy" (a mark taken off an old kept copy;
+  //      never overwritten): there;
+  //   3. kept as filed by the old version (a copy without keys): there;
+  //   4. the real date it was filed (the portal's date of filing, the ARN date of its PDF): before R37_RELEASE there, on
+  //      or after it the next period (not for a filing through the GST API: FinCom's own, its copy says how);
+  //   4b. kept as filed by this version (its copy has keys, not this bill's): the next period;
   //   5. stamped "next" (marked by this version: GSTMark.set, gstfSet, gstfSnap, markFiled): the next period;
   //   6. marked by hand by the old version (a date or ARN typed, not a copy of the portal's): there;
   //   7. only a PDF in Returns filed with no ARN date: its upload time against R37_RELEASE;
@@ -1498,19 +1499,27 @@ const GSTF = {
       const r = this.peek(P, reg), p = (b.portalFiled || {})[reg + "|r3b|" + P] || null, v = typeof GSTV === "object" ? GSTV.copies(reg, "r3b", P)[0] : null, f3 = g ? (b.filed3b || {})[g + "|" + P] : null;
       const real = Books.dayOf((p && p.dof) || (v && v.arnDate) || (r.r3bVia === "api" ? r.r3b : "")), filed = !!(r.r3b || r.r3bArn || r.snap || p || v || f3);
       const copied = [p && p.dof, v && v.arnDate].some(d => d && Books.dayOf(d) === Books.dayOf(r.r3b));
-      return cache[P] = {per: P, filed, real, snapKeys: !!(r.snap && r.snap.r37 && r.snap.r37.rev && Array.isArray(r.snap.r37.rev.keys)), oldSnap: !!r.snap, stamp: r.r37 || "", hand: !!(r.r3bArn || (r.r3b && !copied)),
+      return cache[P] = {per: P, filed, real, snapKeys: !!(r.snap && r.snap.r37 && r.snap.r37.rev && Array.isArray(r.snap.r37.rev.keys)), oldSnap: !!r.snap && !(r.snap.r37 && r.snap.r37.rev && Array.isArray(r.snap.r37.rev.keys)), api: r.r3bVia === "api", stamp: r.r37 || "", hand: !!(r.r3bArn || (r.r3b && !copied)),
         pdfAt: v && !v.arnDate ? Books.dayOf(String(v.at || "").slice(0, 10)) : ""};
     };
     return {of, keys, per};
+  },
+  // a 3B marked filed here: its rule 37 stamp from the date filed (d; none: "next"). "old-copy" is never overwritten;
+  // "old-date" follows a corrected date
+  stamp37(r, d){
+    if (r.r37 === "old-copy") return;
+    if (d) r.r37 = Books.dayOf(d) < this.R37_RELEASE ? "old-date" : "next";
+    else if (r.r37 !== "old-date") r.r37 = "next";
   },
   revOf(x, reg, F){
     const f = F.of(x.d180), next = GSTR.nextYm(f.per), k = x.party + "|" + x.ref;
     if (F.keys[k]) return F.keys[k];
     if (!f.filed) return next;
-    if (f.stamp === "old") return x.d180;
-    if (f.snapKeys) return next;
+    if (/^old/.test(f.stamp)) return x.d180;
     if (f.oldSnap) return x.d180;
-    if (f.real) return f.real < this.R37_RELEASE ? x.d180 : next;
+    // (a filing through the GST API is this version's own: its kept copy says how it was filed)
+    if (f.real && !f.api) return f.real < this.R37_RELEASE ? x.d180 : next;
+    if (f.snapKeys) return next;
     if (f.stamp === "next") return next;
     if (f.hand) return x.d180;
     if (f.pdfAt) return f.pdfAt < this.R37_RELEASE ? x.d180 : next;

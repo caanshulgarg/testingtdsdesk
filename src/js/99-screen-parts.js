@@ -470,7 +470,7 @@ Object.assign(GSTMark, {
     r[k] = on || r[k] || GSTF.today();
     if (arn){ r[k + "Arn"] = arn; if (via) r[k + "Via"] = via; else delete r[k + "Via"]; }
     // (marked by this version: rule 37 reverses a bill whose day 180 falls in this period in the next one, GSTF.revOf)
-    if (k === "r3b" && r.r37 !== "old") r.r37 = on && Books.dayOf(on) < GSTF.R37_RELEASE ? "old" : "next";
+    if (k === "r3b") GSTF.stamp37(r, on);
     if (k === "r3b" && !r.snap && typeof GSTR === "object"){ r.snap = GSTF.snapOf(GSTR.threeB(ym, reg)); r.snapAt = new Date().toISOString(); }
     if (k === "iff"){ delete r.iffSkip; if (typeof GSTQ === "object") GSTQ.iffSnap(ym, reg); }
     GSTR._carry = null; return r;

@@ -71,18 +71,30 @@ const J = JSON.stringify;
   // the review of 557fe345e: each case the reviewer listed
   ctx.S.gstYm = "202511"; ctx.S.gstReg = "07"; ctx.saveBooks = () => {}; ctx.render = () => {};
   R({}); x.gstfSet("r3b", "2026-12-20");
-  ok(b.gstFiled["07"]["202511"].r37 === "old" && NOV() === IN_NOV, "the true filing date typed by hand, 20-12-2026 (before the release, the old build's figures): stamped old, November, not reversed again in December: " + NOV());
+  ok(b.gstFiled["07"]["202511"].r37 === "old-date" && NOV() === IN_NOV, "the true filing date typed by hand, 20-12-2026 (before the release, the old build's figures): stamped old, November, not reversed again in December: " + NOV());
   R({}); x.gstfSet("r3b", "2026-12-29");
   ok(b.gstFiled["07"]["202511"].r37 === "next" && NOV() === IN_DEC, "a filing date typed on or after the release: stamped next, December: " + NOV());
   R({"202511": {r37: "next"}}); fresh(); const apiSnap = x.GSTF.snapOf(x.GSTR.threeB("202511", "07"));
   R({"202511": {r3b: "2026-12-20", r3bArn: "AA0711250000006", r3bVia: "api", r37: "next", snap: apiSnap, snapAt: "2026-12-20T10:00:00Z"}});
   ok(J(apiSnap.r37.rev.keys) === "[]" && NOV() === IN_DEC, "filed through the GST API on 20-12-2026 (before the release) with this version's kept copy (no reversal in it): December, not dropped: " + NOV());
   R({"202511": {r3b: "2025-12-18", snap: OLD_SNAP, snapAt: "2025-12-18T10:00:00Z"}}); x.GSTMark.clear("202511", "07", "r3b");
-  ok(b.gstFiled["07"]["202511"].r37 === "old", "an old kept copy's mark taken off: the month stays old");
+  ok(b.gstFiled["07"]["202511"].r37 === "old-copy", "an old kept copy's mark taken off: the month stays old");
   fresh(); x.GSTMark.set("202511", "07", "r3b", "", "AA0711250000007", "helper");
-  ok(b.gstFiled["07"]["202511"].r37 === "old" && NOV() === IN_NOV, "and marked again (a copy kept afresh): still November, not moved to December: " + NOV());
+  ok(b.gstFiled["07"]["202511"].r37 === "old-copy" && NOV() === IN_NOV, "and marked again (a copy kept afresh): still November, not moved to December: " + NOV());
+  x.gstfSet("r3b", "2026-12-30");
+  ok(b.gstFiled["07"]["202511"].r37 === "old-copy" && NOV() === IN_NOV, "a date typed afterwards never overwrites the old copy's stamp: November: " + NOV());
   R({"202511": {r3b: "2027-01-03", snap: OLD_SNAP, snapAt: "2025-12-18T10:00:00Z"}}); b.portalFiled = {"07|r3b|202511": {arn: "AA0711250000008", dof: "03-01-2027"}};
   ok(NOV() === IN_NOV, "the ship date slipped: an old build's filing with the portal's date after R37_RELEASE and an old kept copy: November: " + NOV());
+  // the review of a840cc712: the portal's date of filing wins over this version's copy made by a later mark with no date
+  R({}); b.portalFiled = {}; fresh(); x.GSTMark.set("202511", "07", "r3b", "", "AA0711250000011", "helper");
+  ok(b.gstFiled["07"]["202511"].r37 === "next" && J(b.gstFiled["07"]["202511"].snap.r37.rev.keys) === "[]" && NOV() === IN_DEC, "filed on the portal with the old build's figures, marked here later with no date: this version's copy, without the bill (December, until the portal's date is known): " + NOV());
+  b.portalFiled = {"07|r3b|202511": {arn: "AA0711250000011", dof: "20-12-2026"}};
+  ok(NOV() === IN_NOV, "the portal's date of filing, 20-12-2026, then loads: it wins, the reversal stays in November: " + NOV());
+  b.portalFiled = {};
+  // a pre-release date typed by mistake, then corrected to a date after the release: the stamp follows the date
+  R({}); x.gstfSet("r3b", "2026-12-02");
+  const mis = b.gstFiled["07"]["202511"].r37; x.gstfSet("r3b", "2026-12-30");
+  ok(mis === "old-date" && b.gstFiled["07"]["202511"].r37 === "next" && NOV() === IN_DEC, "a date mistyped before the release (old-date), corrected to 30-12-2026: next, December: " + NOV());
   R({}); b.portalFiled = {}; b.gstVault = [{reg: "07", form: "r3b", per: "202511", at: "2027-01-05T10:00:00Z", arn: "AA0711250000009"}];
   ok(NOV() === IN_DEC, "known only from a PDF with no date, uploaded after the release: December: " + NOV());
   b.gstVault = [{reg: "07", form: "r3b", per: "202511", at: "2026-12-01T10:00:00Z", arn: "AA0711250000010"}]; fresh();
