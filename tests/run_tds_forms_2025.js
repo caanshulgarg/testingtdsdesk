@@ -136,6 +136,17 @@ let f = build("2026-27", "Q1", FIRM, "26Q");
 ok(!f.error && f.formNo === "140" && /_Form140_Q1_202627/.test(f.name || ""), "V. Form 140 for Q1 2026-27 is made (" + (f.error || f.name) + ")");
 let L = against("26Q", f.text, "Form 140");
 fvuCopy("26Q");
+// D (next-fvu12): the draft flag by form, every form a draft until it is marked; marking Form 140 leaves Form 144 a draft
+{
+  const M = x.NEW_FORMS_VALIDATED || {};
+  ok(["138", "140", "143", "144"].every(k => M[k] === false) && f.draft === true && /_DRAFT\.txt$/.test(f.name), "D. NEW_FORMS_VALIDATED is by form, each false: Form 140 is a _DRAFT (" + J(M) + " " + f.name + ")");
+  ok(x.TDS.validated("26Q", "2025-26") && !x.TDS.validated("26Q", "2026-27") && !x.TDS.validated("27Q", "2026-27"), "D. TDS.validated: an old form yes, a new one not marked no");
+  M["140"] = true;
+  const f2 = build("2026-27", "Q1", FIRM, "26Q");
+  ok(f2.draft === false && !/_DRAFT/.test(f2.name) && f2.text === f.text && x.TDS.validated("26Q", "2026-27") && !x.TDS.validated("27Q", "2026-27") && !x.TDS.validated("24Q", "2026-27"),
+    "D. Form 140 marked: not a draft, the same text, no _DRAFT; Forms 144 and 138 still drafts (" + f2.name + ")");
+  M["140"] = false;
+}
 fieldsAre(of(f.text, "FH")[0], {3: "NS1", 8: "BLRF02329F", 9: "1", 10: "FinCom"}, "V. 140 FH: NS1, the TAN, one batch, the utility's name");
 fieldsAre(of(f.text, "BH")[0], {4: "2", 5: "140", 13: "BLRF02329F", 15: "AAAFF1234F", 16: "202728", 17: "202627", 18: "Q1", 19: "Fixture Traders", 20: "INDIA", 21: "12 First Floor", 23: "MG Road",
   24: "Karol Bagh", 25: "New Delhi", 26: "09", 27: "110005", 28: "accounts@fixture.example", 29: "91", 30: "9811111111", 32: "F", 33: "Ravi Kumar", 34: "Partner", 40: "09", 41: "110005",

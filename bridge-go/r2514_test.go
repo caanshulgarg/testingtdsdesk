@@ -29,7 +29,7 @@ const (
 )
 
 func TestR2514Version(t *testing.T) {
-	if BridgeVersion != "2.5.41" /* 2.5.40 (r2540version_test.go); 2.5.39 (r2539version_test.go); 2.5.38 (r2538version_test.go); 2.5.37 (r2537version_test.go); 2.5.36 (r2536version_test.go); 2.5.35 (r2535version_test.go); 2.5.34 (r2534version_test.go); 2.5.33 (r2533version_test.go); 2.5.32 (r2532version_test.go); 2.5.31 (r2531version_test.go); 2.5.30 (r2530version_test.go); 2.5.29 (r2529version_test.go); 2.5.28 (r2528version_test.go); 2.5.27 (r2527version_test.go); 2.5.26 (r2526version_test.go); 2.5.25 (r2525version_test.go) */ || !newerVersion("2.5.14", "2.5.13") || newerVersion("2.5.13", "2.5.14") { // 2.5.15 (r2515_test.go); 2.5.16 (r2516_test.go); 2.5.17 (r2517_test.go); 2.5.18 (r2518_test.go)
+	if BridgeVersion != "2.5.42" /* 2.5.42 (r2542version_test.go); 2.5.40 (r2540version_test.go); 2.5.39 (r2539version_test.go); 2.5.38 (r2538version_test.go); 2.5.37 (r2537version_test.go); 2.5.36 (r2536version_test.go); 2.5.35 (r2535version_test.go); 2.5.34 (r2534version_test.go); 2.5.33 (r2533version_test.go); 2.5.32 (r2532version_test.go); 2.5.31 (r2531version_test.go); 2.5.30 (r2530version_test.go); 2.5.29 (r2529version_test.go); 2.5.28 (r2528version_test.go); 2.5.27 (r2527version_test.go); 2.5.26 (r2526version_test.go); 2.5.25 (r2525version_test.go) */ || !newerVersion("2.5.14", "2.5.13") || newerVersion("2.5.13", "2.5.14") { // 2.5.15 (r2515_test.go); 2.5.16 (r2516_test.go); 2.5.17 (r2517_test.go); 2.5.18 (r2518_test.go)
 		t.Fatalf("version %s", BridgeVersion)
 	}
 	if _, err := os.Stat("../docs/bridge-2.5.14-test-sheet.txt"); err != nil {

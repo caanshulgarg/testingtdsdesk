@@ -617,29 +617,47 @@ func (t *tray) command(id int, st M) {
 			t.reply("FinCom Bridge", str(b["name"])+" is disconnected from this computer.", false)
 		}
 	case 28:
+		// 2.5.42: FVU 1.2 (Forms 138, 140, 143, 144: tax year 2026-27 on) and the older FVU (FY up to 2025-26), each
+		// confirmed on its own; one that is not installed is only mentioned when neither is
 		title := "FinCom Bridge - Confirm the FVU"
 		r := trayCall("GET", "/tray/fvu", nil)
-		switch {
-		case r == nil:
+		if r == nil {
 			msgBox(title, "The bridge is not answering.", mbIconWarning)
-		case r["ok"] != true:
-			msgBox(title, str(r["error"]), mbIconWarning)
-		case truthy(r["confirmed"]):
-			msgBox(title, "Check with FVU already uses this FVU:\n\n"+str(r["path"])+"\n\nNothing to do.\n\n(Its fingerprint, for FinCom support: "+str(r["sha256"])+")", mbIconInfo)
+			return
+		}
+		var said, missing []string
+		for _, f := range []struct {
+			look   M
+			regime string
+			years  string
+		}{{obj(r["v12"]), "12", "Forms 138, 140, 143 and 144, tax year 2026-27 on"}, {r, "", "24Q, 26Q, 27Q and 27EQ, up to FY 2025-26"}} {
+			name := or(str(f.look["label"]), "FVU") + " (" + f.years + ")"
+			switch {
+			case f.look["ok"] != true:
+				missing = append(missing, name+": "+str(f.look["error"]))
+			case truthy(f.look["confirmed"]):
+				said = append(said, name+" is already used:\n"+str(f.look["path"]))
+			default:
+				was := ""
+				if truthy(f.look["pinned"]) {
+					was = "\n\nThis file has changed since you last said Yes. That is normal after you install a new FVU version. If you did not, choose No and tell FinCom support."
+				}
+				if !yesNo(title, "Is this the "+name+" (Protean's file checking program) that you installed?\n\n"+str(f.look["path"])+"\n\nYes: FinCom's Check with FVU may use it on this computer. If the file changes later, FinCom Bridge asks you again."+was+"\n\n(Its fingerprint, for FinCom support: "+str(f.look["sha256"])+")") {
+					continue
+				}
+				p := trayCall("POST", "/tray/fvu", M{"sha256": str(f.look["sha256"]), "regime": f.regime})
+				if p == nil || p["ok"] != true {
+					msgBox(title, or(str(p["error"]), "The bridge is not answering."), mbIconWarning)
+					return
+				}
+				said = append(said, "Done: Check with FVU in FinCom now uses this "+name+".")
+			}
+		}
+		switch {
+		case len(said) > 0:
+			t.reply("FinCom Bridge", strings.Join(said, "\n\n"), false)
 		default:
-			was := ""
-			if truthy(r["pinned"]) {
-				was = "\n\nThis file has changed since you last said Yes. That is normal after you install a new FVU version. If you did not, choose No and tell FinCom support."
-			}
-			if !yesNo(title, "Is this the FVU (Protean's file checking program) that you installed?\n\n"+str(r["path"])+"\n\nYes: FinCom's Check with FVU may use it on this computer. If the file changes later, FinCom Bridge asks you again."+was+"\n\n(Its fingerprint, for FinCom support: "+str(r["sha256"])+")") {
-				return
-			}
-			p := trayCall("POST", "/tray/fvu", M{"sha256": str(r["sha256"])})
-			if p == nil || p["ok"] != true {
-				msgBox(title, or(str(p["error"]), "The bridge is not answering."), mbIconWarning)
-				return
-			}
-			t.reply("FinCom Bridge", "Done: Check with FVU in FinCom now uses this FVU.", false)
+			msgBox(title, strings.Join(missing, "\n\n"), mbIconWarning)
 		}
 	case 7:
 		// 2.4.6: FinCom opens with the code filled in (#pair=), only FinCom's own sites (pairopen.go)

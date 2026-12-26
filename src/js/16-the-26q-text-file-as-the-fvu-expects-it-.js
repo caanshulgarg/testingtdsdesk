@@ -13,8 +13,9 @@ const TDS_FORMS = {
 // The forms of the Income-tax Act, 2025 (periods from 1 April 2026): Form 140 (was 26Q), 144 (was 27Q), 143 (was 27EQ),
 // 138 (was 24Q). Their deductions carry a numeric payment code in place of the old section code. The codes and the layout
 // are to be matched field by field to Protean's file-format documents and run through their FVU; until that is done
-// (NEW_FORMS_VALIDATED), a new-form file is a draft: named so, and not sent to the FVU from FinCom.
-const NEW_FORMS_VALIDATED = false;
+// (NEW_FORMS_VALIDATED, by form; TDS.validated), a new-form file is a draft: named so, and sent to the FVU only by
+// "Validate with FVU only". A form is set true here only after one real statement of it, with its .csi, passed FVU 1.2.
+const NEW_FORMS_VALIDATED = {"138": false, "140": false, "143": false, "144": false};
 // The payment codes of the new forms (FY 2026-27 on), by form: Form 140 (26Q) and Form 144 (27Q) by old section (and,
 // for a section split by what was paid for, by TDSRate.payType: r.pay; for 194C by the PAN's fourth letter, as the rate
 // is chosen, TDSRate.expect); Form 143 (27EQ) by the old collection code. next-tds-forms-2025 (17-Oct-2026): the codes are

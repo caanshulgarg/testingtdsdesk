@@ -45,14 +45,26 @@ func TestR2516FvuClassPathDecodedAndOneLevel(t *testing.T) {
 	if cp, err := fvuClassPath(jar); err != nil || len(cp) != 1 || filepath.ToSlash(cp[0]) != "lib/a.jar" {
 		t.Fatalf("a plain encoded name: %v %v", cp, err)
 	}
-	// a jar the FVU loads that names further jars: refused
+	// a jar the FVU loads that names a further jar that is there and not the FVU's own: refused
 	r2516JarWith(t, filepath.Join(dir, "fvu", "lib", "a.jar"), "b.jar")
+	r2516JarWith(t, filepath.Join(dir, "fvu", "lib", "b.jar"), "")
 	r2516JarWith(t, jar, "lib/a.jar")
 	if _, err := fvuClassPath(jar); err == nil || !strings.Contains(err.Error(), "names further jars") {
 		t.Fatalf("a dependency with its own Class-Path: %v", err)
 	}
-	if _, err := fvuFingerprint(jar); err == nil {
+	if _, err := fvuFingerprint(jar, false); err == nil {
 		t.Fatal("fingerprinted")
+	}
+	// 2.5.42 (FVU 1.2 as Protean ships it): one the FVU itself names (pd4ml.jar names ss_css2.jar), or one not there
+	// (VersionValidator.jar names bcprov-jdk15to18-172.jar), is taken: the run's copy holds only the fingerprinted files
+	r2516JarWith(t, jar, "lib/a.jar lib/b.jar")
+	if cp, err := fvuClassPath(jar); err != nil || len(cp) != 2 {
+		t.Fatalf("a dependency naming one of the FVU's own jars: %v %v", cp, err)
+	}
+	r2516JarWith(t, filepath.Join(dir, "fvu", "lib", "a.jar"), "missing-172.jar")
+	r2516JarWith(t, jar, "lib/a.jar")
+	if cp, err := fvuClassPath(jar); err != nil || len(cp) != 1 {
+		t.Fatalf("a dependency naming a jar not there: %v %v", cp, err)
 	}
 }
 

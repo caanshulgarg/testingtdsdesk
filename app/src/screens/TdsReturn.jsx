@@ -248,13 +248,19 @@ function RateQuestions({ list }) {
 }
 
 // the FVU's answer on the file (on the File tab since 09-Oct-2026; it was above the 26Q checks and the 27Q/27EQ checks)
+// next-fvu12: the FVU's error file (line^record^...^code^message per line) as a list in words; other text as it came
+const fvuErrLines = (t) => String(t || "").split(/\r?\n/).map((l) => l.split("^")).filter((f) => f.length > 6 && f[6].trim())
+  .map((f) => (/^\d+$/.test(f[0]) ? "Line " + f[0] + ": " : "") + f.slice(6).join(" ").trim() + (f[5] ? " (" + f[5] + ")" : ""));
 function FvuResult({ form }) {
   const fr = S.fvuResult;
   if (!fr || (form !== "26Q" && fr.form !== form)) return null;
-  const what = form === "26Q" ? fr.q : form;
-  return <section className={"bk-alert " + (fr.ok ? "" : "bad")}><b>{fr.ok ? "The FVU accepted the " + what + " file." : "The FVU found problems in the " + (what || "") + " file."}</b>
-    {form === "26Q" && fr.fvu && <p className="note">Upload file: {fr.fvu}</p>}
-    {fr.errors && <pre style={{ whiteSpace: "pre-wrap", fontSize: 12, maxHeight: 220, overflow: "auto", margin: "8px 0 0" }}>{String(fr.errors).slice(0, 4000)}</pre>}
+  const what = fr.isNew ? "Form " + fr.formNo + (fr.draft ? " draft" : "") : form === "26Q" ? fr.q : form, list = fvuErrLines(fr.errors);
+  return <section className={"bk-alert " + (fr.ok ? "" : "bad")} data-fvu-result={fr.ok ? "valid" : "errors"}><b>{fr.ok ? "The FVU found no errors in the " + what + " file." : "The FVU found problems in the " + (what || "") + " file."}</b>
+    {fr.draft && <p className="note" data-fvu-draft="">{fr.ok ? "FVU found no errors. This is still a draft: FinCom has not confirmed its payment codes. Do not upload it." : "This is still a draft: do not file it from FinCom."}</p>}
+    {!fr.draft && fr.fvu && <p className="note">Upload file: {fr.fvu}</p>}
+    {fr.note && <p className="note" data-fvu-note="">{fr.note}</p>}
+    {list.length > 0 ? <ul data-fvu-errors={list.length} style={{ maxHeight: 220, overflow: "auto", margin: "8px 0 0" }}>{list.slice(0, 200).map((l, i) => <li key={i}>{l}</li>)}</ul>
+      : fr.errors && <pre style={{ whiteSpace: "pre-wrap", fontSize: 12, maxHeight: 220, overflow: "auto", margin: "8px 0 0" }}>{String(fr.errors).slice(0, 4000)}</pre>}
     {form === "26Q" && !fr.errors && !fr.ok && fr.output && <pre style={{ whiteSpace: "pre-wrap", fontSize: 12, maxHeight: 160, overflow: "auto" }}>{String(fr.output).slice(0, 2000)}</pre>}
     <div className="row" style={{ marginTop: 8 }}><button className="linkbtn" onClick={() => doAct("fvuClose")}>Hide this</button></div></section>;
 }
@@ -337,7 +343,7 @@ export function Return26({ b, allRows, form = "26Q" }) {
   const filed = TDSFiled.get(fy, q, form), filedOn = filed ? filed.on : "";
   const noPan = rows.filter((r) => !Certs.validPan(r.pan)).length;
   const drift = filed ? TDSDrift.check(fy, q, form) : null;
-  const fname = TDS.formName(form, fy), draft = TDS.isNew(fy) && !NEW_FORMS_VALIDATED;
+  const fname = TDS.formName(form, fy), draft = !TDS.validated(form, fy);
   const title = CO().name + " " + fname + " " + q + " " + fy;
   const other = form === "27Q" ? TDS26Q.nrChecks(fy, q) : form === "27EQ" ? TCS27EQ.checks(fy, q) : [];
   // the challans a deduction may be put on: the quarter's, the year's, and any other with tax left
@@ -430,7 +436,9 @@ export function Return26({ b, allRows, form = "26Q" }) {
     <div className="vf-frow" data-prefile-slot="">
       <PrnBox fy={fy} q={q} form={form} />
       <button className="btn small primary" data-make-fvu="" disabled={val.errors.length > 0} title={val.errors.length ? undefined : "Make the text file the FVU checks, and download it"} onClick={make}>Make FVU file{draft ? " (draft)" : ""}</button>
-      <button className="btn small" disabled={!Bridge.on() || draft} title={draft ? "A draft is not sent to the FVU" : Bridge.on() ? undefined : "Needs FinCom Bridge"} onClick={() => doAct("tdsFvu")}>Check with FVU</button>
+      {draft
+        ? <button className="btn small" data-fvu-only="" disabled={!Bridge.on() || val.errors.length > 0} title={Bridge.on() ? "Run the draft through Protean’s FVU 1.2 on the Tally computer, with the CSI file set under Validate. It stays a draft." : "Needs FinCom Bridge"} onClick={() => doAct("tdsFvuDraft")}>Validate with FVU only</button>
+        : <button className="btn small" disabled={!Bridge.on()} title={Bridge.on() ? undefined : "Needs FinCom Bridge"} onClick={() => doAct("tdsFvu")}>Check with FVU</button>}
     </div>
     {val.errors.length > 0 && <p className="note bad" data-make-why="">Fix the errors above first: the file is not made while any is left.</p>}
     {/* next-tds-validate-short: the file's own note of the rows it leaves out (TDS26Q.leftNote), with their list */}

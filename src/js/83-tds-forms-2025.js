@@ -305,7 +305,7 @@ const TDSF25 = {
         put(this.FIELDS.DD, Object.assign({2: "DD", 3: "1", 4: String(dno), 5: String(x.no), 6: "O"}, d));
       });
     });
-    const draft = typeof NEW_FORMS_VALIDATED === "undefined" || !NEW_FORMS_VALIDATED;
+    const draft = !TDS.validated(form, fy);
     return {text: lines.join("\r\n") + "\r\n", rows: rows.length, challans: live.length, form, formNo: fno, isNew: true, draft,
       name: (tan || "TAN") + "_Form" + fno + "_" + q + "_" + fy.replace("-", "") + (draft ? "_DRAFT" : "") + ".txt",
       missingCodes: Array.from(missing), problems, notes, format: this.FORMAT, leftOut: (lo || []).map(x => ({id: x.r.id, k: x.k, party: x.r.party || x.r.employee || "", tds: r2(num(x.r.tds))})),

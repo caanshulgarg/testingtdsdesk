@@ -1,0 +1,17 @@
+FinCom Bridge 2.5.42 - test sheet (next-fvu12): Protean's FVU 1.2 for Forms 138, 140, 143, 144. Standing approval of
+19-Dec-2026: "Approve migration and bridge also..dont ask it for approval". No new request to Tally.
+
+Fingerprint: (filled in when the setup is built)
+
+1. Unzip Protean's TDS_STANDALONE_FVU_1.2.zip (sha256 21f7a5a45b42cdd2c952aa633a0049d6c81612e87d43d1d02720bd781943c06d)
+   whole into %USERPROFILE%\TDS-Desk\. Tray > Confirm the FVU...: FVU 1.2 is asked (fingerprint of the unmodified
+   folder 25fdbc0b12148a7228f1f8788ffd2ea1bc0b3d2765c098cd368c6c1149c4db7e); say Yes. The older FVU is asked on its own.
+2. A Form 140 Q1 2026-27 draft: Validate with FVU only, with no CSI set: "Line 1: Challan Input File (CSI File) is
+   Mandatory ... (T-FV-1041)" within a few seconds. Task Manager shows no java.exe left afterwards.
+3. With the client's real .csi set under Validate: FVU 1.2's answer (no errors, or the errors in words). For a draft the
+   run's folder under TDS-Desk\FVU\out has no .fvu, no PDF and no .html other than <stem>err.html; FinCom says "do not
+   upload it".
+4. Network off: the run still answers, with the note that Protean's site could not be reached.
+5. A 26Q of 2025-26: Check with FVU uses the older FVU as before.
+6. Quit the bridge from the tray while a run is going: java.exe ends with it.
+7. While a run is going, FinCom's Tally page still answers at once (Check again).

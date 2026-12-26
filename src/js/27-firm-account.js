@@ -1902,18 +1902,23 @@ function doAct(act, t){
         (r.draft ? ". Do not file it." : ". Check it with the FVU before filing."));
       break;
     }
-    case "tdsFvu": { if (!ledgersReady("tds")) break;
+    // tdsFvuDraft (next-fvu12): "Validate with FVU only" for a draft of a form not yet marked validated (TDS.validated):
+    // the file stays a draft (_DRAFT, "do not file" in FinCom); the bridge's FVU 1.2 only checks it and says what it found
+    case "tdsFvu": case "tdsFvuDraft": { if (!ledgersReady("tds")) break;
       const q = S.tdsQ || "", fy = S.tdsFy || "";
       if (!q || !fy){ toast("Choose the year and the quarter first."); break; }
       const r = TDS26Q.build(fy, q, TDS26Q.firmDetails(), S.tdsForm);
       if (r.error){ toast(r.error); break; }
-      if (r.draft){ toast("Form " + r.formNo + " is a draft – not yet validated against Protean’s file format, so it is not sent to the FVU yet."); break; }
+      if (r.draft && act !== "tdsFvuDraft"){ toast("Form " + r.formNo + " is a draft: use Validate with FVU only."); break; }
       const co = CO();
       toast("Running the FVU on the Tally computer\u2026");
       Bridge.call("/fvu", {text: r.text, name: r.name, csi: (co.csiFile || "")}, 200000).then(res => {
-        res = Object.assign({}, res, {ok: res.accepted != null ? !!res.accepted : !!res.ok});
+        // a form of the Act of 2025 needs FVU 1.2, which FinCom Bridge 2.5.42 runs (an older bridge runs the older FVU)
+        if (r.isNew && res.ok && !res.fvuVersion) res = {ok: false, errors: "Form " + r.formNo + " is checked by Protean's FVU 1.2, which needs FinCom Bridge 2.5.42 or later on the Tally computer. Update FinCom Bridge, then try again."};
+        res = Object.assign({}, res, {ok: res.accepted != null ? !!res.accepted : !!res.ok, draft: !!r.draft, formNo: r.formNo, isNew: !!r.isNew}, r.draft ? {fvu: ""} : {});
         S.fvuResult = Object.assign({at: new Date().toISOString(), q, fy, form: r.form}, res);
-        toast(res.ok ? "The FVU accepted it. The .fvu file is on the Tally computer." : "The FVU found problems. They are listed below.");
+        // a draft's run leaves no upload file (the bridge removes it: fvu12Unupload) and has its own words
+        toast(res.ok ? (r.draft ? "No errors found \u2014 still a draft, do not upload" : "The FVU accepted it. The .fvu file is on the Tally computer.") : "The FVU found problems. They are listed below.");
         render();
       }, e => { const msg = (e && e.message) || "the bridge did not answer"; S.fvuResult = {at: new Date().toISOString(), ok: false, errors: /Unknown address/.test(msg) ? "This needs FinCom Bridge 2.1. Install FinCom Bridge from the Tally page and run it on the Tally computer." : msg}; toast("Could not run the FVU: " + msg); render(); });
       break;
