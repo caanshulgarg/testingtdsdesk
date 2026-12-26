@@ -577,13 +577,7 @@ func fvu12Run(q fvuReq, java, jar, runDir string) M {
 		if !re(`^[A-Za-z0-9.-]{1,21}\.csi$`).MatchString(name) {
 			name = "challan.csi"
 		}
-		b, err := os.ReadFile(q.Csi)
-		if err == nil && len(b) > fvuMaxText {
-			err = errors.New("it is larger than 20 MB")
-		}
-		if err == nil {
-			err = writeFresh(filepath.Join(runDir, name), b)
-		}
+		err := fvuCopyCsi(q.Csi, filepath.Join(runDir, name))
 		if err != nil {
 			return M{"ok": false, "error": "The CSI file could not be copied for the FVU: " + err.Error()}
 		}
@@ -600,6 +594,7 @@ func fvu12Run(q fvuReq, java, jar, runDir string) M {
 	if err := cmd.Start(); err != nil {
 		return M{"ok": false, "error": "Java could not be started for FVU 1.2: " + err.Error()}
 	}
+	defer fvuJob(cmd.Process)() // Windows: java ends with the bridge, even mid-run (fvujob_windows.go)
 	done := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(done) }()
 	finished := false
@@ -636,6 +631,10 @@ wait:
 		fvu = upload
 	}
 	errs := readText(errFile)
+	draft := strings.Contains(q.Name, "_DRAFT")
+	if draft && fvu != "" {
+		fvu12Unupload(runDir, stem)
+	}
 	if fvu == "" && strings.TrimSpace(errs) == "" {
 		l := strings.TrimSpace(readText(upload + ".log"))
 		if len(l) > 600 {
@@ -647,7 +646,59 @@ wait:
 	if len(outText) > 1<<20 {
 		outText = outText[len(outText)-1<<20:]
 	}
-	return M{"ok": true, "accepted": fvu != "" && strings.TrimSpace(errs) == "", "fvu": fvu, "errors": errs, "note": note, "output": outText, "folder": runDir, "input": in, "fvuVersion": "1.2"}
+	res := M{"ok": true, "accepted": fvu != "" && strings.TrimSpace(errs) == "", "fvu": fvu, "errors": errs, "note": note, "output": outText, "folder": runDir, "input": in, "fvuVersion": "1.2"}
+	if draft {
+		res["fvu"], res["draft"] = "", true
+	}
+	return res
+}
+
+// a _DRAFT statement (a form FinCom has not marked validated, "do not file") leaves nothing that could be uploaded:
+// FVU 1.2's upload file and its Form 27A (PDF, the statistics and warning pages, the barcode pictures) are removed; the
+// statement, its errors (.err, <stem>err.html) and the run's log stay
+func fvu12Unupload(runDir, stem string) {
+	m, _ := filepath.Glob(filepath.Join(runDir, "*"))
+	for _, f := range m {
+		b := strings.ToLower(filepath.Base(f))
+		switch ext := filepath.Ext(b); {
+		case b == strings.ToLower(stem)+"err.html":
+		case ext == ".fvu" || ext == ".pdf" || ext == ".png" || ext == ".jpeg" || ext == ".jpg" || ext == ".gif" || ext == ".html":
+			if err := os.Remove(f); err != nil {
+				writeLog("FVU 1.2: the draft's " + logPath(f) + " could not be removed: " + err.Error())
+			}
+		}
+	}
+}
+
+// the challan file copied for FVU 1.2, its size looked at first (at most 20 MB) and the copy itself capped
+func fvuCopyCsi(src, dst string) error {
+	fi, err := os.Stat(src)
+	if err != nil {
+		return err
+	}
+	if fi.Size() > fvuMaxText {
+		return errors.New("it is larger than 20 MB")
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	if err := os.Remove(dst); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	n, err := io.Copy(out, io.LimitReader(in, fvuMaxText+1))
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil && n > fvuMaxText {
+		err = errors.New("it is larger than 20 MB")
+	}
+	return err
 }
 
 // FVU 1.2's online version check in plain words. Before it checks a file it asks Protean's site

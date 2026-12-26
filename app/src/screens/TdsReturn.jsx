@@ -256,7 +256,7 @@ function FvuResult({ form }) {
   if (!fr || (form !== "26Q" && fr.form !== form)) return null;
   const what = fr.isNew ? "Form " + fr.formNo + (fr.draft ? " draft" : "") : form === "26Q" ? fr.q : form, list = fvuErrLines(fr.errors);
   return <section className={"bk-alert " + (fr.ok ? "" : "bad")} data-fvu-result={fr.ok ? "valid" : "errors"}><b>{fr.ok ? "The FVU found no errors in the " + what + " file." : "The FVU found problems in the " + (what || "") + " file."}</b>
-    {fr.draft && <p className="note">FinCom still marks this file a draft: do not file it from FinCom. {fr.ok ? "FVU 1.2’s own upload file is on the Tally computer" + (fr.fvu ? ": " + fr.fvu : "") + "." : ""}</p>}
+    {fr.draft && <p className="note" data-fvu-draft="">{fr.ok ? "FVU found no errors. This is still a draft: FinCom has not confirmed its payment codes. Do not upload it." : "This is still a draft: do not file it from FinCom."}</p>}
     {!fr.draft && fr.fvu && <p className="note">Upload file: {fr.fvu}</p>}
     {fr.note && <p className="note" data-fvu-note="">{fr.note}</p>}
     {list.length > 0 ? <ul data-fvu-errors={list.length} style={{ maxHeight: 220, overflow: "auto", margin: "8px 0 0" }}>{list.slice(0, 200).map((l, i) => <li key={i}>{l}</li>)}</ul>

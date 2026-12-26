@@ -74,7 +74,23 @@ try:
             ask, res = J("window.__fvuAsk"), J("(document.querySelector('#app [data-fvu-result]') || {}).innerText || ''")
             ok(ask and ask[0] == "/fvu" and ask[1].endswith("_DRAFT.txt") and "Line 1: Challan Input File (CSI File) is Mandatory (T-FV-1041)" in res and "do not file it from FinCom" in res and "could not reach Protean" in res,
                "the draft sent to the FVU; its answer in words, still a draft (%s; %s)" % (ask, res[:200]))
-            J("() => { S.fvuResult = null; [ledgersReady, Bridge.on, Bridge.call] = window.__lr; render(); }")
+            # review of 3af099aca: a valid draft names no upload file (the bridge removes it) and says not to upload it, in
+            # the result and in its own toast; a form marked validated keeps Check with FVU and its upload file
+            J("() => { S.fvuResult = null; window.__toasts = []; window.__toast = toast; toast = (m) => { window.__toasts.push(String(m)); return window.__toast(m); }; Bridge.call = (p, b) => { window.__fvuAsk = [p, b.name]; return Promise.resolve({ok: true, accepted: true, draft: true, fvu: '', fvuVersion: '1.2', errors: ''}); }; render(); }")
+            pg.wait_for_timeout(300)
+            pg.locator('#app [data-fvu-only]').click(); pg.wait_for_timeout(600)
+            res, ts = J("(document.querySelector('#app [data-fvu-result]') || {}).innerText || ''"), J("window.__toasts")
+            ok("FVU found no errors. This is still a draft: FinCom has not confirmed its payment codes. Do not upload it." in res and ".fvu" not in res and "Upload file" not in res
+               and "No errors found \u2014 still a draft, do not upload" in ts,
+               "a valid draft: no upload file named, do not upload it (%s; %s)" % (res[:240], ts))
+            J("() => { S.fvuResult = null; window.__toasts = []; NEW_FORMS_VALIDATED['140'] = true; Bridge.call = (p, b) => { window.__fvuAsk = [p, b.name]; return Promise.resolve({ok: true, accepted: true, fvu: 'C:\\\\FVU\\\\out\\\\140Q1.fvu', fvuVersion: '1.2', errors: ''}); }; render(); }")
+            pg.wait_for_timeout(400)
+            ok(pg.locator('#app [data-fvu-only]').count() == 0 and pg.locator('#app button:has-text("Check with FVU")').count() == 1, "Form 140 marked validated: Check with FVU")
+            pg.locator('#app button:has-text("Check with FVU")').click(); pg.wait_for_timeout(600)
+            ask, res, ts = J("window.__fvuAsk"), J("(document.querySelector('#app [data-fvu-result]') || {}).innerText || ''"), J("window.__toasts")
+            ok(ask and not ask[1].endswith("_DRAFT.txt") and "Upload file: C:\\FVU\\out\\140Q1.fvu" in res and "draft" not in res and any("The FVU accepted it" in x for x in ts),
+               "a validated form: its upload file shown as before (%s; %s; %s)" % (ask, res[:200], ts))
+            J("() => { S.fvuResult = null; NEW_FORMS_VALIDATED['140'] = false; toast = window.__toast; [ledgersReady, Bridge.on, Bridge.call] = window.__lr; render(); }")
             f = J("TDS26Q.build('2026-27', 'Q1', TDS26Q.firmDetails(), '26Q')")
             ok(not f.get("error") and f.get("text"), "the file is made (%s)" % (f.get("error") or "")[:120])
             lo = sorted(x["id"] for x in (f.get("leftOut") or []))

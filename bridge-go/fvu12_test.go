@@ -63,7 +63,9 @@ case "$m" in
  slow) sleep 2 ;;
  quit) exit 0 ;;
 esac
-if [ "$m" = errors ]; then printf '1^NA^NA^^^T-FV-1041^Challan Input File (CSI File) is Mandatory\r\n' > "$5"; else echo made > "$6"; fi
+d=$(dirname "$6"); b=$(basename "$6" .fvu)
+if [ "$m" = errors ]; then printf '1^NA^NA^^^T-FV-1041^Challan Input File (CSI File) is Mandatory\r\n' > "$5"; echo e > "$d/${b}err.html"
+else echo made > "$6"; echo pdf > "$d/BLRF02329F_140_Q1_202627.pdf"; echo s > "$d/$b.html"; echo p > "$d/rp.png"; echo j > "$d/barcode.jpeg"; echo w > "$d/${b}_PAN_Statistics.html"; fi
 echo "END TIME : now" >> "$6.log"
 exec sleep 30
 `), 0o755)
@@ -124,7 +126,7 @@ func TestFvu12RunsAsShipped(t *testing.T) {
 	}
 	fvu12Confirm(t)
 	t0 := time.Now()
-	r := invokeFvu(M{"text": fvu12BH, "name": "BLRF02329F_Form140_Q1_202627_DRAFT.txt"})
+	r := invokeFvu(M{"text": fvu12BH, "name": "BLRF02329F_Form140_Q1_202627.txt"})
 	if took := time.Since(t0); took > 8*time.Second {
 		t.Fatalf("the run waited for the FVU's window (%v)", took)
 	}
@@ -276,17 +278,30 @@ func TestFvu12RealJar(t *testing.T) {
 	if p, _ := trayFvuRoute("POST", M{"sha256": obj(g["v12"])["sha256"], "regime": "12"}); p["ok"] != true {
 		t.Fatalf("confirm: %v %v", g, p)
 	}
+	name := "BLRF02329F_Form140_Q1_202627.txt"
 	run := func(f string) M {
 		b, err := os.ReadFile(filepath.Join(files, f))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return invokeFvu(M{"text": string(b), "name": "BLRF02329F_Form140_Q1_202627_DRAFT.txt"})
+		return invokeFvu(M{"text": string(b), "name": name})
 	}
 	t0 := time.Now()
 	r := run("V140.txt")
 	if r["accepted"] != true || !exists(str(r["fvu"])) || time.Since(t0) > time.Minute {
 		t.Fatalf("V140: %v (%v)", r, time.Since(t0))
+	}
+	// the same as a draft: valid, and nothing left that could be uploaded (no .fvu, no Form 27A)
+	name = "BLRF02329F_Form140_Q1_202627_DRAFT.txt"
+	r = run("V140.txt")
+	m, _ := filepath.Glob(filepath.Join(str(r["folder"]), "*"))
+	for _, f := range m {
+		if e := strings.ToLower(filepath.Ext(f)); e == ".fvu" || e == ".pdf" || e == ".html" || e == ".png" || e == ".jpeg" {
+			t.Errorf("the draft left %s", f)
+		}
+	}
+	if r["accepted"] != true || str(r["fvu"]) != "" || r["draft"] != true {
+		t.Fatalf("V140 as a draft: %v", r)
 	}
 	if !strings.Contains(str(r["note"]), "could not reach Protean") {
 		t.Logf("the note (online?): %q", r["note"])
@@ -296,4 +311,51 @@ func TestFvu12RealJar(t *testing.T) {
 		t.Fatalf("F140: %v", r)
 	}
 	t.Logf("V140 accepted (%s); F140: %s", filepath.Base(str(r["folder"])), strings.TrimSpace(str(r["errors"])))
+}
+
+// a _DRAFT statement (a form FinCom has not marked validated) leaves nothing that could be uploaded: its .fvu and Form
+// 27A (PDF, statistics HTML, pictures) are removed and no upload file is named; its errors stay. A statement that is
+// not a draft keeps them
+func TestFvu12DraftLeavesNoUpload(t *testing.T) {
+	_, _, mode := fvu12Here(t, true)
+	fvu12Confirm(t)
+	left := func(r M) []string {
+		var n []string
+		m, _ := filepath.Glob(filepath.Join(str(r["folder"]), "*"))
+		for _, f := range m {
+			n = append(n, filepath.Base(f))
+		}
+		return n
+	}
+	r := invokeFvu(M{"text": fvu12BH, "name": "BLRF02329F_Form140_Q1_202627_DRAFT.txt"})
+	n := strings.Join(left(r), " ")
+	if r["accepted"] != true || r["draft"] != true || str(r["fvu"]) != "" || strings.Contains(n, ".fvu ") || strings.HasSuffix(n, ".fvu") ||
+		strings.Contains(n, ".pdf") || strings.Contains(n, ".png") || strings.Contains(n, ".jpeg") || strings.Contains(n, ".html") || !strings.Contains(n, "140Q1.txt") {
+		t.Fatalf("a valid draft: %v, left %q", r, n)
+	}
+	_ = os.WriteFile(mode, []byte("errors"), 0o644)
+	r = invokeFvu(M{"text": fvu12BH, "name": "BLRF02329F_Form140_Q1_202627_DRAFT.txt"})
+	n = strings.Join(left(r), " ")
+	if r["accepted"] == true || !strings.Contains(str(r["errors"]), "T-FV-1041") || !strings.Contains(n, "140Q1.err") || !strings.Contains(n, "140Q1err.html") {
+		t.Fatalf("a draft with errors keeps them: %v, left %q", r, n)
+	}
+	_ = os.WriteFile(mode, []byte(""), 0o644)
+	r = invokeFvu(M{"text": fvu12BH, "name": "BLRF02329F_Form140_Q1_202627.txt"})
+	n = strings.Join(left(r), " ")
+	if r["accepted"] != true || r["draft"] == true || !exists(str(r["fvu"])) || !strings.Contains(n, ".pdf") || !strings.Contains(n, "140Q1.html") {
+		t.Fatalf("not a draft: %v, left %q", r, n)
+	}
+}
+
+// a challan file over 20 MB is refused before it is read; java is not started
+func TestFvu12CsiTooLarge(t *testing.T) {
+	dir, javaLog, _ := fvu12Here(t, true)
+	fvu12Confirm(t)
+	c := filepath.Join(dir, "BIG.csi")
+	f, _ := os.Create(c)
+	_ = f.Truncate(fvuMaxText + 1)
+	_ = f.Close()
+	if r := invokeFvu(M{"text": fvu12BH, "name": "a.txt", "csi": c}); r["ok"] == true || !strings.Contains(str(r["error"]), "20 MB") || exists(javaLog) {
+		t.Fatalf("a CSI file over 20 MB: %v", r)
+	}
 }

@@ -1915,9 +1915,10 @@ function doAct(act, t){
       Bridge.call("/fvu", {text: r.text, name: r.name, csi: (co.csiFile || "")}, 200000).then(res => {
         // a form of the Act of 2025 needs FVU 1.2, which FinCom Bridge 2.5.42 runs (an older bridge runs the older FVU)
         if (r.isNew && res.ok && !res.fvuVersion) res = {ok: false, errors: "Form " + r.formNo + " is checked by Protean's FVU 1.2, which needs FinCom Bridge 2.5.42 or later on the Tally computer. Update FinCom Bridge, then try again."};
-        res = Object.assign({}, res, {ok: res.accepted != null ? !!res.accepted : !!res.ok, draft: !!r.draft, formNo: r.formNo, isNew: !!r.isNew});
+        res = Object.assign({}, res, {ok: res.accepted != null ? !!res.accepted : !!res.ok, draft: !!r.draft, formNo: r.formNo, isNew: !!r.isNew}, r.draft ? {fvu: ""} : {});
         S.fvuResult = Object.assign({at: new Date().toISOString(), q, fy, form: r.form}, res);
-        toast(res.ok ? "The FVU accepted it. The .fvu file is on the Tally computer." : "The FVU found problems. They are listed below.");
+        // a draft's run leaves no upload file (the bridge removes it: fvu12Unupload) and has its own words
+        toast(res.ok ? (r.draft ? "No errors found \u2014 still a draft, do not upload" : "The FVU accepted it. The .fvu file is on the Tally computer.") : "The FVU found problems. They are listed below.");
         render();
       }, e => { const msg = (e && e.message) || "the bridge did not answer"; S.fvuResult = {at: new Date().toISOString(), ok: false, errors: /Unknown address/.test(msg) ? "This needs FinCom Bridge 2.1. Install FinCom Bridge from the Tally page and run it on the Tally computer." : msg}; toast("Could not run the FVU: " + msg); render(); });
       break;
