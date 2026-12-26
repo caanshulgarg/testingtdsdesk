@@ -13,6 +13,7 @@ import { clientTallyState } from "../lib/tallyState.js";
 import Filters, { Search } from "../parts/Filters.jsx";
 import { FirstRunTally } from "../parts/TallyFirstRun.jsx";
 import { lazyModule } from "./lazy.js";
+import LookOnly, { canWrite } from "../parts/LookOnly.jsx";
 
 // "Needs you" of a client: its duplicates and its bills to check, the same count as on Today
 const needsYou = (c) => { const st = c.stats || {}; return (st.dups || 0) + (st.check || 0); };
@@ -81,8 +82,9 @@ export default function Clients() {
         [PANELS.reading, () => open("reading"), { "data-clients-open": "reading" }]]} />
       {/* while the Day Books' files are matched, their "Bring them in" is the main button */}
       {offN > 0 && <label className="chk" data-show-inactive=""><input type="checkbox" checked={!!S.showInactive} onChange={FirmGate.showAll} /> Show inactive ({offN})</label>}
-      {!S.addingCo && <button className={"btn small" + (S.multiUp ? "" : " primary")} data-add-client="" onClick={() => doAct("addCo")}>Add client</button>}</>} />
-    {S.addingCo && <div className="pane" style={{ marginTop: 0 }}><Suspense fallback={null}><AddClient /></Suspense></div>}
+      {/* a look-only member: the one line in Add client's place */}
+      {!canWrite() ? <LookOnly as="span" /> : !S.addingCo && <button className={"btn small" + (S.multiUp ? "" : " primary")} data-add-client="" onClick={() => doAct("addCo")}>Add client</button>}</>} />
+    {S.addingCo && canWrite() && <div className="pane" style={{ marginTop: 0 }}><Suspense fallback={null}><AddClient /></Suspense></div>}
     {panel && <Panel id={panel} />}
     <Jobs which="auto" />
     {!all.length ? <div className="pane"><p className="empty lt-empty" data-list-empty="" style={{ padding: 0 }}>No clients yet. Use <b>Add client</b> above to add the first one, with its GSTIN and Tally company name.</p><FirstRunTally /></div> : <>

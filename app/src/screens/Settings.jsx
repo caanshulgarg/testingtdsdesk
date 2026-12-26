@@ -18,6 +18,7 @@ import { SheetFormats } from "../parts/SheetPanel.jsx";
 // GSTLock's checks of a change (the ISD switch, GST API all clients): with this screen, as with the GST screens (build.py lazy_files)
 import "../../../src/js/47-gst-lock-checks.js";
 import HowPage from "../parts/HowPage.jsx";
+import LookOnly, { canWrite } from "../parts/LookOnly.jsx";
 import { useState, useEffect, Suspense, lazy } from "react";
 // Academy batches (calls, stage 1): in the calls' own small-windows file, loaded when the section is opened
 const Batches = lazy(() => import("../calls/CallMenu.jsx").then((m) => ({ default: m.Batches })));
@@ -92,6 +93,8 @@ function NeedsStrip({ title, items, pick }) {
 const GST_BOOK_KEYS = "books:gstSet,gstOpen,itcBasis,rule37On,gstCashLedger,gstAato,gstContacts,gstApi,gstEst,gstRegs,rev";
 const SEC_STORES = { settings: ["client"], cotally: ["client"], cotds: ["client"], deductees: ["parties"], gstset: ["client", GST_BOOK_KEYS], bankset: ["client"], coclosed: ["client"],
   firm: ["firm"], rates: ["firm"], ai: ["firm"], reading: ["reading"] };
+// the firm's sections a look-only member sees read-only (the others: each their own; Sign in and people keeps Sign out)
+const RO_FIRM = new Set(["firm", "rates"]);
 const SEC_EMPTY = { cosheets: "Each change acts at once; a format deleted is kept, with who and why.", bankrules: "Each rule is saved from its own box (New rule, Change); a rule deleted is asked first.", account: "Nothing to save here: each button acts at once.",
   plan: "Nothing to save here.", mail: "Nothing to save here: the form has its own Save.", autopost: "Nothing to save here: the panel has its own Save, and only the owner switches it on.", moves: "Each switch acts at once. It is kept in this browser, for you only.", bridge: "Nothing to save here: each button acts at once.", tcloud: "Nothing to save here: each button acts at once.", postlog: "Nothing to save here.", gstapi: "Nothing to save here." };
 
@@ -128,6 +131,7 @@ const markStep = (o) => { try { history.replaceState(Object.assign({}, hst(), o)
 // computer both panes always show (Back hidden).
 function Layout({ label, groups, current, pick, children, scope, cid, foot, top, list, back }) {
   const it = groups.flatMap((g) => g.items).find((x) => x.id === current);
+  const ro = !canWrite() && (scope === "setup" || RO_FIRM.has(current));
   // the control pressed is hidden on a phone (the list or the section goes): the focus follows to what is shown
   useEffect(() => {
     const f = Date.now() - FOCUS.at < 1000 ? FOCUS.to : ""; FOCUS = { to: "", at: 0 };
@@ -145,8 +149,11 @@ function Layout({ label, groups, current, pick, children, scope, cid, foot, top,
         <BackTo />
         <header className="sethead"><h2 tabIndex={-1}>{it.label}</h2><p>{it.about}</p></header>
         {scope === "setup" && <HowPage page="setup" />}
-        {/* clean-up batch 2: a section where each button acts at once has no Save bar ("Nothing to save here" beside a Save) */}
-        {!(SEC_STORES[current] || []).length && /^Nothing to save here/.test(SEC_EMPTY[current] || "") ? <div className="cfm-sec" data-confirm={scope + ":" + current} data-saves-at-once="">{children}</div>
+        {/* a look-only member: Firm details, TDS rates and every section of Client setup are shown, every box and button
+            in them off (the fieldset), with no Save bar and the one line over them */}
+        {ro ? <><LookOnly /><fieldset disabled className="cfm-sec ro-set" data-confirm={scope + ":" + current}>{children}</fieldset></>
+        /* clean-up batch 2: a section where each button acts at once has no Save bar ("Nothing to save here" beside a Save) */
+          : !(SEC_STORES[current] || []).length && /^Nothing to save here/.test(SEC_EMPTY[current] || "") ? <div className="cfm-sec" data-confirm={scope + ":" + current} data-saves-at-once="">{children}</div>
           : <Confirm id={scope + ":" + current} label={it.label} stores={SEC_STORES[current] || []} cid={cid} empty={SEC_EMPTY[current]} {...(SEC_BAR[current] || {})}>{children}</Confirm>}
       </div>
     </div>
@@ -738,6 +745,6 @@ export function ClientSetup() {
     <button className="danger" onClick={() => doAct("delCo")}>Remove this client<small>Asks for the client’s name. The firm account keeps its data, marked removed.</small></button>
   </div></details>;
   return <Layout label={newLook() ? "Client settings" : "Client setup"} groups={groups} current={cur} pick={pick} scope="setup" cid={co.id} list={list} back={back}
-    top={<><ClientHead co={co} sig={sig} more={more} />
+    top={<><ClientHead co={co} sig={sig} more={canWrite() ? more : null} />
       <NeedsStrip title="To finish" items={clientNeeds(co, sig)} pick={(id, x) => { if (x && x.reg) { S.gsetReg = x.reg; S.gsetTab = "regs"; } pick(id); }} /></>}>{body()}</Layout>;
 }

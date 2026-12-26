@@ -1591,16 +1591,7 @@ function doAct(act, t){
       } else { pickMode = "company"; document.getElementById("fileIn").click(); }   // Review opens at the end if this page is still open (afterBatch)
       break;
     }
-    case "signOutNow": {
-      flushBillSaves();                                         // a bill change typed a moment ago: saved and counted as not sent yet
-      const pend = Cloud.on() ? cloudChanges().changes.length : 0;
-      askConfirm({title: "Sign out of FinCom?", ok: "Sign out", body: '<p class="note">You will need your email, password' + (Cloud.st.firm ? " and, if set up, the code from your phone" : "") + ' to come back in. Work already synced stays in your firm account.</p>',
-        check: pend ? "" : "Also remove this firm\u2019s work from this computer (for a shared or office computer)"}).then(a => {
-        if (!a) return;
-        signOutHere("Signed out.", !!(a.check && !pend));
-      });
-      break;
-    }
+    case "signOutNow": signOutAsk(); break;
     // the register page has its own address (#/register), the sign-in page #/signin (applyEntryHash)
     case "showSignUp": S.signUpOpen = true; S.signUpSent = false; Cloud.st.error = ""; if (location.hash !== "#/register") location.hash = "#/register"; render(); break;
     case "showSignIn": S.signUpOpen = false; S.signUpSent = false; Cloud.st.error = ""; if (/^#\/register$/i.test(location.hash)) location.hash = "#/signin"; render(); break;

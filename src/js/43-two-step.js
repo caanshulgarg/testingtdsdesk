@@ -278,6 +278,31 @@ function signOutHere(msg, clearLocal, why, local){
   // the page is reloaded after clearing, so nothing of the firm stays in memory either
   if (clearLocal) clearLocalCopy().then(() => location.reload(), () => location.reload()); else after();
 }
+// Sign out (the firm menu). Changes not sent yet are said first, with Send now; they are never dropped: "Sign out, keep
+// them here" keeps them on this computer for this person only (LocalOwner), sent at their next sign-in here. "This is a
+// shared computer" ticked at sign-in (Cloud.keep() false) ticks "Also remove this firm's work" already (shell audit SHELL-11).
+async function signOutAsk(){
+  flushBillSaves();                                         // a bill change typed a moment ago: saved and counted as not sent yet
+  const left = () => Cloud.on() ? cloudChanges().changes.length : 0;
+  let pend = left();
+  if (pend){
+    const a = await askConfirm({title: "Changes not sent yet", ok: "Send now", alt: "Sign out, keep them here",
+      body: "<p><b>" + pend + (pend === 1 ? " change made on this computer is" : " changes made on this computer are") + " not in the firm account yet.</b></p>" +
+        '<p class="note">Send now sends them, then asks to sign out. Or sign out and keep them on this computer, for you only: they are sent the next time you sign in here.</p>'});
+    if (!a) return;
+    if (a.alt) return signOutHere("Signed out.", false);
+    for (let i = 0; cloudBusy && i < 50; i++) await new Promise(r => setTimeout(r, 200));   // a sync already running ends first
+    await cloudSync(true);
+    pend = left();
+    if (pend){ toast(pend + (pend === 1 ? " change" : " changes") + " could not be sent, so you are still signed in. The top bar says why; try again, or sign out and keep them here."); return; }
+  }
+  const shared = !Cloud.keep();
+  const a = await askConfirm({title: "Sign out of FinCom?", ok: "Sign out", checked: shared,
+    body: '<p class="note">You will need your email, password' + (Cloud.st.firm ? " and, if set up, the code from your phone" : "") + " to come back in. Work already synced stays in your firm account." +
+      (shared ? " You said this is a shared computer when you signed in, so removing this firm\u2019s work from it is ticked." : "") + "</p>",
+    check: "Also remove this firm\u2019s work from this computer (for a shared or office computer)"});
+  if (a) signOutHere("Signed out.", !!a.check);
+}
 // The sign-out goes to the activity log with the token in hand, before the session is cleared (auditEvent would read
 // the session after it is gone and send nothing: the log showed sign-ins and never a sign-out). When the server will
 // not take it now (the token is dead), it is kept and sent after the next sign-in.

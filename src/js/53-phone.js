@@ -12,7 +12,8 @@ function cardLabels(root){
     // sideways in its own box ([data-phone-scroll], app/src/styles/tidy.css)
     if (t.classList.contains("nocards") || !t.tHead || !t.tHead.rows.length || t.closest("[data-phone-scroll]")){ if (t.classList.contains("cards") && t.closest("[data-phone-scroll]")) t.classList.remove("cards"); return; }
     const heads = []; [...t.tHead.rows[t.tHead.rows.length - 1].cells].forEach(c => { const n = c.colSpan || 1, txt = (c.getAttribute("aria-label") || c.textContent || "").replace(/[▲▼⇅↑↓]/g, "").trim(); for (let i = 0; i < n; i++) heads.push(txt); });
-    [...t.tBodies].forEach(b => [...b.rows].forEach(r => { let i = 0; [...r.cells].forEach(c => { const want = c.colSpan > 1 ? "" : (heads[i] || ""); if (c.getAttribute("data-label") !== want) c.setAttribute("data-label", want); i += c.colSpan || 1; }); }));
+    // the foot's totals too (shell audit: the Clients total card was numbers with no names); an empty foot cell stays unnamed
+    [...t.tBodies, ...(t.tFoot ? [t.tFoot] : [])].forEach(b => [...b.rows].forEach(r => { let i = 0; [...r.cells].forEach(c => { const want = c.colSpan > 1 || (b === t.tFoot && !c.textContent.trim()) ? "" : (heads[i] || ""); if (c.getAttribute("data-label") !== want) c.setAttribute("data-label", want); i += c.colSpan || 1; }); }));
     if (!t.classList.contains("cards")) t.classList.add("cards");
   });
 }

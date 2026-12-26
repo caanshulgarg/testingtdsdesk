@@ -14,6 +14,7 @@ import { useState, useRef, useEffect } from "react";
 import DueAll from "../parts/DueAll.jsx";
 import { monthNow, TRACK_ASK, TRACK_NOTE } from "../parts/AddClient.jsx";
 import "../parts/returns.css";
+import { canWrite } from "../parts/LookOnly.jsx";
 
 const dash = (ym) => (ym ? ym.slice(0, 4) + "-" + ym.slice(4) : "");
 function TrackFrom({ onSaved }) {
@@ -55,6 +56,6 @@ function TrackFrom({ onSaved }) {
 export default function Compliance() {
   const [n, setN] = useState(0);
   if (!sortedCompanies().length) return <div className="tg-empty" data-list-empty="">No clients yet. Each client’s GST and TDS returns appear here once it is added.
-    <div><button className="btn small primary" onClick={() => doAct("addCo")}>Add client</button></div></div>;
+    {canWrite() && <div><button className="btn small primary" onClick={() => doAct("addCo")}>Add client</button></div>}</div>;
   return <section className="compliance" data-compliance=""><TrackFrom onSaved={() => setN(n + 1)} /><DueAll key={n} /></section>;
 }

@@ -9,6 +9,7 @@
 //   - Esc cancels, as Cancel does; the first lines say the two ways in a few words.
 /* global S, sortedCompanies, similarClients, askConfirm, esc, saveNewCompany, openCompany, navHome, doAct, gstinValid, Store, DueList */
 import { useState } from "react";
+import LookOnly, { canWrite } from "./LookOnly.jsx";
 
 // this month in India, yyyy-mm (the due list's own today: a test sets window.__dueToday)
 export const monthNow = () => String(typeof DueList === "object" ? DueList.today() : new Date().toISOString()).slice(0, 7);
@@ -43,6 +44,8 @@ export default function AddClient() {
   };
   const field = (k, id) => ({ id, "aria-invalid": err[k] ? "true" : undefined, "aria-describedby": err[k] ? id + "Err" : undefined });
   const said = (k, id) => err[k] ? <span className="f-err" id={id + "Err"} role="alert" data-add-err={k}>{err[k]}</span> : null;
+  // a look-only member (Today's or the sidebar's Add client): the one line, and only Close
+  if (!canWrite()) return <div data-add-client-form=""><h2>Add client</h2><LookOnly /><div className="row" style={{ marginTop: 12 }}><button className="btn" onClick={() => doAct("cancelCo")}>Close</button></div></div>;
   return <div data-add-client-form="" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); doAct("cancelCo"); } }}>
     <h2>Add client</h2>
     <p className="note addc-tally" data-add-from-tally="" style={{ margin: "4px 0 0" }}>{"Books in Tally? "}

@@ -149,8 +149,10 @@ try:
         P1 = ["dashboard", "firms", "companies", "users", "audit", "admins", "settings"]
         ok([n for n in navs if n in P1] == P1, "owner's menu: %s" % navs)
         # every module, integrated (integ-console): billing, coupons, operations, AI
-        ok(navs == ["dashboard", "firms", "companies", "users", "subscriptions", "credit", "plans", "prices", "billing-runs", "coupons", "support",
+        ok(navs == ["dashboard", "ttfv", "firms", "companies", "users", "subscriptions", "credit", "plans", "prices", "billing-runs", "coupons", "support",
                     "announcements", "flags", "seeas", "health", "audit", "exports", "keys", "admins", "ai", "settings"], "owner's menu: every module (%s)" % navs)
+        # the time-to-first-value module: its key stays "ttfv", the menu says it in plain words
+        ok(pg.inner_text("nav [data-nav=ttfv]").strip() == "Time to first value", "menu: ttfv shown as “%s”" % pg.inner_text("nav [data-nav=ttfv]").strip())
         pg.click("[data-nav=firms]"); wait_rows(pg, "firms")
         ok("ABC Associates" in text(pg) and "1–25 of 33" in pg.inner_text("[data-table=firms] [data-testid=count]"), "Firms: the list, 25 a page of 33")
         shot(pg, "04-firms")

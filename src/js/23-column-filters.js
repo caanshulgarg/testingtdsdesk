@@ -499,18 +499,18 @@ function askConfirm(o){
     if (!box){ box = document.createElement("div"); box.id = "confirmBox"; document.body.appendChild(box); }
     box.innerHTML = '<div class="cbx' + (o.wide ? " wide" : "") + '" role="dialog" aria-modal="true" aria-labelledby="cbxT"><h2 id="cbxT">' + esc(o.title) + "</h2>" +
       '<div class="note" style="font-size:14px;line-height:1.5">' + o.body + "</div>" +
-      (o.check ? '<label class="chk" style="margin-top:10px"><input type="checkbox" id="cbxCheck"> ' + esc(o.check) + "</label>" : "") +
-      '<div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" data-cbx="no">Cancel</button><button class="btn ' + (o.danger ? "danger-fill" : "primary") + '" data-cbx="yes">' + esc(o.ok || "OK") + "</button></div></div>";
+      (o.check ? '<label class="chk" style="margin-top:10px"><input type="checkbox" id="cbxCheck"' + (o.checked ? " checked" : "") + "> " + esc(o.check) + "</label>" : "") +
+      '<div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" data-cbx="no">Cancel</button>' + (o.alt ? '<button class="btn" data-cbx="alt">' + esc(o.alt) + "</button>" : "") + '<button class="btn ' + (o.danger ? "danger-fill" : "primary") + '" data-cbx="yes">' + esc(o.ok || "OK") + "</button></div></div>";
     box.style.display = "flex";
     const finish = v => {
       const chk = document.getElementById("cbxCheck"); const extra = !!(chk && chk.checked);
       const data = v && o.read ? o.read() : null;
       if (v && o.validate){ const err = o.validate(data); if (err){ let e = box.querySelector(".cbx-err"); if (!e){ e = document.createElement("p"); e.className = "cbx-err"; box.querySelector(".cbx .row").before(e); } e.textContent = err; return; } }
-      box.style.display = "none"; box.innerHTML = ""; document.removeEventListener("keydown", onKey, true); done(v ? {ok: true, check: extra, data} : null);
+      box.style.display = "none"; box.innerHTML = ""; document.removeEventListener("keydown", onKey, true); done(v ? {ok: true, check: extra, data, alt: v === "alt"} : null);
     };
     const onKey = ev => { if (ev.key === "Escape"){ ev.preventDefault(); ev.stopPropagation(); finish(false); } else if (ev.key === "Enter" && !(ev.target && (ev.target.id === "cbxCheck" || ev.target.tagName === "SELECT"))){ ev.preventDefault(); ev.stopPropagation(); finish(true); } };
     document.addEventListener("keydown", onKey, true);
-    box.onclick = ev => { const bt = ev.target.closest("[data-cbx]"); if (bt){ ev.stopPropagation(); finish(bt.dataset.cbx === "yes"); } else if (ev.target === box && !typed()) finish(false); };
+    box.onclick = ev => { const bt = ev.target.closest("[data-cbx]"); if (bt){ ev.stopPropagation(); finish(bt.dataset.cbx === "yes" || (bt.dataset.cbx === "alt" && "alt")); } else if (ev.target === box && !typed()) finish(false); };
     // a click on the dark area around it is Cancel, never OK; once a reason or a word is typed it stays (the owner,
     // 14-Oct-2026: a confirm step does not close on an outside click with input in it); Esc is Cancel
     const typed = () => Array.from(box.querySelectorAll("input[type=text], input:not([type]), textarea")).some(i => String(i.value || "").trim() !== "" && i.defaultValue !== i.value);

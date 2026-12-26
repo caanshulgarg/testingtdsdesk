@@ -42,3 +42,7 @@
   .set-client { padding: 12px 14px; }
   .set-client-prog { margin-left: 0; min-width: 0; width: 100%; }
 }
+/* a look-only member's section (Settings.jsx Layout): the fieldset that turns its boxes off draws nothing of its own */
+.ro-set { border: 0; margin: 0; padding: 0; min-width: 0; }
+.setbody > .look-only { margin: 0 0 12px; }
+.setbody .ro-set :is(input, select, textarea) { background: transparent; border-color: var(--border-subtle, var(--border)); color: var(--foreground); cursor: default; }
