@@ -14,7 +14,7 @@ import { isAuto } from "../AutoPost.jsx";
 import { keep, kept } from "./Rail.jsx";
 import { RepMark } from "./Overlap.jsx";
 import { BankOverlap } from "../../lib/bankOverlap.js";
-import { kbMark } from "./smart.js";
+import { kbMark, gridIds } from "./smart.js";
 import { nlOnHint } from "./nlPlace.js";
 import "./spacious.css";
 
@@ -209,7 +209,7 @@ export function drawerGone(b) {
     const now = document.activeElement, g = document.querySelector("#app [data-bank-grid]");
     if (!g || !(was || !now || now === document.body || !now.isConnected)) return;
     g.focus({ preventScroll: true });
-    const ids = [...g.querySelectorAll("tbody tr[data-rid]")].map((tr) => tr.dataset.rid);
+    const ids = gridIds(g);
     if (ids.length && !ids.includes(B().kbRow)) kbMark(g, ids[0]);
   });
 }

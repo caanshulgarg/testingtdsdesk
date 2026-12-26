@@ -29,6 +29,7 @@
 // FinCom's phone cards, src/js/53-phone.js), on the same table as before, so every list keeps its rows, cells and
 // attributes; an empty list is Arc's empty state (EmptyNote).
 import { Children, Fragment, Suspense, cloneElement, isValidElement, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { filterable, filterRows, listF, fActive, anyOn, openListF, clearListF, register, pruneSel } from "./colFilter.js";
 import Loading from "./Loading.jsx";
 import { afterPaint } from "../nav.js";
@@ -351,6 +352,7 @@ export function ListWrap({ children, className }) {
 // step (next-fix-purchase-click): a list of heavy rows draws fewer at a time (the review table of bills: a box to choose the
 // payment type on each row, 1,500 bills to sort took 2.3 s at 4x drawing 300 of them; FINCOM-APP-STAGING-K)
 const GROW = 300;
+const EMPTY_KEYS = [];
 // speed part 2 (Transactions opened: 1,500 bills, 300 rows drawn, one task of 0.5-0.9 s at a 4x slower CPU): the first part
 // drawn is FIRST rows (a list's own smaller step stays), and GROW more each time as before; which lists are drawn in parts
 // is the same (more than step + 200 rows). FIRST rows already reach well past the bottom of the window: the row that
@@ -389,8 +391,81 @@ export function useGrow(len, name, step) {
   return [at.current.n, ref];
 }
 
+// next-fix-bank-speed4 (a big client's Bank page at a 4x slower CPU, 4,000 of 5,000 lines drawn: each drawing of the page
+// 2.25 s, one every second while the lines were suggested, the first frame after Show more to the end 2-3 s): a list that
+// opts in (`win`: Bank) and has more than WIN_MIN rows to show draws only those in sight and WIN_BUF more on each side. Two
+// rows stand for the rest, above and below, as tall as they would be (the rows drawn measured), so the box (or the page)
+// scrolls as before; the lines drawn follow the scroll at the next frame, before it is painted. The rows not drawn keep
+// their words in the page, hidden until found (`findText`), so the browser's Find in page finds them: found, the row is
+// drawn and scrolled into sight. Printed, the list is drawn whole (drawAll). The page's own keys go by the rows' order, not
+// by what is drawn (winKeys, winShow: parts/bank/smart.js)
+const WIN_MIN = 150, WIN_BUF = 30, WIN_FIRST = 80;
+const WIN = {};
+// the keys of a windowed list's rows in the order shown (every one, drawn or not); null for a list that is not one
+export const winKeys = (name) => (WIN[name] ? WIN[name].keys : null);
+// a row of a windowed list drawn at once (in the window), to be scrolled into sight by the caller
+export function winShow(name, key) { const w = WIN[name]; if (w && w.show) w.show(key); }
+const scrollRoot = (el) => { let r = el && el.parentElement; while (r && !(r.scrollHeight > r.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(r).overflowY))) r = r.parentElement;
+  return r && r !== document.scrollingElement && r !== document.body && r !== document.documentElement ? r : null; };
+const escH = (t) => String(t == null ? "" : t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+function useWin(on, keys, name, tref, onWin) {
+  const [, bump] = useState(0), st = useRef({ a: 0, z: 0, h: 0 }), top = useRef(null), bot = useRef(null), s = st.current, n = keys.length;
+  s.n = n; s.keys = keys; s.onWin = onWin;
+  if (!on) { s.a = 0; s.z = Math.min(n, 300); }
+  else {
+    if (s.a >= n) s.a = Math.max(0, n - WIN_FIRST);
+    s.z = Math.min(n, Math.max(s.z, s.a + Math.min(WIN_FIRST, n)));
+  }
+  const draw = () => { flushSync(() => bump((x) => x + 1)); if (s.onWin) s.onWin(); };
+  // the rows in sight drawn, half a screen past each edge of the view; else the window moved to the view
+  s.measure = () => {
+    const t = top.current, e = bot.current;
+    if (!t || !e || !t.isConnected) return;
+    const root = scrollRoot(t.closest("table")), v = root ? root.getBoundingClientRect() : { top: 0, bottom: innerHeight };
+    const y0 = t.getBoundingClientRect().bottom, y1 = e.getBoundingClientRect().top, drawn = s.z - s.a;
+    if (drawn > 0 && y1 > y0) { const h = (y1 - y0) / drawn; if (!s.h || Math.abs(h - s.h) > s.h * 0.05) s.h = h; }
+    const h = s.h || 40, view = Math.max(100, v.bottom - v.top), pad = view / 2;
+    if ((s.a === 0 || y0 <= v.top - pad) && (s.z >= s.n || y1 >= v.bottom + pad)) return;
+    const at = Math.max(0, Math.min(s.n - 1, s.a + Math.floor((v.top - y0) / h)));
+    const a = Math.max(0, at - WIN_BUF), z = Math.min(s.n, at + Math.ceil(view / h) + WIN_BUF);
+    if (a === s.a && z === s.z) return;
+    s.a = a; s.z = z; draw();
+  };
+  s.show = (key) => {
+    const i = s.keys.indexOf(key);
+    if (i < 0 || (i >= s.a + 2 && i < s.z - 2)) return;
+    const span = Math.max(WIN_FIRST, s.z - s.a);
+    s.a = Math.max(0, i - (span >> 1)); s.z = Math.min(s.n, s.a + span); draw();
+  };
+  if (keys !== EMPTY_KEYS) WIN[name] = { keys, show: on ? s.show : null };
+  useEffect(() => { if (!on) return undefined; let f = requestAnimationFrame(() => { f = 0; s.measure(); }); return () => { if (f) cancelAnimationFrame(f); }; });
+  useEffect(() => {
+    if (!on) return undefined;
+    let f = 0;
+    const go = () => { if (!f) f = requestAnimationFrame(() => { f = 0; st.current.measure(); }); };
+    // Find in page: a row not drawn found by its words (hidden until found): drawn, then scrolled into sight
+    const found = (ev) => { const t = tref.current, i = ev.target && ev.target.dataset ? +ev.target.dataset.ltFind : NaN; if (!(i >= 0) || !t || !t.contains(ev.target)) return;
+      const k = st.current.keys[i]; st.current.show(k);
+      const tr = t && t.querySelector(":scope > tbody > tr[data-lt-key=\"" + CSS.escape(String(k)) + "\"]"); if (tr) tr.scrollIntoView({ block: "center" }); };
+    addEventListener("scroll", go, { passive: true, capture: true }); addEventListener("resize", go);
+    addEventListener("beforematch", found, true);
+    return () => { removeEventListener("scroll", go, { capture: true }); removeEventListener("resize", go); removeEventListener("beforematch", found, true); if (f) cancelAnimationFrame(f); };
+  }, [on]);
+  useEffect(() => () => { if (WIN[name] && WIN[name].keys === st.current.keys) delete WIN[name]; }, [name]);
+  return { a: on ? s.a : 0, z: on ? s.z : n, h: s.h || 40, top, bot };
+}
+// a row standing for the rows not drawn: as tall as they are, their words there hidden until found (each row's in its own
+// element, to know which was found; all in one hidden until found too, whose contents the browser then neither styles nor
+// lays out: 4,000 of them on their own took 0.3 s of the first frame at a 4x slower CPU)
+function WinGap({ gref, h, span, rows, from, text }) {
+  const box = useRef(null), html = text && rows.length ? '<div hidden="until-found">' + rows.map((r, i) => '<div hidden="until-found" data-lt-find="' + (from + i) + '">' + escH(text(r)) + "</div>").join("") + "</div>" : "";
+  useLayoutEffect(() => { const el = box.current; if (el && el.__html !== html) { el.innerHTML = html; el.__html = html; } });
+  return <tr ref={gref} data-lt-gap="" aria-hidden="true" style={{ height: Math.round(h) + "px", padding: 0, margin: 0, border: 0, background: "none", boxShadow: "none" }}>
+    <td colSpan={span} style={{ padding: 0, border: 0, height: "inherit" }}><div ref={box} /></td></tr>;
+}
+
 export default function ListTable({ name, cols, rows, rowKey, rowProps, prep, unit = ["entry", "entries"], of, empty, loading, limit, more,
-  className = "bk-table", wrap, style, foot = true, id, after, before, tail, sortVia, footNote, footEnd, counted, keepHead, resize, freeze, filters = true, selected, fit, step = GROW }) {
+  className = "bk-table", wrap, style, foot = true, id, after, before, tail, sortVia, footNote, footEnd, counted, keepHead, resize, freeze, filters = true, selected, fit, step = GROW, win, findText, onWin }) {
   // sortVia: {state: {k, dir}, by(k)}: a list whose order is kept elsewhere (the rows come in sorted); the headers and
   // arrows are the same
   const cs = orderCols(cols), s = sortOf(name);
@@ -442,6 +517,15 @@ export default function ListTable({ name, cols, rows, rowKey, rowProps, prep, un
     <button type="button" className="linkbtn" data-lt-fclear="" onClick={clearAll}>Clear filters</button></div> : null;
   if (fOn && of == null) of = all0.length;
   const heads = <thead><tr>{cs.map((c, i) => <Head key={c.k} name={name} c={c} s={sortVia ? sortVia.state : s} via={sortVia && sortVia.by} rz={resize} w={w} fz={frz(i, freeze)} lf={lf} fit={fitted ? fit : null} />)}</tr></thead>;
+  const sorted = sortVia ? sortVia.state : s;
+  // (the cut and the window worked out before any early return: the same hooks at every drawing)
+  const all = sortVia ? rows : sortRows(name, cs, rows), grow = !limit && !id && !ALL && all.length > step + 200 && typeof IntersectionObserver === "function",
+    shown = limit ? all.slice(0, limit) : grow ? all.slice(0, grown) : all;
+  if (grow) hookPrint();
+  const winOn = !!win && !id && !ALL && shown.length > WIN_MIN;
+  if (winOn) hookPrint();
+  const wv = useWin(winOn, win ? shown.map((r, i) => (rowKey ? rowKey(r, i) : i)) : EMPTY_KEYS, name, tref, onWin);
+  const drawn = winOn ? shown.slice(wv.a, wv.z) : shown;
   if (loading) return <Loading what={typeof loading === "string" ? loading : unit[1]} rows={4} cols={cs.length} />;
   if (!rows.length && fOn) return <><PhoneFunnels name={name} cs={cs} />{fbar}<Wrap><table className={tcls} data-list={name} style={tstyle} id={id} ref={tref}>
     {heads}
@@ -451,10 +535,6 @@ export default function ListTable({ name, cols, rows, rowKey, rowProps, prep, un
     {heads}
     <tbody><tr className="lt-none"><td colSpan={cs.length}><EmptyNote className="bk-none lt-empty" data-list-empty="" what={empty || "Nothing here yet."} />{keepHead !== true ? keepHead : null}</td></tr></tbody></table></Wrap>;
   if (!rows.length) return empty === null ? null : <EmptyNote className="bk-none lt-empty" data-list-empty="" what={empty || "Nothing here yet."} />;
-  const sorted = sortVia ? sortVia.state : s;
-  const all = sortVia ? rows : sortRows(name, cs, rows), grow = !limit && !id && !ALL && all.length > step + 200 && typeof IntersectionObserver === "function",
-    shown = limit ? all.slice(0, limit) : grow ? all.slice(0, grown) : all;
-  if (grow) hookPrint();
   return <>
     {lf && <PhoneFunnels name={name} cs={cs} />}
     {fbar}
@@ -462,9 +542,10 @@ export default function ListTable({ name, cols, rows, rowKey, rowProps, prep, un
       <table className={tcls} data-list={name} style={tstyle} id={id} ref={tref}>
         {cs.some((c) => c.w) && !tw && <colgroup>{cs.map((c) => <col key={c.k} style={c.w ? { width: c.w + "%" } : undefined} />)}</colgroup>}
         {heads}
-        <tbody>{shown.map((r, i) => {
+        <tbody>{winOn && <WinGap gref={wv.top} h={wv.a * wv.h} span={cs.length} rows={shown.slice(0, wv.a)} from={0} text={findText} />}{drawn.map((r, j) => {
+          const i = winOn ? wv.a + j : j;
           const p = prep ? prep(r) : undefined, rp = rowProps ? rowProps(r, p) : {}, k = rowKey ? rowKey(r, i) : i;
-          const tr = <tr key={k} {...rp}>{cs.map((c, ci) => {
+          const tr = <tr key={k} data-lt-key={win ? k : undefined} {...rp}>{cs.map((c, ci) => {
             const { className: ec, ...extra } = (c.td && c.td(r, p)) || {};
             return <td key={c.k} {...arcCell(c, sorted && sorted.k === c.k)} {...frz(ci, freeze)} data-nw={c.role === "date" ? "" : undefined} {...extra} className={[c.cls, ec].filter(Boolean).join(" ") || undefined} data-sort={sortable(c) ? sortVal(c.v(r)) : undefined}>{c.cell(r, p, i)}</td>;
           })}</tr>;
@@ -474,7 +555,7 @@ export default function ListTable({ name, cols, rows, rowKey, rowProps, prep, un
           const head = before && before(r, i);
           const rowsOut = open ? [tr, <tr key={k + ":open"} className="lt-open"><td colSpan={cs.length} style={{ background: "var(--paper)", padding: 0 }}>{open}</td></tr>] : [tr];
           return head ? [<tr key={k + ":head"} className="lt-grp"><td colSpan={cs.length}>{head}</td></tr>, ...rowsOut] : rowsOut.length === 1 ? tr : rowsOut;
-        })}{grow && shown.length < all.length && <tr ref={gref} data-lt-grow={all.length - shown.length} data-lt-n={shown.length} aria-hidden="true"><td colSpan={cs.length} style={{ padding: 0, border: 0 }} /></tr>}{tail}</tbody>
+        })}{winOn && <WinGap gref={wv.bot} h={(shown.length - wv.z) * wv.h} span={cs.length} rows={shown.slice(wv.z)} from={wv.z} text={findText} />}{grow && shown.length < all.length && <tr ref={gref} data-lt-grow={all.length - shown.length} data-lt-n={shown.length} aria-hidden="true"><td colSpan={cs.length} style={{ padding: 0, border: 0 }} /></tr>}{tail}</tbody>
         {foot && <Foot cols={cs} rows={all} unit={unit} of={of} note={footNote} counted={counted} end={footEnd} hidden={hidden ? new Set(hidden.split(",")) : null} />}
       </table>
     </Wrap>
