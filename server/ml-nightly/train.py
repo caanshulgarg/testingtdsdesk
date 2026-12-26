@@ -37,7 +37,12 @@ ml_task_metrics.model: labels_excluded_by_law, law_overrides, cold_start_served.
 
   python3 train.py               the nightly run (DSN from FINCOM_ML_DSN, else the file /etc/fincom-ml/env)
   python3 train.py --dry-run     reads only and prints the metrics; writes nothing (also with FINCOM_ML_DRYRUN=1)
-Exit code: 0 when every client ran (or was skipped for too few examples), 1 when any failed, 2 with no database address.
+  python3 train.py --nightly     as the timer starts it (install.sh): 02:30 IST, then hourly to 06:30 and at 07:00 (nightly):
+                                 one copy at a time, nothing more once a run finished; the database unreachable at the start or
+                                 lost mid-run: tried again at the next firing; at 07:00 still not run: ml_runs gets a failed row
+                                 'database unreachable since HH:MM'; a retry that runs notes 'ran on retry at HH:MM' in its error
+Exit code: 0 when every client ran (or was skipped for too few examples), 1 when any failed, 2 with no database address,
+75 (--nightly) the database unreachable: tried again at the next firing.
 """
 import argparse, datetime, hashlib, json, logging, math, multiprocessing, os, re, resource, signal, sys, time
 from collections import Counter
@@ -401,15 +406,20 @@ def evaluate(F, y, cut):
             "cal": Calibrator(np.vstack(Zs[-1:] + [Z]), np.concatenate(oks[-1:] + [ok1])), "wins": wins}
 
 
+NIGHTS = "count(distinct (r.started_at at time zone 'Asia/Kolkata')::date)"   # a night: the IST date its run started
+
+
 def read_client(cur, firm, client):
     """Everything one client needs from the database, read before training (so no transaction stays open while it trains)."""
     cur.execute("select model, threshold98, run_id from ml_client_metrics where firm_id = %s and client_id = %s and status = 'ok' order by run_id desc limit 1", (firm, client))
     r = cur.fetchone()
     prev, thr = (r[0], r[1]) if r else (None, None)   # the last good model (a night rolled back is never it)
-    cur.execute("select count(*) from ml_client_metrics where firm_id = %s and client_id = %s and status = 'rolled_back' and run_id > %s", (firm, client, r[2] if r else 0))
+    # nights, not rows: a run retried the same night (or run again by hand) counts once
+    cur.execute("select %s from ml_client_metrics m join ml_runs r on r.id = m.run_id where m.firm_id = %%s and m.client_id = %%s and m.status = 'rolled_back' and m.run_id > %%s" % NIGHTS,
+                (firm, client, r[2] if r else 0))
     streak = cur.fetchone()[0]
-    cur.execute("""select count(*) from ml_client_metrics where firm_id = %s and client_id = %s
-                    and exists (select 1 from jsonb_each(coalesce(model -> 'models', '{}')) e where e.key <> 'linear' and e.value ->> 'all_top1' is not null)""", (firm, client))
+    cur.execute("""select %s from ml_client_metrics m join ml_runs r on r.id = m.run_id where m.firm_id = %%s and m.client_id = %%s
+                    and exists (select 1 from jsonb_each(coalesce(model -> 'models', '{}')) e where e.key <> 'linear' and e.value ->> 'all_top1' is not null)""" % NIGHTS, (firm, client))
     nights = cur.fetchone()[0]   # nights a challenger was really measured (served from night SERVE_AFTER + 1)
     # where last run's suggestions were used: decided by a person since (shadow mode: never auto-filled)
     cur.execute("""select count(*), count(*) filter (where t.label = p.ledger), count(*) filter (where t.label <> p.ledger),
@@ -891,7 +901,8 @@ def finish(prev, streak, nights, m, learned, preds, tpreds=(), mm=None, mpreds=(
 
 def write(cur, run_id, firm, client, version, m, learned, preds):
     cols = list(COLS)
-    cur.execute("insert into ml_client_metrics (run_id, firm_id, client_id, model, %s) values (%%s, %%s, %%s, %%s, %s)" % (", ".join(cols), ", ".join(["%s"] * len(cols))),
+    cur.execute("insert into ml_client_metrics (run_id, firm_id, client_id, model, %s) values (%%s, %%s, %%s, %%s, %s)" % (", ".join(cols), ", ".join(["%s"] * len(cols)))
+                + " on conflict (run_id, firm_id, client_id) do update set (model, %s) = (excluded.model, %s)" % (", ".join(cols), ", ".join("excluded." + c for c in cols)),   # resumed: over its failed row
                 [run_id, firm, client, Jsonb(m.get("model") or {})] + [m[c] if m.get(c) is not None else COLS[c] for c in cols])
     cur.executemany("insert into ml_learned (run_id, firm_id, client_id, kind, pattern, ledger, was_ledger, source, n) values (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     [(run_id, firm, client) + tuple(x) for x in learned])
@@ -1033,7 +1044,7 @@ def shared_run(cur, run_id, version, clients, kept, dry):
     if not dry:
         cur.execute("select model, run_id from ml_shared_metrics where status = 'ok' order by run_id desc limit 1")
         r = cur.fetchone()
-        cur.execute("select count(*) from ml_shared_metrics where status = 'rolled_back' and run_id > %s", (r[1] if r else 0,))
+        cur.execute("select %s from ml_shared_metrics m join ml_runs r on r.id = m.run_id where m.status = 'rolled_back' and m.run_id > %%s" % NIGHTS, (r[1] if r else 0,))
         why = rollback_why(r and {"all_top1": r[0].get("precision")}, {"all_top1": hprec}, cur.fetchone()[0], at98=False)
         if why: m.update(status="rolled_back", error="rolled back: " + why.replace("top-1", "precision"))
         cur.execute("insert into ml_shared_metrics (run_id, status, error, patterns, clients, holdout, coverage, precision, predictions, cold_clients, cold_served, model)"
@@ -1326,7 +1337,8 @@ def read_task(cur, firm, client, task):
         items = cur.fetchall()
     cur.execute("select threshold98, model, run_id from ml_task_metrics where firm_id = %s and client_id = %s and task = %s and status = 'ok' order by run_id desc limit 1", (firm, client, task))
     r = cur.fetchone()
-    cur.execute("select count(*) from ml_task_metrics where firm_id = %s and client_id = %s and task = %s and status = 'rolled_back' and run_id > %s", (firm, client, task, r[2] if r else 0))
+    cur.execute("select %s from ml_task_metrics m join ml_runs r on r.id = m.run_id where m.firm_id = %%s and m.client_id = %%s and m.task = %%s and m.status = 'rolled_back' and m.run_id > %%s" % NIGHTS,
+                (firm, client, task, r[2] if r else 0))
     streak = cur.fetchone()[0]
     cur.execute("""select count(*), count(*) filter (where t.label = p.ledger), count(*) filter (where t.label <> p.ledger),
                           count(*) filter (where p.certainty >= coalesce(%s, 2)), count(*) filter (where p.certainty >= coalesce(%s, 2) and t.label = p.ledger)
@@ -1340,7 +1352,8 @@ def read_task(cur, firm, client, task):
 def write_task(cur, run_id, firm, client, task, version, m, preds):
     cols = list(COLS)
     cols = [c for c in cols if c not in ("drift", "drift_why")]   # (no drift measure for these yet)
-    cur.execute("insert into ml_task_metrics (run_id, firm_id, client_id, task, suggest, model, %s) values (%%s, %%s, %%s, %%s, %%s, %%s, %s)" % (", ".join(cols), ", ".join(["%s"] * len(cols))),
+    cur.execute("insert into ml_task_metrics (run_id, firm_id, client_id, task, suggest, model, %s) values (%%s, %%s, %%s, %%s, %%s, %%s, %s)" % (", ".join(cols), ", ".join(["%s"] * len(cols)))
+                + " on conflict (run_id, firm_id, client_id, task) do update set (suggest, model, %s) = (excluded.suggest, excluded.model, %s)" % (", ".join(cols), ", ".join("excluded." + c for c in cols)),
                 [run_id, firm, client, task, bool(m.get("suggest")), Jsonb(m.get("model") or {})] + [m[c] if m.get(c) is not None else COLS[c] for c in cols])
     law = (m.get("model") or {}).get("served_model") == "law"   # a cold start from the law: recorded as model 'law'
     if m["status"] != "ok" and not law: return
@@ -1372,6 +1385,107 @@ def close(conn):
     except Exception: pass
 
 
+IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+CUTOFF = datetime.time(7, 0)   # the owner's rule: no learning starts at or after 07:00 IST; the failure is recorded then
+
+
+def db_down(e):
+    """the database could not be reached or the connection was lost (not an error the server answered with, such as a
+    statement timeout): 08xxx connection errors, 57P0x the server shutting down, or none (the client's own)"""
+    sqlstate = getattr(e, "sqlstate", None) or "08"
+    return isinstance(e, (psycopg.OperationalError, psycopg.InterfaceError)) and (sqlstate.startswith("08") or sqlstate.startswith("57P"))
+
+
+def read_dsn(env):
+    dsn = os.environ.get("FINCOM_ML_DSN")
+    if not dsn and os.path.exists(env):   # read here, not by systemd, so a password with quotes or $ needs no escaping
+        for line in open(env):
+            if line.startswith("FINCOM_ML_DSN="): dsn = line.split("=", 1)[1].strip()
+    return dsn
+
+
+def record_unreachable(dsn, since, at):
+    """the night's failure, for the morning report: a run left 'running' closed, and one failed ml_runs row (since, at: ISO, IST)"""
+    conn = connect(dsn, False)
+    try:
+        cur = conn.cursor()
+        cur.execute("update ml_runs set status = 'failed', finished_at = now(), error = 'stopped without finishing' where status = 'running'")
+        cur.execute("insert into ml_runs (started_at, finished_at, status, error) values (%s, %s, 'failed', %s)", (since, at, "database unreachable since " + since[11:16]))
+        conn.commit()
+    finally:
+        close(conn)
+
+
+def nightly(argv, clock=lambda: datetime.datetime.now(IST)):
+    """the timer's entry (--nightly): the hourly retries, the lock, the 'done for tonight' marker and the 07:00 cutoff, kept in
+    STATE_DIR/nightly.json. Without --nightly (a run by hand) or in a dry run: main as before."""
+    import fcntl
+    nightly_run = "--nightly" in argv
+    argv = [x for x in argv if x != "--nightly"]
+    if "--dry-run" in argv or os.environ.get("FINCOM_ML_DRYRUN") == "1":
+        return main(argv)   # reads only: no lock, no state
+    if not nightly_run and not os.path.isdir(STATE_DIR):
+        return main(argv)   # a run by hand where the timer never ran: nothing to wait for
+    os.makedirs(STATE_DIR, exist_ok=True)
+    lock = os.open(os.path.join(STATE_DIR, "nightly.lock"), os.O_RDONLY | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:   # a run by hand must not start beside the nightly one (it would mark the live run's row failed)
+        os.close(lock)
+        if nightly_run: log.info("another copy of the job is running: this one stops"); return 0
+        log.error("the nightly run is going; try later"); return 1
+    if not nightly_run:
+        try: return main(argv)
+        finally: os.close(lock)
+    try:
+        path, t = os.path.join(STATE_DIR, "nightly.json"), clock()
+        try: st = json.load(open(path))
+        except (OSError, ValueError): st = {}
+        if not isinstance(st, dict): st = {}
+        if st.get("night") != t.date().isoformat():   # a new night; a failure row not yet written is kept
+            st = {"night": t.date().isoformat(), "pending": st.get("pending")}
+
+        def save():
+            with open(path + ".tmp", "w") as f: json.dump(st, f)
+            os.replace(path + ".tmp", path)
+
+        def flush():   # a failure row waiting for the database: written as soon as it answers
+            if not st.get("pending"): return
+            try:
+                record_unreachable(read_dsn(argv[argv.index("--env") + 1] if "--env" in argv else "/etc/fincom-ml/env"), st["pending"]["since"], st["pending"]["at"])
+                log.info("recorded: database unreachable since %s", st["pending"]["since"][11:16]); st["pending"] = None
+            except Exception as e:
+                log.error("the failure row is not written yet (it will be at the next firing): %s", str(e)[:300])
+            save()
+
+        def cutoff(now):   # 07:00 reached and the night not run: stop retrying, record why
+            st["done"] = True
+            if st.get("down_since"): st["pending"] = {"since": st["down_since"], "at": now.isoformat()}
+            save(); flush()
+            return 1 if st.get("down_since") else 0
+
+        if st.get("done"):
+            log.info("tonight's run already finished: nothing to do"); flush(); return 0
+        if t.time() >= CUTOFF:
+            return cutoff(t)
+        flush()
+        note = "ran on retry at %s (database unreachable since %s)" % (t.strftime("%H:%M"), st["down_since"][11:16]) if st.get("down_since") else None
+        try:
+            code = main(argv + (["--resume", "--note", note] if note else []))   # a retry carries on tonight's unfinished run
+        except Exception as e:
+            if not db_down(e):
+                st["done"] = True; save(); raise
+            now = clock()
+            st["down_since"] = st.get("down_since") or now.isoformat()
+            log.error("database unreachable (%s): %s", str(e)[:200], "no retry after 07:00" if now.time() >= CUTOFF else "tried again at the next hourly firing")
+            if now.time() >= CUTOFF: return cutoff(now)
+            save(); return 75
+        st["done"] = True; save()
+        return code
+    finally:
+        os.close(lock)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--dry-run", action="store_true", help="read only and print the metrics; write nothing")
@@ -1380,13 +1494,12 @@ def main(argv=None):
     ap.add_argument("--env", default="/etc/fincom-ml/env")
     ap.add_argument("--no-ab", action="store_true", help="do not also score the model without the cleaned counterparty (model->'ab')")
     ap.add_argument("--no-shadow", action="store_true", help="do not measure the trees and the meaning model (the linear model only)")
+    ap.add_argument("--resume", action="store_true", help=argparse.SUPPRESS)   # nightly's retry: carry on tonight's unfinished run
+    ap.add_argument("--note", help=argparse.SUPPRESS)   # nightly: 'ran on retry at HH:MM (...)', kept in ml_runs.error
     a = ap.parse_args(argv)
     a.dry_run = a.dry_run or os.environ.get("FINCOM_ML_DRYRUN") == "1"   # install.sh: a dry run inside the real unit's sandbox
     logging.basicConfig(stream=sys.stdout, level=logging.INFO, format="%(levelname)s %(message)s")   # journald under systemd
-    dsn = os.environ.get("FINCOM_ML_DSN")
-    if not dsn and os.path.exists(a.env):   # read here, not by systemd, so a password with quotes or $ needs no escaping
-        for line in open(a.env):
-            if line.startswith("FINCOM_ML_DSN="): dsn = line.split("=", 1)[1].strip()
+    dsn = read_dsn(a.env)
     if not dsn:
         log.error("no database address: set FINCOM_ML_DSN, or put FINCOM_ML_DSN=postgresql://... in %s (paste install.sh again)", a.env)
         return 2
@@ -1417,12 +1530,28 @@ def main(argv=None):
         cur.execute("select firm_id, client_id from ml_training_rows where task = 'bank_ledger' group by 1, 2"
                     + (" union select firm_id, client_id from ml_tally_history_clients()" if HISTORY else "") + " order by 1, 2")
         clients = cur.fetchall()
+        done, tdone, shared_done = {}, set(), False   # --resume: what tonight's unfinished run already learnt (never learnt twice)
         if not a.dry_run:
+            if a.resume:   # nightly's retry after the database was lost: tonight's last run, if it did not finish, is carried on
+                cur.execute("select id from ml_runs where id = (select max(id) from ml_runs) and status in ('running', 'failed')"
+                            " and (started_at at time zone 'Asia/Kolkata')::date = (now() at time zone 'Asia/Kolkata')::date")
+                r = cur.fetchone(); run_id = r and r[0]
             # a run killed before it finished (out of memory, the unit's time limit) left its row 'running': close it
-            cur.execute("update ml_runs set status = 'failed', finished_at = now(), error = 'stopped without finishing' where status = 'running'")
-            cur.execute("insert into ml_runs (model_version) values (%s) returning id", (version,))
-            run_id = cur.fetchone()[0]
-            version += "-r%d" % run_id
+            cur.execute("update ml_runs set status = 'failed', finished_at = now(), error = 'stopped without finishing' where status = 'running' and id is distinct from %s", (run_id,))
+            if run_id:
+                cur.execute("update ml_runs set status = 'running', finished_at = null, error = null where id = %s returning model_version", (run_id,))
+                version = (cur.fetchone()[0] or version) + "-r%d" % run_id
+                cur.execute("select firm_id, client_id, status, error, examples, predictions from ml_client_metrics where run_id = %s and status <> 'failed'", (run_id,))
+                done = {(f, c): x for f, c, *x in cur.fetchall()}
+                if TASKS_ON:
+                    cur.execute("select firm_id, client_id, task from ml_task_metrics where run_id = %s and status <> 'failed'", (run_id,)); tdone = set(cur.fetchall())
+                if SHARED_ON:
+                    cur.execute("select 1 from ml_shared_metrics where run_id = %s", (run_id,)); shared_done = bool(cur.fetchone())
+                log.info("run %s resumed: %d clients already learnt tonight", run_id, len(done))
+            else:
+                cur.execute("insert into ml_runs (model_version) values (%s) returning id", (version,))
+                run_id = cur.fetchone()[0]
+                version += "-r%d" % run_id
         conn.commit()
         log.info("run %s: %d clients%s", run_id, len(clients), " (dry run: nothing is written)" if a.dry_run else "")
         signal.signal(signal.SIGALRM, _alarm)
@@ -1435,6 +1564,14 @@ def main(argv=None):
                 links = read_links(cur, firm, client) if SHARED_ON else None
                 conn.commit()                                   # reads done: no transaction stays open while it trains
                 rows, lst = clean_labels(rows, ledgers, parking, links)
+                if (firm, client) in done:   # learnt earlier tonight (resumed run): only its counts for the shared model
+                    st_, err_, ex_, pr_ = done[(firm, client)]; signal.alarm(0)
+                    ok += 1; examples += ex_; predictions += pr_
+                    if heads is not None:
+                        sclients[(firm, client)] = shared_client(rows, heads)
+                        skept[(firm, client)] = ({l: h for l, h in heads.items() if h}, Counter(r[1] for r in rows if heads.get(r[1])), [(r, f) for r, f in lines], err_ if st_ == "skipped" else None)
+                    log.info("client %s: already learnt tonight (%s)", client, st_)
+                    continue
                 m, learned, preds = run_child(learn, (prev, rows, lines, version), a.client_mb, a.client_seconds)
                 mm, mpreds = None, []
                 if (m.get("model") or {}).get("shadow"): log.info("client %s: %s", client, m["model"]["shadow"])
@@ -1472,13 +1609,14 @@ def main(argv=None):
                 conn = connect(dsn, a.dry_run); cur = conn.cursor()
                 if not a.dry_run:
                     try:
-                        cur.execute("insert into ml_client_metrics (run_id, firm_id, client_id, status, error, seconds) values (%s, %s, %s, 'failed', %s, %s)",
+                        cur.execute("insert into ml_client_metrics (run_id, firm_id, client_id, status, error, seconds) values (%s, %s, %s, 'failed', %s, %s)"
+                                    " on conflict (run_id, firm_id, client_id) do update set (status, error, seconds) = (excluded.status, excluded.error, excluded.seconds)",
                                     (run_id, firm, client, err, round(time.time() - t0, 2)))
                         conn.commit()
                     except Exception as e2:
                         log.error("client %s: could not record the failure: %s", client, e2)
                         close(conn); conn = connect(dsn, a.dry_run); cur = conn.cursor()
-        if SHARED_ON:   # the shared generic model, from every firm's counts; a failure here stops nothing else
+        if SHARED_ON and not shared_done:   # the shared generic model, from every firm's counts; a failure here stops nothing else
             try:
                 signal.alarm(a.client_seconds)
                 sr = shared_run(cur, run_id, version, sclients, skept, a.dry_run)
@@ -1504,6 +1642,7 @@ def main(argv=None):
                 except Exception:
                     close(conn); conn = connect(dsn, a.dry_run); cur = conn.cursor(); tled, tpark = (), ()
                 for task in TASKS:
+                    if (firm, client, task) in tdone: tasks_ok += 1; continue   # learnt earlier tonight (resumed run)
                     t0 = time.time()
                     try:
                         signal.alarm(a.client_seconds)
@@ -1533,14 +1672,15 @@ def main(argv=None):
                         close(conn); conn = connect(dsn, a.dry_run); cur = conn.cursor()
                         if not a.dry_run:
                             try:
-                                cur.execute("insert into ml_task_metrics (run_id, firm_id, client_id, task, status, error, seconds) values (%s, %s, %s, %s, 'failed', %s, %s)",
+                                cur.execute("insert into ml_task_metrics (run_id, firm_id, client_id, task, status, error, seconds) values (%s, %s, %s, %s, 'failed', %s, %s)"
+                                            " on conflict (run_id, firm_id, client_id, task) do update set (status, error, seconds) = (excluded.status, excluded.error, excluded.seconds)",
                                             (run_id, firm, client, task, err, round(time.time() - t0, 2)))
                                 conn.commit()
                             except Exception as e2:
                                 log.error("client %s %s: could not record the failure: %s", client, task, e2)
                                 close(conn); conn = connect(dsn, a.dry_run); cur = conn.cursor()
         status = "ok" if not failed and not tfailed else "partial" if ok or tasks_ok else "failed"
-        reason = "; ".join(([("%d client(s) failed; see ml_client_metrics" % failed)] if failed else []) + ([("%d task(s) failed; see ml_task_metrics" % tfailed)] if tfailed else [])) or None
+        reason = "; ".join(([("%d client(s) failed; see ml_client_metrics" % failed)] if failed else []) + ([("%d task(s) failed; see ml_task_metrics" % tfailed)] if tfailed else []) + ([a.note] if a.note else [])) or None
     except BaseException as e:
         reason = "%s: %s" % (type(e).__name__, str(e)[:300])
         log.error("run %s stopped: %s", run_id, reason)
@@ -1563,4 +1703,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(nightly(sys.argv[1:]))
