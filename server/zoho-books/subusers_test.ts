@@ -8,6 +8,7 @@ const SB = "http://sb.test", F = "11111111-1111-4111-8111-111111111111", ADM = "
 const TOK: Record<string, string> = { "jwt-adm": ADM, "jwt-sub": SUB };
 const T: Record<string, Row[]> = {
   members: [{ user_id: ADM, firm_id: F, role: "owner", active: true }, { user_id: SUB, firm_id: F, role: "staff", active: true }],
+  clients: [{ firm_id: F, id: "c3", name: "Off Co", status: "off", status_reason: "test" }],
   member_clients: [{ firm_id: F, user_id: SUB, client_id: "c1", taken_at: null }],
 };
 const rpcs: string[] = [];
@@ -23,6 +24,8 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     if (fn === "zoho_member") return out({ firm: F });
     if (fn === "zoho_connection") {
       if (body.p_conn === "conn-err") return out({ message: "boom", code: "XX000" }, 500);
+      if (body.p_conn === "conn-c3") return out({ id: "conn-c3", firm_id: F, client_id: "c3", status: "connected" });
+      if (body.p_conn === "conn-c1") return out({ id: "conn-c1", firm_id: F, client_id: "c1", status: "connected" });
       return out(body.p_conn === "conn-c2" ? { id: "conn-c2", firm_id: F, client_id: "c2", status: "connected" }
         : body.p_conn === "conn-none" ? { id: "conn-none", firm_id: F, client_id: null, status: "connected" } : null);
     }
@@ -53,15 +56,26 @@ Deno.test("a sub-user: another client's link, post, or connection (by its id) re
   eq((await call("jwt-adm", { kind: "sync_now", connection: "conn-c2" })).j.notSetUp, true, "an Admin: any client");
 });
 
-// review: cid = body.client || <connection's client> let {client: c1 (theirs), connection: c2's} through to c2's connection
-Deno.test("a sub-user: a connection is gated on its own client, whatever body.client says; unreadable: 503; no client: Admin only", TT, async () => {
-  for (const kind of ["sync_now", "disconnect", "hook_new"]) {
-    rpcs.length = 0;
-    const r = await call("jwt-sub", { kind, client: "c1", connection: "conn-c2" });
-    eq([r.status, r.j.reason], [403, "not_your_client"], kind + " with c1 named beside c2's connection");
-    assert(!rpcs.some((x) => /^zoho_(disconnect|hook_set|need)$/.test(x)), kind + ": nothing done: " + rpcs);
+// review: cid = body.client || <connection's client> let {client: c1 (theirs), connection: c2's} through to c2's connection;
+// then gating on the connection alone let {kind: post, client: c2, connection: c1's} post into c2's books (post acts on body.client)
+Deno.test("every client a request names is gated: client and connection of different clients refused (400); unreadable: 503; no client: Admin only", TT, async () => {
+  for (const b of [{ kind: "post", client: "c2", connection: "conn-c1", entries: [] }, { kind: "sync_now", client: "c1", connection: "conn-c2" },
+    { kind: "disconnect", client: "c1", connection: "conn-c2" }, { kind: "hook_new", client: "c1", connection: "conn-c2" }, { kind: "link", client: "c2", connection: "conn-c1", grant: "g", org: "o" }]) {
+    for (const jwt of ["jwt-sub", "jwt-adm"]) {
+      rpcs.length = 0;
+      const r = await call(jwt, b);
+      eq([r.status, r.j.reason], [400, "client_mismatch"], jwt + " " + b.kind + " " + b.client + " beside " + b.connection);
+      assert(!rpcs.some((x) => /^zoho_(link|post_begin|disconnect|hook_set|need)$/.test(x)), b.kind + ": nothing done: " + rpcs);
+    }
   }
+  eq((await call("jwt-sub", { kind: "post", client: "c1", connection: "conn-c1", entries: [] })).j.notSetUp, true, "post to their own client (and its connection): past the gate");
+  eq((await call("jwt-sub", { kind: "post", client: "c1", entries: [] })).j.notSetUp, true, "post to their own client: past the gate");
+  eq([(await call("jwt-sub", { kind: "sync_now", connection: "conn-c2" })).j.reason], ["not_your_client"], "sync_now on a connection not theirs");
+  eq((await call("jwt-adm", { kind: "post", client: "c2", entries: [] })).j.notSetUp, true, "an Admin: past the gate");
   eq([(await call("jwt-sub", { kind: "sync_now", client: "c1", connection: "conn-err" })).status], [503], "connection unreadable");
   eq((await call("jwt-sub", { kind: "sync_now", connection: "conn-none" })).j.reason, "not_your_client", "a connection with no client: not a sub-user's");
-  eq((await call("jwt-adm", { kind: "sync_now", client: "c1", connection: "conn-none" })).j.notSetUp, true, "an Admin: past the gate");
+  eq((await call("jwt-sub", { kind: "sync_now", client: "c1", connection: "conn-none" })).j.reason, "client_mismatch", "a connection with no client beside a client");
+  eq((await call("jwt-adm", { kind: "sync_now", connection: "conn-none" })).j.notSetUp, true, "an Admin: past the gate");
+  // firmGate's company-off check is on the connection's client (sync_now and hook_new send no body.client)
+  for (const kind of ["sync_now", "hook_new"]) eq((await call("jwt-adm", { kind, connection: "conn-c3" })).j.reason, "company_off", kind + " on a switched-off client's connection");
 });
