@@ -131,7 +131,8 @@ ok("accuracy at 98%" in (R(g, {"all_top1": 0.91, "at98": {"accuracy": 0.97}}) or
 ok(R({"all_top1": 0.9, "at98": {"accuracy": 0.96}}, {"all_top1": 0.9, "at98": {"accuracy": 0.95}}) is None, "   it was under 98% already: not a rollback")
 ok(R(g, {"all_top1": 0.9, "at98": {"accuracy": None}}) is None, "   nothing at 98% tonight (nothing would auto-fill): not a rollback")
 ok(R(None, {"all_top1": 0.1}) is None and R({}, {"all_top1": 0.1}) is None, "   no last good model (first night): kept")
-ok(R(g, {"all_top1": 0.5}, streak=train.ROLLBACK_MAX) is None and R(g, {"all_top1": 0.5}, streak=train.ROLLBACK_MAX - 1), "   never more than %d nights in a row" % train.ROLLBACK_MAX)
+g0 = {"all_top1": 0.90, "at98": {"accuracy": 0.96}}   # (a last good model whose >= 98% bucket was proven is held: run_ml_fix_1227.py)
+ok(R(g0, {"all_top1": 0.5}, streak=train.ROLLBACK_MAX) is None and R(g0, {"all_top1": 0.5}, streak=train.ROLLBACK_MAX - 1), "   never more than %d nights in a row" % train.ROLLBACK_MAX)
 ok(R(g, {"all_top1": 0.9, "at98": {"accuracy": 0.5}}, at98=False) is None, "   tasks and the shared model: top-1 (precision) only")
 # the decision after a client's models ran (finish): a rolled-back night writes no suggestions
 train.ROLLBACK_ON = True
