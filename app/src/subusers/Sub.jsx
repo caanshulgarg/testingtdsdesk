@@ -305,9 +305,9 @@ const heldText = (j) => { const n = Number(j.n) || 0; return (n ? n + (n === 1 ?
 const heldWhy = (j) => (j.access_held_why ? j.access_held_why.replace(/\.?$/, ". ") : "") + "Nothing of it was sent to Tally. Send it on, or Cancel it.";
 function heldDo(j, send) {
   H.doing[j.id] = true; render();
-  (send ? api.send(j.id) : api.cancel(j.id)).then(() => {
+  (send ? api.send(j.id) : api.cancel(j.id)).then((r) => {
     H.held = (H.held || []).filter((x) => x.id !== j.id);
-    toast(send ? "Sent on: it goes to Tally when the Tally computer takes it." : "Cancelled; nothing is sent to Tally. Its entries are ready to post again.");
+    toast(send ? "Sent on: it goes to Tally when the Tally computer takes it." : (r && r.warn) || "Cancelled; nothing is sent to Tally. Its entries are ready to post again.");
   }, err).then(() => { delete H.doing[j.id]; if (typeof CloudJobs === "object") CloudJobs.load(true); render(); });
 }
 const askClear = (a) => (typeof AlertClear === "object" ? AlertClear.item("su-ask:" + a.id, ["su-ask:" + a.id], "Access asked") : null);
