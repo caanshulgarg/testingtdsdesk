@@ -375,12 +375,13 @@ declare s text;
 begin
   foreach s in array array['is_firm_admin()', 'subuser_trusted()', 'my_clients()', 'my_books()', 'my_gstins()', 'can_see_client(text)',
     'can_work_client(text)', 'assert_client(text)', 'assert_work(text)', 'assert_book(uuid)', 'assert_books(uuid[])', 'assert_gstin(text)',
-    'assert_admin()', 'subuser_row_client(text,text)', 'assert_row(text,text)', 'assert_rows(text,text[])', 'assert_rows_json(jsonb,text)',
+    'assert_admin()', 'assert_row(text,text)', 'assert_rows(text,text[])', 'assert_rows_json(jsonb,text)',
     'subuser_keep(jsonb,text)', 'access_ask(text)'] loop
     execute format('revoke all on function public.%s from public, anon', s);
     execute format('grant execute on function public.%s to authenticated, service_role', s);
   end loop;
-  foreach s in array array['member_clients_set(uuid,uuid,text[],text[],uuid)', 'clients_give_creator()', 'members_keep_an_owner()', 'audit_member_clients()'] loop
+  -- subuser_row_client names any row's client: only the assert_* functions (definer) call it, never a person
+  foreach s in array array['member_clients_set(uuid,uuid,text[],text[],uuid)', 'subuser_row_client(text,text)', 'clients_give_creator()', 'members_keep_an_owner()', 'audit_member_clients()'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', s);
     execute format('grant execute on function public.%s to service_role', s);
   end loop;

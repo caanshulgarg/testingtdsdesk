@@ -184,7 +184,7 @@
   ],
   "parent": [
    "public.assistant_mismatch_status assistant_mismatch_status_owner_read (SELECT): assistant_mismatches.client_id",
-   "public.record_merge_log record_merge_log_read (SELECT): the row's client (clients.id or records.client_id)",
+   "public.record_merge_log record_merge_log_read (SELECT): the row's client (tbl 'client': clients.id); tbl 'firm': the firm's own record, as records",
    "public.sync_refused sync_refused_read (SELECT): the row's client (clients.id or records.client_id)",
    "public.tally_post_checks tally_post_checks_read (SELECT): tally_post_jobs.client_id",
    "public.tally_post_marks tally_post_marks_read (SELECT): tally_post_jobs.client_id",
@@ -194,16 +194,29 @@
    "public.tally_post_self_settle tally_post_self_settle_read (SELECT): tally_post_jobs.client_id",
    "public.zoho_log zoho_log_read (SELECT): zoho_connections.client_id"
   ],
+  "room": [
+   "public.call_captions call_captions_read (SELECT): the room's client and class (call_room_visible)",
+   "public.call_consents call_consents_read (SELECT): the room's client and class (call_room_visible)",
+   "public.call_messages call_messages_read (SELECT): the room's client and class (call_room_visible); already calls it, so only the function changes",
+   "public.call_participants call_participants_read (SELECT): the room's client and class (call_room_visible)",
+   "public.call_pieces call_pieces_read (SELECT): the room's client and class (call_room_visible); already calls it, so only the function changes",
+   "public.call_recordings call_recordings_read (SELECT): the room's client and class (call_room_visible)",
+   "public.call_transcripts call_transcripts_read (SELECT): the room's client and class (call_room_visible)"
+  ],
   "storage": [
-   "storage.objects assistant files: add notice to own firm (INSERT): bucket assistant-files",
-   "storage.objects assistant files: add upload to own firm (INSERT): bucket assistant-files",
-   "storage.objects assistant files: read own firm (SELECT): bucket assistant-files",
-   "storage.objects client docs: add to own firm (INSERT): bucket client-docs",
-   "storage.objects client docs: read own firm (SELECT): bucket client-docs",
-   "storage.objects client docs: remove from own firm (DELETE): bucket client-docs",
-   "storage.objects client docs: replace own firm (UPDATE): bucket client-docs",
-   "storage.objects mis_reports_read (SELECT): bucket mis-reports",
-   "storage.objects tally_days_read (SELECT): bucket tally-days"
+   "storage.objects assistant files: add notice to own firm (INSERT): bucket assistant-files: folder 2 is the client",
+   "storage.objects assistant files: add upload to own firm (INSERT): bucket assistant-files: folder 2 is the client",
+   "storage.objects assistant files: read own firm (SELECT): bucket assistant-files: folder 2 is the client",
+   "storage.objects call_files_read (SELECT): bucket call-recordings: folder 3 is the room (call_room_visible)",
+   "storage.objects client docs: add to own firm (INSERT): bucket client-docs: folder 2 is the client",
+   "storage.objects client docs: read own firm (SELECT): bucket client-docs: folder 2 is the client",
+   "storage.objects client docs: remove from own firm (DELETE): bucket client-docs: folder 2 is the client",
+   "storage.objects client docs: replace own firm (UPDATE): bucket client-docs: folder 2 is the client",
+   "storage.objects doc inbox: read own firm (SELECT): bucket doc-inbox: no client in the path: Admins, or the person's own upload",
+   "storage.objects doc inbox: remove from own firm (DELETE): bucket doc-inbox: no client in the path: Admins, or the person's own upload",
+   "storage.objects mis_reports_read (SELECT): bucket mis-reports: folder 2 is the client",
+   "storage.objects tally_days_read (SELECT): bucket tally-days: folder 2 is the book",
+   "storage.objects tally_uploads_read (SELECT): bucket tally-uploads: the file is <firm>/<tally job>.xml: that job's client, or the person's own upload"
   ],
   "unchanged": [
    "public.app_alert_dismissals app_alert_dismissals_add_own (INSERT): the person's own rows",
@@ -217,13 +230,6 @@
    "public.auth_lockout auth_lockout_hook_read (SELECT): role supabase_auth_admin only",
    "public.call_batch_members call_batch_members_read (SELECT): scoped by call batches",
    "public.call_batches call_batches_read (SELECT): scoped by call_batch_visible already",
-   "public.call_captions call_captions_read (SELECT): call_batch_visible",
-   "public.call_consents call_consents_read (SELECT): room consents, no client data",
-   "public.call_messages call_messages_read (SELECT): call_room_visible",
-   "public.call_participants call_participants_read (SELECT): room participants",
-   "public.call_pieces call_pieces_read (SELECT): call_room_visible",
-   "public.call_recordings call_recordings_read (SELECT): call_batch_visible",
-   "public.call_transcripts call_transcripts_read (SELECT): call_batch_visible",
    "public.client_timings client_timings_insert_own (INSERT): owner-only read already",
    "public.client_timings client_timings_read_owner (SELECT): owner-only read already",
    "public.clients clients_write (INSERT): INSERT: any member who may write adds a client; the trigger gives it to its maker (D1)",
@@ -259,17 +265,13 @@
    "public.tax_rates tax_rates_read (SELECT): global tax tables",
    "public.tax_sources tax_sources_read (SELECT): global tax tables",
    "public.zoho_grants zoho_grants_read (SELECT): firm-level Zoho login (token metadata only)",
-   "storage.objects call_files_read (SELECT): bucket call-recordings: call_batch_visible",
    "storage.objects console_company_off_insert (INSERT): bucket console: console_upload_ok",
    "storage.objects console_company_off_update (UPDATE): bucket console: console_upload_ok",
-   "storage.objects doc inbox: add to own firm (INSERT): bucket doc-inbox: path <firm>/<file>: no client in the path (no objects on staging to check)",
-   "storage.objects doc inbox: read own firm (SELECT): bucket doc-inbox: path <firm>/<file>: no client in the path (no objects on staging to check)",
-   "storage.objects doc inbox: remove from own firm (DELETE): bucket doc-inbox: path <firm>/<file>: no client in the path (no objects on staging to check)",
+   "storage.objects doc inbox: add to own firm (INSERT): bucket doc-inbox: INSERT stays (only DELETE, SELECT narrowed)",
    "storage.objects support files: add (INSERT): bucket support-files: FinCom support",
    "storage.objects support files: read (SELECT): bucket support-files: FinCom support",
    "storage.objects tally_support_admin_read (SELECT): bucket tally-support: FinCom staff only",
-   "storage.objects tally_uploads_add (INSERT): bucket tally-uploads: path <firm>/<file>: no client in the path",
-   "storage.objects tally_uploads_read (SELECT): bucket tally-uploads: path <firm>/<file>: no client in the path"
+   "storage.objects tally_uploads_add (INSERT): bucket tally-uploads: INSERT stays (only SELECT narrowed)"
   ]
  },
  "read_at": "27-Dec-2026"

@@ -525,8 +525,17 @@ c5 as (
 c6 as (
   select 'member_clients has RLS and no write policy' as test,
          case when not (select relrowsecurity from pg_class where oid = 'public.member_clients'::regclass) then 'RLS off'
-              else (select string_agg(policyname, ', ') from pg_policies where schemaname = 'public' and tablename = 'member_clients' and cmd <> 'SELECT') end as bad)
+              else (select string_agg(policyname, ', ') from pg_policies where schemaname = 'public' and tablename = 'member_clients' and cmd <> 'SELECT') end as bad),
+c7 as (
+  select 'a held posting is not counted for the bridge (tally_post_count_for, 289)' as test,
+         case when coalesce((select (length(p.prosrc) - length(replace(p.prosrc, 'j.access_held_at is null', ''))) / length('j.access_held_at is null')
+                               from pg_proc p where p.oid = to_regprocedure('public.tally_post_count_for(uuid,text,boolean)')), 0) < 3
+              then 'tally_post_count_for does not skip held postings in its three counts' end as bad),
+c8 as (
+  select 'a call room tied to a client needs the client (call_room_visible, 287)' as test,
+         case when coalesce((select p.prosrc from pg_proc p where p.oid = to_regprocedure('public.call_room_visible(uuid)')), '') !~ 'my_clients\('
+              then 'call_room_visible does not ask my_clients()' end as bad)
 select case when bad is null then 'PASS' else 'FAIL' end as result, test, bad from (
   select * from c1 union all select * from c2 union all select * from c3 union all select * from c4
-  union all select * from c5 union all select * from c6) t
+  union all select * from c5 union all select * from c6 union all select * from c7 union all select * from c8) t
 order by result desc, test;

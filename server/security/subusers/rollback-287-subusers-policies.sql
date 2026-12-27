@@ -73,14 +73,29 @@ create policy "backups_read" on public.backups as permissive for select to authe
 drop policy if exists "calc_parity_read" on public.calc_parity;
 create policy "calc_parity_read" on public.calc_parity as permissive for select to authenticated
   using ((firm_id = ( SELECT my_firm() AS my_firm)));
+drop policy if exists "call_captions_read" on public.call_captions;
+create policy "call_captions_read" on public.call_captions as permissive for select to authenticated
+  using (((firm_id = ( SELECT my_firm() AS my_firm)) AND call_batch_visible(batch_id)));
 drop policy if exists "call_client_settings_read" on public.call_client_settings;
 create policy "call_client_settings_read" on public.call_client_settings as permissive for select to authenticated
   using ((firm_id = ( SELECT my_firm() AS my_firm)));
+drop policy if exists "call_consents_read" on public.call_consents;
+create policy "call_consents_read" on public.call_consents as permissive for select to authenticated
+  using ((firm_id = ( SELECT my_firm() AS my_firm)));
+drop policy if exists "call_participants_read" on public.call_participants;
+create policy "call_participants_read" on public.call_participants as permissive for select to authenticated
+  using ((firm_id = ( SELECT my_firm() AS my_firm)));
+drop policy if exists "call_recordings_read" on public.call_recordings;
+create policy "call_recordings_read" on public.call_recordings as permissive for select to authenticated
+  using (((firm_id = ( SELECT my_firm() AS my_firm)) AND (deleted_at IS NULL) AND call_batch_visible(batch_id)));
 drop policy if exists "call_remote_read" on public.call_remote_sessions;
 create policy "call_remote_read" on public.call_remote_sessions as permissive for select to authenticated
   using ((firm_id = ( SELECT my_firm() AS my_firm)));
 drop policy if exists "call_rooms_read" on public.call_rooms;
 create policy "call_rooms_read" on public.call_rooms as permissive for select to authenticated
+  using (((firm_id = ( SELECT my_firm() AS my_firm)) AND call_batch_visible(batch_id)));
+drop policy if exists "call_transcripts_read" on public.call_transcripts;
+create policy "call_transcripts_read" on public.call_transcripts as permissive for select to authenticated
   using (((firm_id = ( SELECT my_firm() AS my_firm)) AND call_batch_visible(batch_id)));
 drop policy if exists "client_asks_read" on public.client_asks;
 create policy "client_asks_read" on public.client_asks as permissive for select to authenticated
@@ -501,6 +516,13 @@ create policy "assistant files: add upload to own firm" on storage.objects as pe
 drop policy if exists "assistant files: read own firm" on storage.objects;
 create policy "assistant files: read own firm" on storage.objects as permissive for select to authenticated
   using (((bucket_id = 'assistant-files'::text) AND ((storage.foldername(name))[1] = (my_firm())::text)));
+drop policy if exists "call_files_read" on storage.objects;
+create policy "call_files_read" on storage.objects as permissive for select to authenticated
+  using (((bucket_id = ANY (ARRAY['call-recordings'::text, 'call-files'::text])) AND ((storage.foldername(name))[1] = (( SELECT my_firm() AS my_firm))::text) AND (((storage.foldername(name))[2] IS DISTINCT FROM 'class'::text) OR call_batch_visible(
+CASE
+    WHEN ((storage.foldername(name))[3] ~ '^[0-9a-f-]{36}$'::text) THEN ((storage.foldername(name))[3])::uuid
+    ELSE NULL::uuid
+END))));
 drop policy if exists "client docs: add to own firm" on storage.objects;
 create policy "client docs: add to own firm" on storage.objects as permissive for insert to authenticated
   with check (((bucket_id = 'client-docs'::text) AND ((storage.foldername(name))[1] = (my_firm())::text) AND can_write()));
@@ -513,12 +535,21 @@ create policy "client docs: remove from own firm" on storage.objects as permissi
 drop policy if exists "client docs: replace own firm" on storage.objects;
 create policy "client docs: replace own firm" on storage.objects as permissive for update to authenticated
   using (((bucket_id = 'client-docs'::text) AND ((storage.foldername(name))[1] = (my_firm())::text) AND can_write()));
+drop policy if exists "doc inbox: read own firm" on storage.objects;
+create policy "doc inbox: read own firm" on storage.objects as permissive for select to authenticated
+  using (((bucket_id = 'doc-inbox'::text) AND ((storage.foldername(name))[1] = (my_firm())::text)));
+drop policy if exists "doc inbox: remove from own firm" on storage.objects;
+create policy "doc inbox: remove from own firm" on storage.objects as permissive for delete to authenticated
+  using (((bucket_id = 'doc-inbox'::text) AND ((storage.foldername(name))[1] = (my_firm())::text) AND can_write()));
 drop policy if exists "mis_reports_read" on storage.objects;
 create policy "mis_reports_read" on storage.objects as permissive for select to authenticated
   using (((bucket_id = 'mis-reports'::text) AND ((storage.foldername(name))[1] = (( SELECT my_firm() AS my_firm))::text)));
 drop policy if exists "tally_days_read" on storage.objects;
 create policy "tally_days_read" on storage.objects as permissive for select to authenticated
   using (((bucket_id = 'tally-days'::text) AND ((storage.foldername(name))[1] = (my_firm())::text)));
+drop policy if exists "tally_uploads_read" on storage.objects;
+create policy "tally_uploads_read" on storage.objects as permissive for select to authenticated
+  using (((bucket_id = 'tally-uploads'::text) AND ((storage.foldername(name))[1] = (my_firm())::text)));
 
 create or replace function public.fb_my_books() returns setof uuid language sql stable security definer set search_path = public, pg_temp as $function$
   select b.book_id from fb_books b
@@ -528,6 +559,11 @@ create or replace function public.fb_my_books() returns setof uuid language sql 
           or fb_is_owner())
 $function$;
 comment on function public.fb_my_books() is null;
+
+create or replace function public.call_room_visible(p_room uuid) returns boolean language sql stable security definer set search_path = public, pg_temp as $function$
+  select coalesce((select public.call_batch_visible(r.batch_id) from public.call_rooms r where r.id = p_room), false)
+$function$;
+comment on function public.call_room_visible(uuid) is null;
 
 drop trigger if exists clients_delete_admin_only on public.clients;
 drop function if exists public.clients_delete_admin_only();
