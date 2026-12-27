@@ -6,6 +6,7 @@
 //           tally_post_jobs (+ access_held_at, access_held_why: held for an Admin, migration 289)
 //   rpc     my_clients() -> setof text; access_ask(p_client) -> {ok, asked|already, error};
 //           tally_post_access_send(p_job) -> {ok, error} (Admin only); tally_post_cancel(p_id) (existing)
+//           access_ask_dismiss(p_ask) -> {ok, error} (Admin only, migration 290; a give answers asks by itself)
 //   admin   invite_person {email, name, role, client_ids, redirect}, set_person {email, role},
 //           set_clients {email, add, remove} -> {ok, given, taken}
 //   errors  42501 not_your_client (src/js/27 Cloud.api / Cloud.fn send "fincom:not-your-client"); the admin function's
@@ -27,9 +28,12 @@ export const api = {
   setClients: (email, add, remove) => Cloud.fn("admin", { action: "set_clients", email, add, remove }),
   // access_asks has no insert grant: the function writes it (it answers ok: false with its reason, e.g. 20 already waiting)
   ask: (cid) => Cloud.rpc("access_ask", { p_client: cid }).then(said),
+  // open asks only (answered_at null): a give or an Admin's Dismiss answers them for every Admin (migration 290)
   asks: () => Cloud.api("access_asks?select=id,user_id,client_id,asked_at&answered_at=is.null&order=asked_at.desc&limit=50"),
   // postings held for an Admin (migration 289): the column, never the message
   held: () => Cloud.api("tally_post_jobs?select=id,client_id,company,n,created_by,created_at,access_held_at,access_held_why&status=eq.waiting&access_held_at=not.is.null&order=access_held_at.desc&limit=200"),
+  // ok: false only when it was answered already (another Admin, or a give): gone from the bell either way
+  dismiss: (id) => Cloud.rpc("access_ask_dismiss", { p_ask: id }),
   send: (id) => Cloud.rpc("tally_post_access_send", { p_job: id }).then(said),
   cancel: (id) => Cloud.rpc("tally_post_cancel", { p_id: id }).then(said),
   // before taking clients from a person: their last work on them, and their postings still waiting

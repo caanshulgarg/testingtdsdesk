@@ -311,12 +311,18 @@ function heldDo(j, send) {
   }, err).then(() => { delete H.doing[j.id]; if (typeof CloudJobs === "object") CloudJobs.load(true); render(); });
 }
 const askClear = (a) => (typeof AlertClear === "object" ? AlertClear.item("su-ask:" + a.id, ["su-ask:" + a.id], "Access asked") : null);
-const dismiss = (a) => { H.off.add(a.id); const c = askClear(a); if (c) AlertClear.clear([c]); render(); };
+const hide = (a) => { H.off.add(a.id); const c = askClear(a); if (c) AlertClear.clear([c]); render(); };
+// Dismiss answers the ask on the server (every Admin's bell); a cloud without 290 keeps the old this-device-only hide
+function dismiss(a) {
+  H.doing["a" + a.id] = true; render();
+  api.dismiss(a.id).then(() => hide(a), (e) => (/access_ask_dismiss|PGRST202|schema cache/i.test(String((e && e.message) || e)) ? hide(a) : err(e)))
+    .then(() => { delete H.doing["a" + a.id]; render(); });
+}
 function give(a) {
   const p = who(a.user_id);
   if (!p || p.role === "owner" || p.active === false) return dismiss(a);
   H.doing["a" + a.id] = true; render();
-  api.setClients(p.email, [a.client_id], []).then(() => { toast("Given " + coName(a.client_id) + " to " + first(p) + "."); dismiss(a); }, err).then(() => { delete H.doing["a" + a.id]; render(); });
+  api.setClients(p.email, [a.client_id], []).then(() => { toast("Given " + coName(a.client_id) + " to " + first(p) + "."); hide(a); }, err).then(() => { delete H.doing["a" + a.id]; render(); });
 }
 // the bell's items (parts/Bell.jsx, window.FCSubBell): a held posting has no Clear (it stays until Sent or Cancelled)
 export function bellItems() {
@@ -327,7 +333,7 @@ export function bellItems() {
     const c = askClear(a);
     if (H.off.has(a.id) || (c && AlertClear.cleared(c))) return;
     out.push({ key: "su-ask:" + a.id, sev: "info", cid: a.client_id, text: nm(who(a.user_id)) + " asks for access to " + coName(a.client_id) + ".", fix: "Asked " + ago(a.asked_at) + ".",
-      acts: [{ label: "Give", hook: "su-ask-give", off: !!H.doing["a" + a.id], run: () => give(a) }, { label: "Dismiss", hook: "su-ask-dismiss", run: () => dismiss(a) }] });
+      acts: [{ label: "Give", hook: "su-ask-give", off: !!H.doing["a" + a.id], run: () => give(a) }, { label: "Dismiss", hook: "su-ask-dismiss", off: !!H.doing["a" + a.id], run: () => dismiss(a) }] });
   });
   return out;
 }

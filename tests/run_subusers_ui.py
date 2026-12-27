@@ -20,7 +20,9 @@ data only, on a phone (390x844) and a desktop (1366x900), with the console flag 
   Admin (Anand), the rest of the design
     9. held postings (D3, migration 289's access_held_at): on the Tally page and in the bell, whose and which client, with
        Send (rpc/tally_post_access_send) and Cancel (rpc/tally_post_cancel); no Clear in the bell (never silent)
-   10. access asks in the bell: Give (set_clients for that one client) and Dismiss
+   10. access asks in the bell (only open ones: answered_at=is.null): Give (set_clients for that one client; the cloud
+       answers the ask) and Dismiss (rpc/access_ask_dismiss {p_ask}, migration 290: gone for every Admin); a cloud
+       without 290 (PGRST202) hides it on this device as before; a refusal (42501) keeps it and says so
    11. the warning before Remove (a client's People, and Save in Give clients when a client is taken): "<name> last worked
        4 min ago · 2 postings waiting — these will wait for you." (activity, tally_post_jobs), then Remove sends set_clients
   8. no page errors
@@ -66,7 +68,7 @@ HELD0 = [{"id": "J-held-1", "client_id": "c-copp", "company": "Copperleaf Studio
          {"id": "J-held-2", "client_id": "c-kest", "company": "Kestrel Agro Foods", "n": 1, "created_by": "u-r", "created_at": ago4, "access_held_at": ago4, "access_held_why": "Rahul Kumar was switched off"}]
 ASKS0 = [{"id": 71, "user_id": "u-p", "client_id": "c-blue", "asked_at": ago4}, {"id": 72, "user_id": "u-r", "client_id": "c-lotu", "asked_at": ago4}]
 LOG = []          # (who, method, path, body)
-STATE = {"flag": True, "mine": list(PRIYA), "held": [], "asks": []}
+STATE = {"flag": True, "mine": list(PRIYA), "held": [], "asks": [], "dismiss": "ok"}
 def out(route, status, body=None):
     h = dict(CORS); h["Content-Type"] = "application/json"
     route.fulfill(status=status, headers=h, body="" if body is None else json.dumps(body))
@@ -82,13 +84,23 @@ def cloud(who):
         if p.startswith("/auth/v1/"): return out(route, 200, {"access_token": "T-" + who, "refresh_token": "R-" + who, "expires_in": 3600, "user": {"id": who, "email": me["email"]}})
         if p == "/functions/v1/admin":
             if me["role"] != "owner": return out(route, 403, {"ok": False, "error": "Only an Admin can do this."})
+            if (body or {}).get("action") == "set_clients":   # 290's trigger: a give answers that person's open asks for it
+                uid = next((m["user_id"] for m in MEMBERS if m["email"] == (body or {}).get("email")), None)
+                for a in STATE["asks"]:
+                    if a["user_id"] == uid and a["client_id"] in ((body or {}).get("add") or []) and not a.get("answered_at"): a["answered_at"] = now; a["answer"] = "given"
             return out(route, 200, {"ok": True, "note": "Invite sent." if (body or {}).get("action") == "invite_person" else "Saved."})
         if p.startswith("/functions/v1/"): return out(route, 404, {"msg": "no such function"})
         if p == "/rest/v1/members": return out(route, 200, MEMBERS)
         if p == "/rest/v1/member_clients": return out(route, 200, GRANTS if me["role"] == "owner" else [g for g in GRANTS if g["user_id"] == who])
         if p == "/rest/v1/activity" and "user_id=eq." in u.query: return out(route, 200, [{"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 240))}])
         if p == "/rest/v1/activity": return out(route, 200, RECENT if "client_id=" in u.query else SEEN if rq.method == "GET" else None)
-        if p == "/rest/v1/access_asks": return out(route, 200, STATE["asks"] if me["role"] == "owner" else []) if rq.method == "GET" else out(route, 403, {"code": "42501", "message": "permission denied for table access_asks"})
+        if p == "/rest/v1/access_asks": return out(route, 200, [a for a in STATE["asks"] if not ("answered_at=is.null" in u.query and a.get("answered_at"))] if me["role"] == "owner" else []) if rq.method == "GET" else out(route, 403, {"code": "42501", "message": "permission denied for table access_asks"})
+        if p == "/rest/v1/rpc/access_ask_dismiss":   # migration 290: an Admin of the firm only; a cloud without it: PGRST202
+            if STATE["dismiss"] == "missing": return out(route, 404, {"code": "PGRST202", "message": "Could not find the function public.access_ask_dismiss(p_ask) in the schema cache"})
+            if me["role"] != "owner" or STATE["dismiss"] == "refused": return out(route, 403, {"code": "42501", "message": "admin_only", "hint": "Only an Admin of the firm can do this."})
+            a = next((a for a in STATE["asks"] if a["id"] == (body or {}).get("p_ask") and not a.get("answered_at")), None)
+            if not a: return out(route, 200, {"ok": False, "error": "This request was answered already (or is not of your firm)."})
+            a["answered_at"] = now; a["answer"] = "dismissed"; return out(route, 200, {"ok": True, "ask": a["id"]})
         if p == "/rest/v1/rpc/access_ask": return out(route, 200, {"ok": True, "asked": True})
         if p == "/rest/v1/tally_post_jobs" and "access_held_at=not.is.null" in u.query: return out(route, 200, STATE["held"] if me["role"] == "owner" else [])
         if p == "/rest/v1/tally_post_jobs" and "created_by=eq." in u.query: return out(route, 200, [{"id": "J-w1"}, {"id": "J-w2"}])
@@ -253,7 +265,22 @@ def admin(br, vp, dev):
     n0 = len(fn_calls("u-a", "set_clients"))
     pg.click('[data-alert-key="su-ask:72"] [data-alert-act="su-ask-dismiss"]')
     ok(wait(pg, "!document.querySelector('[data-alert-key=\"su-ask:72\"]')") and len(fn_calls("u-a", "set_clients")) == n0, L + "Dismiss: the ask goes, nothing given")
-    STATE["held"] = []; STATE["asks"] = []
+    c = calls("u-a", r"rpc/access_ask_dismiss"); ok(c and c[-1][3] == {"p_ask": 72}, L + "Dismiss: rpc/access_ask_dismiss {p_ask} (%s)" % (c[-1][3] if c else None))
+    ok([a.get("answer") for a in STATE["asks"]] == ["given", "dismissed"], L + "the cloud has both answered: given, dismissed (%s)" % [a.get("answer") for a in STATE["asks"]])
+    q = [x[2] for x in LOG if x[0] == "u-a" and x[2].startswith("/rest/v1/access_asks")]
+    ok(q and all("answered_at=is.null" in x for x in q), L + "asks read open ones only (answered_at=is.null) (%s)" % (q[-1] if q else None))
+    # a fresh read (another Admin, or this one later): the answered asks do not come back; then a cloud without 290 and a refusal
+    STATE["asks"] += [{"id": 73, "user_id": "u-v", "client_id": "c-juni", "asked_at": ago4}, {"id": 74, "user_id": "u-r", "client_id": "c-saff", "asked_at": ago4}]
+    pg.evaluate("() => { CloudJobs.at = Date.now(); render(); }")   # the list of postings changed: the bell reads again
+    ok(wait(pg, "!!document.querySelector('[data-alert-key=\"su-ask:73\"]') && !!document.querySelector('[data-alert-key=\"su-ask:74\"]')"), L + "a fresh read: the new asks are in the bell")
+    ok(pg.evaluate("!document.querySelector('[data-alert-key=\"su-ask:71\"]') && !document.querySelector('[data-alert-key=\"su-ask:72\"]')"), L + "a fresh read: the answered asks (given, dismissed) do not come back")
+    STATE["dismiss"] = "missing"
+    pg.click('[data-alert-key="su-ask:73"] [data-alert-act="su-ask-dismiss"]')
+    ok(wait(pg, "!document.querySelector('[data-alert-key=\"su-ask:73\"]')"), L + "a cloud without 290 (PGRST202): Dismiss hides it on this device, as before")
+    STATE["dismiss"] = "refused"; pg.evaluate("() => { try { toastHide(); } catch (e) {} }")
+    pg.click('[data-alert-key="su-ask:74"] [data-alert-act="su-ask-dismiss"]')
+    ok(wait(pg, "/admin|Admin/.test((document.getElementById('toast') || {}).textContent || '')", 8000) and pg.evaluate("!!document.querySelector('[data-alert-key=\"su-ask:74\"]')"), L + "a refusal (42501): the ask stays and the toast says so (%r)" % alltext(pg, "#toast")[:120])
+    STATE["dismiss"] = "ok"; STATE["held"] = []; STATE["asks"] = []
     ctx.close()
 
 def subuser(br, vp, dev):
