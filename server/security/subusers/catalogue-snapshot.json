@@ -1,6 +1,11 @@
 {
  "bodies": [
   {
+   "md5": "8d462e2b7751a238906d863268276504",
+   "prosrc": "\n  select coalesce((select public.call_batch_visible(r.batch_id) from public.call_rooms r where r.id = p_room), false)\n",
+   "sig": "call_room_visible(uuid)"
+  },
+  {
    "md5": "91b28cbf48953cab3b68177cd5f0f77d",
    "prosrc": "\n  select coalesce((select tally_post_linked_ok(j.firm_id, j.client_id, j.company, p_device, p_bridge) from tally_post_jobs j where j.id = p_job), false)\n     and not coalesce((select tally_post_link_paused(j.firm_id, j.client_id, j.company, j.company_guid) from tally_post_jobs j where j.id = p_job), false)     -- 269: by the posting's GUID too\n",
    "sig": "tally_post_linked_open(uuid,uuid,text)"

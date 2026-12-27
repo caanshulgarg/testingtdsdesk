@@ -7,9 +7,9 @@ Design: the sub-users design (PLAN.md §1-3, 5, 6) (approved with D1-D7 as recom
 | Step | File | What it does | Changes access? |
 |---|---|---|---|
 | 1 | `migration-286-subusers-foundation.sql` | `member_clients`, `access_asks`, the helpers (`is_firm_admin`, `my_clients`, `my_books`, `my_gstins`, `assert_*`), triggers (a client a sub-user makes is theirs; a firm keeps its last owner; access is audited), `member_clients_set` (service role), `access_ask`. **Backfill (D5):** every existing staff/readonly member gets every current client. | No |
-| 2 | `migration-287-subusers-policies.sql` (generated) | 166 policies narrowed: 143 to the caller's clients, 14 firm money/computer tables to Admins, 9 storage, `fb_my_books()` narrowed, client trash/restore made Admin-only | Only for non-owners, who were all backfilled in step 1 |
+| 2 | `migration-287-subusers-policies.sql` (generated) | 175 policies narrowed: 143 to the caller's clients, 5 call tables to the call's room, 14 firm money/computer tables to Admins, 13 storage. `fb_my_books()` and `call_room_visible()` narrowed (a client's video calls only for the client's people), client trash/restore made Admin-only | Only for non-owners, who were all backfilled in step 1 |
 | 3 | `migration-288-subusers-rpc-guards.sql` (generated) | 182 RPCs wrapped: guard line first, body untouched (`<name>__inner`) | Admin-only RPCs now refuse staff (D6, D7) |
-| 4 | `migration-289-subusers-tally-hold.sql` | A waiting posting whose maker lost the client is held for an Admin (`access_held_at`). `tally_post_access_send(job)` sends it on, and `tally_post_cancel` cancels it | Only when access is taken away |
+| 4 | `migration-289-subusers-tally-hold.sql` | A waiting posting whose maker lost the client (taken away, switched off, made Look only) is held for an Admin (`access_held_at`); so is a taken one that comes back to waiting later. `tally_post_access_send(job)` sends it on, an Admin's Post now (`tally_post_confirm_old`) too, and `tally_post_cancel` cancels it. `tally_post_count_for` does not count held postings (so the bridge's self-update is not held back) | Only when access is taken away |
 | 5 | `tests/catalogue-check.sql` | Read-only. Every row should say PASS | — |
 | 6 | `tests/security-test.sql` | Seeds a made-up firm inside one transaction and always rolls back. It prints one PASS/FAIL/SKIP line for each table, RPC and extra check | — |
 
@@ -17,7 +17,7 @@ Run 1 and 2 at the same sitting. If staff were added between them, run 286 again
 
 Each file is one transaction with `lock_timeout` 10 s. If it hits a lock timeout, nothing changed: run it again. 289 briefly locks `tally_post_jobs` to add two nullable columns, so run it at a quiet moment.
 
-**Guards:** 287 refuses to run if any of the policies it changes no longer has the text it was generated from (md5). 288 does the same if a wrapped function changed its arguments or result. Either one stops with "Run gen_subusers.py --fetch again". Then regenerate:
+**Guards:** 287 refuses to run if any of the policies it changes, or `fb_my_books()` / `call_room_visible()`, no longer has the text it was generated from (md5). 288 does the same if a wrapped function changed its arguments or result. 289 does the same for `tally_post_linked_open`, `tally_post_count_for` and `tally_post_confirm_old`. Either one stops with "Run gen_subusers.py --fetch again". Then regenerate:
 
 ```sh
 python3 server/security/subusers/gen_subusers.py --fetch   # read-only SELECTs on staging; rewrites 287, 288, rollbacks, rpc-scope.json, tests
@@ -32,7 +32,7 @@ The generator fails (exit 1) on any policy or function it cannot classify. The c
 
 ## Coverage (staging catalogue read 27-Dec-2026)
 
-- **Policies:** 251 read (231 public, 20 storage). 166 changed:
+- **Policies:** 251 read (231 public, 20 storage). 175 changed:
 
   | Rule | Policies |
   |---|---|
@@ -42,10 +42,12 @@ The generator fails (exit 1) on any policy or function it cannot classify. The c
   | parent row | 10 |
   | clients | 2 |
   | activity | 2 |
+  | call room | 5 |
   | Admin-only | 14 |
-  | storage | 9 |
+  | storage | 13 |
 
-  21 `fb_*` policies are narrowed through `fb_my_books()`. 64 stay unchanged, each with its reason in `policy-scope.json`.
+  21 `fb_*` policies are narrowed through `fb_my_books()`, and `call_messages` / `call_pieces` through `call_room_visible()`. 53 stay unchanged, each with its reason in `policy-scope.json`.
+- **Storage:** `client-docs`, `assistant-files`, `mis-reports` by the client folder; `tally-days` by the book folder; `call-recordings` / `call-files` by the room folder (a class by its batch, as before); `tally-uploads` (`<firm>/<tally job>.xml`) by that job's client, or the uploader; `doc-inbox` (no client in the path, unused on staging) Admins or the uploader. Uploads stay as they were.
 - **RPCs:** 243 SECURITY DEFINER functions that `authenticated` may execute. 182 are wrapped:
 
   | Class | Functions |
@@ -70,7 +72,8 @@ The generator fails (exit 1) on any policy or function it cannot classify. The c
   - `look_only`
   - `last_admin` (a members update that would leave no active owner)
 - **No-access page:** `access_ask(client)`. Admins read `access_asks`, and the admin function answers them.
-- **Held postings:** `tally_post_jobs.access_held_at` / `access_held_why`. Show the Admin Send (`tally_post_access_send(job)`) and Cancel (`tally_post_cancel(id)`). Use the column, not `message`.
+- **Held postings:** `tally_post_jobs.access_held_at` / `access_held_why`. Show the Admin Send (`tally_post_access_send(job)`) and Cancel (`tally_post_cancel(id)`). Use the column, not `message` (the 6-hour "still waiting" words of `tally_post_requeue` can overwrite it). Post now on a held posting answers `{ok: false, state: 'held'}` for anyone but an Admin.
+- **Service-role paths the policies cannot cover:** `fincom-call` (video-calls `handler.ts`) reads rooms with the service role; its `batchOk` says "no batch: every member", so the room list, join and recording/file signing must also check the room's client (`clientReadable` already reads `clients` with the person's token, which 287 narrows). `tally-ingest` `upload_done {job, path}` must check that the job is of a client the person has before it splits a Day Book.
 - **Day-1 changes for existing staff:** billing, backups, drop keys, Tally computers and releases, Assistant caps and mail settings, and client trash/restore become Admin-only. Firm-level rows stay visible to everyone, because they have no client: the firm record (`records` kind `firm`), `daily_log` lines with no client, and unlinked Tally companies.
 
 ## Files

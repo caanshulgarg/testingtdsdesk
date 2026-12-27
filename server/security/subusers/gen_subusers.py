@@ -51,7 +51,8 @@ Q = {
    and p.proname not like '%\\_\\_inner'
  order by 1""",
   "bodies": """select p.oid::regprocedure::text as sig, p.prosrc, md5(p.prosrc) as md5 from pg_proc p
- where p.oid in ('public.fb_my_books()'::regprocedure, 'public.tally_post_linked_open(uuid,uuid,text)'::regprocedure)""",
+ where p.oid in ('public.fb_my_books()'::regprocedure, 'public.tally_post_linked_open(uuid,uuid,text)'::regprocedure,
+                 'public.call_room_visible(uuid)'::regprocedure)""",
 }
 
 
@@ -103,9 +104,7 @@ UNCHANGED = {
   "tally_read_stops": "computer-level stops, no client data (stopping is Admin-only through the RPC)",
   "tally_post_row_flags": "the person's own flags and the firm's 'removed' marks (row keys only)",
   "call_batches": "scoped by call_batch_visible already", "call_batch_members": "scoped by call batches",
-  "call_captions": "call_batch_visible", "call_consents": "room consents, no client data", "call_messages": "call_room_visible",
-  "call_participants": "room participants", "call_pieces": "call_room_visible", "call_recordings": "call_batch_visible",
-  "call_transcripts": "call_batch_visible", "zoho_grants": "firm-level Zoho login (token metadata only)",
+  "zoho_grants": "firm-level Zoho login (token metadata only)",
 }
 # fb_* tables keep their policies: they call fb_my_books(), which 287 narrows to my_books()
 FB_BY_FUNCTION = "scoped through fb_my_books(), which 287 narrows to the person's books"
@@ -143,11 +142,13 @@ def scope_for(t, cols):
     if t == "tally_alerts":
         return ("client", f"{ADMIN} or {t}.client_id = any({MINE}) or ({t}.client_id is null and ({t}.book_id is null or {t}.book_id = any({BOOKS})))",
                 None, "client, else book, else firm-level alert")
-    if t == "record_merge_log" or t == "sync_refused":
+    if t == "record_merge_log":   # record_merge writes tbl 'client' (row_id = clients.id) or 'firm' (the firm's own record)
+        return ("parent", f"{ADMIN} or ({t}.tbl = 'client' and {t}.row_id = any({MINE})) or {t}.tbl = 'firm'", None,
+                "the row's client (tbl 'client': clients.id); tbl 'firm': the firm's own record, as records")
+    if t == "sync_refused":   # tbl 'clients' or 'records' (sync guard, read live on staging)
         s = (f"{ADMIN} or ({t}.tbl = 'clients' and {t}.row_id = any({MINE})) or ({t}.tbl = 'records' and exists "
-             f"(select 1 from public.records r where r.firm_id = {t}.firm_id and r.id = {t}.row_id and r.client_id = any({MINE})))")
-        if t == "sync_refused":
-            s += f" or {t}.user_id = {ME}"
+             f"(select 1 from public.records r where r.firm_id = {t}.firm_id and r.id = {t}.row_id and r.client_id = any({MINE})))"
+             f" or {t}.user_id = {ME}")
         return "parent", s, None, "the row's client (clients.id or records.client_id)"
     if t == "assistant_mismatch_status":
         return ("parent", f"{ADMIN} or exists (select 1 from public.assistant_mismatches x where x.id = {t}.mismatch_id and x.client_id = any({MINE}))",
@@ -175,6 +176,8 @@ def scope_for(t, cols):
             else:
                 why += "; no client: hidden from sub-users"
         return "client", s, None, why
+    if t.startswith("call_") and has("room_id"):   # a call's rows: its room (call_room_visible: batch, and, from 287, client)
+        return "room", f"public.call_room_visible({t}.room_id)", None, "the room's client and class (call_room_visible)"
     if has("book_id"):
         return "book", f"{ADMIN} or {t}.book_id = any({BOOKS})", None, "book_id"
     if has("gstin"):
@@ -202,16 +205,23 @@ def clients_scope(p):
     return None, None   # INSERT stays: any member who may write can add a client (D1); the trigger makes it theirs
 
 
-STORAGE = {  # bucket -> scope on (storage.foldername(name))[2]
-  "client-docs": f"{ADMIN} or (storage.foldername(name))[2] = any({MINE})",
-  "assistant-files": f"{ADMIN} or (storage.foldername(name))[2] = any({MINE})",
-  "mis-reports": f"{ADMIN} or (storage.foldername(name))[2] = any({MINE})",
-  "tally-days": f"{ADMIN} or (storage.foldername(name))[2] = any(array(select b::text from public.my_books() b))",
+STORAGE = {  # bucket -> (scope, why); folder n is (storage.foldername(name))[n], folder 1 is the firm
+  "client-docs": (f"{ADMIN} or (storage.foldername(name))[2] = any({MINE})", "folder 2 is the client"),
+  "assistant-files": (f"{ADMIN} or (storage.foldername(name))[2] = any({MINE})", "folder 2 is the client"),
+  "mis-reports": (f"{ADMIN} or (storage.foldername(name))[2] = any({MINE})", "folder 2 is the client"),
+  "tally-days": (f"{ADMIN} or (storage.foldername(name))[2] = any(array(select b::text from public.my_books() b))", "folder 2 is the book"),
+  # <firm>/<kind>/<room>/... (video-calls handler.ts folder()); a class is <firm>/class/<batch>/<room>/, judged by its batch as before
+  "call-recordings": (f"{ADMIN} or (storage.foldername(name))[2] = 'class' or public.call_room_visible(case when (storage.foldername(name))[3] "
+                      f"~ '^[0-9a-f-]{{36}}$' then ((storage.foldername(name))[3])::uuid end)", "folder 3 is the room (call_room_visible)"),
+  # <firm>/<tally_jobs.id>.xml: a client's Day Book; read through its tally_jobs row (the ingest reads it with the service role)
+  "tally-uploads": (f"{ADMIN} or objects.owner_id = ({ME})::text or exists (select 1 from public.tally_jobs j where j.firm_id = (select public.my_firm())"
+                    f" and j.id::text = split_part(storage.filename(objects.name), '.', 1) and j.client_id = any({MINE}))",
+                    "the file is <firm>/<tally job>.xml: that job's client, or the person's own upload"),
+  # <firm>/<file>: no client in the path, no code in the repo writes it and staging has no objects: Admins, or the uploader
+  "doc-inbox": (f"{ADMIN} or objects.owner_id = ({ME})::text", "no client in the path: Admins, or the person's own upload"),
 }
-STORAGE_UNCHANGED = {"doc-inbox": "path <firm>/<file>: no client in the path (no objects on staging to check)",
-                     "tally-uploads": "path <firm>/<file>: no client in the path",
-                     "call-recordings": "call_batch_visible", "call-files": "call_batch_visible",
-                     "support-files": "FinCom support", "tally-support": "FinCom staff only", "console": "console_upload_ok"}
+STORAGE_CMDS = {"tally-uploads": {"SELECT"}, "doc-inbox": {"SELECT", "DELETE"}}   # only these commands narrowed (an upload stays as it is)
+STORAGE_UNCHANGED = {"support-files": "FinCom support", "tally-support": "FinCom staff only", "console": "console_upload_ok"}
 
 
 def storage_bucket(p):
@@ -240,9 +250,12 @@ def plan_policies(snap):
         sup = "is_superadmin" in ((p["qual"] or "") + (p["with_check"] or ""))
         if p["schemaname"] == "storage":
             b = storage_bucket(p)
-            if b in STORAGE:
-                out.append((p, "storage", combine(p["qual"], STORAGE[b], sup), combine(p["with_check"], STORAGE[b], sup), f"bucket {b}: folder 2"))
-                report.append((p, "storage", f"bucket {b}"))
+            if b in STORAGE and p["cmd"] not in STORAGE_CMDS.get(b, {p["cmd"]}):
+                report.append((p, "unchanged", f"bucket {b}: {p['cmd']} stays (only {', '.join(sorted(STORAGE_CMDS[b]))} narrowed)"))
+            elif b in STORAGE:
+                sc, why = STORAGE[b]
+                out.append((p, "storage", combine(p["qual"], sc, sup), combine(p["with_check"], sc, sup), f"bucket {b}: {why}"))
+                report.append((p, "storage", f"bucket {b}: {why}"))
             elif b in STORAGE_UNCHANGED:
                 report.append((p, "unchanged", f"bucket {b}: {STORAGE_UNCHANGED[b]}"))
             else:
@@ -260,6 +273,9 @@ def plan_policies(snap):
             continue
         if rule in ("unchanged", "fb", "UNCLASSIFIED"):
             report.append((p, rule, why))
+            continue
+        if rule == "room" and "call_room_visible(room_id)" in (p["qual"] or ""):
+            report.append((p, rule, why + "; already calls it, so only the function changes"))
             continue
         out.append((p, rule, combine(p["qual"], su, sup), combine(p["with_check"], sc or su, sup), why))
         report.append((p, rule, why))
@@ -476,6 +492,8 @@ def write_287(pols, snap, report):
         f"{len(changed)} policies are dropped and created again with the SAME name, command and roles: (old test) and (scope).",
         "Also: fb_my_books() (FinCom Books' own book list, used by the 21 fb_* policies) gets the same narrowing for non-owners,",
         "and a trigger makes a client's deleted flag (trash / restore) Admin-only (design §2; staff could do it before).",
+        "call_room_visible() (the call_* tables and call files) also asks for the room's client, so a client's video calls,",
+        "their messages, recordings and transcripts are seen only by the client's people (a room with no client: as before).",
         "ADD-ONLY in effect: no table, column or row changes. Guarded: each policy must still have staging's text (md5 of its",
         "USING|CHECK) or this file's comment (so it is safe twice). Runs after 286 (its functions present).",
     ], "286"),
@@ -517,7 +535,8 @@ def write_287(pols, snap, report):
         L.append(f"comment on policy {ident(p['policyname'])} on {tbl} is {q(marker)};")
         L.append("")
     FB_MY_BOOKS, FB_MY_BOOKS_OLD = fb_sql(snap)
-    L += [FB_MY_BOOKS, CLIENTS_DELETE, "notify pgrst, 'reload schema';", "commit;", ""]
+    CALL_ROOM, CALL_ROOM_OLD = call_room_sql(snap)
+    L += [FB_MY_BOOKS, CALL_ROOM, CLIENTS_DELETE, "notify pgrst, 'reload schema';", "commit;", ""]
     (HERE / "migration-287-subusers-policies.sql").write_text("\n".join(L))
 
     # rollback: the snapshot's own text back
@@ -534,7 +553,7 @@ def write_287(pols, snap, report):
         if p["with_check"] is not None:
             s += f"\n  with check ({p['with_check']})"
         R.append(s + ";")
-    R += ["", FB_MY_BOOKS_OLD, CLIENTS_DELETE_OLD, "notify pgrst, 'reload schema';", "commit;", ""]
+    R += ["", FB_MY_BOOKS_OLD, CALL_ROOM_OLD, CLIENTS_DELETE_OLD, "notify pgrst, 'reload schema';", "commit;", ""]
     (HERE / "rollback-287-subusers-policies.sql").write_text("\n".join(R))
 
 
@@ -583,6 +602,31 @@ comment on function public.fb_my_books() is 'fb my books, narrowed to my clients
 comment on function public.fb_my_books() is null;
 """
   return FB_MY_BOOKS, FB_MY_BOOKS_OLD
+
+
+def call_room_sql(snap):
+    b = {x["sig"]: x for x in snap["bodies"]}["call_room_visible(uuid)"]
+    mark = "call room visible, and its client is mine (migration 287)"
+    new = f"""-- call_room_visible(): a room tied to a client only for the client's people (call_messages, call_pieces, call_captions,
+-- call_participants, call_consents, call_recordings, call_transcripts and the call-recordings/call-files folders use it).
+-- Before 287 a room with no batch (every client call) was visible to the whole firm.
+do $cr$ begin
+  if not exists (select 1 from pg_proc p where p.oid = 'public.call_room_visible(uuid)'::regprocedure
+                  and (md5(p.prosrc) = '{b["md5"]}' or coalesce(obj_description(p.oid, 'pg_proc'), '') = '{mark}')) then
+    raise exception 'migration 287: call_room_visible() is not the text staging runs. Nothing was changed. Run gen_subusers.py --fetch again';
+  end if;
+end $cr$;
+create or replace function public.call_room_visible(p_room uuid) returns boolean language sql stable security definer set search_path = public, pg_temp as $function$
+  select coalesce((select public.call_batch_visible(r.batch_id)
+                          and (r.client_id is null or public.is_firm_admin() or r.client_id = any(array(select public.my_clients())))   -- 287
+                     from public.call_rooms r where r.id = p_room), false)
+$function$;
+comment on function public.call_room_visible(uuid) is '{mark}';
+"""
+    old = f"""create or replace function public.call_room_visible(p_room uuid) returns boolean language sql stable security definer set search_path = public, pg_temp as $function${b["prosrc"]}$function$;
+comment on function public.call_room_visible(uuid) is null;
+"""
+    return new, old
 
 
 def write_288(rows):
@@ -720,10 +764,19 @@ def write_catalogue_test(rows, scope_rows):
         "c6 as (",
         "  select 'member_clients has RLS and no write policy' as test,",
         "         case when not (select relrowsecurity from pg_class where oid = 'public.member_clients'::regclass) then 'RLS off'",
-        "              else (select string_agg(policyname, ', ') from pg_policies where schemaname = 'public' and tablename = 'member_clients' and cmd <> 'SELECT') end as bad)",
+        "              else (select string_agg(policyname, ', ') from pg_policies where schemaname = 'public' and tablename = 'member_clients' and cmd <> 'SELECT') end as bad),",
+        "c7 as (",
+        "  select 'a held posting is not counted for the bridge (tally_post_count_for, 289)' as test,",
+        "         case when coalesce((select (length(p.prosrc) - length(replace(p.prosrc, 'j.access_held_at is null', ''))) / length('j.access_held_at is null')",
+        "                               from pg_proc p where p.oid = to_regprocedure('public.tally_post_count_for(uuid,text,boolean)')), 0) < 3",
+        "              then 'tally_post_count_for does not skip held postings in its three counts' end as bad),",
+        "c8 as (",
+        "  select 'a call room tied to a client needs the client (call_room_visible, 287)' as test,",
+        "         case when coalesce((select p.prosrc from pg_proc p where p.oid = to_regprocedure('public.call_room_visible(uuid)')), '') !~ 'my_clients\\('",
+        "              then 'call_room_visible does not ask my_clients()' end as bad)",
         "select case when bad is null then 'PASS' else 'FAIL' end as result, test, bad from (",
         "  select * from c1 union all select * from c2 union all select * from c3 union all select * from c4",
-        "  union all select * from c5 union all select * from c6) t",
+        "  union all select * from c5 union all select * from c6 union all select * from c7 union all select * from c8) t",
         "order by result desc, test;",
         "",
     ]
@@ -748,7 +801,7 @@ def write_security_test(rows, report, snap):
     cols = table_cols(snap)
     rules = {}
     for p, rule, why in report:
-        if p["schemaname"] == "public" and rule in ("client", "book", "gstin", "parent", "clients", "activity", "admin", "fb"):
+        if p["schemaname"] == "public" and rule in ("client", "book", "gstin", "parent", "clients", "activity", "admin", "fb", "room"):
             rules[p["tablename"]] = rule
     tvals = []
     for t in sorted(rules):
@@ -757,6 +810,8 @@ def write_security_test(rows, report, snap):
             key = ""
         elif t == "clients":
             key = "id"
+        elif rule == "room":
+            key = "room_id"
         elif "client_id" in c and c["client_id"][0] == "text" and rule != "book":
             key = "client_id"
         else:
