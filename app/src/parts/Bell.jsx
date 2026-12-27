@@ -47,6 +47,7 @@ function Item({ x }) {
       {x.drop && <Suspense fallback={null}><LedgerDrop x={x.drop} /></Suspense>}
       <div className="al-acts">
         {x.act && <Button className="btn small" data-alert-act="" onClick={() => { S.alertsOpen = false; x.act.run(); }}>{x.act.label}</Button>}
+        {(x.acts || []).map((a) => <Button key={a.label} className="btn small" data-alert-act={a.hook || ""} disabled={!!a.off} onClick={a.run}>{a.label}</Button>)}
         {!x.selfClear && x.alert && <button className="linkbtn" data-alert-read="" onClick={() => AlertHub.read(x)}>Mark read</button>}
         {x.details && <button className="linkbtn al-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide details" : "Details"}</button>}
         <ClearBtn x={x} />
@@ -68,7 +69,7 @@ export default function Bell() {
   // t70: what happened by itself in the last ten minutes ("Audit ran on its own…", toast(…, {background: true})) is read
   // here (it was the sidebar's foot line)
   const q = S.quiet && Date.now() - S.quiet.at < 600000 ? S.quiet : null;
-  const list = AlertHub.list().concat(meetAlerts()), n = list.length + (q ? 1 : 0), worst = list.length ? list[0].sev : q ? "info" : "";
+  const list = AlertHub.list().concat(meetAlerts(), window.FCSubBell ? window.FCSubBell() : []), n = list.length + (q ? 1 : 0), worst = list.length ? list[0].sev : q ? "info" : "";
   const close = () => { S.alertsOpen = false; render(); };
   return <span className="bell-wrap">
     <button ref={btn} className={"bell" + (worst ? " al-" + worst : "")} data-bell="" aria-haspopup="dialog" aria-expanded={!!S.alertsOpen}

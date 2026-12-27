@@ -11,7 +11,9 @@ export const isAdmin = () => !!(S.account && (S.account.superadmin === true || (
 export const subUser = () => subFlag() && !!me() && !isAdmin();
 
 const sub = (name) => lazy(() => import("./Sub.jsx").then((m) => ({ default: m[name] })));
-export const SubLine = sub("SubLine"), NoAccess = sub("NoAccess");
+export const SubLine = sub("SubLine"), NoAccess = sub("NoAccess"), HeldPosts = sub("HeldPosts");
+// an Admin, flag on: the postings held for an Admin (Tally page, bell) and the access asks (bell)
+export const subAdmin = () => subFlag() && !!me() && isAdmin();
 
 // the local copy of clients no longer given to this person goes: at each sign-in (a new account answer) and each return
 // to the page (Main.jsx calls this on every drawing; it asks the server at most every 10 minutes)
@@ -26,5 +28,8 @@ if (typeof window === "object") {
   // 42501 not_your_client from the server: that client's copy goes (once the server confirms it is not theirs)
   window.addEventListener("fincom:not-your-client", (e) => { if (subFlag()) import("./Sub.jsx").then((m) => m.lost(e.detail)).catch(() => {}); });
   // a link to a client not in this person's list (src/js/52-routes.js): the no-access page, never its name
+  // the bell's items for an Admin (parts/Bell.jsx); Sub.jsx is fetched on the first ask
+  let mod = null;
+  window.FCSubBell = () => { if (!subAdmin()) return []; if (mod) return mod.bellItems(); import("./Sub.jsx").then((m) => { mod = m; render(); }).catch(() => {}); return []; };
   window.FCSub = { noAccess: (cid) => { if (!subUser()) return false; S.noAccess = { cid }; navHome("noaccess"); return true; } };
 }

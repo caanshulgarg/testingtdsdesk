@@ -72,7 +72,14 @@
 #app .su-stack { display: grid; gap: 10px; margin: 18px 0 0; }
 #app .su-small { font-size: var(--fs-caption, 12px); margin-top: 14px !important; }
 #app .su-cp { grid-template-columns: 1fr 1fr; align-items: start; gap: 16px; }
+/* the warning before taking clients (in Give clients' bar, or under a client's people), and the held postings */
+#app .su-take { display: grid; gap: 6px; flex: 1; min-width: 0; }
+#app .su-take [data-su-takewarn-line] { color: var(--warning, #92400e); }
+#app .su-card > .su-take { margin-top: 12px; background: var(--warn-soft, #fef3c7); border-radius: 10px; padding: 12px 14px; }
+#app .su-held { margin: 0 0 12px; gap: 8px; border-color: color-mix(in srgb, var(--warning, #92400e) 35%, var(--border, #e8edea)); }
 @media (max-width: 600px) {
+  #app .su-held .su-it { flex-wrap: wrap; }
+  #app .su-held .su-it .su-row { width: 100%; justify-content: flex-end; }
   #app .su-two, #app .su-cp { grid-template-columns: 1fr; }
   #app .su .btn { min-height: var(--btn-touch, 40px); }
   #app .su-intro .btn { width: 100%; }

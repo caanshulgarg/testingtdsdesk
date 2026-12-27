@@ -10,7 +10,7 @@
 //   Settings   Post automatically and Books in the cloud (they were in Settings).
 // Nothing new is asked of the bridge or of Tally: the ports are what the bridge's beats, its /status (sessions) and the
 // look on 127.0.0.1 already said (lib/ownBridge.js, the same reads every Tally word comes from).
-import { useState, useEffect } from "react";
+import { useState, useEffect, Suspense } from "react";
 import TallyHome, { CloudBooks, useSetup } from "../screens/Tally.jsx";
 import { ConnectCard, CompaniesCard, BooksLines, oneState } from "../parts/TallyOnePage.jsx";
 import { PostingWait } from "../parts/StuckJobs.jsx";
@@ -27,7 +27,7 @@ import { pcCtx, pcLabel } from "../lib/pcLabels.js";
 import PcLabel from "../parts/PcLabel.jsx";
 import "./newlook.css";
 import TallyConnect, { useConnectStatus } from "../parts/TallyConnect.jsx";
-import { subUser } from "../subusers/gate.js";   // sub-users (D6): bridge set-up and the computers are an Admin's   // tally-connect W3: the final Tally page (falls back to the page below)
+import { subUser, subAdmin, HeldPosts } from "../subusers/gate.js";   // sub-users (D6): bridge set-up and the computers are an Admin's   // tally-connect W3: the final Tally page (falls back to the page below)
 
 const lc = (s) => String(s || "").trim().toLowerCase();
 const short = (u) => String(u || "").split("\\").pop().trim();
@@ -184,6 +184,7 @@ function OnePage({ own, line }) {
   return <div className="t1-page" data-ux2-tally={cx.ready ? "tcx" : x.connected ? "connected" : "connect"}>
     {/* a posting this computer's bridge holds (Stop posting): never folded away, nothing ends in silence */}
     <PostingWait beat={((own.own || {}).beat) || null} hook="panel" />
+    {subAdmin() && <Suspense fallback={null}><HeldPosts /></Suspense>}
     {subUser() ? <>{x.connected && <><CompaniesCard /><BooksLines /></>}<p className="note" data-su-admin-only="tally">Tally computers and FinCom Bridge are set up by an Admin.</p></> : <>
     {cx.ready ? <TallyConnect /> : cx.waiting ? <p className="note" data-tcx-wait="">Reading…</p> : x.connected ? <><CompaniesCard /><BooksLines /></> : <ConnectCard m={m} />}
     <AdvFold>

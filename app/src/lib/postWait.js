@@ -43,6 +43,8 @@ function bridgeCan(job, devs) {
 }
 function waitWhy(job, devs, now) {
   if (!job || !["waiting", "taken", "running"].includes(job.status)) return "";
+  // sub-users (migration 289): its maker lost the client; it waits for an Admin, whatever the computers do
+  if (job.status === "waiting" && (job.access_held_at || /^Held for an Admin\b/.test(String(job.message || "")))) return "Held for an Admin: nothing of it was sent to Tally. An Admin sends it on or cancels it.";
   // (third review L2) only while the posting's own bridge cannot take it: a bridge that can says its real reason (Tally closed...)
   if (job.status === "waiting" && NEEDS_RX.test(String(job.message || "")) && !bridgeCan(job, devs || tallyDevs())) return String(job.message);
   const b = bridgeOf(job, devs || tallyDevs(), now), co = String(job.company || "the company").trim();

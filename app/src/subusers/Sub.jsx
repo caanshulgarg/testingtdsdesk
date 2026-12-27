@@ -1,6 +1,8 @@
 // Sub-users (PLAN §4, mockups a–f): the People list, Add person, Give clients (Settings › Sign-in and people, Admins only),
 // a client's People section (Client setup › People), the no-access page, the "your N clients" lines, and the clearing of
-// this device's copy of a client no longer given to the person. Drawn only while the "subusers" flag is on (gate.js).
+// this device's copy of a client no longer given to the person; for an Admin, the postings held when access was taken
+// (D3: the bell and the Tally page, Send / Cancel), the access asks (the bell, Give / Dismiss) and the warning before a
+// client is taken from someone. Drawn only while the "subusers" flag is on (gate.js).
 // Every server call is in api.js.
 import { useEffect, useState } from "react";
 import ListTable from "../parts/ListTable.jsx";
@@ -135,7 +137,7 @@ function AddPerson({ d, done }) {
 
 function GiveClients({ d, p, reload }) {
   const all = clientsAll(), had = given(d, p.user_id);
-  const [on, setOn] = useState(had), [q, setQ] = useState(""), [show, setShow] = useState("all"), [busy, setBusy] = useState(false), [role, setRole] = useState(null);
+  const [on, setOn] = useState(had), [q, setQ] = useState(""), [show, setShow] = useState("all"), [busy, setBusy] = useState(false), [role, setRole] = useState(null), [warn, setWarn] = useState(false);
   useEffect(() => { setOn(given(d, p.user_id)); }, [d]);
   const others = (c) => holders(d, c.id).filter((x) => x.user_id !== p.user_id);
   const nobody = (c) => !others(c).length && !on.has(c.id);
@@ -145,7 +147,7 @@ function GiveClients({ d, p, reload }) {
   const setMany = (yes) => { const n = new Set(on); list.forEach((c) => (yes ? n.add(c.id) : n.delete(c.id))); setOn(n); };
   const add = all.filter((c) => on.has(c.id) && !had.has(c.id)), rem = all.filter((c) => !on.has(c.id) && had.has(c.id)), n = add.length + rem.length;
   const name = (id) => (S.companies[id] || {}).name || "a client";
-  const save = () => { setBusy(true); api.setClients(p.email, add.map((c) => c.id), rem.map((c) => c.id)).then(() => { setBusy(false); toast("Saved for " + first(p) + "."); reload(); }, (e) => { setBusy(false); err(e); }); };
+  const save = () => { setWarn(false); setBusy(true); api.setClients(p.email, add.map((c) => c.id), rem.map((c) => c.id)).then(() => { setBusy(false); toast("Saved for " + first(p) + "."); reload(); }, (e) => { setBusy(false); err(e); }); };
   const also = (c) => { const o = others(c); return o.length ? (on.has(c.id) ? "also " : "") + o.map((x) => first(x) + (x.role === "readonly" ? " (look only)" : d.seen[x.user_id] ? "" : " (invited)")).join(", ") : ""; };
   const note = (c) => { const a = also(c); return <>{c.gstin || "No GSTIN"}{a ? " · " + a : nobody(c) ? <> · <span className="su-warn">nobody has it</span></> : null}</>; };
   const chip = (k, w, c) => <button type="button" className={"tag su-chip" + (show === k ? " on" : "")} aria-pressed={show === k} data-su-filter={k} onClick={() => setShow(k)}>{w + " " + c}</button>;
@@ -159,10 +161,11 @@ function GiveClients({ d, p, reload }) {
       <span className="su-row"><button type="button" className="btn small" data-su-all="give" onClick={() => setMany(true)}>Give all</button><button type="button" className="btn small" data-su-all="remove" onClick={() => setMany(false)}>Remove all</button></span></div>
     <div className="su-chips">{chip("all", "All", all.length)}{chip("given", "Given", on.size)}{chip("not", "Not given", all.length - on.size)}{chip("nobody", "Nobody has it", all.filter(nobody).length)}</div>
     <Pick list={list} on={on} flip={flip} note={note} />
-    {n > 0 && <div className="su-bar" data-su-bar="" role="region" aria-label="Changes to save"><div style={{ flex: 1, minWidth: 0 }}><b>{n + (n === 1 ? " change" : " changes")}</b>
+    {n > 0 && warn && rem.length > 0 && <div className="su-bar"><TakeWarn p={p} cids={rem.map((c) => c.id)} go={save} keep={() => setWarn(false)} /></div>}
+    {n > 0 && !(warn && rem.length) && <div className="su-bar" data-su-bar="" role="region" aria-label="Changes to save"><div style={{ flex: 1, minWidth: 0 }}><b>{n + (n === 1 ? " change" : " changes")}</b>
       <div className="note" data-su-changes="">{add.map((c) => "+ " + name(c.id)).concat(rem.map((c) => "− " + name(c.id))).join(" · ")}</div></div>
       <button type="button" className="btn ghost" data-su-undo="" onClick={() => setOn(new Set(had))}>Undo</button>
-      <button type="button" className="btn primary" data-su-save="" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save"}</button></div>}
+      <button type="button" className="btn primary" data-su-save="" disabled={busy} onClick={() => (rem.length ? setWarn(true) : save())}>{busy ? "Saving…" : "Save"}</button></div>}
   </div>;
 }
 
@@ -176,20 +179,21 @@ function RoleBox({ p, role, setRole, reload }) {
 
 /* ---------------------------------------------------------------- (d) a client's People */
 export function ClientPeople() {
-  const co = CO(), [d, reload] = useFirm(), [rec, setRec] = useState(null), [pick, setPick] = useState("");
+  const co = CO(), [d, reload] = useFirm(), [rec, setRec] = useState(null), [pick, setPick] = useState(""), [take, setTake] = useState(null);
   useEffect(() => { api.recent(co.id).then(setRec, () => setRec([])); }, [co.id]);
   if (!d) return <p className="note">Reading who can open this client…</p>;
   if (d.error) return <p className="bk-alert warn">{d.error}</p>;
   const by = (id) => d.people.find((p) => p.user_id === id), mine = d.grants.filter((g) => g.client_id === co.id);
   const can = d.people.filter((p) => p.role !== "owner" && p.active !== false && !mine.some((g) => g.user_id === p.user_id));
-  const change = (p, add) => api.setClients(p.email, add ? [co.id] : [], add ? [] : [co.id]).then(() => { toast(add ? "Given to " + first(p) + "." : "Taken from " + first(p) + "."); setPick(""); reload(); }, err);
+  const change = (p, add) => api.setClients(p.email, add ? [co.id] : [], add ? [] : [co.id]).then(() => { toast(add ? "Given to " + first(p) + "." : "Taken from " + first(p) + "."); setPick(""); setTake(null); reload(); }, err);
   return <div className="su su-cp" data-su-client-people={co.id}>
     <div className="su-card"><h3>Who can open this client</h3><p className="note">Admins always can. Others only if given here or on their own page.</p>
       <div className="su-list">{admins(d.people).map((p) => <div key={p.user_id} className="su-it" data-su-holder={p.email}><Av p={p} /><span className="su-nm"><b>{nm(p)}</b><span className="note">Admin · every client</span></span><span className="tag su-pill su-admin">Admin</span></div>)}
         {mine.map((g) => { const p = by(g.user_id); if (!p) return null; const giver = by(g.given_by);
           return <div key={g.user_id} className="su-it" data-su-holder={p.email}><Av p={p} /><span className="su-nm"><b>{nm(p)}</b><span className="note">{"Given " + (g.given_at ? fmtDate(String(g.given_at).slice(0, 10)) : "") + (giver ? " by " + first(giver) : "")}</span></span>
             <span className={"tag su-pill " + (p.role === "readonly" ? "su-look" : "su-sub")}>{p.role === "readonly" ? "Look only" : "Can change"}</span>
-            <button type="button" className="btn small su-danger" data-su-remove={p.email} onClick={() => change(p, false)}>Remove</button></div>; })}</div>
+            <button type="button" className="btn small su-danger" data-su-remove={p.email} onClick={() => setTake(p)}>Remove</button></div>; })}</div>
+      {take && <TakeWarn p={take} cids={[co.id]} go={() => change(take, false)} keep={() => setTake(null)} />}
       {can.length > 0 && <div className="su-row" style={{ marginTop: 12 }}>
         <select aria-label="Give to a person" value={pick} onChange={(e) => setPick(e.target.value)} data-su-give-pick=""><option value="">Pick a person…</option>{can.map((p) => <option key={p.user_id} value={p.email}>{nm(p)}</option>)}</select>
         <button type="button" className="btn primary" disabled={!pick} data-su-give-to="" onClick={() => change(can.find((p) => p.email === pick), true)}>+ Give to a person</button></div>}
@@ -215,7 +219,7 @@ export function NoAccess() {
   return <div className="su su-lock su-card" data-su-noaccess="">
     <div className="su-lock-ic" aria-hidden="true"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg></div>
     <h3>{x.taken ? "Your access to this client was taken away" : "You don’t have this client"}</h3>
-    <p className="note">{x.taken ? "An Admin took this client from you. Its copy on this device has been cleared." : "This client is not one of yours. Ask your admin for access."}</p>
+    <p className="note">{x.taken ? "An Admin took this client from you. Its copy on this device has been cleared. Anything you sent to Tally for it that had not gone yet is held for an Admin, who sends it on or cancels it." : "This client is not one of yours. Ask your admin for access."}</p>
     <div className="su-stack">
       {x.cid && (asked ? <p className="bk-alert" data-su-asked="">Asked. {a ? first(a) : "Your admin"} gets a note to give it to you.</p>
         : <button type="button" className="btn primary" data-su-ask="" onClick={ask}>{"Ask " + (a ? first(a) + " (Admin)" : "your admin") + " for access"}</button>)}
@@ -260,4 +264,86 @@ export async function lost(cid) {
   if (!mine || mine.includes(cid)) return;
   await purge(cid);
   S.noAccess = { cid, taken: true }; navHome("noaccess");
+}
+
+/* ---------------------------------------------------------------- the warning before taking clients from a person */
+const ago = (s) => { const m = Math.round((Date.now() - Date.parse(s)) / 60000); return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : when(s); };
+const coName = (cid) => ((S.companies || {})[cid] || {}).name || "a client";
+// "Priya last worked 4 min ago · 2 postings waiting — these will wait for you." (activity and tally_post_jobs, PLAN §3)
+export function takeLine(p, cids, at, n) {
+  const one = cids.length === 1, f = first(p);
+  const a = at === undefined ? "" : at ? f + " last worked " + (one ? "" : "on these ") + ago(at) : f + " has not worked on " + (one ? "it" : "these") + " yet";
+  const b = n == null ? "their waiting postings could not be read" : n === 1 ? "1 posting waiting — it will wait for you" : n ? n + " postings waiting — these will wait for you" : "nothing of theirs waiting";
+  return [a, b].filter(Boolean).join(" · ").replace(/^./, (c) => c.toUpperCase()) + ".";
+}
+function TakeWarn({ p, cids, go, keep }) {
+  const [w, setW] = useState(null), k = cids.join();
+  useEffect(() => { let live = true; setW(null);
+    Promise.all([api.lastWork(p.user_id, cids).catch(() => undefined), api.waiting(p.user_id, cids).catch(() => null)]).then(([at, n]) => live && setW({ at, n }));
+    return () => { live = false; }; }, [p.user_id, k]);
+  return <div className="su-take" role="alertdialog" aria-label={"Take from " + nm(p)} data-su-takewarn={p.email}>
+    <b>{"Take " + (cids.length === 1 ? coName(cids[0]) : cids.length + " clients") + " from " + first(p) + "?"}</b>
+    <span className="note" data-su-takewarn-line="">{w ? takeLine(p, cids, w.at, w.n) : "Reading what " + first(p) + " last did…"}</span>
+    <span className="su-row"><button type="button" className="btn small primary su-take-go" data-su-take-go="" disabled={!w} onClick={go}>Remove</button>
+      <button type="button" className="btn small ghost" data-su-take-keep="" onClick={keep}>Keep</button></span></div>;
+}
+
+/* ---------------------------------------------------------------- an Admin's: held postings (D3) and access asks */
+// read on first need, again when the list of postings changed (Live: CloudJobs.at) or after a minute; a failed read keeps
+// the last list (a held posting never drops out of sight on a doubt). A cloud without 289 / 286 answers an error: nothing.
+const H = { held: null, asks: null, at: 0, key: "", busy: false, doing: {}, off: new Set() };
+const who = (uid) => ((Cloud.st && Cloud.st.members) || []).find((m) => m.user_id === uid);
+export function adminLoad(force) {
+  const key = typeof CloudJobs === "object" ? String(CloudJobs.at || 0) : "";
+  if (H.busy || (!force && H.key === key && Date.now() - H.at < 60000)) return;
+  H.busy = true; H.key = key;
+  Promise.all([api.held().catch(() => H.held), api.asks().catch(() => H.asks)]).then(([h, a]) => {
+    H.held = h ? [].concat(h) : null; H.asks = a ? [].concat(a) : null; H.at = Date.now(); H.busy = false; render();
+  });
+}
+const heldText = (j) => { const n = Number(j.n) || 0; return (n ? n + (n === 1 ? " entry" : " entries") : "A posting") + " for " + coName(j.client_id) + ", made by " + nm(who(j.created_by)) + ", " + (n === 1 || !n ? "is" : "are") + " held for an Admin."; };
+const heldWhy = (j) => (j.access_held_why ? j.access_held_why.replace(/\.?$/, ". ") : "") + "Nothing of it was sent to Tally. Send it on, or Cancel it.";
+function heldDo(j, send) {
+  H.doing[j.id] = true; render();
+  (send ? api.send(j.id) : api.cancel(j.id)).then(() => {
+    H.held = (H.held || []).filter((x) => x.id !== j.id);
+    toast(send ? "Sent on: it goes to Tally when the Tally computer takes it." : "Cancelled; nothing is sent to Tally. Its entries are ready to post again.");
+  }, err).then(() => { delete H.doing[j.id]; if (typeof CloudJobs === "object") CloudJobs.load(true); render(); });
+}
+const askClear = (a) => (typeof AlertClear === "object" ? AlertClear.item("su-ask:" + a.id, ["su-ask:" + a.id], "Access asked") : null);
+const dismiss = (a) => { H.off.add(a.id); const c = askClear(a); if (c) AlertClear.clear([c]); render(); };
+function give(a) {
+  const p = who(a.user_id);
+  if (!p || p.role === "owner" || p.active === false) return dismiss(a);
+  H.doing["a" + a.id] = true; render();
+  api.setClients(p.email, [a.client_id], []).then(() => { toast("Given " + coName(a.client_id) + " to " + first(p) + "."); dismiss(a); }, err).then(() => { delete H.doing["a" + a.id]; render(); });
+}
+// the bell's items (parts/Bell.jsx, window.FCSubBell): a held posting has no Clear (it stays until Sent or Cancelled)
+export function bellItems() {
+  adminLoad();
+  const out = (H.held || []).map((j) => ({ key: "su-held:" + j.id, sev: "warn", cid: j.client_id, text: heldText(j), fix: heldWhy(j),
+    acts: [{ label: "Send", hook: "su-held-send", off: !!H.doing[j.id], run: () => heldDo(j, true) }, { label: "Cancel", hook: "su-held-cancel", off: !!H.doing[j.id], run: () => heldDo(j, false) }] }));
+  (H.asks || []).forEach((a) => {
+    const c = askClear(a);
+    if (H.off.has(a.id) || (c && AlertClear.cleared(c))) return;
+    out.push({ key: "su-ask:" + a.id, sev: "info", cid: a.client_id, text: nm(who(a.user_id)) + " asks for access to " + coName(a.client_id) + ".", fix: "Asked " + ago(a.asked_at) + ".",
+      acts: [{ label: "Give", hook: "su-ask-give", off: !!H.doing["a" + a.id], run: () => give(a) }, { label: "Dismiss", hook: "su-ask-dismiss", run: () => dismiss(a) }] });
+  });
+  return out;
+}
+// the Tally page: every held posting of the firm, each with Send and Cancel
+export function HeldPosts() {
+  useEffect(() => { adminLoad(true); }, []);   // the Tally page opened: read afresh
+  adminLoad();
+  const list = H.held || [];
+  if (!list.length) return null;
+  return <section className="su su-card su-held" data-su-held="">
+    <h3>{list.length === 1 ? "1 posting is held for you" : list.length + " postings are held for you"}</h3>
+    <p className="note">The person who made {list.length === 1 ? "it" : "them"} no longer has the client. Nothing of {list.length === 1 ? "it" : "them"} was sent to Tally.</p>
+    <div className="su-list">{list.map((j) => <div key={j.id} className="su-it" data-su-held-job={j.id}>
+      <Av p={who(j.created_by) || {}} />
+      <span className="su-nm"><b>{coName(j.client_id)}</b><span className="note">{(Number(j.n) ? j.n + (Number(j.n) === 1 ? " entry" : " entries") + " · " : "") + "made by " + first(who(j.created_by)) + " · held " + ago(j.access_held_at)}</span></span>
+      <span className="su-row"><button type="button" className="btn small primary" data-su-held-send="" disabled={!!H.doing[j.id]} onClick={() => heldDo(j, true)}>Send</button>
+        <button type="button" className="btn small" data-su-held-cancel="" disabled={!!H.doing[j.id]} onClick={() => heldDo(j, false)}>Cancel</button></span></div>)}</div>
+  </section>;
 }
