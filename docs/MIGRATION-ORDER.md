@@ -1451,3 +1451,19 @@ one transaction, lock_timeout 10 s, safe twice (never undoes a "back on"), SECUR
 the service role only. **Apply:** 1. review; 2. `sbq.sh server/console/migration-267-console-signin-code.sql`; 3. deploy
 console-admin and the console of next-console-nototp (without 267 the code stays required, as before).
 Tested: `tests/run_migration267.py`.
+
+## 291: corrections after posting linked to the learning (branch next-ml-fix-1227, 27-Dec-2026)
+
+**291** (`server/tally-cloud/migration-291-corrections-link.sql`, md5 `014eee8be54e095d6081ecfaf0db40c7`; **written, not run yet**). After 262 and 263.
+Numbered 291: 286-290 are the sub-users branches'. KRATOS had 129 of 135 corrections with no task or example (a bank entry's
+id is its statement row's id while its examples are keyed by the line's fingerprint, and bulk Suspense postings have no
+example), and a Suspense line moved to a tax ledger or split over two ledgers recorded no new ledger. New column
+`tally_post_corrections.labels_new`; new `tally_corrections_relink(days)` (bank and card corrections with no example: the
+ledger swapped from the lines already held, a Suspense ledger's answer may be a tax ledger, a split recorded as one with
+the larger ledger learnt; the item by entry id, statement row fingerprint, date and amount, else the statement row itself;
+one 'correct_after_post' example, eid as the scan's); `tally_corrections_scan` replaced (263's text plus one line: it runs
+the relink), so the nightly job links them without a code change on the server. Running 291 changes no row; the scan then
+fills only empty link columns (and adds 'split'). Add-only, one transaction, lock_timeout 10 s, safe twice, SECURITY DEFINER
+search_path public, pg_temp; the relink executable by nobody but through the scan. **Apply:** 1. review; 2.
+`sbq.sh server/tally-cloud/migration-291-corrections-link.sql`; 3. the next nightly scan links them (about 600 bank
+corrections on staging in the last 30 days, KRATOS 129). Tested: `tests/run_migration291.py`.
