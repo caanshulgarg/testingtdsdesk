@@ -17,15 +17,22 @@ const G_OTHER = "09AAACB1234C1Z5", G_GONE = "27AAACT1234A1Z5", G_F3 = "29AAACT12
 const USERS: Record<string, { id: string; mfa: boolean }> = {
   "jwt-owner": { id: "u-owner", mfa: true }, "jwt-staff": { id: "u-staff", mfa: true }, "jwt-look": { id: "u-look", mfa: true },
   "jwt-owner-aal1": { id: "u-owner", mfa: false }, "jwt-owner2": { id: "u-owner2", mfa: true }, "jwt-owner3": { id: "u-owner3", mfa: true },
-  "jwt-owner4": { id: "u-owner4", mfa: true },
+  "jwt-owner4": { id: "u-owner4", mfa: true }, "jwt-sub": { id: "u-sub", mfa: true },
 };
+const G_C6 = "07AAACU1234A1Z5";   // another client of firm f-1, not given to u-sub
 const S = {
   members: [{ user_id: "u-owner", firm_id: "f-1", role: "owner", active: true }, { user_id: "u-staff", firm_id: "f-1", role: "staff", active: true },
     { user_id: "u-look", firm_id: "f-1", role: "readonly", active: true }, { user_id: "u-owner2", firm_id: "f-2", role: "owner", active: true },
-    { user_id: "u-owner3", firm_id: "f-3", role: "owner", active: true }, { user_id: "u-owner4", firm_id: "f-4", role: "owner", active: true }] as Row[],
+    { user_id: "u-owner3", firm_id: "f-3", role: "owner", active: true }, { user_id: "u-owner4", firm_id: "f-4", role: "owner", active: true },
+    { user_id: "u-sub", firm_id: "f-1", role: "staff", active: true }] as Row[],
+  // sub-users (migration 286): staff and the look-only member have both of f-1's clients; u-sub only c1 (c6 taken back)
+  member_clients: [{ firm_id: "f-1", user_id: "u-staff", client_id: "c1", taken_at: null }, { firm_id: "f-1", user_id: "u-staff", client_id: "c6", taken_at: null },
+    { firm_id: "f-1", user_id: "u-look", client_id: "c1", taken_at: null }, { firm_id: "f-1", user_id: "u-sub", client_id: "c1", taken_at: null },
+    { firm_id: "f-1", user_id: "u-sub", client_id: "c6", taken_at: "2026-12-01T00:00:00Z" }] as Row[],
+  mcDown: false,
   clients: [{ id: "c1", firm_id: "f-1", gstin: G, deleted: false }, { id: "c2", firm_id: "f-2", gstin: G_OTHER, deleted: false },
     { id: "c3", firm_id: "f-1", gstin: G_GONE, deleted: true }, { id: "c4", firm_id: "f-3", gstin: G_F3, deleted: false },
-    { id: "c5", firm_id: "f-4", gstin: G_F4, deleted: false }] as Row[],
+    { id: "c5", firm_id: "f-4", gstin: G_F4, deleted: false }, { id: "c6", firm_id: "f-1", gstin: G_C6, deleted: false }] as Row[],
   hits: {} as Record<string, number>, rateRpcGone: false, clientAsks: [] as string[],
   fynCalls: [] as string[], down: false,
 };
@@ -55,8 +62,17 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   if (u.pathname === "/rest/v1/clients" && method === "GET") {
     if (auth !== "service-key") return out(403, { message: "service role only in this test" });
     const v = (k: string) => (u.searchParams.get(k) || "").replace(/^eq\./, "");
+    if (u.searchParams.has("id")) {   // myGstins: the clients given, id=in.(…)
+      const ids = (u.searchParams.get("id") || "").replace(/^in\.\(|\)$/g, "").split(",").map((x) => x.replace(/"/g, ""));
+      return out(200, S.clients.filter((c) => c.firm_id === v("firm_id") && ids.includes(c.id)));
+    }
     S.clientAsks.push(v("firm_id") + " " + v("gstin"));
     return out(200, S.clients.filter((c) => c.firm_id === v("firm_id") && c.gstin === v("gstin") && !(u.searchParams.get("deleted") === "not.is.true" && c.deleted === true)));
+  }
+  if (u.pathname === "/rest/v1/member_clients" && method === "GET") {
+    if (S.mcDown) return out(500, { code: "57014", message: "canceling statement due to statement timeout" });
+    const v = (k: string) => (u.searchParams.get(k) || "").replace(/^eq\./, "");
+    return out(200, S.member_clients.filter((r) => r.firm_id === v("firm_id") && r.user_id === v("user_id")));
   }
   if (u.pathname === "/rest/v1/members" && method === "GET") {
     const id = (u.searchParams.get("user_id") || "").replace(/^eq\./, "");
@@ -80,7 +96,7 @@ async function call(jwt: string | null, body: Row | null, get = "") {
 }
 // supabase-js starts its own timers per client; they are not this test's to clean up
 const T = { sanitizeOps: false, sanitizeResources: false };
-const reset = () => { S.fynCalls.length = 0; S.down = false; S.hits = {}; S.rateRpcGone = false; S.clientAsks.length = 0; };
+const reset = () => { S.fynCalls.length = 0; S.down = false; S.hits = {}; S.rateRpcGone = false; S.clientAsks.length = 0; S.mcDown = false; };
 
 const WRITES: Row[] = [
   { action: "otp", gstin: G, username: "user1" },
@@ -210,4 +226,25 @@ Deno.test("F5: without the database's counter (migration-112 not applied) the ru
     assert(r.status === 429, "the 11th: " + JSON.stringify(r));
     assert((await call("jwt-owner4", { action: "otp", gstin: G_F4, username: "u" })).status === 200, "another firm has its own count");
   } finally { console.error = orig; }
+});
+
+// review: firmClient checked the firm only, so a sub-user could ask an OTP or the 2B of another client's GSTIN
+Deno.test("sub-users: only the GSTIN of a client given to the person (OTP, sign-in and 2B); unreadable access: 503", T, async () => {
+  for (const b of [...WRITES, ...READS]) {
+    reset();
+    let r = await call("jwt-sub", { ...b, gstin: G_C6 });
+    assert(r.status === 403 && r.j.reason === "not_your_client" && !S.fynCalls.length, b.action + " another client's GSTIN: " + JSON.stringify(r));
+    reset();
+    r = await call("jwt-sub", b);
+    assert(r.status === 200 && r.j.ok === true, b.action + " their own client's GSTIN: " + JSON.stringify(r));
+    reset();
+    r = await call("jwt-staff", { ...b, gstin: G_C6 });
+    assert(r.status === 200 && r.j.ok === true, b.action + " staff given c6: " + JSON.stringify(r));
+    reset(); S.mcDown = true;
+    r = await call("jwt-sub", b);
+    assert(r.status === 503 && r.j.reason === "access_unread" && !S.fynCalls.length, b.action + " access unread: " + JSON.stringify(r));
+  }
+  reset();
+  const r = await call("jwt-owner", { ...READS[0], gstin: G_C6 });
+  assert(r.status === 200 && r.j.ok === true, "an Admin: every client of the firm: " + JSON.stringify(r));
 });

@@ -162,14 +162,16 @@ export function handler(deps: Deps) {
     if (!m.email || !R.isUuid(String(batchId))) return false;
     return !!(await one("/rest/v1/call_batch_members?select=batch_id&batch_id=eq." + q(String(batchId)) + "&firm_id=eq." + m.firm + "&email=eq." + q(m.email)));
   };
+  // sub-users (PLAN §2): batchOk lets every member into a room with no batch, so a room tied to a client goes through
+  // clientGate as well, wherever a room read with the service role is handed to a member (room(), the lobby's knocks)
+  const roomClientGate = (r: any, m: Member) => r && r.client_id ? clientGate(viaRest(rest, SERVICE), m.user, String(r.client_id)) : Promise.resolve(null);
   // the room asked for: the caller's firm's (a member), and a class only for its batch and the owner
   const room = async (id: string, firm?: string, who?: Member) => {
     if (!R.isUuid(id)) fail(400, "Say which call.");
     const r = await one("/rest/v1/call_rooms?select=*&id=eq." + q(id));
     if (!r || (firm && r.firm_id !== firm)) fail(404, "This call is not one of your firm's.", "room");
     if (who && !(await batchOk(r.batch_id, who))) fail(403, "This class is only for its batch's members.", "batch");
-    // sub-users (PLAN §2): a room tied to a client only for a member who has that client (rooms are read with the service role)
-    if (who && r.client_id) { const cg = await clientGate(viaRest(rest, SERVICE), who.user, String(r.client_id)); if (cg) fail(cg.status, cg.error, "client"); }
+    if (who) { const cg = await roomClientGate(r, who); if (cg) fail(cg.status, cg.error, "client"); }
     return r;
   };
   const meIn = async (r: any, who: Member | Guest) => who.kind === "guest" ? who.participant
@@ -621,6 +623,7 @@ export function handler(deps: Deps) {
     },
     async settings(m, b) {
       const client = String(b.client_id || "").slice(0, 120);
+      if (client && !(await clientReadable(m, client))) fail(403, "This client is not one of your firm's.", "client");   // read with the service role
       if (b.set) {
         try { await rpc("call_client_setting_set", { p_client: client, p_allow: b.allow === true, p_days: Number(b.days) || 90 }, m.jwt); }
         catch (e) { fail(403, String((e as Error).message || "Not allowed"), "role"); }
@@ -640,12 +643,13 @@ export function handler(deps: Deps) {
         ws = ws.filter((p) => !R.isStale(p, t));
       } else ws = ws.filter((p) => t - (Date.parse(p.joined_at) || 0) < 15 * 60000);
       const ids = [...new Set(ws.map((p) => String(p.room_id)))].filter((x) => R.isUuid(x));
-      const rooms = ids.length ? (await svc("/rest/v1/call_rooms?select=id,title,code,kind,host_user,status,firm_id,batch_id&firm_id=eq." + m.firm + "&id=in.(" + ids.join(",") + ")")) as any[] || [] : [];
+      const rooms = ids.length ? (await svc("/rest/v1/call_rooms?select=id,title,code,kind,host_user,status,firm_id,batch_id,client_id&firm_id=eq." + m.firm + "&id=in.(" + ids.join(",") + ")")) as any[] || [] : [];
       const seen = await watched(rooms.map((r) => r.host_user));
       const knocks: any[] = [];
       for (const r of rooms) {
         if (r.status === "ended") continue;
         if (!(await batchOk(r.batch_id, m))) continue;      // a class's knocks only for its batch and the owner
+        if (await roomClientGate(r, m)) continue;            // a client's room's knocks only for those who have the client
         const mine = r.host_user === m.user, online = mine || await hostOnline(r, seen);
         if (!(mine || R.mayAdmit({ host: false, role: m.role, kind: r.kind, hostOnline: online }))) continue;
         for (const p of ws.filter((x) => x.room_id === r.id)) knocks.push({ id: p.id, room_id: r.id, title: r.title, code: r.code || null, name: p.name, email: p.email, verified: !!p.verified, joined_at: p.joined_at, mine, host_online: online });

@@ -21,7 +21,11 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     rpcs.push(fn);
     if (fn === "mfa_ok") return out(true);
     if (fn === "zoho_member") return out({ firm: F });
-    if (fn === "zoho_connection") return out(body.p_conn === "conn-c2" ? { id: "conn-c2", firm_id: F, client_id: "c2", status: "connected" } : null);
+    if (fn === "zoho_connection") {
+      if (body.p_conn === "conn-err") return out({ message: "boom", code: "XX000" }, 500);
+      return out(body.p_conn === "conn-c2" ? { id: "conn-c2", firm_id: F, client_id: "c2", status: "connected" }
+        : body.p_conn === "conn-none" ? { id: "conn-none", firm_id: F, client_id: null, status: "connected" } : null);
+    }
     return out(null);
   }
   const t = u.pathname.replace("/rest/v1/", "");
@@ -47,4 +51,17 @@ Deno.test("a sub-user: another client's link, post, or connection (by its id) re
   const r = await call("jwt-sub", { kind: "link", client: "c1", grant: "g", org: "o" });
   eq([r.status, r.j.notSetUp], [200, true], "own client");
   eq((await call("jwt-adm", { kind: "sync_now", connection: "conn-c2" })).j.notSetUp, true, "an Admin: any client");
+});
+
+// review: cid = body.client || <connection's client> let {client: c1 (theirs), connection: c2's} through to c2's connection
+Deno.test("a sub-user: a connection is gated on its own client, whatever body.client says; unreadable: 503; no client: Admin only", TT, async () => {
+  for (const kind of ["sync_now", "disconnect", "hook_new"]) {
+    rpcs.length = 0;
+    const r = await call("jwt-sub", { kind, client: "c1", connection: "conn-c2" });
+    eq([r.status, r.j.reason], [403, "not_your_client"], kind + " with c1 named beside c2's connection");
+    assert(!rpcs.some((x) => /^zoho_(disconnect|hook_set|need)$/.test(x)), kind + ": nothing done: " + rpcs);
+  }
+  eq([(await call("jwt-sub", { kind: "sync_now", client: "c1", connection: "conn-err" })).status], [503], "connection unreadable");
+  eq((await call("jwt-sub", { kind: "sync_now", connection: "conn-none" })).j.reason, "not_your_client", "a connection with no client: not a sub-user's");
+  eq((await call("jwt-adm", { kind: "sync_now", client: "c1", connection: "conn-none" })).j.notSetUp, true, "an Admin: past the gate");
 });

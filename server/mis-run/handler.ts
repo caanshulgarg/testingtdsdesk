@@ -93,18 +93,30 @@ export function handler(deps: Deps) {
     return (await insert("mis_runs", { firm_id: s.firm_id, client_id: s.client_id, schedule_id: s.id, report_id: s.report_id, report_name: def.name, period: pr, files, sent_to: sent, email, status: "ok", attempt, by_whom: by }))[0];
   }
   // a run, tried once more when it fails; failing again: logged as failed and the bell says why
+  // the timer comes every 15 minutes; a schedule whose maker's access could not be read is asked again after 10 (not in
+  // the same call: its loop takes due schedules for 110 s)
+  const RETRY_MS = 10 * 60_000;
   async function runOne(s: any, by: string) {
     // console phase 1b: a paused firm's schedules (the timer's and a person's Run now) wait; nothing is run, sent or kept
     const gate = await firmGate(viaRest(rest, SERVICE), String(s.firm_id || ""), s.client_id ? String(s.client_id) : null);
     if (gate) return { ok: false, reason: gate.reason, error: gate.error };
     // sub-users (PLAN §2): the timer runs a schedule as the person who set it up (created_by), checked at fire time; one
-    // who no longer has the client (or was switched off) is skipped, logged, and the bell says so. A Run now is the presser's
+    // who no longer has the client (or was switched off) is skipped, logged, and the bell says so. A Run now is the presser's.
+    // The access not read (503 access_unread) is no answer: mis_take already moved the schedule on, so its next time is put
+    // back RETRY_MS from now (only if nobody changed it meanwhile) and the run is tried again; no bell, nothing dropped
     if (by === "timer" && s.created_by && s.client_id) {
       const cg = await clientGate(viaRest(rest, SERVICE), String(s.created_by), String(s.client_id));
+      if (cg && cg.reason === "access_unread") {
+        const back = new Date(now().getTime() + RETRY_MS).toISOString();
+        const put = await rest("/rest/v1/mis_schedules?id=eq." + enc(String(s.id)) + (s.next_run ? "&next_run=eq." + enc(String(s.next_run)) : "&next_run=is.null"), SERVICE,
+          { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ next_run: back }) }).catch((e) => { console.error("mis-run: the schedule's next time could not be put back", s.id, String((e as Error)?.message || e).slice(0, 200)); return null; });
+        console.error("mis-run: the maker's access could not be read; tried again at", back, s.id, Array.isArray(put) && put.length ? "" : "(not put back)");
+        return { ok: false, reason: cg.reason, error: cg.error, retry: back };
+      }
       if (cg) {
-        const why = cg.reason === "not_your_client" ? "skipped: the person who set it up no longer has this client. An Admin can set it up again in My MIS." : "skipped: " + cg.error;
+        const why = "skipped: the person who set it up no longer has this client. An Admin can set it up again in My MIS.";
         await insert("mis_runs", { firm_id: s.firm_id, client_id: s.client_id, schedule_id: s.id, report_id: s.report_id, report_name: s.report_name || "", status: "failed", error: why, attempt: 1, by_whom: by }).catch(() => null);
-        if (cg.reason === "not_your_client") await insert("tally_alerts", { firm_id: s.firm_id, client_id: s.client_id, kind: "summary", day: istIso(now()), words: (s.report_name || "The scheduled MIS") + " was " + why, data: { what: "mis", schedule: s.id, failed: true, access: true }, at: now().toISOString() }).catch(() => null);
+        await insert("tally_alerts", { firm_id: s.firm_id, client_id: s.client_id, kind: "summary", day: istIso(now()), words: (s.report_name || "The scheduled MIS") + " was " + why, data: { what: "mis", schedule: s.id, failed: true, access: true }, at: now().toISOString() }).catch(() => null);
         return { ok: false, reason: cg.reason, error: why };
       }
     }

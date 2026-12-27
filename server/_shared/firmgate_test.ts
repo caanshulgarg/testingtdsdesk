@@ -137,3 +137,39 @@ Deno.test("gstinGate / myGstins: the GSTINs of a sub-user's live clients; an Adm
   eq([...(await myGstins(rowsViaClient(db), SUB))!], ["07AAAAA0000A1Z5"], "supabase-js");
   assert(calls.some((c) => c.startsWith('clients[["eq","firm_id"') && c.includes('["in","id",["c1"]]')), "clients read by id list: " + calls);
 });
+
+// review: PGRST205 (member_clients not in PostgREST's schema cache) was taken as "before 286" and let everyone through, also
+// right after 286 while a copy of PostgREST had not reloaded. Now: Postgres's own 42P01 stays "before 286"; PGRST205 asks
+// the activity table for 286's marks; marks there: refused (503); none: before 286; the marks unread: refused
+function stale(tables: Record<string, any[]>, opts: { activityDown?: boolean } = {}) {
+  const seen: string[] = [];
+  const inner = restIn(tables);
+  return { seen, rest: async (path: string) => {
+    seen.push(path);
+    if (path.startsWith("/rest/v1/member_clients")) throw Object.assign(new Error("Could not find the table 'public.member_clients' in the schema cache"), { status: 404, code: "PGRST205" });
+    if (path.startsWith("/rest/v1/activity") && opts.activityDown) throw new Error("network down");
+    return await inner(path);
+  } };
+}
+Deno.test("clientGate / gstinGate: a stale schema cache after 286 refuses (503); before 286 (no marks) goes ahead; 42P01 as before", async () => {
+  const F2 = "22222222-2222-4222-8222-222222222222";
+  const after = { ...people(), activity: [{ firm_id: F, what: "access.backfill" }] };
+  const s1 = stale(after);
+  eq((await clientGate(viaRest(s1.rest, "svc"), SUB, "c2"))?.status, 503, "286 ran, cache stale: clientGate refuses");
+  assert(s1.seen.some((p) => p.startsWith("/rest/v1/activity?select=what&firm_id=eq." + F + "&what=in.(")), "the firm's marks asked: " + s1.seen);
+  eq((await gstinGate(rowsViaRest(stale(after).rest, "svc"), SUB, "27BBBBB1111B1Z6"))?.status, 503, "gstinGate refuses too");
+  eq((await gstinGate(rowsViaRest(stale(after).rest, "svc"), SUB, "07AAAAA0000A1Z5"))?.status, 503, "even its own GSTIN: nothing can be told");
+  eq(await clientGate(viaRest(stale(after).rest, "svc"), ADM, "c2"), null, "an Admin: member_clients never read");
+  // no marks for this firm (another firm's do not count): before 286, as before
+  const before = { ...people(), members: people().members.map((m) => ({ ...m, firm_id: F2 })), activity: [{ firm_id: F, what: "access.give" }, { firm_id: F2, what: "admin.invite_person" }] };
+  eq(await clientGate(viaRest(stale(before).rest, "svc"), SUB, "c2"), null, "before 286 (PGRST205, no marks): go ahead");
+  eq(await myGstins(rowsViaRest(stale(before).rest, "svc"), SUB), null, "myGstins: every one");
+  // the marks unread: closed
+  eq((await clientGate(viaRest(stale(after, { activityDown: true }).rest, "svc"), SUB, "c1"))?.reason, "access_unread", "marks unread: refused");
+  eq((await gstinGate(rowsViaRest(stale(after, { activityDown: true }).rest, "svc"), SUB, "07AAAAA0000A1Z5"))?.status, 503, "gstinGate: marks unread");
+  // Postgres's own word that the table is missing: before 286, no marks asked
+  const pg: string[] = [];
+  const r = restIn(people(), ["member_clients"]);
+  eq(await clientGate(viaRest(async (p: string) => { pg.push(p); return await r(p); }, "svc"), SUB, "c2"), null, "42P01: before 286");
+  assert(!pg.some((p) => p.includes("activity")), "no marks read for 42P01");
+});

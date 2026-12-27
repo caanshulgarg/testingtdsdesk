@@ -43,14 +43,16 @@ const DEF = { id: "m1", name: "Monthly MIS", period: { kind: "ytd" }, units: { u
 const SCHED = (o: any = {}) => ({ id: "s-1", firm_id: FIRM, client_id: "c-1", report_id: "m1", report_name: "Monthly MIS", rule: { freq: "monthly", day: "1", time: "08:45" }, period: "lastMonth",
   recipients: { members: [OWNER], emails: ["director@client.example"] }, enabled: true, created_by: OWNER, ...o });
 
-function stand(o: { resend?: boolean, failReads?: number, due?: any[], member?: string, given?: any[] } = {}) {
-  const st: any = { uploads: [] as any[], alerts: [] as any[], runs: [] as any[], resend: [] as any[], takes: 0, reads: 0 };
+function stand(o: { resend?: boolean, failReads?: number, due?: any[], member?: string, given?: any[], mcDown?: boolean } = {}) {
+  const st: any = { uploads: [] as any[], alerts: [] as any[], runs: [] as any[], resend: [] as any[], takes: 0, reads: 0, patches: [] as any[] };
   const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { "Content-Type": "application/json" } });
   const f = async (input: any, init: any = {}) => {
     const u = new URL(String(input)), p = u.pathname + u.search, auth = String((init.headers || {}).Authorization || "");
     if (u.host === "api.resend.com") { st.resend.push(JSON.parse(init.body)); return json({ id: "re_1" }); }
     if (p.startsWith("/storage/v1/object/mis-reports/")) { st.uploads.push({ path: decodeURIComponent(u.pathname.slice("/storage/v1/object/mis-reports/".length)), type: init.headers["Content-Type"], bytes: init.body }); return json({ Key: "x" }); }
     if (p === "/auth/v1/user") return auth === "Bearer tok-owner" ? json({ id: OWNER }) : auth === "Bearer tok-look" ? json({ id: LOOK }) : auth === "Bearer tok-sub" ? json({ id: SUB }) : json({ msg: "bad" }, 401);
+    if (p.startsWith("/rest/v1/member_clients") && o.mcDown) return json({ code: "57014", message: "canceling statement due to statement timeout" }, 500);
+    if (p.startsWith("/rest/v1/mis_schedules") && init.method === "PATCH") { st.patches.push({ q: decodeURIComponent(p), body: JSON.parse(init.body) }); return json([{ id: "s-1" }]); }
     if (p.startsWith("/rest/v1/member_clients")) { const q = decodeURIComponent(p); return json((o.given || []).filter((g) => q.includes("user_id=eq." + g.user_id) && q.includes("client_id=eq." + g.client_id))); }
     if (p.startsWith("/rest/v1/rpc/gst_cron_ok")) return json(JSON.parse(init.body).k === "k-123");
     if (p.startsWith("/rest/v1/rpc/mis_take")) { st.takes++; return json(st.takes === 1 ? (o.due || [SCHED()]) : []); }
@@ -156,4 +158,18 @@ Deno.test("sub-users: the timer runs a schedule as its maker, checked at fire ti
   eq([r.status, (await r.json()).reason, s3.st.runs.length], [403, "not_your_client", 0], "Run now refused");
   const n = await s3.call({ action: "now", client: "c-1", from: "20260401", to: "20260930" }, { Authorization: "Bearer tok-sub" });
   eq([n.status, (await n.json()).reason], [403, "not_your_client"], "the figures refused");
+});
+
+// review: a 503 access_unread at fire time skipped the run with no bell, and mis_take had already moved the schedule on, so
+// that period's report was dropped
+Deno.test("sub-users: the maker's access not read at fire time: the schedule's next time is put back and nothing is logged as failed or rung", async () => {
+  const errs: string[] = [], orig = console.error; console.error = (...a: unknown[]) => { errs.push(a.map(String).join(" ")); };
+  try {
+    const s = stand({ due: [SCHED({ created_by: SUB, next_run: "2026-11-01T03:15:00+00:00" })], resend: true, mcDown: true });
+    const r = await (await s.call({ action: "due" }, { "x-cron-key": "k-123" })).json();
+    eq(r.runs, [{ schedule: "s-1", ok: false }], "not run now");
+    eq(s.st.patches, [{ q: "/rest/v1/mis_schedules?id=eq.s-1&next_run=eq.2026-11-01T03:15:00+00:00", body: { next_run: "2026-10-01T03:25:00.000Z" } }], "put back 10 minutes on, only if unchanged");
+    eq([s.st.runs.length, s.st.alerts.length, s.st.uploads.length, s.st.resend.length], [0, 0, 0, 0], "no failed run, no bell, nothing made or sent");
+    assert(errs.some((e) => /tried again at 2026-10-01T03:25/.test(e)), "logged: " + errs.join(" | "));
+  } finally { console.error = orig; }
 });

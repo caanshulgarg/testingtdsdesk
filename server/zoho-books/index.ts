@@ -37,7 +37,7 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { corsFor, allowedOrigins } from "../_shared/cors.ts";
 import * as Z from "./map.js";
-import { clientGate, firmGate, viaClient } from "../_shared/firmgate.ts";   // the console's switches (migration 118)
+import { clientGate, firmGate, UNREAD, viaClient } from "../_shared/firmgate.ts";   // the console's switches (migration 118)
 
 const env = (k: string, d = "") => (Deno.env.get(k) ?? d);
 const URL_ = env("SUPABASE_URL");
@@ -64,6 +64,19 @@ async function rpc(fn: string, args: Record<string, unknown>) {
   const { data, error } = await db.rpc(fn, args);
   if (error) throw new Error(error.message);
   return data;
+}
+// sub-users: the client a person's request is gated on. body.connection set: that connection's client_id (a connection with
+// no client: NO_CLIENT, which no person is given, so only an Admin goes on; no such connection: null, refused later as
+// before); undefined when the connection could not be read (the caller answers 503, never "go ahead")
+const NO_CLIENT = "(no client)";
+// deno-lint-ignore no-explicit-any
+export async function gateClientOf(body: any, read = (conn: string) => rpc("zoho_connection", { p_conn: conn })): Promise<string | null | undefined> {
+  if (body && body.connection) {
+    let c: any;
+    try { c = await read(String(body.connection)); } catch (_) { return undefined; }
+    return c ? (c.client_id ? String(c.client_id) : NO_CLIENT) : null;
+  }
+  return body && body.client ? String(body.client) : null;
 }
 // nothing a person reads ever carries a token: Zoho's answers are cut to their message, and any token-like text masked
 export function clean(s: unknown) {
@@ -565,11 +578,11 @@ Deno.serve(async (req) => {
       if (gate) return json(gate.status, { ok: false, reason: gate.reason, error: gate.error }, req);
     }
     // sub-users (PLAN §2): a client's connection only for a person who has that client (the zoho_* functions are the service
-    // role's and check the firm, not the client): the client named, or the connection's own
+    // role's and check the firm, not the client): a request naming a connection is gated on the connection's own client
+    // (what sync_now, disconnect and hook_new act on), never on a body.client beside it; else on the client named
     if (["link", "sync_now", "disconnect", "hook_new", "post"].includes(kind)) {
-      let cid = body.client ? String(body.client) : "";
-      if (!cid && body.connection) cid = String(((await rpc("zoho_connection", { p_conn: String(body.connection) }).catch(() => null)) || {}).client_id || "");
-      const cg = await clientGate(viaClient(db), me.user, cid || null);
+      const cid = await gateClientOf(body);
+      const cg = cid === undefined ? UNREAD : await clientGate(viaClient(db), me.user, cid);
       if (cg) return json(cg.status, { ok: false, reason: cg.reason, error: cg.error }, req);
     }
     if (!configured() && kind !== "disconnect") return json(200, { ok: false, notSetUp: true, error: "Zoho Books is not set up for FinCom yet: the owner's Zoho API client id and secret are not in place." }, req);

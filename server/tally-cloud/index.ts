@@ -6035,11 +6035,16 @@ async function userUpload(req: Request, auth: string) {
   // sub-users (PLAN §2): only a client given to this person, named by the request or through its book (everything below
   // reads and writes with the service role). The bridge's own calls (a device key) never come here
   {
-    const cid = await uploadClient(body, async (book) => {
+    const { client: cid, clash } = await uploadClient(body, async (book) => {
       const { data, error } = await db.from("tally_books").select("client_id").eq("book_id", book).eq("firm_id", firm).maybeSingle();
       if (error) throw new Error(error.message);
       return data && data.client_id ? String(data.client_id) : null;
+    }, async (job) => {
+      const { data, error } = await db.from("tally_jobs").select("client_id").eq("id", job).eq("firm_id", firm).maybeSingle();
+      if (error) throw new Error(error.message);
+      return data && data.client_id ? String(data.client_id) : null;
     });
+    if (clash) return reply(400, { ok: false, error: "That Tally company or upload is not this client's." });
     const cg = await clientGate(viaClient(db), user.id, cid);
     if (cg) return reply(cg.status, { ok: false, reason: cg.reason, error: cg.error });
   }

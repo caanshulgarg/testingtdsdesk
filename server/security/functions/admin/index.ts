@@ -95,11 +95,21 @@ Deno.serve(async (req) => {
     const role = ROLES.includes(String(inv.role)) ? String(inv.role) : "staff";
     const { error: mErr } = await admin.from("members").insert({ user_id: user.id, firm_id: inv.firm_id, name: String(inv.name || "").slice(0, 120), email: String(user.email || "").toLowerCase(), role, active: true });
     if (mErr) return reply(400, { ok: false, error: mErr.message });
-    // sub-users: the clients picked on the invite (a sub-user's), given by the Admin who invited them
+    // sub-users: the clients picked on the invite (a sub-user's), given by the Admin who invited them, and only while that
+    // person is still an active owner of the firm (an invite lasts 14 days; an Admin stepped down or removed meanwhile
+    // gives nothing). Otherwise they join with no clients and the Admins are told in activity
     const waiting = role !== "owner" ? clientIds(inv.clients) || [] : [];
-    if (waiting.length && inv.by && inv.by !== user.id) {
-      const { error: gErr } = await admin.rpc("member_clients_set", { p_firm: inv.firm_id, p_user: user.id, p_add: waiting, p_remove: [], p_by: inv.by });
-      if (gErr) console.error("admin: the invite's clients could not be given", String(gErr.message || "").slice(0, 200));
+    if (waiting.length) {
+      const { data: byRow, error: bErr } = inv.by && inv.by !== user.id
+        ? await admin.from("members").select("role, active").eq("user_id", String(inv.by)).eq("firm_id", inv.firm_id).maybeSingle() : { data: null, error: null };
+      if (byRow && byRow.active && byRow.role === "owner") {
+        const { error: gErr } = await admin.rpc("member_clients_set", { p_firm: inv.firm_id, p_user: user.id, p_add: waiting, p_remove: [], p_by: inv.by });
+        if (gErr) console.error("admin: the invite's clients could not be given", String(gErr.message || "").slice(0, 200));
+      } else {
+        if (bErr) console.error("admin: the inviter could not be read; no clients given", String(bErr.message || "").slice(0, 200));
+        await admin.from("activity").insert({ firm_id: inv.firm_id, user_id: user.id, client_id: "", what: "admin.invite_clients_not_given",
+          detail: (String(user.email || "") + " joined with no clients: the Admin who invited them is no longer an Admin of the firm. Give their " + waiting.length + " client(s) in Settings › People.").slice(0, 500) }).then(() => {}, () => {});
+      }
     }
     await admin.auth.admin.updateUserById(user.id, { app_metadata: { fincom_invite: null } });
     await admin.from("activity").insert({ firm_id: inv.firm_id, user_id: user.id, client_id: "", what: "admin.accept_invite", detail: (String(user.email || "") + " as " + role).slice(0, 500) }).then(() => {}, () => {});

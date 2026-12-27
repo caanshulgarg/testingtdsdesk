@@ -14,7 +14,7 @@ const ADM = "aaaaaaaa-0000-4000-8000-000000000001", ADM2 = "aaaaaaaa-0000-4000-8
   OTHER = "aaaaaaaa-0000-4000-8000-000000000003", LONE = "aaaaaaaa-0000-4000-8000-000000000004", NEWU = "aaaaaaaa-0000-4000-8000-000000000009";
 const TOK: Record<string, string> = { "jwt-adm": ADM, "jwt-adm2": ADM2, "jwt-sub": SUB, "jwt-lone": LONE };
 const S = {
-  users: [] as Row[], members: [] as Row[], calls: [] as Row[], writes: [] as string[], rpcError: null as Row | null, updateError: null as Row | null,
+  users: [] as Row[], members: [] as Row[], calls: [] as Row[], activity: [] as Row[], writes: [] as string[], rpcError: null as Row | null, updateError: null as Row | null,
 };
 const reset = () => {
   S.users = [
@@ -28,7 +28,7 @@ const reset = () => {
     { user_id: ADM, firm_id: FIRM, role: "owner", active: true }, { user_id: SUB, firm_id: FIRM, role: "staff", active: true },
     { user_id: OTHER, firm_id: FIRM2, role: "staff", active: true },
   ];
-  S.calls = []; S.writes = []; S.rpcError = null; S.updateError = null;
+  S.calls = []; S.writes = []; S.activity = []; S.rpcError = null; S.updateError = null;
 };
 const out = (code: number, j: unknown) => new Response(JSON.stringify(j), { status: code, headers: { "Content-Type": "application/json" } });
 const filt = (rows: Row[], u: URL) => rows.filter((r) => [...u.searchParams].every(([k, v]) => ["select", "limit", "order", "on_conflict"].includes(k) || String(r[k]) === v.replace(/^eq\./, "")));
@@ -73,6 +73,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     return out(201, []);
   }
   if (table === "platform_admins") return out(200, []);
+  if (table === "activity" && method === "POST") { S.activity.push(...(Array.isArray(body) ? body : [body])); return out(201, []); }
   if (method !== "GET") { S.writes.push(method + " " + table); return out(201, []); }
   return out(200, []);   // firms, clients, subscriptions (firmGate): nothing, so the firm is active
 }) as typeof fetch;
@@ -155,4 +156,22 @@ Deno.test("set_person: the last Admin cannot step down; the database's last_admi
   S.updateError = null;
   r = await call("jwt-adm", { action: "set_person", email: "priya@samplefirm.example", role: "readonly" });
   eq([r.status, S.members.find((m) => m.user_id === SUB)!.role], [200, "readonly"], "a sub-user made look-only");
+});
+
+// review: an invite lasts 14 days; an Admin stepped down or removed meanwhile must not still give clients through it
+Deno.test("accept_invite: clients are given only while the inviter is still an active owner of the firm; else none, and the Admins are told", T, async () => {
+  for (const [w, change] of [["stepped down", (m: Row) => { m.role = "staff"; }], ["switched off", (m: Row) => { m.active = false; }],
+    ["moved to another firm", (m: Row) => { m.firm_id = FIRM2; }], ["removed", null]] as [string, ((m: Row) => void) | null][]) {
+    reset();
+    S.members.push({ user_id: ADM2, firm_id: FIRM, role: "owner", active: true });
+    let r = await call("jwt-adm", { action: "invite_person", redirect: "https://staging.fincom.live/", email: "lone@nofirm.example", name: "Lone", role: "staff", client_ids: ["c2"] });
+    eq(r.j.pending, true, w + ": pending");
+    const m = S.members.find((x) => x.user_id === ADM)!;
+    if (change) change(m); else S.members = S.members.filter((x) => x !== m);
+    r = await call("jwt-lone", { action: "accept_invite" });
+    eq([r.status, r.j.ok, r.j.role], [200, true, "staff"], w + ": they still join");
+    eq(S.calls, [], w + ": no clients given");
+    const note = S.activity.find((a) => a.what === "admin.invite_clients_not_given");
+    assert(note && note.firm_id === FIRM && /no clients/.test(note.detail), w + ": a note for the Admins: " + JSON.stringify(S.activity));
+  }
 });

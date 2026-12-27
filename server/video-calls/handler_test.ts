@@ -946,3 +946,21 @@ Deno.test("sub-users: a member without the client cannot start, join or read a c
   eq((await s.call({ action: "join", room_id: rid }, "tok-staff3")).status, 200, "given again: joins");
   eq((await s.call({ action: "join", room_id: rid }, "tok-owner")).status, 200, "an Admin always");
 });
+
+// coordinator (a): batchOk lets every member into a room with no batch; a room tied to a client also goes through clientGate
+Deno.test("sub-users: the lobby's knocks of a client's room, and the client's call settings, only for those who have the client", async () => {
+  const s = stand();
+  const made = await s.call({ action: "create", title: "Review with Client One", client_id: "c1" }, "tok-owner");
+  const gs = await s.call({ action: "guest_start", code: made.j.code, name: "Ram Kumar", email: "ram@x.test" });
+  // the host away (no lobby for 100 s), the guest still asking: staff are asked
+  s.tick(50000); await s.call({ action: "guest_poll", gt: gs.j.gt }); s.tick(50000); await s.call({ action: "guest_poll", gt: gs.j.gt });
+  const g = s.T.member_clients.find((x) => x.user_id === STAFF3)!;
+  g.taken_at = "2026-12-26T10:00:00Z";                       // c1 taken away from S3
+  eq((await s.call({ action: "lobby" }, "tok-staff")).j.knocks.map((k: any) => k.room_id), [made.j.room_id], "staff with c1: asked");
+  eq((await s.call({ action: "lobby" }, "tok-staff3")).j.knocks.length, 0, "S3 without c1: not shown who knocks on c1's room");
+  const st = await s.call({ action: "settings", client_id: "c1" }, "tok-staff3");
+  eq([st.status, st.j.reason], [403, "not_your_client"], "S3: c1's call settings refused");
+  eq((await s.call({ action: "settings", client_id: "c1" }, "tok-staff")).status, 200, "staff with c1: read");
+  g.taken_at = null;
+  eq((await s.call({ action: "lobby" }, "tok-staff3")).j.knocks.length, 1, "given again: asked");
+});
