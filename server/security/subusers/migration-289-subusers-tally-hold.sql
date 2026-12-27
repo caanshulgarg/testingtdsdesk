@@ -12,7 +12,7 @@
 --                    of them comes back to waiting (tally_post_requeue, the bridge's put-back), the trigger below holds it
 --                    then. Postings the service role made (created_by null: Assistant, autopost) are never held.
 --   triggers         member_clients (taken_at set) and members (switched off, or any role change: owner -> staff,
---                    staff -> readonly ...) call it; zz_tally_post_access_hold (BEFORE UPDATE OF status) holds a
+--                    staff -> readonly ...) call it; zz_tally_post_access_hold (BEFORE UPDATE OF status, message) holds a
 --                    posting that goes back to waiting when its maker has lost the client (not when an Admin does it).
 --                    It only sets access_held_at: the status change itself, and tally_post_requeue's own rule that never
 --                    sends again what Tally accepted, are untouched, so nothing can go to Tally twice through it.
@@ -139,11 +139,14 @@ begin
     new.access_held_at := now();
     new.access_held_why := left(coalesce((select m.name from members m where m.user_id = new.created_by), 'the person who made it') || ' no longer has this client', 300);
     new.message := left('Held for an Admin: ' || new.access_held_why || '. It came back to the queue; nothing more of it is sent to Tally until an Admin Sends it on or Cancels it.', 500);
+  elsif old.access_held_at is not null and new.access_held_at is not null and new.status = 'waiting'
+        and new.message like 'Still waiting after 6 hours%' then   -- tally_post_requeue's 4a words (174/239) must not hide the hold
+    new.message := old.message;
   end if;
   return new;
 end $f$;
 drop trigger if exists zz_tally_post_access_hold on public.tally_post_jobs;   -- (zz: fires after every other BEFORE trigger of the table)
-create trigger zz_tally_post_access_hold before update of status on public.tally_post_jobs for each row execute function public.tally_post_jobs_access_hold();
+create trigger zz_tally_post_access_hold before update of status, message on public.tally_post_jobs for each row execute function public.tally_post_jobs_access_hold();
 
 -- 228's text; added (289): a held posting is not counted (three lines, "j.access_held_at is null")
 create or replace function public.tally_post_count_for(p_device uuid, p_bridge text, p_main boolean)

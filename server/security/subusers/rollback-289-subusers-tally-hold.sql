@@ -24,7 +24,7 @@ returns boolean language sql stable security definer set search_path = public, p
 $function$;
 revoke all on function public.tally_post_linked_open(uuid, uuid, text) from public, anon, authenticated;
 grant execute on function public.tally_post_linked_open(uuid, uuid, text) to service_role;
-comment on function public.tally_post_linked_open(uuid, uuid, text) is null;
+comment on function public.tally_post_linked_open(uuid, uuid, text) is 'tally post linked open, not while disconnected (migration 269)';
 create or replace function public.tally_post_count_for(p_device uuid, p_bridge text, p_main boolean)
 returns integer language plpgsql security definer set search_path = public, pg_temp as $function$
 declare n integer; w jsonb; go boolean := coalesce(p_bridge, '') ~ '^go-[0-9a-f]{6,32}$'; r record;
@@ -102,7 +102,7 @@ begin
    where id = p_job;
   return jsonb_build_object('ok', true, 'state', 'confirmed', 'job', p_job);
 end $function$$x$;
-    comment on function public.tally_post_confirm_old__inner(uuid, boolean) is null;
+    comment on function public.tally_post_confirm_old__inner(uuid, boolean) is 'tally post confirm old (migration 228)';   -- (its text before 288 renamed it)
   end if;
 end $rb$;
 drop trigger if exists zz_tally_post_access_hold on public.tally_post_jobs;

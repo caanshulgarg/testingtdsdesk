@@ -470,7 +470,7 @@ begin
   if e1 is not null or e2 is not null then
     ns := ns + 1; rep := rep || format('SKIP check: hold of waiting postings: cannot make a posting: %s %s', e1, e2);
   else
-    e := pg_temp.su_seed('public.tally_post_jobs', jsonb_build_object('id', JQ, 'firm_id', F, 'client_id', C1, 'company', 'Zz Co One', 'status', 'taken', 'created_by', S, 'taken_at', now(), 'message', ''));
+    e := pg_temp.su_seed('public.tally_post_jobs', jsonb_build_object('id', JQ, 'firm_id', F, 'client_id', C1, 'company', 'Zz Co One', 'status', 'taken', 'created_by', S, 'taken_at', now(), 'message', '', 'payload', jsonb_build_object('vouchers', jsonb_build_array(jsonb_build_object('id','zzq1')))));
     begin n0 := public.tally_post_count_for(DV, 'zz-bridge', true); exception when others then n0 := null; end;
     perform public.member_clients_set(F, S, null, array[C1], A);
     if exists (select 1 from public.tally_post_jobs x where x.id = JH and x.access_held_at is not null and x.status = 'waiting')
@@ -503,6 +503,13 @@ begin
         if exists (select 1 from public.tally_post_jobs x where x.id = JQ and x.status = 'waiting' and x.access_held_at is not null) then
           np := np + 1; rep := rep || 'PASS check: a taken posting that comes back to waiting after its maker lost the client is held'::text;
         else nf := nf + 1; rep := rep || 'FAIL check: a taken posting that came back to waiting after its maker lost the client is not held'::text; end if;
+        -- tally_post_requeue's 4a (waiting 6 hours, no stop reason) rewrites the words: the held words stay
+        if exists (select 1 from public.tally_post_jobs x where x.id = JQ and x.access_held_at is not null) then
+          update public.tally_post_jobs set message = 'Still waiting after 6 hours (since 27-Dec-2026 10:00 IST): no computer of the firm has Zz Co One open' where id = JQ and status = 'waiting' and stop_reason is null;
+          if exists (select 1 from public.tally_post_jobs x where x.id = JQ and x.message like 'Held for an Admin: %') then
+            np := np + 1; rep := rep || 'PASS check: the 6-hour requeue words do not replace a held posting''s "Held for an Admin" words'::text;
+          else nf := nf + 1; rep := rep || 'FAIL check: the 6-hour requeue words replaced a held posting''s "Held for an Admin" words'::text; end if;
+        end if;
       exception when others then ns := ns + 1; rep := rep || format('SKIP check: requeue hold: the put-back was refused: %s %s', sqlstate, left(sqlerrm, 120));
       end;
     end if;
