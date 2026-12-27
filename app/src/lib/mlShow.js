@@ -6,8 +6,8 @@
 //    metrics, then its open lines' suggestions, 1,000 a page. RLS shows a member only their firm's rows; the reads also
 //    name the firm and the client.
 //  - Shown only where the model has earned it: the client's holdout first guess right >= 80%, or the line >= 98% sure
-//    and the client's lines at >= 98% right >= 98% of the time (threshold98 at or under 98%). A rule, a bill, history
-//    or any ledger FinCom already put on the line comes first; a person's choice is never touched.
+//    and the client proven at 98% (its >= 98% bucket >= 98% right on 20+ holdout lines, any threshold98 in (0, 1]). A
+//    rule, a bill, history or any ledger FinCom already put on the line comes first; a person's choice is never touched.
 //  - Filled in only when the client's owner turns it on (co.mlAutofill, off by default): a line >= 98% sure gets the
 //    ledger as a suggestion to check (amber), never Ready, never posted by itself (src/js/90-autopost.js stops on it).
 //  - Migration 257's shared generic model (ml_shared_predictions): a head learnt from patterns 3+ clients share, mapped by
@@ -18,7 +18,7 @@
 //    (features.ml, lib/learnLoop.js), and is counted here for the Bank settings.
 /* global Cloud, CO, B, render, saveBank, exactLedger, vtypeFor, isOwnBank */
 const W = window;
-const BAR = 0.8, SURE = 0.98, PAGE = 1000, PAGES = 20, FRESH = 30 * 60000;
+const BAR = 0.8, SURE = 0.98, MIN98 = 20, PAGE = 1000, PAGES = 20, FRESH = 30 * 60000;
 const D = new Map();   // cid -> {at, busy, m: latest metrics or null, p: Map(item_ref -> {ledger, certainty, top3}), s: Map(item_ref -> {ledger, certainty}) (shared)}
 export const WHY = { shown: "shown", shared: "a common pattern", filled: "filled by FinCom", bar: "below the bar", rule: "a rule or history suggested first", none: "no suggestion yet", decided: "already decided" };
 
@@ -31,11 +31,14 @@ const read = (firm, cid, what, off) => Cloud.api(mlQuery(firm, cid, what, off));
 export function mlQuery(firm, cid, what, off) {
   const f = "firm_id=eq." + encodeURIComponent(firm) + "&client_id=eq." + encodeURIComponent(cid);
   if (what === "shared") return "ml_shared_predictions?select=item_ref,ledger,certainty&" + f + "&order=item_ref&limit=" + PAGE + "&offset=" + (off || 0);
-  return what === "metrics" ? "ml_client_metrics?select=run_id,all_top1,threshold98,coverage98,holdout&" + f + "&status=eq.ok&order=run_id.desc&limit=1"
+  return what === "metrics" ? "ml_client_metrics?select=run_id,all_top1,threshold98,coverage98,holdout,at98:model->at98&" + f + "&status=eq.ok&order=run_id.desc&limit=1"
     : "ml_predictions?select=item_ref,ledger,certainty,top3&" + f + "&open_line=is.true&order=item_ref&limit=" + PAGE + "&offset=" + (off || 0);
 }
-// the client's lines at >= 98% sure are right >= 98% of the time
-const sureOk = (m) => !!m && m.threshold98 != null && Number(m.threshold98) <= SURE;
+// the client is proven at 98%: its >= 98% bucket (model.at98) was >= 98% right on MIN98+ holdout lines (as train.py cover98's
+// k >= 20). Any threshold98 in (0, 1] counts: a bucket that scored exactly 1.0 has threshold98 1.00 (each line still needs
+// max(98%, threshold98) to be filled in)
+export const proven = (m) => { const t = Number(m && m.threshold98), a = m && m.at98;
+  return t > 0 && t <= 1 && !!a && Number(a.accuracy) >= SURE && Number(a.n) >= MIN98; };
 const barOk = (m) => !!m && Number(m.all_top1) >= BAR;
 
 export function want(cid) {
@@ -52,7 +55,7 @@ async function load(cid) {
     if (typeof Cloud.afterFirstPaint === "function") await Cloud.afterFirstPaint();
     const firm = Cloud.st.firm, m = ((await read(firm, cid, "metrics")) || [])[0] || null, p = new Map();
     // a client below both bars shows nothing: its suggestions are not read
-    if (barOk(m) || sureOk(m)) {
+    if (barOk(m) || proven(m)) {
       for (let i = 0; i < PAGES; i++) {
         // shortcut: 20,000 open lines a client at most; more waits for the next half hour's read (raise PAGES if a client has more)
         const rows = (await read(firm, cid, "lines", i * PAGE)) || [];
@@ -96,17 +99,17 @@ function ownFor(r, b) {
   if (r.source === "model") return { why: "filled", show: x ? { ledger: r.ledger, p: x.certainty, alts: [] } : null };
   if (r.ledger) return { why: "rule", show: null };
   if (!d || !d.m) return { why: "none", show: null };
-  if (!barOk(d.m) && !sureOk(d.m)) return { why: "bar", show: null };
+  if (!barOk(d.m) && !proven(d.m)) return { why: "bar", show: null };
   const l = x && exactLedger(x.ledger);
   if (!l || (typeof isOwnBank === "function" && isOwnBank(r, l))) return { why: "none", show: null };
-  if (!barOk(d.m) && !(x.certainty >= SURE && sureOk(d.m))) return { why: "bar", show: null };
+  if (!barOk(d.m) && !(x.certainty >= SURE && proven(d.m))) return { why: "bar", show: null };
   const alts = x.top3.map((y) => ({ ledger: y && exactLedger(y.ledger), p: Number(y && y.p) || 0 })).filter((y) => y.ledger && y.ledger !== l).slice(0, 2);
   return { why: "shown", show: { ledger: l, p: x.certainty, alts } };
 }
 // may this line be filled in by itself (the owner's setting on, the line >= 98% sure and the client earned it)
 function fillable(r, b) {
   const co = typeof CO === "function" ? CO(b.cid) : null, d = D.get(b.cid);
-  if (!co || !co.mlAutofill || r.state !== "attention" || r.ledger || r.userSet || !d || !sureOk(d.m)) return null;
+  if (!co || !co.mlAutofill || r.state !== "attention" || r.ledger || r.userSet || !d || !proven(d.m)) return null;
   const s = ownFor(r, b).show;   // the shared model's is never filled in
   return s && s.p >= Math.max(SURE, Number(d.m.threshold98) || 0) ? s : null;
 }

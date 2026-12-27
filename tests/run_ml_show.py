@@ -11,6 +11,8 @@ Made-up firms, clients, ledgers and lines only; the cloud is a stub in the page,
      their own tables): no read names a task.
   4. A client at 60% whose lines at >= 98% are right: a 99% line is shown, a 90% one is not; with the owner's setting
      on, the 99% line is filled in amber ("Filled by FinCom, check"), never Ready; off by default.
+  4b. next-fix-sureok: threshold98 1.00 whose bucket was 100% right on 225 lines is proven (its 1.0 line filled with the
+     switch on, a 0.99 line not); a bucket 97% right is not.
   5. Another firm's suggestions are never read: every read names this firm and client (the stub hands back the other
      firm's rows to any read that does not), and on PostgreSQL with migrations 246 and 249 a member of firm A reading
      the same client id sees only firm A's rows (RLS).
@@ -46,16 +48,20 @@ CLOUD = r"""([FA, FB]) => {
   const P = (firm, cid, ref, ledger, p, alts) => ({firm_id: firm, client_id: cid, item_ref: ref, ledger, certainty: p, open_line: true,
     top3: [{ledger, p}].concat(alts || [])});
   window.__db = {
-    ml_client_metrics: [{firm_id: FA, client_id: "cGood", status: "ok", run_id: 3, all_top1: 0.85, threshold98: 0.97, coverage98: 0.4, holdout: 200},
+    ml_client_metrics: [{firm_id: FA, client_id: "cGood", status: "ok", run_id: 3, all_top1: 0.85, threshold98: 0.97, coverage98: 0.4, holdout: 200, model: {at98: {n: 60, coverage: 0.4, accuracy: 0.99}}},
       {firm_id: FA, client_id: "cLow", status: "ok", run_id: 3, all_top1: 0.6, threshold98: null, coverage98: 0, holdout: 50},
-      {firm_id: FA, client_id: "cSure", status: "ok", run_id: 3, all_top1: 0.6, threshold98: 0.95, coverage98: 0.2, holdout: 80},
-      {firm_id: FB, client_id: "cGood", status: "ok", run_id: 3, all_top1: 0.99, threshold98: 0.5, coverage98: 1, holdout: 900}],
+      {firm_id: FA, client_id: "cSure", status: "ok", run_id: 3, all_top1: 0.6, threshold98: 0.95, coverage98: 0.2, holdout: 80, model: {at98: {n: 60, coverage: 0.4, accuracy: 0.99}}},
+      // next-fix-sureok: every line of the >= 98% bucket scored exactly 1.0 (threshold98 1.00), 100% right on 225 lines; and one 97% right
+      {firm_id: FA, client_id: "c7R", status: "ok", run_id: 3, all_top1: 0.6, threshold98: 1, coverage98: 0.3, holdout: 750, model: {at98: {n: 225, coverage: 0.3, accuracy: 1}}},
+      {firm_id: FA, client_id: "c97", status: "ok", run_id: 3, all_top1: 0.6, threshold98: 1, coverage98: 0.3, holdout: 750, model: {at98: {n: 225, coverage: 0.3, accuracy: 0.97}}},
+      {firm_id: FB, client_id: "cGood", status: "ok", run_id: 3, all_top1: 0.99, threshold98: 0.5, coverage98: 1, holdout: 900, model: {at98: {n: 60, coverage: 0.4, accuracy: 0.99}}}],
     ml_predictions: [P(FA, "cGood", "fp-0", "Office Rent", 0.92, [{ledger: "Repairs and Maintenance", p: 0.05}, {ledger: "Freight Outward", p: 0.02}]),
       P(FA, "cGood", "fp-1", "Printing and Stationery", 0.7, [{ledger: "Courier Charges", p: 0.2}]),
       P(FA, "cGood", "fp-2", "Staff Welfare", 0.9),
       P(FA, "cGood", "fp-4", "Staff Welfare", 0.95),
       P(FA, "cLow", "fp-0", "Office Rent", 0.99),
       P(FA, "cSure", "fp-0", "Software Expenses", 0.99), P(FA, "cSure", "fp-1", "Office Rent", 0.9), P(FA, "cSure", "fp-3", "Office Rent", 0.99),
+      P(FA, "c7R", "fp-0", "Software Expenses", 1), P(FA, "c7R", "fp-1", "Office Rent", 0.99), P(FA, "c97", "fp-0", "Software Expenses", 1),
       P(FB, "cGood", "fp-3", "Other Firm Secret Ledger", 0.99)],
     // (migration 257) the shared model's, already mapped by the job to each client's own ledger
     ml_shared_predictions: [P(FA, "cGood", "fp-0", "Bank Charges", 0.97), P(FA, "cNew", "fp-0", "Bank Charges", 0.97), P(FA, "cNew", "fp-1", "ESIC Payable", 0.97),
@@ -76,7 +82,7 @@ CLOUD = r"""([FA, FB]) => {
     let rows = window.__db[m[1]].filter((r) => (!eq("firm_id") || r.firm_id === eq("firm_id")) && (!eq("client_id") || r.client_id === eq("client_id")) && (!eq("status") || r.status === eq("status")) && (!eq("task") || r.task === eq("task")));
     if (m[1] === "ml_client_metrics") rows.sort((a, b) => b.run_id - a.run_id);
     const off = Number(q.get("offset") || 0), lim = Number(q.get("limit") || 1e9);
-    return rows.slice(off, off + lim).map((r) => { const s = (q.get("select") || "").split(","); const o = {}; s.forEach((k) => { o[k] = r[k]; }); return o; });
+    return rows.slice(off, off + lim).map((r) => { const s = (q.get("select") || "").split(","); const o = {}; s.forEach((k) => { const j = /^(\w+):(\w+)->(\w+)$/.exec(k); if (j) o[j[1]] = (r[j[2]] || {})[j[3]]; else o[k] = r[k]; }); return o; });
   };
 }"""
 
@@ -212,6 +218,17 @@ with sync_playwright() as p:
     pg.evaluate(SETUP, "cGood"); pg.wait_for_timeout(1500)
     ok(pg.evaluate("() => window.__mlShow.mlFor(S.bank.rows[0]).why === 'shown' && !document.querySelector('[data-ml-shared]')"),
        "the client's own model comes first: its line's shared suggestion (Bank Charges) is not shown over its own (Office Rent)")
+
+    # 4b. next-fix-sureok: threshold98 1.00 with its bucket 100% right on 225 lines is proven: the 1.0 line is filled once the
+    #     owner's switch is on (the 0.99 one is under max(98%, threshold98) and is only shown); a bucket 97% right is not
+    pg.evaluate(SETUP, "c7R"); pg.wait_for_timeout(1200)
+    r7 = pg.evaluate("() => ({st: window.__mlShow.mlStats(), r0: S.bank.rows[0].ledger, on: !!CO(S.bank.cid).mlAutofill})")
+    ok(r7["st"]["shown"] == 2 and r7["st"]["bar"] == 0 and r7["r0"] == "" and not r7["on"], "threshold98 1.00, 100%% right on 225: both lines shown, nothing filled while the switch is off (%s)" % r7)
+    f7 = pg.evaluate("() => { bankOptSet('mlAutofill', true); const n = window.__mlShow.fillAll(B()), r = S.bank.rows; return {n, r0: [r[0].ledger, r[0].state, r[0].source], r1: [r[1].ledger, r[1].state]}; }")
+    ok(f7 == {"n": 1, "r0": ["Software Expenses", "suggested", "model"], "r1": ["", "attention"]}, "   switch on: the 1.0 line is filled in to check, the 0.99 one is not (%s)" % f7)
+    pg.evaluate(SETUP, "c97"); pg.wait_for_timeout(1200)
+    f97 = pg.evaluate("() => { bankOptSet('mlAutofill', true); const n = window.__mlShow.fillAll(B()); return {n, st: window.__mlShow.mlStats(), r0: S.bank.rows[0].ledger}; }")
+    ok(f97["n"] == 0 and f97["r0"] == "" and f97["st"]["bar"] == 3, "a bucket 97%% right is not proven: nothing shown or filled, even with the switch on (%s)" % f97)
 
     # 6. the shared model (migration 257): a new client, no metrics, no own model
     pg.evaluate(SETUP, "cNew"); pg.wait_for_timeout(1500)
