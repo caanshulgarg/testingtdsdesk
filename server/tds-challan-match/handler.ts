@@ -12,7 +12,7 @@
 // (ai_allowed through ../_shared/ai_policy.ts); off -> the rules' suggestions only, and ai.say gives FinCom's words ("AI
 // for TDS challan match is switched off by FinCom: the rules' suggestions stand."). A model set there replaces Sonnet.
 import { corsFor } from "../_shared/cors.ts";
-import { firmGate, viaRest } from "../_shared/firmgate.ts";   // the console's switches (migration 118)
+import { clientGate, firmGate, viaRest } from "../_shared/firmgate.ts";   // the console's switches (migration 118); sub-users (286)
 import { tmMask } from "../_shared/tdsmatch.js";
 import { AiClient, matchRun, SONNET } from "./match.ts";
 import { aiPolicy } from "../_shared/ai_policy.ts";
@@ -82,12 +82,14 @@ export function handler(deps: Deps) {
     if (member.role !== "owner" && member.role !== "staff") return reply(403, { ok: false, kind: "role", error: "Only the owner or staff can ask AI to match challans." });
     const firm = String(member.firm_id);
     const gateP = firmGate(viaRest(rest, SERVICE), firm, asked ? clientId : null);   // read beside the client's check
+    const cgP = asked ? clientGate(viaRest(rest, SERVICE), user.id, clientId) : Promise.resolve(null);   // sub-users (PLAN §2)
     if (String(body?.action || "") !== "suggest") return reply(400, { ok: false, error: "Unknown request" });
     if (!asked) return reply(400, { ok: false, error: "Say the client, the form, the year (2026-27) and the quarter." });
     const c = await cliP;
     if (!c || !c.length || c[0].deleted) return reply(403, { ok: false, kind: "client", error: "This client is not one of your firm's." });
     // console phase 1b: a paused firm or a switched-off company asks AI nothing (the service role skips can_write())
     { const gate = await gateP; if (gate) return reply(gate.status, { ok: false, kind: "paused", reason: gate.reason, error: gate.error }); }
+    { const cg = await cgP; if (cg) return reply(cg.status, { ok: false, kind: "client", reason: cg.reason, error: cg.error }); }
     try {
       const rows = cleanRows(body.rows), chs = cleanChallans(body.challans);
       // FinCom's switches and the firm's own, asked together (one wave)

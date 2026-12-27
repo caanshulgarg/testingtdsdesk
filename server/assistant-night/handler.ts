@@ -15,7 +15,7 @@
 // the app opens), adds the bank statements, the Inbox, FinCom's bills and what earlier nights found, runs the checks and
 // FinCom's own answers (server/_shared/nightchecks.js), and hands everything to night_apply in one call (idempotent:
 // rule 4). Nothing is posted, sent or changed in the books (rule 3). No AI.
-import { firmGate, viaRest } from "../_shared/firmgate.ts";
+import { clientGate, firmGate, viaRest } from "../_shared/firmgate.ts";
 import { load } from "../gst-run/data.ts";
 // @ts-ignore plain JavaScript, shared with the Node tests
 import { booksOf, twobOnly, nightInput, gstOf, draftsOf, jobOf, monthEndsIST, daysOfBooks } from "./nightinput.js";
@@ -228,6 +228,9 @@ export function handler(deps: Deps) {
     const cl = ((await rest("/rest/v1/clients?select=id,firm_id,deleted&firm_id=in.(" + writes.map((m) => enc(String(m.firm_id))).join(",") + ")&id=eq." + enc(cid)).catch(() => [])) || [])[0];
     if (!cl || cl.deleted) return [404, { ok: false, kind: "client", error: "No such client in your firm." }] as const;
     const firm = String(cl.firm_id);
+    // sub-users (PLAN §2): only a client given to this person (the books are read and the entry kept with the service role)
+    const cg = await clientGate(viaRest(rest, SERVICE), String(user.id), cid);
+    if (cg) return [cg.status, { ok: false, kind: "client", reason: cg.reason, error: cg.error }] as const;
     // made before (by the night or this button): said, never made again, the books not even read; (re-review 1) but the
     // running month's entry still ready or held is made again from the salary kept now (applyNow: the same entry);
     // (next-fix-pay-journal) so is an ENDED month's on a person's press (a journal chosen, or the payroll voucher again):

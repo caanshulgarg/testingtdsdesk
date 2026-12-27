@@ -84,9 +84,9 @@ Deno.test("reminders: refused by the guard (no firm address), the day's limit, R
 // client's firm (their own token, never the timer's key), for one month that has ended. The books are read as the night
 // reads them (deps.inputFor stands in for the cloud's books here); the night's own entry is kept, once; tonight's run untouched
 const USER = "user-token", ME = "aaaaaaaa-0000-4000-8000-000000000009";
-function payStand(o: { member?: any; client?: any; entries?: any[]; findings?: any[]; mfa?: boolean }) {
+function payStand(o: { member?: any; client?: any; entries?: any[]; findings?: any[]; mfa?: boolean; given?: any[] }) {
   const calls: any = { paths: [], posts: [] };
-  const db: any = { night_entries: o.entries || [], night_findings: o.findings || [], daily_log: [], night_runs: [] };
+  const db: any = { night_entries: o.entries || [], night_findings: o.findings || [], daily_log: [], night_runs: [], member_clients: o.given || [] };
   const fetch = async (url: string | URL | Request, init: RequestInit = {}) => {
     const u = String(url), m = (init.method || "GET").toUpperCase(), body = init.body ? JSON.parse(String(init.body)) : null, auth = (init.headers as any || {}).Authorization;
     calls.paths.push(m + " " + u.replace("https://stand.example", ""));
@@ -125,6 +125,17 @@ Deno.test("payroll now: only a signed-in person of the client's firm", async () 
   eq((await payNow(mk(payStand({ mfa: false })), { client_id: "c1", ym: "202610" })).status, 403, "the two-step sign-in not finished");
   eq((await payNow(mk(payStand({ member: [{ firm_id: F, role: "owner", active: false }] })), { client_id: "c1", ym: "202610" })).status, 403, "switched off in the firm");
   eq(s.calls.posts.length, 0, "nothing written");
+});
+Deno.test("payroll now, sub-users: a staff member only for a client given to them (migration 286); nothing read or written otherwise", async () => {
+  const staff = [{ firm_id: F, role: "staff", active: true }];
+  const no = payStand({ member: staff, given: [] });
+  const r = await payNow(mk(no), { client_id: "c1", ym: "202610" });
+  eq([r.status, r.j.reason, no.db.night_entries.length], [403, "not_your_client", 0], "c1 not given");
+  const gone = payStand({ member: staff, given: [{ firm_id: F, user_id: ME, client_id: "c1", taken_at: "2026-11-20T10:00:00Z" }] });
+  eq((await payNow(mk(gone), { client_id: "c1", ym: "202610" })).j.reason, "not_your_client", "taken away");
+  const yes = payStand({ member: staff, given: [{ firm_id: F, user_id: ME, client_id: "c1", taken_at: null }] });
+  const ok = await payNow(mk(yes), { client_id: "c1", ym: "202610" });
+  eq([ok.status, ok.j.kind, yes.db.night_entries.length], [200, "made", 1], "given: made");
 });
 Deno.test("payroll now: a person of two firms: the firm the client is in, only as owner or staff there", async () => {
   const OTHER = "22222222-2222-4222-8222-222222222222";

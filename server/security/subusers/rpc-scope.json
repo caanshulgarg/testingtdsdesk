@@ -13,11 +13,15 @@
   "row:<kind>": "assert_row(<kind>, <row id>): the row's client",
   "rows:<kind>": "assert_rows(<kind>, <ids>)",
   "self": "the person's own or firm-level without client data: unchanged",
-  "subusers": "made by 286-289, guards of its own",
+  "subusers": "made by 286-290, guards of its own",
   "trigger": "trigger function: cannot be called as an RPC"
  },
  "functions": {
   "access_ask(text)": {
+   "class": "subusers",
+   "why": "made by the sub-users migrations"
+  },
+  "access_ask_dismiss(bigint)": {
    "class": "subusers",
    "why": "made by the sub-users migrations"
   },

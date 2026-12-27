@@ -37,6 +37,21 @@ async function sendMail(to: string, subject: string, html: string): Promise<bool
   return r.ok;
 }
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+// sub-users (PLAN §2, migration 286): a list of client ids from the app (null: not a list of short texts)
+const clientIds = (v: unknown): string[] | null => {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v) || v.length > 5000) return null;
+  const out = [...new Set(v.map((x) => String(x ?? "").trim()).filter(Boolean))];
+  return out.every((x) => x.length <= 120) ? out : null;
+};
+// member_clients_set's refusals (service role only; it also refuses a person changing their own access) in plain words
+const accessError = (e: any) => {
+  const m = String(e?.message || e || "");
+  if (e?.code === "PGRST202" || (/member_clients_set|does not exist/.test(m) && /function/.test(m))) return { status: 409, body: { ok: false, reason: "not_ready", error: "Giving clients is not switched on yet (migration 286)." } };
+  if (/own access/.test(m)) return { status: 400, body: { ok: false, reason: "own_access", error: "Nobody can change their own clients. Ask another Admin." } };
+  if (/not clients of this firm/.test(m)) return { status: 400, body: { ok: false, error: "Some of those clients are not your firm's: " + m.replace(/^.*?:\s*/, "").slice(0, 200) } };
+  return { status: 400, body: { ok: false, error: "The clients could not be changed. Try again." } };
+};
 
 function madeUpPassword(): string {
   // 16 characters from a 56-letter alphabet (no look-alikes), from the system's secure random source: about 93 bits
@@ -80,6 +95,22 @@ Deno.serve(async (req) => {
     const role = ROLES.includes(String(inv.role)) ? String(inv.role) : "staff";
     const { error: mErr } = await admin.from("members").insert({ user_id: user.id, firm_id: inv.firm_id, name: String(inv.name || "").slice(0, 120), email: String(user.email || "").toLowerCase(), role, active: true });
     if (mErr) return reply(400, { ok: false, error: mErr.message });
+    // sub-users: the clients picked on the invite (a sub-user's), given by the Admin who invited them, and only while that
+    // person is still an active owner of the firm (an invite lasts 14 days; an Admin stepped down or removed meanwhile
+    // gives nothing). Otherwise they join with no clients and the Admins are told in activity
+    const waiting = role !== "owner" ? clientIds(inv.clients) || [] : [];
+    if (waiting.length) {
+      const { data: byRow, error: bErr } = inv.by && inv.by !== user.id
+        ? await admin.from("members").select("role, active").eq("user_id", String(inv.by)).eq("firm_id", inv.firm_id).maybeSingle() : { data: null, error: null };
+      if (byRow && byRow.active && byRow.role === "owner") {
+        const { error: gErr } = await admin.rpc("member_clients_set", { p_firm: inv.firm_id, p_user: user.id, p_add: waiting, p_remove: [], p_by: inv.by });
+        if (gErr) console.error("admin: the invite's clients could not be given", String(gErr.message || "").slice(0, 200));
+      } else {
+        if (bErr) console.error("admin: the inviter could not be read; no clients given", String(bErr.message || "").slice(0, 200));
+        await admin.from("activity").insert({ firm_id: inv.firm_id, user_id: user.id, client_id: "", what: "admin.invite_clients_not_given",
+          detail: (String(user.email || "") + " joined with no clients: the Admin who invited them is no longer an Admin of the firm. Give their " + waiting.length + " client(s) in Settings › People.").slice(0, 500) }).then(() => {}, () => {});
+      }
+    }
     await admin.auth.admin.updateUserById(user.id, { app_metadata: { fincom_invite: null } });
     await admin.from("activity").insert({ firm_id: inv.firm_id, user_id: user.id, client_id: "", what: "admin.accept_invite", detail: (String(user.email || "") + " as " + role).slice(0, 500) }).then(() => {}, () => {});
     return reply(200, { ok: true, firm_id: inv.firm_id, role });
@@ -124,7 +155,7 @@ Deno.serve(async (req) => {
 
   // console phase 1b: a paused firm (FinCom's console) adds nobody, and switches nobody on or changes a role; resetting,
   // unlocking and switching people off stay open (the service role skips can_write(), so it is asked here)
-  if (firmId && (action === "add_person" || action === "invite_person" || (action === "set_person" && (body.role !== undefined || body.active === true)))) {
+  if (firmId && (action === "add_person" || action === "invite_person" || action === "set_clients" || (action === "set_person" && (body.role !== undefined || body.active === true)))) {
     const gate = await firmGate(viaClient(admin), String(firmId));
     if (gate) return reply(gate.status, { ok: false, reason: gate.reason, error: gate.error });
   }
@@ -143,6 +174,10 @@ Deno.serve(async (req) => {
       const role = ROLES.includes(String(body.role)) ? String(body.role) : "staff";
       const name = String(body.name || "").slice(0, 120);
       const redirectTo = safeRedirect(body.redirect);
+      // sub-users: the clients picked on the same screen (an Admin needs none: they see every client)
+      const picked = clientIds(body.client_ids);
+      if (picked === null) return reply(400, { ok: false, error: "The clients picked could not be read." });
+      const give = role === "owner" ? [] : picked;
       let target = await findUser(email);
       let resend = false;
       if (target) {
@@ -152,7 +187,7 @@ Deno.serve(async (req) => {
         const unused = !target.email_confirmed_at && !(target as any).confirmed_at && !!(target as any).invited_at;
         if (theirs && !unused) return reply(409, { ok: false, error: "This person is already in your firm. Change their role or switch them on from the list." });
         if (!theirs) {
-          const inv = { firm_id: firmId, role, name, by: user.id, at: new Date().toISOString() };
+          const inv = { firm_id: firmId, role, name, by: user.id, at: new Date().toISOString(), ...(give.length ? { clients: give } : {}) };
           const { error } = await admin.auth.admin.updateUserById(target.id, { app_metadata: { fincom_invite: inv } });
           if (error) return reply(400, { ok: false, error: error.message });
           if (RESEND) await sendMail(email, "You are invited to a firm on FinCom",
@@ -179,6 +214,11 @@ Deno.serve(async (req) => {
       if (!resend) {
         const { error: mErr } = await admin.from("members").upsert({ user_id: target!.id, firm_id: firmId, name, email, role, active: true });
         if (mErr) return reply(400, { ok: false, error: mErr.message });
+      }
+      // sub-users: the member row is there (a new login, or invited before and the link not used): the clients picked now
+      if (give.length) {
+        const { error: gErr } = await admin.rpc("member_clients_set", { p_firm: firmId, p_user: target!.id, p_add: give, p_remove: [], p_by: user.id });
+        if (gErr) { const a = accessError(gErr); return reply(a.status, { ...a.body, invited: true, note: "The invitation went to " + email + ", but their clients were not given: " + a.body.error }); }
       }
       await audit("admin." + action, email + " as " + role + " (invited by email" + (resend ? ", sent again" : "") + ")");
       return reply(200, { ok: true, email, role, invited: true,
@@ -244,9 +284,26 @@ Deno.serve(async (req) => {
       const losesOwner = r.theirs?.role === "owner" && ((patch.role && patch.role !== "owner") || patch.active === false);
       if (losesOwner && await ownersLeft(r.theirs.firm_id, r.target.id) === 0) return reply(400, { ok: false, error: "A firm must keep at least one owner." });
       const { error } = await admin.from("members").update(patch).eq("user_id", r.target.id);
+      if (error && /last_admin/.test(String(error.message || ""))) return reply(400, { ok: false, reason: "last_admin", error: "A firm must keep at least one owner." });   // the database's wall (migration 286)
       if (error) return reply(400, { ok: false, error: error.message });
       await audit("admin.set_person", email + " " + JSON.stringify(patch), r.theirs?.firm_id || firmId);
       return reply(200, { ok: true });
+    }
+
+    // sub-users (PLAN §2): give and take a person's clients, in one transaction (member_clients_set, the service role's
+    // only; it audits each as access.give / access.take). Nobody changes their own; an Admin's list is kept but unused
+    if (action === "set_clients") {
+      const r = await targetInScope(email); if (r.err) return r.err;
+      if (r.target.id === user.id) return reply(400, { ok: false, reason: "own_access", error: "Nobody can change their own clients. Ask another Admin." });
+      const theirFirm = String(r.theirs?.firm_id || "");
+      if (!theirFirm) return reply(404, { ok: false, error: "That person has not joined a firm yet." });
+      const add = clientIds(body.add), remove = clientIds(body.remove);
+      if (add === null || remove === null) return reply(400, { ok: false, error: "The clients to give or take could not be read." });
+      if (!add.length && !remove.length) return reply(400, { ok: false, error: "Say which clients to give or take." });
+      if (add.some((x) => remove.includes(x))) return reply(400, { ok: false, error: "A client cannot be given and taken at once." });
+      const { data, error } = await admin.rpc("member_clients_set", { p_firm: theirFirm, p_user: r.target.id, p_add: add, p_remove: remove, p_by: user.id });
+      if (error) { const a = accessError(error); return reply(a.status, a.body); }
+      return reply(200, { ok: true, email, given: Number(data?.given || 0), taken: Number(data?.taken || 0) });
     }
 
     if (action === "remove_person") {

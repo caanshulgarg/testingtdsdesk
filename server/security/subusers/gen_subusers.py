@@ -331,13 +331,13 @@ CUSTOM = {  # guards that need more than one argument
   "entry_unconfirm": "select public.assert_row('night_entry', $1::text); select public.assert_row('night_finding', $2::text)",
 }
 JSONROWS = {"ml_examples_add": ("p_rows", "client_id")}
-NEW_FUNCS = {  # made by 286-289 (not on staging yet): listed so the catalogue test knows them
+NEW_FUNCS = {  # made by 286-290 (not in the snapshot): listed so the catalogue test knows them
   "is_firm_admin()": "helper", "my_clients()": "helper", "my_books()": "helper", "my_gstins()": "helper",
   "can_see_client(text)": "helper", "can_work_client(text)": "helper", "subuser_trusted()": "helper",
   "assert_client(text)": "helper", "assert_work(text)": "helper", "assert_book(uuid)": "helper", "assert_books(uuid[])": "helper",
   "assert_gstin(text)": "helper", "assert_admin()": "helper", "assert_row(text,text)": "helper", "assert_rows(text,text[])": "helper",
   "assert_rows_json(jsonb,text)": "helper", "subuser_row_client(text,text)": "helper", "subuser_keep(jsonb,text)": "helper",
-  "access_ask(text)": "subusers", "tally_post_access_send(uuid)": "subusers",
+  "access_ask(text)": "subusers", "tally_post_access_send(uuid)": "subusers", "access_ask_dismiss(bigint)": "subusers",
 }
 
 
@@ -699,7 +699,7 @@ def write_scope(rows, report):
         "admin": "assert_admin(): Admin (owner) or FinCom staff only", "filter": "firm-wide read, output narrowed to my_clients()",
         "self": "the person's own or firm-level without client data: unchanged", "helper": "used by policies/functions: unchanged",
         "platform": "FinCom staff (is_superadmin inside) or own support/tax: unchanged", "key": "drop-key agents: unchanged",
-        "trigger": "trigger function: cannot be called as an RPC", "subusers": "made by 286-289, guards of its own"},
+        "trigger": "trigger function: cannot be called as an RPC", "subusers": "made by 286-290, guards of its own"},
         "functions": {}}
     for f, c, g, why in rows:
         scope["functions"][f["sig"]] = {"class": c, "why": why, **({"guard": g} if g else {}),

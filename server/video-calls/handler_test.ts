@@ -26,6 +26,8 @@ function stand(o: { cf?: boolean, mail?: boolean, ai?: boolean, aiOff?: boolean,
   groq?: boolean, stt?: (form: FormData, n: number) => Response, chat?: (body: any, n: number) => Response, noLobby?: boolean, noDiag?: boolean, fincom?: (a: any) => any } = {}) {
   const T: Record<string, Row[]> = {
     members: Object.values(USERS).map((u) => ({ user_id: u.id, firm_id: u.firm, role: u.role, active: true, name: u.name, email: u.email })),
+    // sub-users (migration 286): every non-owner of the firm has c1, as the backfill gives it (the sub-users test takes it away)
+    member_clients: Object.values(USERS).filter((u) => u.firm === FIRM && u.role !== "owner").map((u) => ({ firm_id: FIRM, user_id: u.id, client_id: "c1", taken_at: null })),
     firms: [{ id: FIRM, name: "Garg & Co" }, { id: FIRM2, name: "B" }],
     clients: [{ id: "c1", firm_id: FIRM, name: "Client One", deleted: false }, { id: "c2", firm_id: FIRM2, name: "Client Two", deleted: false }],
     platform_secrets: [{ name: "claude_api_key", value: o.ai === false ? "" : "sk-test" }, ...(o.groq === false ? [] : [{ name: "groq_api_key", value: "gsk-test" }]), ...(o.mail ? [{ name: "resend_api_key", value: "re-test" }] : []),
@@ -927,4 +929,38 @@ Deno.test("AI control centre: the summary and subtitles switched off by FinCom a
   m.T.call_transcripts.push({ room_id: b.j.room.id, firm_id: FIRM, lines: [{ who: "A", start_ms: 0, text: "hi" }] });
   const ok = await m.call({ action: "summarise", room_id: b.j.room.id }, "tok-staff");
   eq([ok.status, ok.j.summary.model], [200, "claude-opus-5-5"], "the console's model made the summary");
+});
+
+Deno.test("sub-users: a member without the client cannot start, join or read a call tied to it; the reason is not_your_client", async () => {
+  const s = stand({ mail: false });
+  const a = await s.call({ action: "start", kind: "client", client_id: "c1" }, "tok-staff");
+  const rid = a.j.room.id;
+  const g = s.T.member_clients.find((x) => x.user_id === STAFF3)!;
+  g.taken_at = "2026-12-26T10:00:00Z";                       // c1 taken away from S3 (the row is kept)
+  for (const [b, w] of [[{ action: "start", kind: "client", client_id: "c1" }, "start"], [{ action: "join", room_id: rid }, "join by the room's id"],
+    [{ action: "history", client_id: "c1" }, "history"], [{ action: "notes_get", room_id: rid }, "notes"], [{ action: "roster", room_id: rid }, "roster"]] as [Record<string, unknown>, string][]) {
+    const r = await s.call(b, "tok-staff3");
+    eq([r.status, r.j.reason], [403, "not_your_client"], w);
+  }
+  g.taken_at = null;                                          // given again
+  eq((await s.call({ action: "join", room_id: rid }, "tok-staff3")).status, 200, "given again: joins");
+  eq((await s.call({ action: "join", room_id: rid }, "tok-owner")).status, 200, "an Admin always");
+});
+
+// coordinator (a): batchOk lets every member into a room with no batch; a room tied to a client also goes through clientGate
+Deno.test("sub-users: the lobby's knocks of a client's room, and the client's call settings, only for those who have the client", async () => {
+  const s = stand();
+  const made = await s.call({ action: "create", title: "Review with Client One", client_id: "c1" }, "tok-owner");
+  const gs = await s.call({ action: "guest_start", code: made.j.code, name: "Ram Kumar", email: "ram@x.test" });
+  // the host away (no lobby for 100 s), the guest still asking: staff are asked
+  s.tick(50000); await s.call({ action: "guest_poll", gt: gs.j.gt }); s.tick(50000); await s.call({ action: "guest_poll", gt: gs.j.gt });
+  const g = s.T.member_clients.find((x) => x.user_id === STAFF3)!;
+  g.taken_at = "2026-12-26T10:00:00Z";                       // c1 taken away from S3
+  eq((await s.call({ action: "lobby" }, "tok-staff")).j.knocks.map((k: any) => k.room_id), [made.j.room_id], "staff with c1: asked");
+  eq((await s.call({ action: "lobby" }, "tok-staff3")).j.knocks.length, 0, "S3 without c1: not shown who knocks on c1's room");
+  const st = await s.call({ action: "settings", client_id: "c1" }, "tok-staff3");
+  eq([st.status, st.j.reason], [403, "not_your_client"], "S3: c1's call settings refused");
+  eq((await s.call({ action: "settings", client_id: "c1" }, "tok-staff")).status, 200, "staff with c1: read");
+  g.taken_at = null;
+  eq((await s.call({ action: "lobby" }, "tok-staff3")).j.knocks.length, 1, "given again: asked");
 });

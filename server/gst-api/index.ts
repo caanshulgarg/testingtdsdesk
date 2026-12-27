@@ -12,6 +12,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import aesjs from "npm:aes-js@3.1.2";
 import { makeGstCrypto } from "./gstcrypto.ts";
 import { corsFor } from "../_shared/cors.ts";   // the one list of headers for every function (server/_shared/cors.ts)
+import { gstinGate, rowsViaClient } from "../_shared/firmgate.ts";   // sub-users (migration 286)
 
 const C = makeGstCrypto(aesjs);
 const URL = Deno.env.get("SUPABASE_URL")!;
@@ -156,6 +157,9 @@ Deno.serve(async (req) => {
   try {
     if (!GSTIN.test(gstin)) return reply(400, { ok: false, error: "A GSTIN is needed." });
     if (!(await firmClient(me.admin, me.firm, gstin))) return reply(403, { ok: false, error: "That GSTIN is not one of your firm's clients." });
+    // sub-users (PLAN §2): a person who is not an Admin only for the GSTIN of a client given to them (the 2B and the
+    // taxpayer's OTP are that client's; firmClient checks the firm only)
+    { const cg = await gstinGate(rowsViaClient(me.admin), me.user, gstin); if (cg) return reply(cg.status, { ok: false, reason: cg.reason, error: cg.error }); }
     if (!username) return reply(400, { ok: false, error: "The taxpayer's GST portal username is needed." });
     const h = { "ip-usr": ip, "state-cd": gstin.slice(0, 2) };
     if (action === "otp") {

@@ -49,7 +49,12 @@ export function handler(deps: Deps) {
     };
     let prep: any;
     try { prep = await rpc("ask_send_prepare", { p_client: cid, p_ids: ids, p_channel: "email" }); }
-    catch (e) { return reply((e as any).status === 401 ? 401 : 403, { ok: false, error: String((e as Error).message || "Not allowed.") }); }
+    catch (e) {
+      // sub-users: ask_send_prepare's guard (migration 288, assert_client) refuses another person's client with 42501 not_your_client
+      const m = String((e as Error).message || "Not allowed.");
+      if (m === "not_your_client") return reply(403, { ok: false, reason: "not_your_client", error: "This client is not one of yours. Ask your admin for access." });
+      return reply((e as any).status === 401 ? 401 : 403, { ok: false, error: m });
+    }
     const me = await asUser("/auth/v1/user").catch(() => null);
     const p = plan({ contacts: prep.contacts || [], realSend: prep.real_send === true, live: LIVE, testTo: prep.test_to, ownerEmail: me && me.email });
     const qs = (prep.questions || []).map((q: any) => ({ state: "ask", ask: { id: q.id, text: q.text, state: q.state } }));

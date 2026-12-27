@@ -25,7 +25,7 @@
 import Anthropic from "npm:@anthropic-ai/sdk@0.133.0";
 import { corsFor } from "../_shared/cors.ts";
 import { cloudReporter } from "../_shared/sentry.ts";
-import { firmGate, viaRest } from "../_shared/firmgate.ts";   // the console's switches (migration 118)
+import { clientGate, firmGate, viaRest } from "../_shared/firmgate.ts";   // the console's switches (migration 118); sub-users (286)
 import { Ev, langOf, notEnglish, runTurn, TurnCtx, TurnTrace } from "./agent.ts";
 import { classify } from "./failure.ts";
 import { FREE_SOURCES } from "./citations.ts";
@@ -104,6 +104,9 @@ export function handler(deps: Deps) {
     // the client must be one the user's firm has (read as the user: row-level security)
     let clientName = "";
     if (clientId) {
+      // sub-users (PLAN §2): only a client given to this person (the turn reads and writes with the service role too)
+      const cg = await clientGate(viaRest(rest, SERVICE), user.id, clientId);
+      if (cg) return reply(cg.status, { ok: false, kind: "client", reason: cg.reason, error: cg.error });
       const c = (await rest("/rest/v1/clients?select=id,name,gstin,deleted&id=eq." + encodeURIComponent(clientId), jwt).catch(() => [])) as any[];
       if (!c || !c.length || c[0].deleted) return reply(403, { ok: false, kind: "client", error: "This client is not one of your firm's." });
       clientName = String(c[0].name || clientId);

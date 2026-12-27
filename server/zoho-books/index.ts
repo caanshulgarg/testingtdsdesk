@@ -37,7 +37,7 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { corsFor, allowedOrigins } from "../_shared/cors.ts";
 import * as Z from "./map.js";
-import { firmGate, viaClient } from "../_shared/firmgate.ts";   // the console's switches (migration 118)
+import { clientGate, firmGate, UNREAD, viaClient } from "../_shared/firmgate.ts";   // the console's switches (migration 118)
 
 const env = (k: string, d = "") => (Deno.env.get(k) ?? d);
 const URL_ = env("SUPABASE_URL");
@@ -64,6 +64,24 @@ async function rpc(fn: string, args: Record<string, unknown>) {
   const { data, error } = await db.rpc(fn, args);
   if (error) throw new Error(error.message);
   return data;
+}
+// sub-users: the client a person's request is gated on, like tally-cloud/clientof.ts uploadClient: every client the request
+// names must be one and the same, else clash (400): post acts on body.client and sync_now, disconnect and hook_new on the
+// connection, so gating on either alone let {client: another's, connection: their own} through. The connection's client:
+// its client_id (no client: NO_CLIENT, which no person is given, so only an Admin goes on; no such connection: nothing,
+// refused later as before). undefined when the connection could not be read (the caller answers 503, never "go ahead")
+export const NO_CLIENT = "(no client)";
+// deno-lint-ignore no-explicit-any
+export async function gateClientOf(body: any, read = (conn: string) => rpc("zoho_connection", { p_conn: conn })): Promise<{ client: string | null; clash: boolean } | undefined> {
+  let conn: string | null = null;
+  if (body && body.connection) {
+    let c: any;
+    try { c = await read(String(body.connection)); } catch (_) { return undefined; }
+    conn = c ? (c.client_id ? String(c.client_id) : NO_CLIENT) : null;
+  }
+  const named = body && body.client ? String(body.client) : null;
+  if (conn && named && conn !== named) return { client: null, clash: true };
+  return { client: conn || named, clash: false };
 }
 // nothing a person reads ever carries a token: Zoho's answers are cut to their message, and any token-like text masked
 export function clean(s: unknown) {
@@ -557,12 +575,25 @@ Deno.serve(async (req) => {
     if (!me.mfa) return json(403, { ok: false, error: "Finish the two-step sign-in first." }, req);
     const kind = String(body.kind || "");
     if (kind === "config") return json(200, { ok: true, configured: configured(), redirectUri: REDIRECT, scopes: SCOPES, dc: "India (accounts.zoho.in)" }, req);
+    // sub-users (PLAN §2): the client every acting request names, resolved once (see gateClientOf)
+    const acting = ["connect_start", "link", "sync_now", "disconnect", "hook_new", "post"].includes(kind);
+    const named = acting ? await gateClientOf(body) : { client: null, clash: false };
+    if (named === undefined) return json(UNREAD.status, { ok: false, reason: UNREAD.reason, error: UNREAD.error }, req);
+    if (named.clash) return json(400, { ok: false, reason: "client_mismatch", error: "The client and the Zoho connection named are not the same client." }, req);
+    const cid = named.client;
     // console phase 1b: a paused firm (FinCom's console) connects, reads into its books and posts nothing; it may still
-    // give up a connection (disconnect). The service role skips can_write(), so it is asked here
+    // give up a connection (disconnect). The service role skips can_write(), so it is asked here; the company-off check is
+    // on the client acted on (a connection's own client for sync_now and hook_new, which send no body.client)
     if (["connect_start", "link", "sync_now", "hook_new", "post"].includes(kind)) {
       const mine = await rpc("zoho_member", { p_user: me.user }).catch(() => null);
-      const gate = mine && mine.firm ? await firmGate(viaClient(db), String(mine.firm), body.client ? String(body.client) : null) : null;
+      const gate = mine && mine.firm ? await firmGate(viaClient(db), String(mine.firm), cid && cid !== NO_CLIENT ? cid : null) : null;
       if (gate) return json(gate.status, { ok: false, reason: gate.reason, error: gate.error }, req);
+    }
+    // sub-users (PLAN §2): a client's connection only for a person who has that client (the zoho_* functions are the service
+    // role's and check the firm, not the client)
+    if (["link", "sync_now", "disconnect", "hook_new", "post"].includes(kind)) {
+      const cg = await clientGate(viaClient(db), me.user, cid);
+      if (cg) return json(cg.status, { ok: false, reason: cg.reason, error: cg.error }, req);
     }
     if (!configured() && kind !== "disconnect") return json(200, { ok: false, notSetUp: true, error: "Zoho Books is not set up for FinCom yet: the owner's Zoho API client id and secret are not in place." }, req);
     if (kind === "connect_start") {

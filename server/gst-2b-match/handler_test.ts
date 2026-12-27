@@ -16,11 +16,14 @@ const eq = (a: unknown, b: unknown, w: string) => assert(JSON.stringify(a) === J
 const FIRM = "f-1", OWNER = "u-1", VIEWER = "u-2", SERVICE = "service-key", G = "09AANFG3202D1ZR", S1 = "09AAACB1234C1Z5";
 type Row = Record<string, any>;
 function fakeSupabase(opt: { ai?: (a: any) => any } = {}) {
-  const T: Record<string, Row[]> = { members: [{ user_id: OWNER, firm_id: FIRM, role: "owner", active: true }, { user_id: VIEWER, firm_id: FIRM, role: "viewer", active: true }],
-    clients: [{ id: "c-1", firm: FIRM, deleted: false }, { id: "c-x", firm: "f-2", deleted: false }], assistant_settings: [], platform_secrets: [{ name: "claude_api_key", value: "sk-test" }],
+  const T: Record<string, Row[]> = { members: [{ user_id: OWNER, firm_id: FIRM, role: "owner", active: true }, { user_id: VIEWER, firm_id: FIRM, role: "viewer", active: true },
+    { user_id: "u-3", firm_id: FIRM, role: "staff", active: true }],
+    // sub-users (migration 286): the look-only member has c-1; u-3 (staff) has c-2 only
+    member_clients: [{ firm_id: FIRM, user_id: VIEWER, client_id: "c-1", taken_at: null }, { firm_id: FIRM, user_id: "u-3", client_id: "c-2", taken_at: null }],
+    clients: [{ id: "c-1", firm: FIRM, firm_id: FIRM, gstin: G, deleted: false }, { id: "c-2", firm: FIRM, firm_id: FIRM, gstin: "09AAACZ9999Z1Z5", deleted: false }, { id: "c-x", firm: "f-2", firm_id: "f-2", deleted: false }], assistant_settings: [], platform_secrets: [{ name: "claude_api_key", value: "sk-test" }],
     gst_returns: [], gst_2b_inputs: [], gst_2b_runs: [], gst_2b_decisions: [] };
   const PK: Record<string, string[]> = { gst_2b_inputs: ["firm_id", "gstin", "fy", "side", "period"], gst_2b_decisions: ["firm_id", "gstin", "fy", "pair_id"] };
-  const users: Record<string, string> = { "jwt-owner": OWNER, "jwt-viewer": VIEWER };
+  const users: Record<string, string> = { "jwt-owner": OWNER, "jwt-viewer": VIEWER, "jwt-sub": "u-3" };
   const calls: string[] = [];
   let seq = 0;
   const match = (r: Row, qs: URLSearchParams) => {
@@ -28,7 +31,7 @@ function fakeSupabase(opt: { ai?: (a: any) => any } = {}) {
       if (["select", "order", "limit", "on_conflict"].includes(k)) continue;
       const [op, ...rest] = v.split("."); const val = rest.join(".");
       if (op === "eq" && String(r[k]) !== val) return false;
-      if (op === "in" && !val.replace(/^\(|\)$/g, "").split(",").includes(String(r[k]))) return false;
+      if (op === "in" && !val.replace(/^\(|\)$/g, "").split(",").map((x) => x.replace(/^"|"$/g, "")).includes(String(r[k]))) return false;
     }
     return true;
   };
@@ -179,4 +182,16 @@ Deno.test("6. AI control centre: 2B match switched off by FinCom: rules only, Fi
   const m = setup({ ai: () => ({ ok: true, reason: "on", model: "claude-haiku-5-5" }) });
   await m.call(RUN());
   eq([m.ai.calls.length, m.ai.calls[0].model, m.sb.T.assistant_log[0].p_models], [1, "claude-haiku-5-5", ["claude-haiku-5-5"]], "the console's model used and logged");
+});
+
+Deno.test("7. sub-users: only a client given to them, and only that client's GSTIN; nothing kept or run on a refusal", async () => {
+  const { sb, ai, call } = setup();
+  let r = await call(RUN(), "jwt-sub");
+  eq([r.status, r.j.reason, sb.T.gst_2b_inputs.length, ai.calls.length], [403, "not_your_client", 0, 0], "c-1 is not theirs");
+  // their own client c-2, with another client's GSTIN (c-1's): refused too
+  sb.T.clients.find((c) => c.id === "c-2")!.firm = FIRM;
+  r = await call(RUN({ client_id: "c-2" }), "jwt-sub");
+  eq([r.status, r.j.reason, sb.T.gst_2b_inputs.length], [403, "not_your_client", 0], "c-1's GSTIN through their own c-2");
+  r = await call(RUN({ client_id: "c-2", gstin: "09AAACZ9999Z1Z5" }), "jwt-sub");
+  eq([r.status, r.j.ok], [200, true], "their own client and its GSTIN");
 });

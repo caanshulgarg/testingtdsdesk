@@ -14,9 +14,10 @@ const eq = (a: unknown, b: unknown, w: string) => assert(JSON.stringify(a) === J
 const FIRM = "f-1", OWNER = "u-1", VIEWER = "u-2", SERVICE = "service-key";
 type Row = Record<string, any>;
 function fakeSupabase(opt: { cap?: boolean, ai?: (a: any) => any } = {}) {
-  const T: Record<string, Row[]> = { members: [{ user_id: OWNER, firm_id: FIRM, role: "owner", active: true }, { user_id: VIEWER, firm_id: FIRM, role: "viewer", active: true }],
+  const T: Record<string, Row[]> = { members: [{ user_id: OWNER, firm_id: FIRM, role: "owner", active: true }, { user_id: VIEWER, firm_id: FIRM, role: "viewer", active: true }, { user_id: "u-3", firm_id: FIRM, role: "staff", active: true }],
+    member_clients: [{ firm_id: FIRM, user_id: "u-3", client_id: "c-2", taken_at: null }],   // sub-users (286): u-3 has c-2 only
     clients: [{ id: "c-1", firm: FIRM, deleted: false }, { id: "c-x", firm: "f-2", deleted: false }], assistant_settings: [], platform_secrets: [{ name: "claude_api_key", value: "sk-test" }], log: [], cost: [], asked: [] };
-  const users: Record<string, string> = { "jwt-owner": OWNER, "jwt-viewer": VIEWER };
+  const users: Record<string, string> = { "jwt-owner": OWNER, "jwt-viewer": VIEWER, "jwt-sub": "u-3" };
   const fetch = async (input: string | URL | Request, init: RequestInit = {}) => {
     const u = new URL(String(input)), auth = String((init.headers as any)?.Authorization || "").replace("Bearer ", "");
     const out = (code: number, j: unknown) => new Response(JSON.stringify(j), { status: code });
@@ -32,7 +33,7 @@ function fakeSupabase(opt: { cap?: boolean, ai?: (a: any) => any } = {}) {
       if (fn === "ai_allowed") { assert(auth === SERVICE, "the switch with the service role"); T.asked.push(body); return out(200, opt.ai ? opt.ai(body) : { ok: true, reason: "on", model: null }); }
       return out(404, { message: "no function " + fn });
     }
-    const table = u.pathname.replace("/rest/v1/", ""), want = (r: Row) => [...u.searchParams].every(([k, v]) => k === "select" || String(r[k]) === v.replace(/^eq\./, ""));
+    const table = u.pathname.replace("/rest/v1/", ""), want = (r: Row) => [...u.searchParams].every(([k, v]) => k === "select" || k === "limit" || String(r[k]) === v.replace(/^eq\./, ""));
     if (table === "clients" && auth !== SERVICE) { const firmOf = T.members.find((m) => m.user_id === users[auth])?.firm_id; return out(200, T.clients.filter((c) => c.firm === firmOf && want(c))); }
     if (auth !== SERVICE) return out(403, { message: "permission denied" });
     return out(200, (T[table] || []).filter(want));
@@ -157,4 +158,14 @@ Deno.test("7. AI control centre: TDS challan match switched off by FinCom: no ca
   const m = setup({ ai: () => ({ ok: true, reason: "on", model: "claude-opus-5-5" }) });
   const r2 = await m.call(ASK());
   eq([m.ai.calls.length, m.ai.calls[0].model, m.sb.T.log[0].p_models], [1, "claude-opus-5-5", ["claude-opus-5-5"]], "the console's model used and logged");
+});
+
+Deno.test("8. sub-users: a staff member asks only for a client given to them; refused with not_your_client, no AI call", async () => {
+  const { sb, ai, call } = setup();
+  const r = await call(ASK(), "jwt-sub");
+  eq([r.status, r.j.reason, ai.calls.length], [403, "not_your_client", 0], "c-1 is not theirs");
+  sb.T.member_clients.push({ firm_id: FIRM, user_id: "u-3", client_id: "c-1", taken_at: null });
+  eq((await call(ASK(), "jwt-sub")).status, 200, "given c-1: goes ahead");
+  sb.T.member_clients[1].taken_at = "2026-12-26T10:00:00Z";
+  eq((await call(ASK(), "jwt-sub")).j.reason, "not_your_client", "taken away again");
 });

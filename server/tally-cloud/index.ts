@@ -285,7 +285,8 @@ import { handoverSplit, handoverProof, handoverJudge, companyAlt, altBehind, HAN
   bridgeWatch, firstAway, verAtLeast, payloadNeeds, NEEDS_VERSIONS, needsWords, needsStuck, needsTakenWords, copyWords, unconfirmedWords, noFolderWords, NEEDS_BAD, placeVerdict, ownerOk, ownerNeedOf, missActive, withMiss, HANDOVER_ASK_OWNER, HANDOVER_PLACE,
   placeCheckRead, needLive, withoutOwnerWord, handoverSplitAny, unconfirmedParties, partyKey, copyVerdict, HANDOVER_COPY, HANDOVER_TAKEN,
   firstClear, bookProof, HANDOVER_NO_PROOF, HANDOVER_SILENT, pageAll } from "./handover.js";   // next-handover (the owner's "Yes" of 17-Dec-2026)
-import { firmGate, viaClient } from "../_shared/firmgate.ts";   // the console's switches: a paused firm, a switched-off company   // error reports to Sentry, staging only, scrubbed (docs/sentry.md)
+import { clientGate, firmGate, viaClient } from "../_shared/firmgate.ts";   // the console's switches: a paused firm, a switched-off company   // error reports to Sentry, staging only, scrubbed (docs/sentry.md)
+import { uploadClient } from "./clientof.ts";   // sub-users (286): the client a person's request names
 
 const URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -6031,6 +6032,22 @@ async function userUpload(req: Request, auth: string) {
   // day files, ledgers, install logs) and is the owner's or staff's alone, as the database's can_write()
   if (body?.kind !== "month_days" && body?.kind !== "wake" && m.role !== "owner" && m.role !== "staff")
     return reply(403, { ok: false, error: "Only the firm's owner or staff can upload books or link Tally." });
+  // sub-users (PLAN §2): only a client given to this person, named by the request or through its book (everything below
+  // reads and writes with the service role). The bridge's own calls (a device key) never come here
+  {
+    const { client: cid, clash } = await uploadClient(body, async (book) => {
+      const { data, error } = await db.from("tally_books").select("client_id").eq("book_id", book).eq("firm_id", firm).maybeSingle();
+      if (error) throw new Error(error.message);
+      return data && data.client_id ? String(data.client_id) : null;
+    }, async (job) => {
+      const { data, error } = await db.from("tally_jobs").select("client_id").eq("id", job).eq("firm_id", firm).maybeSingle();
+      if (error) throw new Error(error.message);
+      return data && data.client_id ? String(data.client_id) : null;
+    });
+    if (clash) return reply(400, { ok: false, error: "That Tally company or upload is not this client's." });
+    const cg = await clientGate(viaClient(db), user.id, cid);
+    if (cg) return reply(cg.status, { ok: false, reason: cg.reason, error: cg.error });
+  }
   // an install log dropped on FinCom's Tally page (the bridge could not send it: not connected yet), for FinCom support
   if (body.kind === "install_log") {
     const text = typeof body.text === "string" ? body.text : "";
