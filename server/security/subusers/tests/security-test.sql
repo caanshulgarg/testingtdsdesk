@@ -15,6 +15,8 @@
 --   S's; taking C1 from S holds S's waiting posting for an Admin (not the Admin's own) and hides C1's rows at once; a
 --   taken posting of S's that comes back to waiting is held then; a held posting is not counted for the bridge
 --   (tally_post_count_for); Post now on a held posting: refused for a sub-user, an Admin's sends it on.
+--   Access requests (290): a sub-user cannot dismiss one, nor can an Admin of another firm; the firm's Admin can;
+--   giving the client answers the person's open request ('given'). SKIP when 290 is not run.
 --   Call rooms (H1): a room tied to C2 with a message, transcript, recording, participant and a call-recordings object:
 --   S sees none of it. tally-uploads (H2): C2's Day Book file: S does not see it. A sees all of them.
 -- Every RPC call runs in a block that is always undone (an error raised on purpose), so a call that changes something
@@ -90,6 +92,7 @@ declare
   CR1 uuid := gen_random_uuid(); CR2 uuid := gen_random_uuid(); P1 uuid := gen_random_uuid(); P2 uuid := gen_random_uuid();
   TJ1 uuid := gen_random_uuid(); TJ2 uuid := gen_random_uuid(); NF1 uuid := gen_random_uuid(); NF2 uuid := gen_random_uuid();
   V1 uuid := gen_random_uuid(); V2 uuid := gen_random_uuid(); nx int := 0; n0 bigint;
+  F2 uuid := gen_random_uuid(); A2 uuid := gen_random_uuid(); QA bigint; QB bigint;
   rep text[] := '{}'; np int := 0; nf int := 0; ns int := 0;
   t record; fn record; e text; e1 text; e2 text; n bigint; n1 bigint; n2 bigint; na bigint; cond text; v jsonb; res text;
   rid jsonb := '{}'::jsonb; argl text[]; parts text[]; call1 text; call2 text; i int; p int; spec text; k text; val text; typ text; side int;
@@ -872,6 +875,67 @@ begin
     if e = 'ok' and res::jsonb ->> 'ok' = 'true' and exists (select 1 from public.tally_post_jobs x where x.id = JH and x.access_held_at is null and x.confirmed_at is not null) then
       np := np + 1; rep := rep || 'PASS check: Post now on a held posting by an Admin sends it on (the hold goes)'::text;
     else nf := nf + 1; rep := rep || format('FAIL check: Post now on a held posting by an Admin: %s %s', e, left(coalesce(res, ''), 120)); end if;
+  end if;
+
+  -- 290: access requests answered. S asks for C2 (seeded as postgres); S, then an Admin of another firm, try to dismiss it
+  if to_regprocedure('public.access_ask_dismiss(bigint)') is null then
+    ns := ns + 1; rep := rep || 'SKIP check: access requests answered: migration 290 is not run'::text;
+  else
+    perform set_config('request.jwt.claims', '', true);
+    perform set_config('request.jwt.claim.sub', '', true);
+    insert into auth.users (id, email, aud, role) values (A2, 'zz-sub-admin2-' || tag || '@example.invalid', 'authenticated', 'authenticated');
+    e := pg_temp.su_seed('public.firms', jsonb_build_object('id', F2, 'name', 'Zz Made-up Firm Two ' || tag, 'is_test', true, 'status', 'active'));
+    if e is null then
+      insert into public.members (user_id, firm_id, name, email, role, active) values (A2, F2, 'Zz Admin Two', 'zz-sub-admin2-' || tag || '@example.invalid', 'owner', true);
+    end if;
+    insert into public.access_asks (firm_id, user_id, client_id) values (F, S, C2) returning id into QA;
+    e := 'ok';
+    begin
+      perform set_config('request.jwt.claims', json_build_object('sub', S, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+      perform set_config('request.jwt.claim.sub', S::text, true);
+      execute 'set local role authenticated';
+      execute format('select public.access_ask_dismiss(%s)', QA);
+    exception when others then e := sqlstate;
+    end;
+    execute 'reset role';
+    if e = '42501' and exists (select 1 from public.access_asks x where x.id = QA and x.answered_at is null) then
+      np := np + 1; rep := rep || 'PASS check: a sub-user cannot dismiss an access request'::text;
+    else nf := nf + 1; rep := rep || ('FAIL check: a sub-user dismissed an access request: ' || e); end if;
+    e := 'ok';
+    begin
+      perform set_config('request.jwt.claims', json_build_object('sub', A2, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+      perform set_config('request.jwt.claim.sub', A2::text, true);
+      execute 'set local role authenticated';
+      execute format('select public.access_ask_dismiss(%s)::text', QA) into res;
+    exception when others then e := sqlstate;
+    end;
+    execute 'reset role';
+    if exists (select 1 from public.access_asks x where x.id = QA and x.answered_at is null) then
+      np := np + 1; rep := rep || 'PASS check: an Admin of another firm cannot dismiss the request'::text;
+    else nf := nf + 1; rep := rep || ('FAIL check: an Admin of another firm dismissed the request: ' || e); end if;
+    e := 'ok';
+    begin
+      perform set_config('request.jwt.claims', json_build_object('sub', A, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+      perform set_config('request.jwt.claim.sub', A::text, true);
+      execute 'set local role authenticated';
+      execute format('select public.access_ask_dismiss(%s)::text', QA) into res;
+    exception when others then e := sqlstate || ' ' || sqlerrm;
+    end;
+    execute 'reset role';
+    if exists (select 1 from public.access_asks x where x.id = QA and x.answered_at is not null and x.answer = 'dismissed' and x.answered_by = A) then
+      np := np + 1; rep := rep || 'PASS check: the firm''s Admin dismisses the request (answered for every Admin)'::text;
+    else nf := nf + 1; rep := rep || ('FAIL check: the firm''s Admin could not dismiss the request: ' || e || ' ' || coalesce(res, '')); end if;
+    -- S asks again (the dismissed one no longer counts); giving C2 answers it
+    perform set_config('request.jwt.claims', '', true);
+    perform set_config('request.jwt.claim.sub', '', true);
+    insert into public.access_asks (firm_id, user_id, client_id) values (F, S, C2) returning id into QB;
+    perform public.member_clients_set(F, S, array[C2], null, A);
+    if exists (select 1 from public.access_asks x where x.id = QB and x.answered_at is not null and x.answer = 'given' and x.answered_by = A) then
+      np := np + 1; rep := rep || 'PASS check: giving the client marks the person''s open request answered (given)'::text;
+    else nf := nf + 1; rep := rep || 'FAIL check: giving the client left the person''s request open'::text; end if;
+    if has_function_privilege('anon', 'public.access_ask_dismiss(bigint)', 'execute') then
+      nf := nf + 1; rep := rep || 'FAIL check: anon may run access_ask_dismiss'::text;
+    else np := np + 1; rep := rep || 'PASS check: anon may not run access_ask_dismiss'::text; end if;
   end if;
 
   for i in 1 .. coalesce(array_length(rep, 1), 0) loop raise notice '%', rep[i]; end loop;
