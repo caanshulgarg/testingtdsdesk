@@ -23,6 +23,7 @@ const DailyCheck = lazy(() => import("./screens/daily/DailyCheck.jsx"));
 const TaxLaw = lazy(() => import("./screens/taxlaw/TaxLaw.jsx"));
 // the new look's pages (newlook/flag.js): Bank with its Statements tab, the one Tally page, the row of a menu item's pages
 import { newLook } from "./newlook/flag.js";
+import { subSweep, NoAccess } from "./subusers/gate.js";
 const NLBank = lazy(() => import("./newlook/Bank.jsx"));
 // Purchase › Bills · Purchase register · GSTR-2B · Reconciliation · Final ITC · Credit cards (the owner, 17/18-Dec-2026): the row of Purchase's pages, and Credit cards, the bank
 // statements' page for the client's credit cards (S.cardTab; parts/cards/*.jsx)
@@ -69,7 +70,7 @@ function Screen() {
     return <Export />;
   }
   const t = S.homeTab;
-  return t === "help" ? <Help /> : t === "today" ? <Today /> : t === "compliance" ? (newLook() ? <NLDue /> : <Compliance />) : t === "inbox" ? <InboxAll /> : t === "tally" ? (newLook() ? <NLTally /> : <TallyHome />) : t === "integrations" ? <Integrations /> : t === "meetings" ? <Meetings /> : t === "daily" ? <DailyCheck /> : t === "tax-law" ? <TaxLaw /> : t === "link" ? <LinkPage force /> : t === "rules" ? <FirmSettings /> : <Clients />;
+  return t === "help" ? <Help /> : t === "today" ? <Today /> : t === "compliance" ? (newLook() ? <NLDue /> : <Compliance />) : t === "inbox" ? <InboxAll /> : t === "tally" ? (newLook() ? <NLTally /> : <TallyHome />) : t === "integrations" ? <Integrations /> : t === "meetings" ? <Meetings /> : t === "daily" ? <DailyCheck /> : t === "tax-law" ? <TaxLaw /> : t === "link" ? <LinkPage force /> : t === "rules" ? <FirmSettings /> : t === "noaccess" && S.noAccess ? <NoAccess /> : <Clients />;
 }
 
 // the new look's bank: the bar is the lines' own (not under Statements, Rules or Reconciliation; an Undo waits in b.undo
@@ -91,6 +92,7 @@ export default function Main({ v }) {
   // billing paused the firm: its work is hidden; Plan and credit and Help still open (src/js/99 FirmGate.blocked)
   if (FirmGate.blocked() && !FirmGate.openWhileBlocked()) return <Suspense fallback={null}><PausedPage /></Suspense>;
   const company = S.view === "company" && CO();
+  subSweep();
   return <>
     {/* round 3 (05-Oct-2026): no warnings on the pages; the credit, the storage, the self-test and Tally's alerts are in
         the bell in the top bar (parts/Bell.jsx, AlertHub in src/js/63-alerts.js) */}

@@ -147,7 +147,8 @@ const Route = {
     this.applying = true;
     try {
       if (p[0] === "c" && p[1]){
-        if (!S.companies[p[1]]){ toast("That client is not in this firm’s list."); return false; }
+        // sub-users: a client not given to this person opens the no-access page, never its name (app/src/subusers)
+        if (!S.companies[p[1]]){ if (window.FCSub && FCSub.noAccess(p[1])) return true; toast("That client is not in this firm’s list."); return false; }
         // (next-fix-back-to-client: opened without its own drawing; the page is drawn once, below, on the tab asked for)
         await openCompany(p[1], null, true);
         const what = p[2] || "dash", arg = p[3] || "";

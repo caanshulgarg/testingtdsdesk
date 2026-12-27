@@ -5,7 +5,10 @@
 // cloudSync, cloudPassword, addPerson, backupNow…), which read the boxes by their id or data-cloud as before, and
 // acctPerson, acctBackup, acctDropOff, cloudAuto, signOutAll, docsKeep, docYearsSet (src/js/27, 19, 43).
 import { AppLockBox } from "../native.jsx";
-import { useState } from "react";
+import { useState, Suspense, lazy } from "react";
+import { subFlag, subUser, isAdmin } from "../subusers/gate.js";
+// sub-users (flag "subusers"): the Admin's People, Add person and Give clients, in their own file
+const PeopleAdmin = lazy(() => import("../subusers/Sub.jsx").then((m) => ({ default: m.PeopleAdmin })));
 import "../../../src/js/99-screen-parts.js";
 import Msg from "../parts/Msg.jsx";
 
@@ -203,7 +206,9 @@ function Backups() {
 export function PeopleEtc() {
   const a = S.account;
   if (!a) return null;
-  return <div className="pane"><People canManage={(a.me || {}).role === "owner" || a.superadmin === true} /><DocsSettings /><DropKeys /><Backups /></div>;
+  // sub-users (D7): backups hold every client's data, so they are an Admin's only
+  if (subFlag() && isAdmin()) return <div className="pane"><Suspense fallback={null}><PeopleAdmin /></Suspense>{!S.suView && <><DocsSettings /><DropKeys /><Backups /></>}</div>;
+  return <div className="pane"><People canManage={(a.me || {}).role === "owner" || a.superadmin === true} /><DocsSettings /><DropKeys />{!subUser() && <Backups />}</div>;
 }
 
 // The platform page (firms, credit, plans, prices, new firms, new accounts, keys, the voice minutes of all firms) and its

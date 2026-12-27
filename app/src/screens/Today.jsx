@@ -19,6 +19,7 @@ function NotLinkedLine() {
 import { Inbox, ReceiptText, Send, TriangleAlert } from "lucide-react";
 import { lazy, Suspense } from "react";
 import { newLook } from "../newlook/flag.js";
+import { subUser, SubLine } from "../subusers/gate.js";
 import { waitingLine, offFailedNow } from "../lib/bridgeOff.js";
 // ux wave 2: postings waiting for Tally more than an hour, one line on Home (they waited for days with nothing said)
 function WaitingTally() {
@@ -92,14 +93,16 @@ export default function Today() {
     {canWrite() && <button className="btn primary" data-first-add="" onClick={() => doAct("addCo")}>Add your first client</button>}
     <p className="note" data-list-empty="" style={{ margin: "10px 0 0" }}>No clients yet. Press Add your first client to start.</p>
   </section>;
-  if (!rows.length) return cloudOn() ? <Suspense fallback={null}><GettingStarted alt={welcome} /></Suspense> : welcome;
+  if (!rows.length) return cloudOn() && !subUser() ? <Suspense fallback={null}><GettingStarted alt={welcome} /></Suspense> : welcome;
   return (
     <section className="today">
-      {cloudOn() && <Suspense fallback={null}><GettingStarted /></Suspense>}
+      {/* sub-users: the firm's first steps (firm details, the bridge) are an Admin's */}
+      {cloudOn() && !subUser() && <Suspense fallback={null}><GettingStarted /></Suspense>}
       <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
         <h2 style={{ margin: "0 0 12px" }}>What needs doing</h2>
         {canWrite() && <button className="btn small" onClick={() => doAct("addCo")}>Add client</button>}
       </div>
+      {subUser() && <Suspense fallback={null}><SubLine where="today" /></Suspense>}
       {newLook() && <Suspense fallback={null}><HomeNeeds /></Suspense>}
       <NotInTally />
       <div className="metrics">

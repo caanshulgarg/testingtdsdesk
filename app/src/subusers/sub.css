@@ -1,0 +1,83 @@
+/* Sub-users' screens (mockups a–f): the app's tokens and card style (phone.css); this file comes with Sub.jsx only */
+#app .su { display: grid; gap: 12px; }
+#app .su h3 { margin: 0 0 4px; }
+#app .su .note { margin: 0; }
+#app .su-card { background: var(--surface, #fff); border: 1px solid var(--border, #e8edea); border-radius: var(--radius-panel, 12px); padding: 16px; }
+#app .su-narrow { max-width: 640px; display: grid; gap: 10px; }
+#app .su-head { display: flex; align-items: center; gap: 12px; }
+#app .su-head h2 { margin: 0; font-size: var(--fs-page, 22px); font-weight: 600; letter-spacing: -.015em; }
+#app .su-intro { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+#app .su-intro .note { max-width: 640px; }
+#app .su-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+#app .su-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+#app .su-two input, #app .su-find { width: 100%; min-height: var(--btn-md, 36px); box-sizing: border-box; }
+#app .su-q { font-weight: 600; margin: 6px 0 0; }
+#app .su-q .note { display: inline; font-weight: 400; }
+/* avatars and the person */
+#app .su-av { width: 34px; height: 34px; border-radius: 50%; display: inline-grid; place-items: center; font-weight: 700; font-size: 13px; flex: none; }
+#app .su-a1 { background: color-mix(in srgb, var(--tone-indigo, #0284c7) 16%, var(--surface, #fff)); color: var(--tone-indigo-ink, #075985); }
+#app .su-a2 { background: color-mix(in srgb, var(--tone-emerald, #0284c7) 16%, var(--surface, #fff)); color: var(--tone-emerald-ink, #075985); }
+#app .su-a3 { background: color-mix(in srgb, var(--tone-amber, #0284c7) 16%, var(--surface, #fff)); color: var(--tone-amber-ink, #075985); }
+#app .su-a4 { background: color-mix(in srgb, var(--tone-rose, #0284c7) 16%, var(--surface, #fff)); color: var(--tone-rose-ink, #075985); }
+#app .su-a5 { background: color-mix(in srgb, var(--tone-sky, #0284c7) 16%, var(--surface, #fff)); color: var(--tone-sky-ink, #075985); }
+#app .su-pr { display: flex; align-items: center; gap: 10px; min-width: 0; }
+#app .su-pr b, #app .su-pr .note { display: block; }
+#app .su-pr .note { font-size: var(--fs-caption, 12px); overflow-wrap: anywhere; }
+#app .su-pr b .note { display: inline; }
+/* role pills: one per kind, the app's status tints */
+#app .su-pill.su-admin, #app .su-chip.on { background: var(--brand-tint, #eef0fe); color: var(--tone-indigo-ink, #3730a3); }
+#app .su-pill.su-sub { background: var(--info-soft, #e0f2fe); color: var(--tone-sky-ink, #075985); }
+#app .su-pill.su-look, #app .su-chip { background: var(--surface-muted, #f1f5f9); color: var(--text-secondary, #334155); }
+#app .su-pill.su-wait { background: var(--warn-soft, #fef3c7); color: var(--warning, #92400e); }
+#app .su-pill.su-off { background: var(--bad-soft, #ffe4e6); color: var(--danger, #9f1239); }
+#app .su-chip { border: 0; cursor: pointer; font: inherit; font-size: var(--pill-fs, 12px); font-weight: 600; }
+#app .su-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+#app .su-warn { color: var(--warning, #92400e); }
+#app .su-danger { color: var(--danger, #9f1239); }
+/* a list of clients or people: one line each, a tick at the left */
+#app .su-list { border: 1px solid var(--border, #e8edea); border-radius: var(--radius-panel, 12px); overflow: hidden; background: var(--surface, #fff); }
+#app .su-it { display: flex; align-items: center; gap: 12px; padding: 10px 14px; min-height: 56px; border-bottom: 1px solid var(--border, #e8edea); box-sizing: border-box; }
+#app .su-it:last-child { border-bottom: 0; }
+#app label.su-it { cursor: pointer; }
+#app .su-it input[type=checkbox] { width: 20px; height: 20px; flex: none; accent-color: var(--brand, #4f46e5); margin: 0; }
+#app .su-nm { flex: 1; min-width: 0; }
+#app .su-nm b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#app .su-nm .note { font-size: var(--fs-caption, 12px); }
+#app .su-none { padding: 14px; }
+/* Add person's two choices and the switch */
+#app .su-choices { display: grid; gap: 10px; }
+#app .su-choice { display: flex; gap: 12px; align-items: flex-start; border: 1.5px solid var(--border, #d6ddd9); border-radius: var(--radius-panel, 12px); padding: 12px 14px; background: var(--surface, #fff); cursor: pointer; }
+#app .su-choice.on { border-color: var(--brand, #4f46e5); background: var(--brand-tint, #fafaff); }
+#app .su-choice input[type=radio] { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--brand, #4f46e5); flex: none; }
+#app .su-choice b, #app .su-choice .note { display: block; }
+#app .su-tog { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 10px; }
+#app .su-tog b { font-size: 14px; }
+#app .su-tog input { appearance: none; -webkit-appearance: none; width: 40px; height: 24px; border-radius: 12px; background: var(--border-strong, #d6ddd9); position: relative; flex: none; cursor: pointer; margin: 0; }
+#app .su-tog input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; }
+#app .su-tog input:checked { background: var(--brand, #4f46e5); }
+#app .su-tog input:checked::after { left: 19px; }
+#app .su-tog input:focus-visible { outline: 2px solid var(--focus-outline, var(--brand)); outline-offset: 2px; }
+/* Give clients */
+#app .su-who { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 14px; }
+#app .su-count { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+#app .su-count .note b { color: var(--foreground, inherit); }
+#app .su-bar { position: sticky; bottom: 0; z-index: 4; display: flex; gap: 10px; align-items: center; background: var(--surface, #fff); border: 1px solid var(--border, #e8edea); border-radius: var(--radius-panel, 12px); padding: 12px 16px; box-shadow: 0 -6px 18px rgb(15 23 42 / .06); }
+#app .su-give { padding-bottom: 8px; }
+/* the lines on Clients and Today, and the no-access page */
+#app .su-banner { display: block; background: var(--info-soft, #e0f2fe); color: var(--tone-sky-ink, #075985); border-radius: 10px; padding: 10px 14px; margin: 0 0 12px; font-size: 13px; }
+#app .su-line { margin: 0 0 12px; }
+#app .su-lock { max-width: 440px; margin: 40px auto; text-align: center; display: block; }
+#app .su-lock h3 { font-size: 20px; margin: 0 0 6px; }
+#app .su-lock-ic { width: 64px; height: 64px; border-radius: 18px; background: var(--brand-tint, #eef0fe); color: var(--brand, #4f46e5); display: grid; place-items: center; margin: 0 auto 14px; }
+#app .su-stack { display: grid; gap: 10px; margin: 18px 0 0; }
+#app .su-small { font-size: var(--fs-caption, 12px); margin-top: 14px !important; }
+#app .su-cp { grid-template-columns: 1fr 1fr; align-items: start; gap: 16px; }
+@media (max-width: 600px) {
+  #app .su-two, #app .su-cp { grid-template-columns: 1fr; }
+  #app .su .btn { min-height: var(--btn-touch, 40px); }
+  #app .su-intro .btn { width: 100%; }
+  #app .su-bar { position: sticky; bottom: calc(66px + env(safe-area-inset-bottom, 0px)); }
+  #app .su-lock { margin: 16px auto; }
+  /* a person's card (phone.css): two lines, the name and the email; the avatar is left to the wider screens */
+  #app table.cards .su-pr .su-av { display: none; }
+}

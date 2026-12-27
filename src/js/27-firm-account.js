@@ -156,7 +156,7 @@ const Cloud = {
     if (r.status === 401 && !retry){ await this.refreshToken(s.access_token); return this.api(path, opts, true); }
     let j = null;
     try { j = text ? JSON.parse(text) : null; } catch (e){ j = null; }
-    if (!r.ok) throw new Error((j && (j.message || j.hint)) || ("Cloud error " + r.status));
+    if (!r.ok){ notYours(text, path, opts.body); throw new Error((j && (j.message || j.hint)) || ("Cloud error " + r.status)); }
     // round 64: {count: true} with Prefer count=exact: the number of rows that match (PostgREST's Content-Range "0-0/224")
     if (opts.count){ const m = /\/(\d+)\s*$/.exec(r.headers.get("content-range") || ""); if (m) return Number(m[1]); }
     return j;
@@ -866,6 +866,12 @@ function startCloudSync2(){
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Cloud.on() && Cloud.cfg().auto !== false) cloudSync(false); });
 
+// sub-users: the server's 42501 not_your_client; app/src/subusers clears that client's copy once the server confirms it
+function notYours(t, path, b){
+  if (!/not_your_client/.test(String(t || ""))) return;
+  const m = /client_id=eq\.([^&]+)/.exec(path || ""), id = [b && b.client_id, b && b.p_client, b && b.clientId, b && b.client, m && decodeURIComponent(m[1]), S.coId].find(x => typeof x === "string" && x);
+  window.dispatchEvent(new CustomEvent("fincom:not-your-client", {detail: id || ""}));
+}
 Cloud.rpc = async function(name, args){ return this.api("rpc/" + name, {method: "POST", body: args || {}}); };
 Cloud.fn = async function(name, body, retry){
   if (!retry) await this.fresh().catch(() => {});
@@ -890,6 +896,7 @@ Cloud.fn = async function(name, body, retry){
   const j = await r.json().catch(() => ({}));
   // the gateway's kind, status, wait and its own words travel with the error (src/js/01 errCopy says them plainly)
   if (!r.ok || j.ok === false){
+    notYours(j.reason || j.error, "", body);
     const ra = j.retry_after != null ? j.retry_after : r.headers.get("Retry-After");
     throw Object.assign(new Error(j.error || ("Request failed (" + r.status + ")")), {reason: j.reason, balance: j.balance, kind: j.kind || "other",
       status: j.status != null ? j.status : r.status, retryAfter: ra != null && isFinite(Number(ra)) ? Number(ra) : null, serverError: j.error || "",
