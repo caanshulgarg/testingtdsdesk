@@ -51,7 +51,7 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { corsFor } from "../_shared/cors.ts";   // the one list of headers for every function (server/_shared/cors.ts)
 import { after2b } from "./automatch.ts";
-import { firmGate, viaClient } from "../_shared/firmgate.ts";   // the console's switches (migration 118)
+import { firmGate, myGstins, NOT_YOURS, rowsViaClient, UNREAD, viaClient } from "../_shared/firmgate.ts";   // the console's switches (migration 118); sub-users (286)
 import { r1Figures, r1PortalFigures, r3bFigures, compare, sameFigures, setoff, ledgersOf, writeAllowed, cleanR1, cleanR3b, safeText, Plain, reached, offsetDone, refusedClearly } from "./filing.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 
@@ -980,7 +980,12 @@ Deno.serve(async (req) => {
   // console phase 1b: a paused firm (FinCom's console) reads what is kept; everything that writes, spends a TaxPro call or
   // files waits until the account is active again (the service role skips can_write(), so it is asked here)
   if (!LOOK_OK.has(action)) { const gate = await firmGate(viaClient(admin), firm); if (gate) return reply(gate.status, { ok: false, reason: gate.reason, error: gate.error }); }
-  const list = (v: unknown) => (Array.isArray(v) ? v : []).map((g: unknown) => String(g).toUpperCase()).filter((g: string) => GSTIN.test(g)).slice(0, 500);
+  // sub-users (PLAN §2): a sub-user reaches only the GSTINs of their own clients (everything here is read and written with
+  // the service role); lists are narrowed to them, one GSTIN of another client is refused. An Admin: every GSTIN (null)
+  let mine: Set<string> | null;
+  try { mine = await myGstins(rowsViaClient(admin), me); } catch { return reply(UNREAD.status, { ok: false, reason: UNREAD.reason, error: UNREAD.error }); }
+  const yours = (g: string) => !mine || mine.has(g);
+  const list = (v: unknown) => (Array.isArray(v) ? v : []).map((g: unknown) => String(g).toUpperCase()).filter((g: string) => GSTIN.test(g) && yours(g)).slice(0, 500);
 
   try {
     // which of the firm's GSTINs are connected, until when, and the access period: never the token itself
@@ -1002,12 +1007,14 @@ Deno.serve(async (req) => {
     if (action === "einvoices") {
       let q = admin.from("gst_einvoices").select("gstin, doc_key, doc_no, doc_date, irn, ack_no, ack_dt, signed_qr, irn_status, cancelled_at, cancel_reason, ewb_no, ewb_date, ewb_valid_till, ewb_status, error, updated_at").eq("firm_id", firm);
       if (body.gstin) q = q.eq("gstin", String(body.gstin).toUpperCase());
+      if (mine) q = q.in("gstin", [...mine]);
       if (Array.isArray(body.docKeys) && body.docKeys.length) q = q.in("doc_key", body.docKeys.map(String).slice(0, 1000));
       const { data } = await q.limit(2000);
       return reply(200, { ok: true, einvoices: data || [], host: EINV === SANDBOX_URL ? "sandbox" : "production" });
     }
     const gstin = String(body.gstin || "").toUpperCase();
     if (!GSTIN.test(gstin)) return reply(400, { ok: false, error: "A GSTIN is needed." });
+    if (!yours(gstin)) return reply(NOT_YOURS.status, { ok: false, reason: NOT_YOURS.reason, error: NOT_YOURS.error });
     // the e-invoice actions keep a password or spend an IRP call: only for one of the firm's clients (review of c405f5104)
     if (["einv-login", "irn", "irn-cancel", "ewb"].includes(action) && !(await firmClient(firm, gstin))) return reply(403, { ok: false, error: NOT_CLIENT });
     if (["filing", "save", "summary", "confirm", "proceed", "evc_otp", "file", "track"].includes(action))

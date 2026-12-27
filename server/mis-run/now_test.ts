@@ -31,8 +31,9 @@ function fake(opts: { kept?: any, none?: boolean, firm?: string, company?: strin
     const url = String(input), token = String((init.headers || {}).Authorization || "").replace(/^Bearer /, "");
     const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { "Content-Type": "application/json" } });
     if (url.endsWith("/auth/v1/user")) return token === JWT ? json({ id: "aaaaaaaa-0000-4000-8000-000000000151" }) : json({ message: "bad" }, 401);
-    const t = url.match(/\/rest\/v1\/(members|firms|clients|subscriptions)\?/);
+    const t = url.match(/\/rest\/v1\/(members|firms|clients|subscriptions|member_clients)\?/);
     if (t) {
+      if (t[1] === "member_clients") return json([{ taken_at: null }]);   // sub-users (migration 286): the staff member has this client
       reads.push(t[1]);
       if (t[1] === "members") return json([{ firm_id: FIRM, role: "staff", active: true }]);
       if (t[1] === "firms") return json([{ status: opts.firm || "active", status_reason: "" }]);

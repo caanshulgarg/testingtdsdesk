@@ -72,3 +72,68 @@ Deno.test("billing's read-only, paused or cancelled subscription: refused with w
   // the console's suspension speaks first
   eq((await firmGate(viaRest(rest({ firms: [{ id: F, status: "suspended" }], subscriptions: [{ firm_id: F, status: "paused" }] }), "svc"), F))?.reason, "firm_paused", "suspended first");
 });
+
+// ---------------------------------------------------------------------------------------------------------- sub-users
+// clientGate / gstinGate (PLAN §2, migration 286): made-up people and clients only
+import { clientGate, gstinGate, myGstins, notYourClientWords, rowsViaClient, rowsViaRest } from "./firmgate.ts";
+const ADM = "aaaaaaaa-0000-4000-8000-000000000001", SUB = "aaaaaaaa-0000-4000-8000-000000000002", LOOK = "aaaaaaaa-0000-4000-8000-000000000003", OFF = "aaaaaaaa-0000-4000-8000-000000000004";
+const people = () => ({
+  members: [{ user_id: ADM, firm_id: F, role: "owner", active: true }, { user_id: SUB, firm_id: F, role: "staff", active: true },
+    { user_id: LOOK, firm_id: F, role: "readonly", active: true }, { user_id: OFF, firm_id: F, role: "staff", active: false }],
+  member_clients: [{ firm_id: F, user_id: SUB, client_id: "c1", taken_at: null }, { firm_id: F, user_id: SUB, client_id: "c3", taken_at: "2026-12-20T10:00:00Z" },
+    { firm_id: F, user_id: LOOK, client_id: "c2", taken_at: null }, { firm_id: F, user_id: OFF, client_id: "c1", taken_at: null }],
+  clients: [{ firm_id: F, id: "c1", gstin: "07AAAAA0000A1Z5" }, { firm_id: F, id: "c2", gstin: "27BBBBB1111B1Z6" }, { firm_id: F, id: "c3", gstin: "29CCCCC2222C1Z7" }],
+});
+// a PostgREST stand that also understands in.(...) lists
+function restIn(tables: Record<string, any[]>, missing: string[] = []) {
+  return async (path: string) => {
+    const u = new URL("http://x" + path), t = u.pathname.replace("/rest/v1/", "");
+    if (missing.includes(t)) throw Object.assign(new Error('relation "public.' + t + '" does not exist'), { status: 404, code: "42P01" });
+    return (tables[t] || []).filter((r) => [...u.searchParams].every(([k, v]) => k === "select" || k === "limit" ||
+      (v.startsWith("in.(") ? v.slice(4, -1).split(",").map((x) => x.replace(/^"|"$/g, "")).includes(String(r[k])) : String(r[k]) === v.replace(/^eq\./, ""))));
+  };
+}
+
+Deno.test("clientGate: an Admin every client; a sub-user only a live given client; nobody named: go ahead", async () => {
+  const r = viaRest(restIn(people()), "svc");
+  eq(await clientGate(r, ADM, "c2"), null, "Admin");
+  eq(await clientGate(r, SUB, "c1"), null, "sub-user, given");
+  eq((await clientGate(r, SUB, "c2"))?.reason, "not_your_client", "sub-user, not given");
+  eq((await clientGate(r, SUB, "c3"))?.reason, "not_your_client", "sub-user, taken away (row kept, taken_at set)");
+  eq(await clientGate(r, LOOK, "c2"), null, "look-only, given: may open (writing is can_write's / the role check's)");
+  eq((await clientGate(r, OFF, "c1"))?.reason, "not_your_client", "switched off");
+  eq((await clientGate(r, "aaaaaaaa-0000-4000-8000-000000000009", "c1"))?.reason, "not_your_client", "not a member");
+  const g = await clientGate(r, SUB, "c2");
+  eq(g && [g.status, g.error], [403, notYourClientWords], "words");
+  eq(await clientGate(r, null, "c2"), null, "no person (service role, timer, drop key)");
+  eq(await clientGate(r, SUB, null), null, "no client named");
+});
+
+Deno.test("clientGate: before migration 286 nobody is a sub-user; a failed read refuses (503), never lets through", async () => {
+  eq(await clientGate(viaRest(restIn(people(), ["member_clients"]), "svc"), SUB, "c2"), null, "no member_clients table");
+  const down: any = async (t: string) => { if (t === "member_clients") throw new Error("network down"); return { firm_id: F, role: "staff", active: true }; };
+  eq((await clientGate(down, SUB, "c1"))?.status, 503, "member_clients unread");
+  eq((await clientGate(async () => { throw new Error("network down"); }, SUB, "c1"))?.reason, "access_unread", "members unread");
+  // the read is by the primary key, with the service role
+  const seen: string[] = [];
+  await clientGate(viaRest(rest(people(), seen), "svc"), SUB, "c1");
+  assert(seen.some((s) => s === "svc /rest/v1/member_clients?select=taken_at&firm_id=eq." + F + "&user_id=eq." + SUB + "&client_id=eq.c1&limit=1"), "member_clients by key: " + seen);
+});
+
+Deno.test("gstinGate / myGstins: the GSTINs of a sub-user's live clients; an Admin all (null)", async () => {
+  const rows = rowsViaRest(restIn(people()), "svc");
+  eq(await myGstins(rows, ADM), null, "Admin: every GSTIN");
+  eq([...(await myGstins(rows, SUB))!], ["07AAAAA0000A1Z5"], "sub-user: c1's only (c3 taken)");
+  eq([...(await myGstins(rows, OFF))!], [], "switched off: none");
+  eq(await myGstins(rows, null), null, "no person");
+  eq(await gstinGate(rows, SUB, "07aaaaa0000a1z5"), null, "own client's GSTIN, any case");
+  eq((await gstinGate(rows, SUB, "27BBBBB1111B1Z6"))?.reason, "not_your_client", "another client's GSTIN");
+  eq(await gstinGate(rowsViaRest(restIn(people(), ["member_clients"]), "svc"), SUB, "27BBBBB1111B1Z6"), null, "before migration 286");
+  eq((await gstinGate(async () => { throw new Error("down"); }, SUB, "07AAAAA0000A1Z5"))?.status, 503, "unread: refused");
+  // supabase-js: in() for the list
+  const calls: string[] = [];
+  const db = { from: (t: string) => { const f: [string, string, unknown][] = []; const q: any = { select: () => q, eq: (k: string, v: string) => { f.push(["eq", k, v]); return q; }, in: (k: string, v: string[]) => { f.push(["in", k, v]); return q; },
+    limit: async () => { calls.push(t + JSON.stringify(f)); return { data: (people() as any)[t].filter((r: any) => f.every(([o, k, v]) => o === "eq" ? String(r[k]) === v : (v as string[]).includes(String(r[k])))), error: null }; } }; return q; } };
+  eq([...(await myGstins(rowsViaClient(db), SUB))!], ["07AAAAA0000A1Z5"], "supabase-js");
+  assert(calls.some((c) => c.startsWith('clients[["eq","firm_id"') && c.includes('["in","id",["c1"]]')), "clients read by id list: " + calls);
+});

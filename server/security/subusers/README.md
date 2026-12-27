@@ -78,3 +78,41 @@ The generator fails (exit 1) on any policy or function it cannot classify. The c
 - `gen_subusers.py` is the generator. Every classification rule is in it. `catalogue-snapshot.json` is its input, read from staging with SELECTs only.
 - `rpc-scope.json` and `policy-scope.json` give the class and reason for every function and policy.
 - `tests/security-test.template.sql` is the source of `tests/security-test.sql`. Edit the template, not the output.
+
+# Sub-users, phase 2: the edge functions (branch next-subusers-fn)
+
+Written and unit-tested, **not deployed**. Deploy only after 286–289 are on the same database.
+
+**The gate.** `clientGate(read, userId, clientId)` in `server/_shared/firmgate.ts`, beside `firmGate`. It answers `null` or
+`{status: 403, reason: "not_your_client", error}`. An Admin (an active owner) passes for every client. A sub-user passes
+only with a live `member_clients` row (`taken_at` empty). A switched-off person or a non-member is refused. Without a
+person (the service role, the timer, a drop key, the bridge) or a client, it answers `null`. If the access cannot be read,
+it answers 503 `access_unread`: the check fails closed. Before 286 there is no `member_clients` table, so the answer is
+`null`, as before. `gstinGate` / `myGstins` do the same for GSTINs (`clients.gstin` of the person's clients, as `my_gstins()`).
+
+| Function (deployed name) | Gate | Where |
+|---|---|---|
+| fincom-assistant | clientGate | `client_id`, before the client is read (the turn's tools run as the person: RLS and 288 already) |
+| fincom-transcribe | clientGate | `?client=`, before its ledgers are read with the service role |
+| gst-run | clientGate | `month` (person); `warm` / `share_*` (service, timer) untouched |
+| gst-2b-match | clientGate + gstinGate | the client and the GSTIN (runs are kept by GSTIN); `queue` (service, timer) untouched |
+| gst-taxpro | myGstins | lists narrowed, one GSTIN of another client refused, `einvoices` without a GSTIN narrowed; timer untouched |
+| tds-challan-match | clientGate | `suggest` |
+| mis-run | clientGate | `now`, `run` (the presser); the timer runs a schedule as its `created_by`, and skips and logs it if they lost the client |
+| assistant-night | clientGate | `payroll_now` (person); the night run, reminders and sweeps (timer) untouched |
+| assistant-send | DB (288) | `ask_send_prepare`'s guard; its 42501 `not_your_client` is passed back as `reason` |
+| zoho-books | clientGate | link, sync_now, disconnect, hook_new, post: the client named, or the connection's; the timer untouched |
+| fincom-call | clientGate | every room tied to a client (`room()`), and start/create/schedule/history (`clientReadable`) |
+| tally-ingest | clientGate | a person's uploads (`body.client`, or `body.book`'s client: `clientof.ts`); the bridge (device key) untouched; held postings (D3) are 289's |
+| admin | — | new `set_clients`; `invite_person` takes `client_ids`; `set_person` says the database's `last_admin` |
+
+Not gated, on purpose: `records-upload` (it forwards with the person's own token; RLS decides), `signin`, `signup`,
+`gateway`, `console-admin`, `support-mail`, `tax-watch`, `gst-api` (no client data, or FinCom-only). There is no
+`bank-scrub` function in this repository.
+
+**D4 (morning report).** Daily Check's results (`night_findings`, `night_runs`, `night_entries`, `daily_log`, `tally_alerts`)
+are read by the app as the person, and 287 narrows each one to the person's clients. The night run itself stays
+firm-wide, with no person. No function change is needed.
+
+**Tests.** Each change has a Deno test beside it. Run `deno test --no-check -A <file>`. `subuser_rest_test.ts` is the §6.2
+REST test against staging with real tokens. It reads `SUBUSER_*` from the environment and skips when any is missing.

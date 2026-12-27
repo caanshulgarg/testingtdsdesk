@@ -19,7 +19,7 @@
 // (ai_allowed through ../_shared/ai_policy.ts); off -> the rules' result only, and ai.say gives FinCom's words. A model
 // set there replaces Sonnet.
 import { corsFor } from "../_shared/cors.ts";
-import { firmGate, viaRest } from "../_shared/firmgate.ts";   // the console's switches (migration 118)
+import { clientGate, firmGate, gstinGate, rowsViaRest, viaRest } from "../_shared/firmgate.ts";   // the console's switches (migration 118); sub-users (286)
 import { m2bFrom2bJson, m2bRow2b, m2bRowBk } from "../_shared/match2b.js";
 import { AiClient, matchRun, reapply, SONNET } from "./match.ts";
 import { aiPolicy } from "../_shared/ai_policy.ts";
@@ -175,6 +175,9 @@ export function handler(deps: Deps) {
     // console phase 1b: a paused firm, or a company FinCom switched off, keeps what was matched; nothing new is run or saved
     // (the service role skips can_write())
     { const gate = await firmGate(viaRest(rest, SERVICE), firm, clientId); if (gate) return reply(gate.status, { ok: false, kind: "paused", reason: gate.reason, error: gate.error }); }
+    // sub-users (PLAN §2): the client, and the GSTIN too (the runs are kept by GSTIN, read and written with the service role)
+    { const cg = (await clientGate(viaRest(rest, SERVICE), user.id, clientId)) || (await gstinGate(rowsViaRest(rest, SERVICE), user.id, gstin));
+      if (cg) return reply(cg.status, { ok: false, kind: "client", reason: cg.reason, error: cg.error }); }
 
     try {
       if (action === "latest" || (action === "run" && !writer)) {

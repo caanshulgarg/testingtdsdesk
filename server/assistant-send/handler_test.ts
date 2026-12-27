@@ -106,3 +106,12 @@ Deno.test("assistant-night: the console's switches cannot be read: nothing check
   const j = await r.json();
   eq([j.ok, fails.length, fails[0] && fails[0].p_status], [false, 1, "failed"], "closed");
 });
+
+Deno.test("sub-users: ask_send_prepare's guard (migration 288) refuses another person's client: said as not_your_client, nothing sent", async () => {
+  const s = stand({});
+  const f0 = s.fetch;
+  const fetch = (async (u: string | URL | Request, i: RequestInit = {}) => String(u).endsWith("/rest/v1/rpc/ask_send_prepare")
+    ? new Response(JSON.stringify({ code: "42501", message: "not_your_client", hint: "This client is not one of yours. Ask your admin for access." }), { status: 403 }) : f0(u, i)) as typeof globalThis.fetch;
+  const r = await ask(handler({ env: env("yes"), fetch }), { client_id: "c2", ask_ids: [Q1] });
+  eq([r.status, r.j.reason, s.calls.resend.length, s.calls.begin.length], [403, "not_your_client", 0, 0], "refused, nothing claimed or sent");
+});

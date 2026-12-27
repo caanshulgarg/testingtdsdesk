@@ -57,7 +57,7 @@
 //   A paused firm or a switched-off client (the console's switches) is refused, by both.
 //   Any failure: JSON {ok: false, error} with the CORS headers.
 import { corsFor } from "../_shared/cors.ts";
-import { firmGate, viaRest } from "../_shared/firmgate.ts";
+import { clientGate, firmGate, viaRest } from "../_shared/firmgate.ts";
 // @ts-ignore plain JavaScript, shared with the Node test
 import { step, ENGINE, REV, contextOf, ctxOf, ctxDiff, shares, engineMonth, cloudSums, compare, itcMonths, engineItc, itcCompare } from "./engine.js";
 import { load, pickBook, fyOf, unpack } from "./data.ts";
@@ -434,6 +434,9 @@ export function handler(deps: Deps) {
       if (!cl || cl.deleted) return reply(404, { ok: false, kind: "client", error: "No such client in your firm." });
       const gate = await firmGate(viaRest(rest, SERVICE), firm, client);
       if (gate) return reply(gate.status, { ok: false, kind: "gate", reason: gate.reason, error: gate.error });
+      // sub-users (PLAN §2): only a client given to this person (read and queued with the service role)
+      const cg = await clientGate(viaRest(rest, SERVICE), user.id, client);
+      if (cg) return reply(cg.status, { ok: false, kind: "client", reason: cg.reason, error: cg.error });
       const book = await pickBook(rest, rpc, firm, client, ym);
       if (!book) return reply(404, { ok: false, kind: "books", error: "FinCom's cloud has no books of this client for " + ym + "." });
       const version = String(await rpc("gst_calc_version", { p_book: book.book_id, p_client: client }) || "");

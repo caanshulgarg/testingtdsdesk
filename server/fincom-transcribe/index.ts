@@ -46,7 +46,7 @@
 // Groq's own 429). The seconds logged are Groq's own measure of the clip (verbose_json "duration"), never less than the
 // secs the app sent, so a wrong secs cannot hide a long clip.
 import { corsFor } from "../_shared/cors.ts";
-import { firmGate, viaRest } from "../_shared/firmgate.ts";   // the console's switches (migration 118)
+import { clientGate, firmGate, viaRest } from "../_shared/firmgate.ts";   // the console's switches (migration 118); sub-users (286)
 import { aiPolicy, refusal } from "../_shared/ai_policy.ts";
 import { arabicShare, checkAiFix, correctNames, devanagariShare, diffWords, FIRM_ALIASES, hinglishLatin, Name } from "./names.ts";
 import { costUsd, HAIKU } from "../assistant/models.ts";
@@ -293,6 +293,9 @@ export function handler(deps: Deps & { now?: () => number }) {
     const names: Name[] = [], firmClients: string[] = [];
     const screen = screenPhrases(screenRaw);
     if (clientId) {
+      // sub-users (PLAN §2): the client's ledger names are read with the service role below
+      const cg = await clientGate(viaRest(rest, SERVICE), user.id, clientId);
+      if (cg) return reply(cg.status, { ok: false, kind: "client", reason: cg.reason, error: cg.error });
       const c = (await rest("/rest/v1/clients?select=id,name,deleted&id=eq." + encodeURIComponent(clientId), jwt).catch(() => [])) as any[];
       if (!c || !c.length || c[0].deleted) return reply(403, { ok: false, kind: "client", error: "This client is not one of your firm's." });
       names.push(String(c[0].name || ""));

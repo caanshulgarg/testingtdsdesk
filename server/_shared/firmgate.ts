@@ -10,7 +10,7 @@
 // Before migration 118 runs the columns are missing: the read fails and the answer is null (as before). Any other failure
 // to read is also null, logged: the database's own guards still hold for everything that goes through can_write().
 export type Gate = { status: number; reason: "firm_paused" | "company_off" | "billing_read_only" | "billing_paused" | "billing_cancelled"; error: string };
-export type Read = (table: "firms" | "clients" | "subscriptions", cols: string, eq: Record<string, string>) => Promise<any | null>;
+export type Read = (table: "firms" | "clients" | "subscriptions" | "members" | "member_clients", cols: string, eq: Record<string, string>) => Promise<any | null>;
 const BILLING_BLOCKS = new Set(["read_only", "paused", "cancelled"]);
 
 export const pausedWords = (reason?: string | null) =>
@@ -56,4 +56,72 @@ export async function firmGate(read: Read, firm: string, client?: string | null)
   }
   if (c && c.status && c.status !== "active") return { status: 403, reason: "company_off", error: companyOffWords(c.name, c.status_reason) };
   return null;
+}
+
+// ---------------------------------------------------------------------------------------------------------- sub-users
+// Sub-users (PLAN §2, migration 286): an Admin (an active owner) opens every client of the firm; anyone else only the
+// clients given to them (member_clients, a live row: taken_at empty). The database refuses a person's own reads and RPCs
+// (row level security, assert_client); a function that reads or writes with the service role on a person's request skips
+// both, so it asks here, right after firmGate, wherever the request names a client, a book or a GSTIN.
+// Call it with the PERSON's id only. No person (the service role, the database's timer, a drop key, the bridge): null.
+// Answer: null (go ahead) or {status, reason, error}: 403 not_your_client (also a switched-off or unknown person), or 503
+// access_unread when the access could not be read (closed, never open: the service role has no other wall).
+// Before migration 286 (no member_clients table) nobody is a sub-user yet: null, as before.
+export type ClientGate = { status: number; reason: "not_your_client" | "access_unread"; error: string };
+export const notYourClientWords = "This client is not one of yours. Ask your admin for access.";
+export const NOT_YOURS: ClientGate = { status: 403, reason: "not_your_client", error: notYourClientWords };
+export const UNREAD: ClientGate = { status: 503, reason: "access_unread", error: "Your access to this client could not be checked just now. Try again in a moment." };
+const NO_TABLE = /member_clients.*does not exist|42P01|PGRST205|Could not find the table/i;
+const said = (e: unknown) => String((e as Error)?.message || e);
+const unread = (e: unknown) => { console.error("clientGate: could not read the person's access", said(e).slice(0, 200)); return UNREAD; };
+
+export async function clientGate(read: Read, userId: string | null | undefined, clientId: string | null | undefined): Promise<ClientGate | null> {
+  if (!userId || !clientId) return null;
+  let m: any;
+  try { m = await read("members", "firm_id,role,active", { user_id: String(userId) }); } catch (e) { return unread(e); }
+  if (!m || !m.active || !m.firm_id) return NOT_YOURS;
+  if (m.role === "owner") return null;
+  let g: any;
+  try { g = await read("member_clients", "taken_at", { firm_id: String(m.firm_id), user_id: String(userId), client_id: String(clientId) }); }
+  catch (e) { return NO_TABLE.test(said(e)) ? null : unread(e); }
+  return g && !g.taken_at ? null : NOT_YOURS;
+}
+
+// many rows (eq: a value, or a list for "in"): for the GSTIN lists of gst-taxpro and gst-2b-match
+export type Rows = (table: "members" | "member_clients" | "clients", cols: string, eq: Record<string, string | string[]>) => Promise<any[]>;
+// shortcut: one read of at most 10,000 rows (PostgREST's max_rows may cap it lower); page it if a firm ever has more clients
+export const rowsViaRest = (rest: (path: string, token: string) => Promise<any>, token: string): Rows => async (t, cols, eq) => {
+  const f = Object.entries(eq).map(([k, v]) => "&" + k + "=" + (Array.isArray(v) ? "in.(" + v.map((x) => encodeURIComponent('"' + x.replace(/["\\]/g, "") + '"')).join(",") + ")" : "eq." + encodeURIComponent(v))).join("");
+  const rows = await rest("/rest/v1/" + t + "?select=" + cols + f + "&limit=10000", token);
+  return Array.isArray(rows) ? rows : [];
+};
+// deno-lint-ignore no-explicit-any
+export const rowsViaClient = (db: any): Rows => async (t, cols, eq) => {
+  let q = db.from(t).select(cols);
+  for (const [k, v] of Object.entries(eq)) q = Array.isArray(v) ? q.in(k, v) : q.eq(k, v);
+  const { data, error } = await q.limit(10000);
+  if (error) throw new Error(error.message || String(error));
+  return data || [];
+};
+
+// the GSTINs a person may open (as my_gstins(): clients.gstin of their clients, upper case), or null for every one: an
+// Admin, no person, or before migration 286. Throws when it cannot be read (the caller answers 503, never "all")
+export async function myGstins(rows: Rows, userId: string | null | undefined): Promise<Set<string> | null> {
+  if (!userId) return null;
+  const m = (await rows("members", "firm_id,role,active", { user_id: String(userId) }))[0];
+  if (!m || !m.active || !m.firm_id) return new Set();
+  if (m.role === "owner") return null;
+  let given: any[];
+  try { given = await rows("member_clients", "client_id,taken_at", { firm_id: String(m.firm_id), user_id: String(userId) }); }
+  catch (e) { if (NO_TABLE.test(said(e))) return null; throw e; }
+  const ids = given.filter((g) => g && !g.taken_at).map((g) => String(g.client_id));
+  if (!ids.length) return new Set();
+  const cs = await rows("clients", "id,gstin", { firm_id: String(m.firm_id), id: ids });
+  return new Set(cs.map((c) => String(c.gstin || "").trim().toUpperCase()).filter(Boolean));
+}
+export async function gstinGate(rows: Rows, userId: string | null | undefined, gstin: string | null | undefined): Promise<ClientGate | null> {
+  if (!userId || !gstin) return null;
+  let mine: Set<string> | null;
+  try { mine = await myGstins(rows, userId); } catch (e) { return unread(e); }
+  return !mine || mine.has(String(gstin).trim().toUpperCase()) ? null : NOT_YOURS;
 }

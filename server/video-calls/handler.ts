@@ -38,7 +38,7 @@
 // with "AI for <feature> is switched off by FinCom", before any key is read or any provider called. A model set there
 // replaces the summary's.
 import { corsFor, allowedOrigins } from "../_shared/cors.ts";
-import { firmGate, viaRest } from "../_shared/firmgate.ts";   // the console's switches (migration 118)
+import { clientGate, firmGate, viaRest } from "../_shared/firmgate.ts";   // the console's switches (migration 118); sub-users (286)
 import { aiPolicy, refusal } from "../_shared/ai_policy.ts";
 import * as R from "../../app/src/calls/rules.js";
 import { costUsd, plan } from "../assistant/models.ts";
@@ -168,6 +168,8 @@ export function handler(deps: Deps) {
     const r = await one("/rest/v1/call_rooms?select=*&id=eq." + q(id));
     if (!r || (firm && r.firm_id !== firm)) fail(404, "This call is not one of your firm's.", "room");
     if (who && !(await batchOk(r.batch_id, who))) fail(403, "This class is only for its batch's members.", "batch");
+    // sub-users (PLAN §2): a room tied to a client only for a member who has that client (rooms are read with the service role)
+    if (who && r.client_id) { const cg = await clientGate(viaRest(rest, SERVICE), who.user, String(r.client_id)); if (cg) fail(cg.status, cg.error, "client"); }
     return r;
   };
   const meIn = async (r: any, who: Member | Guest) => who.kind === "guest" ? who.participant
@@ -245,9 +247,10 @@ export function handler(deps: Deps) {
     return t - at <= R.LOBBY.onlineSecs * 1000;
   };
   const isHost = (r: any, who: Member | Guest) => who.kind === "member" && (r.host_user === who.user || (who.role === "owner" && r.firm_id === who.firm));
-  const clientReadable = async (jwt: string, client: string | null) => {
+  const clientReadable = async (m: Member, client: string | null) => {
     if (!client) return true;
-    const c = (await rest("/rest/v1/clients?select=id,deleted&id=eq." + q(client), jwt).catch(() => [])) as any[];
+    if (await clientGate(viaRest(rest, SERVICE), m.user, client)) return false;   // sub-users (PLAN §2), beside row level security
+    const c = (await rest("/rest/v1/clients?select=id,deleted&id=eq." + q(client), m.jwt).catch(() => [])) as any[];
     return !!(c && c.length && !c[0].deleted);
   };
   const clientSetting = async (firm: string, client: string | null) => client ? (await one("/rest/v1/call_client_settings?select=*&firm_id=eq." + firm + "&client_id=eq." + q(client))) || { client } : null;
@@ -346,7 +349,7 @@ export function handler(deps: Deps) {
       if (!R.canHost(kind, m.role)) fail(403, m.role === "readonly" ? "A look-only member can join a call but not start one." : "This kind of call cannot be started here.", "role");
       // an instant meeting (Meetings > New meeting > Start an instant meeting): a new room every time, a client if chosen
       const client = kind === "client" || (kind === "meeting" && b.client_id) ? String(b.client_id || "").slice(0, 120) : null;
-      if (client && !(await clientReadable(m.jwt, client))) fail(403, "This client is not one of your firm's.", "client");
+      if (client && !(await clientReadable(m, client))) fail(403, "This client is not one of your firm's.", "client");
       let batch: any = null;
       if (kind === "class") {
         batch = R.isUuid(b.batch_id) ? await one("/rest/v1/call_batches?select=*&id=eq." + q(b.batch_id) + "&firm_id=eq." + m.firm) : null;
@@ -376,7 +379,7 @@ export function handler(deps: Deps) {
     async create(m, b) {
       if (!R.canHost("meeting", m.role)) fail(403, "Only the owner or staff can create a meeting.", "role");
       const client = b.client_id ? String(b.client_id).slice(0, 120) : null;
-      if (client && !(await clientReadable(m.jwt, client))) fail(403, "This client is not one of your firm's.", "client");
+      if (client && !(await clientReadable(m, client))) fail(403, "This client is not one of your firm's.", "client");
       const title = String(b.title || "Meeting").trim().slice(0, 200) || "Meeting";
       const r = await newRoom({ firm_id: m.firm, kind: "meeting", client_id: client, title, status: "scheduled", media_mode: R.mediaMode(!!(await cfKeys())), host_user: m.user, created_by: m.user });
       const url = codeUrl(b.base, r.code);
@@ -405,7 +408,7 @@ export function handler(deps: Deps) {
     async join(m, b) {
       const r = await room(b.room_id, m.firm, m);
       if (r.status === "ended") fail(410, "This call has ended.", "ended");
-      if (r.kind === "client" && !(await clientReadable(m.jwt, r.client_id))) fail(403, "This client is not one of your firm's.", "client");
+      if (r.kind === "client" && !(await clientReadable(m, r.client_id))) fail(403, "This client is not one of your firm's.", "client");
       if (r.status === "scheduled") { await patch("call_rooms", "id=eq." + r.id, { status: "open", started_at: new Date(now()).toISOString(), ended_at: null, host_user: r.host_user || m.user }); r.status = "open"; }
       await ensureCode(r);
       const p = await joinAs(r, m, r.host_user === m.user ? "host" : "member");
@@ -419,7 +422,7 @@ export function handler(deps: Deps) {
       const emails = [...new Set(((Array.isArray(b.emails) ? b.emails : []) as unknown[]).map((e) => String(e || "").trim().toLowerCase()).filter(Boolean))];
       if (emails.length > 50 || emails.some((e) => !R.emailOk(e))) fail(400, "One of the email addresses is not one.");
       const client = b.client_id ? String(b.client_id).slice(0, 120) : null;
-      if (client && !(await clientReadable(m.jwt, client))) fail(403, "This client is not one of your firm's.", "client");
+      if (client && !(await clientReadable(m, client))) fail(403, "This client is not one of your firm's.", "client");
       const title = String(b.title || "Meeting").trim().slice(0, 200) || "Meeting";
       const r = await newRoom({ firm_id: m.firm, kind: "meeting", client_id: client, title, status: "scheduled", scheduled_at: new Date(at).toISOString(), minutes,
         invitees: emails, media_mode: R.mediaMode(!!(await cfKeys())), host_user: m.user, created_by: m.user });
@@ -481,7 +484,7 @@ export function handler(deps: Deps) {
       const r = await room(b.room_id, m.firm, m);
       const p = await admittedIn(r, m);
       if (!r.cowork_on) fail(409, "The host has not started working together.", "cowork");
-      if (!R.mayCowork({ member: true, guest: p.role === "guest" }, await clientReadable(m.jwt, r.client_id))) fail(403, "You cannot open this client, so you cannot work together on it.", "client");
+      if (!R.mayCowork({ member: true, guest: p.role === "guest" }, await clientReadable(m, r.client_id))) fail(403, "You cannot open this client, so you cannot work together on it.", "client");
       return { ok: true, topic: await R.topicFor(r.chan_key, r.cowork_epoch, "cowork"), host_user: r.host_user, client_id: r.client_id };
     },
     async rec_start(m, b) {
@@ -681,7 +684,7 @@ export function handler(deps: Deps) {
     // what stays attached to a client, batch or meeting: its calls with recording, transcript and chat counts
     async history(m, b) {
       const f = b.client_id ? "&client_id=eq." + q(String(b.client_id)) : b.batch_id ? "&batch_id=eq." + q(String(b.batch_id)) : "";
-      if (b.client_id && !(await clientReadable(m.jwt, String(b.client_id)))) fail(403, "This client is not one of your firm's.", "client");
+      if (b.client_id && !(await clientReadable(m, String(b.client_id)))) fail(403, "This client is not one of your firm's.", "client");
       const rooms = (await rest("/rest/v1/call_rooms?select=id,kind,title,status,client_id,batch_id,scheduled_at,started_at,ended_at&order=created_at.desc&limit=30" + f, m.jwt)) as any[];
       return { ok: true, rooms };
     },
@@ -749,7 +752,7 @@ export function handler(deps: Deps) {
     // read as the person: the database's own rule (a class's room only for its batch and the owner)
     const seen = (await rest("/rest/v1/call_rooms?select=id&id=eq." + q(r.id), m.jwt).catch(() => [])) as any[];
     if (!seen || !seen.length) fail(404, "This meeting is not one you can see.", "room");
-    if (r.client_id && !(await clientReadable(m.jwt, r.client_id))) fail(403, "This client is not one of your firm's.", "client");
+    if (r.client_id && !(await clientReadable(m, r.client_id))) fail(403, "This client is not one of your firm's.", "client");
     return r;
   }
   async function notesLines(r: any) {
@@ -1164,7 +1167,8 @@ export function handler(deps: Deps) {
       if (shared[action]) return reply(200, await shared[action](m, body, ctx));
       return reply(400, { ok: false, error: "Unknown request" });
     } catch (e) {
-      if (e instanceof Fail) return reply(e.code, { ok: false, kind: e.kind, error: e.message });
+      // a client this member cannot open (row level security, or clientGate): the one reason the app knows (sub-users)
+      if (e instanceof Fail) return reply(e.code, { ok: false, kind: e.kind, ...(e.kind === "client" && e.code === 403 ? { reason: "not_your_client" } : {}), error: e.message });
       // the detail (a database message, a stack) to the function's log only (security review 27-Oct-2026, F11)
       console.error(JSON.stringify({ evt: "fincom_call_error", at: new Date().toISOString(), action: action.slice(0, 40), status: (e as any)?.status ?? null, code: (e as any)?.code ?? null, error: String((e as Error)?.message || e).slice(0, 500) }));
       return reply(500, { ok: false, kind: "other", error: "Something went wrong on our side; try again in a moment." });

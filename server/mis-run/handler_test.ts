@@ -17,7 +17,7 @@ import { PDFDocument } from "npm:pdf-lib@1.17.1";
 function assert(c: unknown, w: string): asserts c { if (!c) throw new Error(w); }
 const eq = (a: unknown, b: unknown, w: string) => assert(JSON.stringify(a) === JSON.stringify(b), w + ": got " + JSON.stringify(a) + ", expected " + JSON.stringify(b));
 const FIRM = "11111111-1111-4111-8111-111111111111", OTHER = "22222222-2222-4222-8222-222222222222", OWNER = "aaaaaaaa-0000-4000-8000-000000000001", LOOK = "aaaaaaaa-0000-4000-8000-000000000003";
-const BOOK = "bbbbbbbb-0000-4000-8000-000000000001";
+const BOOK = "bbbbbbbb-0000-4000-8000-000000000001", SUB = "aaaaaaaa-0000-4000-8000-000000000002";   // SUB: a sub-user (staff, migration 286)
 
 // made-up books: sales to two customers (one with bills), salaries, rent, a bank; April to September 2026
 const LEDGERS = [["Sales - Services", ["Sales Accounts"], 0], ["Rent", ["Indirect Expenses"], 0], ["Salaries", ["Indirect Expenses"], 0], ["Kaveri Bank", ["Bank Accounts", "Current Assets"], -500000],
@@ -43,19 +43,20 @@ const DEF = { id: "m1", name: "Monthly MIS", period: { kind: "ytd" }, units: { u
 const SCHED = (o: any = {}) => ({ id: "s-1", firm_id: FIRM, client_id: "c-1", report_id: "m1", report_name: "Monthly MIS", rule: { freq: "monthly", day: "1", time: "08:45" }, period: "lastMonth",
   recipients: { members: [OWNER], emails: ["director@client.example"] }, enabled: true, created_by: OWNER, ...o });
 
-function stand(o: { resend?: boolean, failReads?: number, due?: any[], member?: string } = {}) {
+function stand(o: { resend?: boolean, failReads?: number, due?: any[], member?: string, given?: any[] } = {}) {
   const st: any = { uploads: [] as any[], alerts: [] as any[], runs: [] as any[], resend: [] as any[], takes: 0, reads: 0 };
   const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { "Content-Type": "application/json" } });
   const f = async (input: any, init: any = {}) => {
     const u = new URL(String(input)), p = u.pathname + u.search, auth = String((init.headers || {}).Authorization || "");
     if (u.host === "api.resend.com") { st.resend.push(JSON.parse(init.body)); return json({ id: "re_1" }); }
     if (p.startsWith("/storage/v1/object/mis-reports/")) { st.uploads.push({ path: decodeURIComponent(u.pathname.slice("/storage/v1/object/mis-reports/".length)), type: init.headers["Content-Type"], bytes: init.body }); return json({ Key: "x" }); }
-    if (p === "/auth/v1/user") return auth === "Bearer tok-owner" ? json({ id: OWNER }) : auth === "Bearer tok-look" ? json({ id: LOOK }) : json({ msg: "bad" }, 401);
+    if (p === "/auth/v1/user") return auth === "Bearer tok-owner" ? json({ id: OWNER }) : auth === "Bearer tok-look" ? json({ id: LOOK }) : auth === "Bearer tok-sub" ? json({ id: SUB }) : json({ msg: "bad" }, 401);
+    if (p.startsWith("/rest/v1/member_clients")) { const q = decodeURIComponent(p); return json((o.given || []).filter((g) => q.includes("user_id=eq." + g.user_id) && q.includes("client_id=eq." + g.client_id))); }
     if (p.startsWith("/rest/v1/rpc/gst_cron_ok")) return json(JSON.parse(init.body).k === "k-123");
     if (p.startsWith("/rest/v1/rpc/mis_take")) { st.takes++; return json(st.takes === 1 ? (o.due || [SCHED()]) : []); }
     if (p.startsWith("/rest/v1/rpc/mis_cloud_gst")) return json({ months: [] });
     if (p.startsWith("/rest/v1/platform_secrets")) return json(o.resend && /resend_api_key/.test(p) ? [{ value: "re_key" }] : []);
-    if (p.startsWith("/rest/v1/members")) return json(/user_id=eq\./.test(p) ? [{ firm_id: FIRM, role: decodeURIComponent(p).includes(LOOK) ? "readonly" : "owner", active: true }] : [{ user_id: OWNER, email: "anshul@firm.example" }]);
+    if (p.startsWith("/rest/v1/members")) return json(/user_id=eq\./.test(p) ? [{ firm_id: FIRM, role: decodeURIComponent(p).includes(LOOK) ? "readonly" : decodeURIComponent(p).includes(SUB) ? "staff" : "owner", active: true }] : [{ user_id: OWNER, email: "anshul@firm.example" }]);
     if (p.startsWith("/rest/v1/mis_schedules")) return json(decodeURIComponent(p).includes("firm_id=eq." + FIRM) && p.includes("id=eq.s-1") ? [SCHED()] : []);
     if (p.startsWith("/rest/v1/client_book_items")) return json([{ data: { id: "m1", name: "Monthly MIS", def: DEF } }]);
     if (p.startsWith("/rest/v1/clients")) return json([{ name: "Larkspur Made-up Events" }]);
@@ -138,4 +139,21 @@ Deno.test("the cloud copy made into the engine's input: the same figures as the 
   eq(res.blocks[1].total.cells.t, 1230000, "sales by customer add to the revenue");
   eq(res.blocks[2].total.cells.t, 1000000, "owed to you on 30-Sep: Orchid 8,20,000 - 2,50,000 + Quill 20,000 + 4,10,000 (its opening and half the sales) = 10,00,000");
   eq(res.blocks[3].kpi.value, 500000 - 240000 + 250000, "cash and bank on 30-Sep: 5,00,000 less salaries plus the receipt");
+});
+
+Deno.test("sub-users: the timer runs a schedule as its maker, checked at fire time; Run now and the figures only for one's own client", async () => {
+  // the maker (a sub-user) still has c-1: it runs
+  const s1 = stand({ due: [SCHED({ created_by: SUB })], given: [{ user_id: SUB, client_id: "c-1" }] });
+  eq((await (await s1.call({ action: "due" }, { "x-cron-key": "k-123" })).json()).runs, [{ schedule: "s-1", ok: true }], "the maker has the client");
+  // the maker lost c-1: skipped, logged and the bell says so; nothing made or sent
+  const s2 = stand({ due: [SCHED({ created_by: SUB })], resend: true, given: [] });
+  eq((await (await s2.call({ action: "due" }, { "x-cron-key": "k-123" })).json()).runs, [{ schedule: "s-1", ok: false }], "skipped");
+  eq([s2.st.runs.length, s2.st.runs[0].status, s2.st.uploads.length, s2.st.resend.length, s2.st.reads], [1, "failed", 0, 0, 0], "logged once, no file, no email, the books not read");
+  assert(/no longer has this client/.test(s2.st.runs[0].error) && /no longer has this client/.test(s2.st.alerts[0].words), "said why: " + s2.st.runs[0].error);
+  // Run now by a sub-user without the client, and the figures (now)
+  const s3 = stand({ given: [] });
+  const r = await s3.call({ action: "run", schedule_id: "s-1" }, { Authorization: "Bearer tok-sub" });
+  eq([r.status, (await r.json()).reason, s3.st.runs.length], [403, "not_your_client", 0], "Run now refused");
+  const n = await s3.call({ action: "now", client: "c-1", from: "20260401", to: "20260930" }, { Authorization: "Bearer tok-sub" });
+  eq([n.status, (await n.json()).reason], [403, "not_your_client"], "the figures refused");
 });

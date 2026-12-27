@@ -13,11 +13,14 @@ const SB = "http://sb.test", TP = "http://taxpro.test", FIRM = "f-1", G = "07AAA
 // token → user; mfa: what mfa_ok answers for that token (the database decides: aal2, or two-step not required)
 const USERS: Record<string, { id: string; mfa: boolean }> = {
   "jwt-owner": { id: "u-owner", mfa: true }, "jwt-staff": { id: "u-staff", mfa: true }, "jwt-look": { id: "u-look", mfa: true },
-  "jwt-owner-aal1": { id: "u-owner", mfa: false }, "jwt-look-aal1": { id: "u-look", mfa: false },
+  "jwt-owner-aal1": { id: "u-owner", mfa: false }, "jwt-look-aal1": { id: "u-look", mfa: false }, "jwt-sub": { id: "u-sub", mfa: true },
 };
 const S = {
   members: [{ user_id: "u-owner", firm_id: FIRM, role: "owner", active: true }, { user_id: "u-staff", firm_id: FIRM, role: "staff", active: true },
-    { user_id: "u-look", firm_id: FIRM, role: "readonly", active: true }] as Row[],
+    { user_id: "u-look", firm_id: FIRM, role: "readonly", active: true }, { user_id: "u-sub", firm_id: FIRM, role: "staff", active: true }] as Row[],
+  // sub-users (migration 286): staff and the look-only member have the firm's client c-1 (GSTIN G); u-sub has only c-2
+  member_clients: [{ firm_id: FIRM, user_id: "u-staff", client_id: "c-1", taken_at: null }, { firm_id: FIRM, user_id: "u-look", client_id: "c-1", taken_at: null },
+    { firm_id: FIRM, user_id: "u-sub", client_id: "c-2", taken_at: null }] as Row[],
   tpCalls: [] as string[], writes: [] as string[], failTable: "" as string,
   rate: {} as Record<string, number>,   // auth_rate_hit (migration-112): tries counted per bucket and key
 };
@@ -51,6 +54,12 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   if (table === "members") {
     const id = (u.searchParams.get("user_id") || "").replace(/^eq\./, "");
     return out(200, S.members.filter((m) => m.user_id === id));
+  }
+  if (table === "member_clients") return out(200, S.member_clients.filter((g) => "eq." + g.firm_id === u.searchParams.get("firm_id") && "eq." + g.user_id === u.searchParams.get("user_id")));
+  // a person's clients by id (sub-users: their GSTINs)
+  if (table === "clients" && u.searchParams.get("id")) {
+    const ids = (u.searchParams.get("id") || "").replace(/^in\.\(|\)$/g, "").split(",").map((x) => x.replace(/^"|"$/g, ""));
+    return out(200, [{ id: "c-1", gstin: G }, { id: "c-2", gstin: "27AAACX9999X1Z5" }].filter((c) => ids.includes(c.id)));
   }
   // the firm's one client, known by its GSTIN G (PAN AAACT1234A): asked for by the PAN (pan=ilike.PAN or gstin=ilike.__PAN%)
   if (table === "clients") return out(200, u.searchParams.get("firm_id") === "eq." + FIRM && /AAACT1234A/i.test((u.searchParams.get("gstin") || "") + (u.searchParams.get("pan") || "")) ? [{ id: "c-1", deleted: false, status: "active" }] : []);
@@ -184,4 +193,28 @@ Deno.test("F11: error replies are plain; the database's own words go to the log 
     assert(!/duplicate key|constraint|gst_secret_pkey|23505|internal/i.test(said), "no raw database text in the reply: " + said);
     assert(logged.some((l) => l.includes("duplicate key")), "the raw detail is in the log: " + logged.join(" | "));
   } finally { console.error = orig; }
+});
+
+Deno.test("sub-users: only the GSTINs of their own clients; lists narrowed, another client's GSTIN refused, nothing sent", T, async () => {
+  for (const b of [...READS.filter((x) => x.gstin && x.action !== "einvoices"), ...WRITES.filter((x) => x.gstin && x.action !== "no-such-action")]) {
+    reset(); S.rate = {};
+    const r = await call("jwt-sub", b);
+    assert(r.status === 403 && r.j.reason === "not_your_client" && !S.tpCalls.length && !S.writes.length, b.action + ": " + JSON.stringify(r));
+  }
+  reset();
+  let seen = "";
+  const f0 = globalThis.fetch;
+  globalThis.fetch = (async (i: string | URL | Request, o?: RequestInit) => { const s = String(i instanceof Request ? i.url : i); if (/gst_sessions|gst_returns|gst_einv/.test(s)) seen += s + " "; return f0(i, o); }) as typeof fetch;
+  try {
+    const r = await call("jwt-sub", { action: "status", gstins: [G, "27AAACX9999X1Z5"] });
+    assert(r.status === 200 && r.j.ok === true, "status: " + JSON.stringify(r));
+    assert(seen.includes("27AAACX9999X1Z5") && !seen.includes(G), "the list narrowed to their own GSTIN: " + seen);
+    seen = "";
+    await call("jwt-sub", { action: "einvoices" });   // (with a gstin too: narrowed the same way, never widened)
+    assert(/gstin=in\.\(.*27AAACX9999X1Z5/.test(decodeURIComponent(seen)), "einvoices without a GSTIN: their GSTINs only: " + seen);
+  } finally { globalThis.fetch = f0; }
+  // staff given c-1 still reaches G (the tests above), the owner every GSTIN
+  reset();
+  const r = await call("jwt-owner", { action: "einvoices" });
+  assert(r.status === 200 && r.j.ok === true, "owner: " + JSON.stringify(r));
 });

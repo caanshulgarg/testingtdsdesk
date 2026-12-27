@@ -37,7 +37,7 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { corsFor, allowedOrigins } from "../_shared/cors.ts";
 import * as Z from "./map.js";
-import { firmGate, viaClient } from "../_shared/firmgate.ts";   // the console's switches (migration 118)
+import { clientGate, firmGate, viaClient } from "../_shared/firmgate.ts";   // the console's switches (migration 118)
 
 const env = (k: string, d = "") => (Deno.env.get(k) ?? d);
 const URL_ = env("SUPABASE_URL");
@@ -563,6 +563,14 @@ Deno.serve(async (req) => {
       const mine = await rpc("zoho_member", { p_user: me.user }).catch(() => null);
       const gate = mine && mine.firm ? await firmGate(viaClient(db), String(mine.firm), body.client ? String(body.client) : null) : null;
       if (gate) return json(gate.status, { ok: false, reason: gate.reason, error: gate.error }, req);
+    }
+    // sub-users (PLAN §2): a client's connection only for a person who has that client (the zoho_* functions are the service
+    // role's and check the firm, not the client): the client named, or the connection's own
+    if (["link", "sync_now", "disconnect", "hook_new", "post"].includes(kind)) {
+      let cid = body.client ? String(body.client) : "";
+      if (!cid && body.connection) cid = String(((await rpc("zoho_connection", { p_conn: String(body.connection) }).catch(() => null)) || {}).client_id || "");
+      const cg = await clientGate(viaClient(db), me.user, cid || null);
+      if (cg) return json(cg.status, { ok: false, reason: cg.reason, error: cg.error }, req);
     }
     if (!configured() && kind !== "disconnect") return json(200, { ok: false, notSetUp: true, error: "Zoho Books is not set up for FinCom yet: the owner's Zoho API client id and secret are not in place." }, req);
     if (kind === "connect_start") {

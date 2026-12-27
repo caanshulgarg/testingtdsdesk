@@ -15,7 +15,7 @@
 // Every run is logged (mis_runs: when, the period, the files, to whom, ok or failed and why). A run that fails is tried once
 // more; failing again it is logged as failed and the bell says why.
 import { corsFor } from "../_shared/cors.ts";
-import { firmGate, viaRest } from "../_shared/firmgate.ts";   // the console's switches (migration 118)
+import { clientGate, firmGate, viaRest } from "../_shared/firmgate.ts";   // the console's switches (migration 118)
 import { normalizeDef } from "../_shared/misdef.js";
 import { run as runEngine, periodOf } from "../../app/src/lib/misCustom.js";
 import { workbook } from "../../app/src/lib/misXlsx.js";
@@ -97,6 +97,17 @@ export function handler(deps: Deps) {
     // console phase 1b: a paused firm's schedules (the timer's and a person's Run now) wait; nothing is run, sent or kept
     const gate = await firmGate(viaRest(rest, SERVICE), String(s.firm_id || ""), s.client_id ? String(s.client_id) : null);
     if (gate) return { ok: false, reason: gate.reason, error: gate.error };
+    // sub-users (PLAN §2): the timer runs a schedule as the person who set it up (created_by), checked at fire time; one
+    // who no longer has the client (or was switched off) is skipped, logged, and the bell says so. A Run now is the presser's
+    if (by === "timer" && s.created_by && s.client_id) {
+      const cg = await clientGate(viaRest(rest, SERVICE), String(s.created_by), String(s.client_id));
+      if (cg) {
+        const why = cg.reason === "not_your_client" ? "skipped: the person who set it up no longer has this client. An Admin can set it up again in My MIS." : "skipped: " + cg.error;
+        await insert("mis_runs", { firm_id: s.firm_id, client_id: s.client_id, schedule_id: s.id, report_id: s.report_id, report_name: s.report_name || "", status: "failed", error: why, attempt: 1, by_whom: by }).catch(() => null);
+        if (cg.reason === "not_your_client") await insert("tally_alerts", { firm_id: s.firm_id, client_id: s.client_id, kind: "summary", day: istIso(now()), words: (s.report_name || "The scheduled MIS") + " was " + why, data: { what: "mis", schedule: s.id, failed: true, access: true }, at: now().toISOString() }).catch(() => null);
+        return { ok: false, reason: cg.reason, error: why };
+      }
+    }
     let last: any = null;
     for (let attempt = 1; attempt <= 2; attempt++) {
       try { return { ok: true, run: await once(s, by, attempt) }; } catch (e) { last = e; }
@@ -155,6 +166,8 @@ export function handler(deps: Deps) {
     if (!member) return [403, { ok: false, kind: "firm", error: "This account is not part of a firm." }];
     const gate = await firmGate(viaRest(rest, SERVICE), String(member.firm_id || ""), client);
     if (gate) return [gate.status, { ok: false, kind: "paused", reason: gate.reason, error: gate.error }];
+    const cg = await clientGate(viaRest(rest, SERVICE), user.id, client);   // sub-users (PLAN §2): the answer is kept with the service role
+    if (cg) return [cg.status, { ok: false, kind: "client", reason: cg.reason, error: cg.error }];
     const iso = (d: string) => d.slice(0, 4) + "-" + d.slice(4, 6) + "-" + d.slice(6);
     const args = from + "|" + to, t0 = Date.now();
     let n: any;
@@ -254,6 +267,8 @@ export function handler(deps: Deps) {
     if (!["owner", "staff"].includes(member.role)) return reply(403, { ok: false, kind: "role", error: "Look-only access: ask the firm's owner or staff to run it." });
     const s = ((await rest("/rest/v1/mis_schedules?select=*&id=eq." + enc(String(body.schedule_id || "")) + "&firm_id=eq." + enc(member.firm_id)).catch(() => [])) || [])[0];
     if (!s) return reply(404, { ok: false, error: "No such schedule in your firm." });
+    const cg = await clientGate(viaRest(rest, SERVICE), user.id, s.client_id ? String(s.client_id) : null);   // sub-users (PLAN §2)
+    if (cg) return reply(cg.status, { ok: false, kind: "client", reason: cg.reason, error: cg.error });
     const r = await runOne(s, "person");
     return reply(r.ok ? 200 : 500, r);
   };
