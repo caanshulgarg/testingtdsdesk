@@ -35,7 +35,8 @@ same bounded child process, from the client's ml_training_rows and its own Tally
 (SUGGEST) is trained and measured only: no suggestions, no coverage at 98%.
 Bank lines are cleaned first (clean: the channel and one counterparty token beside the raw text); AB also scores the model
 without it on the same holdout (model->'ab'). Rollback (257): a client's model, a task's or the shared one that measures
-worse than the last good one (rollback_why) is recorded 'rolled_back' and the last good one's suggestions stay.
+worse than the last good one (rollback_why) is recorded 'rolled_back' and the last good one's suggestions stay; after
+ROLLBACK_MAX nights the newer one wins, except over a last good model with a proven >= 98% bucket (hold_why, 27-Dec-2026).
 Phase 2 (shadow): two challengers measured on the same holdout every night, in model->'models' {linear, trees, meaning}:
 boosted trees re-ranking the linear model's top 3 with tabular features (Trees), and a local multilingual sentence-embedding
 model's neighbours (learn_meaning, its own child process; files from install.sh, embeddings cached in STATE_DIR). From a
@@ -94,7 +95,8 @@ VTYPES = ("Receipt", "Payment", "Contra")
 AB = True                  # also score the model without the cleaned counterparty on the same holdout: model->'ab' {old, new}
 ROLLBACK_ON = False        # set in main: 257 is there (its status 'rolled_back')
 ROLLBACK_TOP1 = 0.03       # tonight's holdout top-1 more than 3 points under the last good model's: keep the last good one
-ROLLBACK_MAX = 3           # but never more than 3 nights in a row (then the newer data wins, flagged as drift)
+ROLLBACK_MAX = 3           # but never more than 3 nights in a row (then the newer data wins, flagged as drift),
+HOLD_TOP1 = 0.05           # unless the last good model's >= 98% bucket was proven and tonight's is clearly worse (hold_why)
 # words of a client's own ledger names are dropped before the shared model sees a line, except these (the heads' own words)
 GENERIC = set("electricity electric elec power telephone phone mobile internet broadband fuel petrol diesel software subscription bank charges charge "
               "commission interest fixed deposit esi esic epf epfo provident fund tds gst cash ledger professional tax salary salaries wages payable "
@@ -107,7 +109,8 @@ SUGGEST = {"purchase_ledger": True, "sales_ledger": True}
 # a task's certainty is measured on Tally history but scored on app drafts: never "98% sure" until people's decisions on these
 # suggestions prove a level (then lift the cap); threshold98 and coverage98 are not written for tasks
 TASK_CAP = 0.979
-SUSPENSE = re.compile(r"suspense", re.I)   # belt and braces: the view already drops rows flagged is_suspense
+# belt and braces (the view drops rows flagged is_suspense): Suspense, SUSPENS, SUSPENCES; never Suspension / Suspended
+SUSPENSE = re.compile(r"suspen[cs]e|\bsuspens\b", re.I)
 COLS = {"status": None, "error": None, "examples": 0, "holdout": 0, "repeat_n": 0, "repeat_top1": None, "all_top1": None, "all_top3": None,
         "coverage98": None, "threshold98": None, "drift": False, "drift_why": None, "used_lines": 0, "used_accepted": 0, "used_changed": 0,
         "used_autofill": 0, "used_autofill_right": 0, "predictions": 0, "seconds": None}   # ml_client_metrics, with the defaults written
@@ -158,7 +161,10 @@ def parse(narr):
 NOTE = set("payment payments from ph sent cash wdl int pd using paid via google gpay phonepe paytm bhim amazonpay na nil none remarks upi advance bill bills inv invoice "
            "salary rent fees fee charges charge collect request order refund cashback purchase transfer txn trf self ms ltd pvt private limited llp "
            "co company and the www com in net org india mumbai pune delhi new bangalore bengaluru gurgaon gurugram noida chennai hyderabad kolkata "
-           "ahmedabad jaipur thane andheri retail stores store online".split())
+           "ahmedabad jaipur thane andheri retail stores store online "
+           # a bank's own codes (ICICI: INF / INFT transfers, BIL / ONL bill pay, VIN card, GIB GST, NFS ATM) and a statement's
+           # time (AM / PM): first on the line, they won every tie and became one token over every ledger (27-Dec-2026)
+           "inf inft bil onl vin gib nfs am pm".split())
 CLEAN = True   # the cleaned counterparty token as a feature and a memory key; off: the model as before 20-Dec-2026 (the A/B)
 
 
@@ -283,7 +289,9 @@ class Model:
                 P[i] = (1 - w) * P[i] + w * hp
             for key in ks[i].values():   # exact-key memory: the last ledger, 3+ times in a row (0.95; 0.7 if it was ever booked elsewhere)
                 last, run, cnt = self.mem.get(key, (OTHER, 0, None))
-                if run >= 3 and last != OTHER:
+                # a cleaned token whose last ledger has under half its lines names no counterparty (a bank code, a shared
+                # word): it never leans (27-Dec-2026: 3 lines in a row dragged every line of one such token); Z still reads it
+                if run >= 3 and last != OTHER and not (key[:3] == "ct:" and 2 * cnt[last] < sum(cnt.values())):
                     w = 0.95 if run == sum(cnt.values()) else 0.7
                     P[i] *= 1 - w; P[i, idx[last]] += w
         if OTHER in idx:   # OTHER is never an answer: its share goes to the real ledgers
@@ -501,14 +509,32 @@ def bydate(rows):
 def rollback_why(prev, m, streak=0, at98=True):
     """why tonight's model must not replace the last good one (prev: that one's model json), else None: its holdout top-1
     more than 3 points lower, or (at98) its >= 98% bucket under 98% right where the last good one's was >= 98%. Never a
-    ROLLBACK_MAX-th night in a row (streak: nights rolled back since the last good one): then tonight's is kept."""
-    if not prev or streak >= ROLLBACK_MAX: return None
+    ROLLBACK_MAX-th night in a row (streak: nights rolled back since the last good one): then tonight's is kept, unless
+    hold_why says the last good one must stay."""
+    if not prev: return None
+    if streak >= ROLLBACK_MAX:
+        h = hold_why(prev, m) if at98 else None
+        return h and "kept past the %d-night limit (%d nights held): %s" % (ROLLBACK_MAX, streak + 1, h)
     why = []
     if prev.get("all_top1") is not None and m.get("all_top1") is not None and m["all_top1"] < prev["all_top1"] - ROLLBACK_TOP1 - 1e-9:
         why.append("top-1 fell from %.1f%% to %.1f%%" % (prev["all_top1"] * 100, m["all_top1"] * 100))
     pa, na = ((prev.get("at98") or {}).get("accuracy"), (m.get("at98") or {}).get("accuracy")) if at98 else (None, None)
     if pa is not None and na is not None and pa >= TARGET and na < TARGET:
         why.append("accuracy at 98%% fell from %.1f%% to %.1f%%" % (pa * 100, na * 100))
+    return "; ".join(why) or None
+
+
+def hold_why(prev, m):
+    """why a last good model whose >= 98% bucket was proven (>= 98% right on 20 lines or more, as the app's proven()) is never
+    replaced by tonight's, however many nights: tonight's top-1 more than HOLD_TOP1 lower, or its >= 98% bucket lost (under
+    98% right, or no line at 98%)"""
+    pa = (prev.get("at98") or {}).get("accuracy")
+    if pa is None or pa < TARGET or (prev.get("at98") or {}).get("n", 0) < 20: return None
+    why, na = [], (m.get("at98") or {}).get("accuracy")
+    if prev.get("all_top1") is not None and m.get("all_top1") is not None and m["all_top1"] < prev["all_top1"] - HOLD_TOP1 - 1e-9:
+        why.append("top-1 fell from %.1f%% to %.1f%%" % (prev["all_top1"] * 100, m["all_top1"] * 100))
+    if na is None or na < TARGET:
+        why.append("the >= 98%% bucket (%.1f%% right) lost: %s" % (pa * 100, "none tonight" if na is None else "%.1f%% right" % (na * 100)))
     return "; ".join(why) or None
 
 
@@ -589,7 +615,7 @@ def _learn(prev, rows, lines, version):
 
 
 # ---------- phase 3 (20-Dec-2026, "Ok"): bad labels out, near-duplicate ledger names merged, known matches weigh more ----------
-BAD_LABEL = re.compile(r"suspen[cs]e?|\bsuspens|\bmisc\b|miscellan|unclassified|unidentified|to be identified|sundry expenses? *\(?unclear", re.I)
+BAD_LABEL = re.compile(SUSPENSE.pattern + r"|\bmisc\b|miscellan|unclassified|unidentified|to be identified|sundry expenses? *\(?unclear", re.I)
 LEDGER_TASKS = ("purchase_ledger", "sales_ledger", "card_ledger")   # tasks whose label is a ledger: clean_labels applies
 KNOWN_W = 2.0              # (x2: x3 measured slightly worse on made-up data) an example whose ledger a bill / invoice / TDS link or Tally's own read-back makes certain
 WEIGHT = True              # off: the known-match weights are not used (the A/B, model->'ab_weight')
