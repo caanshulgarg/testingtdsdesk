@@ -3,4 +3,8 @@
 // ASSISTANT_MAIL_LIVE (left unset on staging: test mode).
 import { handler } from "./handler.ts";
 
-if (import.meta.main) Deno.serve(handler({ env: (k) => Deno.env.get(k), fetch: (i, o) => fetch(i, o) }));
+// main(): tools/fn-files.js deploys it behind a wrapper that calls main() (import.meta.main is false there)
+export function main() {
+  Deno.serve(handler({ env: (k) => Deno.env.get(k), fetch: (i, o) => fetch(i, o) }));
+}
+if (import.meta.main) main();
