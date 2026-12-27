@@ -1,0 +1,1493 @@
+{
+ "classes": {
+  "admin": "assert_admin(): Admin (owner) or FinCom staff only",
+  "book": "assert_book(<book argument>)",
+  "books": "assert_books(<books>)",
+  "client": "assert_client(<client argument>)",
+  "custom": "a guard of its own (see guard)",
+  "filter": "firm-wide read, output narrowed to my_clients()",
+  "helper": "used by policies/functions: unchanged",
+  "jsonrows": "assert_rows_json(<rows>, 'client_id')",
+  "key": "drop-key agents: unchanged",
+  "platform": "FinCom staff (is_superadmin inside) or own support/tax: unchanged",
+  "row:<kind>": "assert_row(<kind>, <row id>): the row's client",
+  "rows:<kind>": "assert_rows(<kind>, <ids>)",
+  "self": "the person's own or firm-level without client data: unchanged",
+  "subusers": "made by 286-289, guards of its own",
+  "trigger": "trigger function: cannot be called as an RPC"
+ },
+ "functions": {
+  "access_ask(text)": {
+   "class": "subusers",
+   "why": "made by the sub-users migrations"
+  },
+  "admin_credit(uuid,numeric,text)": {
+   "class": "platform",
+   "mode": "read",
+   "why": "FinCom staff (is_superadmin inside) or the person's own support/tax review"
+  },
+  "admin_overview()": {
+   "class": "platform",
+   "mode": "read",
+   "why": "FinCom staff (is_superadmin inside) or the person's own support/tax review"
+  },
+  "admin_save_plan(uuid,text,numeric,jsonb,text,boolean)": {
+   "class": "platform",
+   "mode": "read",
+   "why": "FinCom staff (is_superadmin inside) or the person's own support/tax review"
+  },
+  "admin_set_firm(uuid,boolean,numeric,text)": {
+   "class": "platform",
+   "mode": "read",
+   "why": "FinCom staff (is_superadmin inside) or the person's own support/tax review"
+  },
+  "admin_set_module(uuid,text,boolean,numeric)": {
+   "class": "platform",
+   "mode": "read",
+   "why": "FinCom staff (is_superadmin inside) or the person's own support/tax review"
+  },
+  "admin_set_plan(uuid,uuid)": {
+   "class": "platform",
+   "mode": "read",
+   "why": "FinCom staff (is_superadmin inside) or the person's own support/tax review"
+  },
+  "admin_set_secret(text,text)": {
+   "class": "platform",
+   "mode": "read",
+   "why": "FinCom staff (is_superadmin inside) or the person's own support/tax review"
+  },
+  "admin_set_setting(text,jsonb)": {
+   "class": "platform",
+   "mode": "read",
+   "why": "FinCom staff (is_superadmin inside) or the person's own support/tax review"
+  },
+  "alert_dismiss(jsonb)": {
+   "class": "self",
+   "mode": "read",
+   "why": "own dismissals"
+  },
+  "alert_dismiss_undo(uuid)": {
+   "class": "self",
+   "mode": "read",
+   "why": "own"
+  },
+  "alert_dismissals_list()": {
+   "class": "self",
+   "mode": "read",
+   "why": "own"
+  },
+  "announcement_dismiss(uuid)": {
+   "class": "self",
+   "mode": "read",
+   "why": "own"
+  },
+  "announcements_active()": {
+   "class": "self",
+   "mode": "read",
+   "why": "global announcements"
+  },
+  "ask_answer(uuid,text)": {
+   "class": "row:client_ask",
+   "guard": "select public.assert_row('client_ask', $1::text)",
+   "mode": "read",
+   "why": "argument p_id: the row's client"
+  },
+  "ask_close(uuid,text)": {
+   "class": "row:client_ask",
+   "guard": "select public.assert_row('client_ask', $1::text)",
+   "mode": "read",
+   "why": "argument p_id: the row's client"
+  },
+  "ask_edit(uuid,text)": {
+   "class": "row:client_ask",
+   "guard": "select public.assert_row('client_ask', $1::text)",
+   "mode": "read",
+   "why": "argument p_id: the row's client"
+  },
+  "ask_reopen(uuid)": {
+   "class": "row:client_ask",
+   "guard": "select public.assert_row('client_ask', $1::text)",
+   "mode": "read",
+   "why": "argument p_id: the row's client"
+  },
+  "ask_send_prepare(text,uuid[],text)": {
+   "class": "custom",
+   "guard": "select public.assert_client($1); select public.assert_rows('client_ask', $2::text[])",
+   "mode": "read",
+   "why": "custom guard"
+  },
+  "ask_whatsapp_opened(text,uuid[],text)": {
+   "class": "custom",
+   "guard": "select public.assert_client($1); select public.assert_rows('client_ask', $2::text[])",
+   "mode": "read",
+   "why": "custom guard"
+  },
+  "assert_admin()": {
+   "class": "helper",
+   "why": "made by the sub-users migrations"
+  },
+  "assert_book(uuid)": {
+   "class": "helper",
+   "why": "made by the sub-users migrations"
+  },
+  "assert_books(uuid[])": {
+   "class": "helper",
+   "why": "made by the sub-users migrations"
+  },
+  "assert_client(text)": {
+   "class": "helper",
+   "why": "made by the sub-users migrations"
+  },
+  "assert_gstin(text)": {
+   "class": "helper",
+   "why": "made by the sub-users migrations"
+  },
+  "assert_row(text,text)": {
+   "class": "helper",
+   "why": "made by the sub-users migrations"
+  },
+  "assert_rows(text,text[])": {
+   "class": "helper",
+   "why": "made by the sub-users migrations"
+  },
+  "assert_rows_json(jsonb,text)": {
+   "class": "helper",
+   "why": "made by the sub-users migrations"
+  },
+  "assert_work(text)": {
+   "class": "helper",
+   "why": "made by the sub-users migrations"
+  },
+  "assistant_mail_set(boolean,text,text)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "asst_set_cap(numeric,numeric)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "asst_set_settings(boolean,boolean)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "asst_settings()": {
+   "class": "self",
+   "mode": "read",
+   "why": "firm Assistant switch (reading only)"
+  },
+  "asst_tds_pick(jsonb,text)": {
+   "class": "helper",
+   "mode": "read",
+   "why": "used by policies or other functions; no client data"
+  },
+  "asst_tds_rule(text)": {
+   "class": "helper",
+   "mode": "read",
+   "why": "used by policies or other functions; no client data"
+  },
+  "asst_tds_rule(text,date)": {
+   "class": "helper",
+   "mode": "read",
+   "why": "used by policies or other functions; no client data"
+  },
+  "asst_usage(integer)": {
+   "class": "self",
+   "mode": "read",
+   "why": "per-person detail for owners only already"
+  },
+  "autopost_claim(text,uuid,jsonb)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "autopost_mark(text,uuid,text[],text,uuid)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "backup_data(bigint)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "billing_low_warn_default()": {
+   "class": "helper",
+   "mode": "read",
+   "why": "used by policies or other functions; no client data"
+  },
+  "call_batch_visible(uuid)": {
+   "class": "helper",
+   "mode": "read",
+   "why": "used by policies or other functions; no client data"
+  },
+  "call_client_setting_set(text,boolean,integer)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "call_recording_delete(uuid,text)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "call_room_visible(uuid)": {
+   "class": "helper",
+   "mode": "read",
+   "why": "used by policies or other functions; no client data"
+  },
+  "can_see_client(text)": {
+   "class": "helper",
+   "why": "made by the sub-users migrations"
+  },
+  "can_work_client(text)": {
+   "class": "helper",
+   "why": "made by the sub-users migrations"
+  },
+  "can_write()": {
+   "class": "helper",
+   "mode": "read",
+   "why": "used by policies or other functions; no client data"
+  },
+  "charge_usage(text,numeric,text,text)": {
+   "class": "self",
+   "mode": "read",
+   "why": "the firm's usage charge (billing reads stay Admin-only)"
+  },
+  "client_clear_ids(text,text[],text)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "console_company_off_words(uuid,text)": {
+   "class": "platform",
+   "mode": "read",
+   "why": "FinCom staff (is_superadmin inside) or the person's own support/tax review"
+  },
+  "console_upload_ok(text,text)": {
+   "class": "platform",
+   "mode": "read",
+   "why": "FinCom staff (is_superadmin inside) or the person's own support/tax review"
+  },
+  "coupon_redeem(text,text)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "create_drop_key(text)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "doc_usage()": {
+   "class": "self",
+   "mode": "read",
+   "why": "file count and bytes of the firm"
+  },
+  "entry_approved(uuid,text)": {
+   "class": "row:night_entry",
+   "guard": "select public.assert_row('night_entry', $1::text)",
+   "mode": "work",
+   "why": "argument p_id: the row's client"
+  },
+  "entry_claim(uuid)": {
+   "class": "row:night_entry",
+   "guard": "select public.assert_row('night_entry', $1::text)",
+   "mode": "work",
+   "why": "argument p_id: the row's client"
+  },
+  "entry_decide(uuid,text,text)": {
+   "class": "row:night_entry",
+   "guard": "select public.assert_row('night_entry', $1::text)",
+   "mode": "work",
+   "why": "argument p_id: the row's client"
+  },
+  "entry_release(uuid,text)": {
+   "class": "row:night_entry",
+   "guard": "select public.assert_row('night_entry', $1::text)",
+   "mode": "work",
+   "why": "argument p_id: the row's client"
+  },
+  "entry_unconfirm(uuid,uuid)": {
+   "class": "custom",
+   "guard": "select public.assert_row('night_entry', $1::text); select public.assert_row('night_finding', $2::text)",
+   "mode": "read",
+   "why": "custom guard"
+  },
+  "fb_audit_client_info(uuid,bigint,integer)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "fb_audit_verify(uuid,bigint)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "fb_daybook(uuid,date,date)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "fb_enroll(text)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "work",
+   "why": "argument p_client"
+  },
+  "fb_filing_warning(text,date,date)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "fb_is_owner()": {
+   "class": "helper",
+   "mode": "read",
+   "why": "used by policies or other functions; no client data"
+  },
+  "fb_ledger(uuid,bigint,date,date)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "fb_ledgers(uuid)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "fb_my_books()": {
+   "class": "helper",
+   "mode": "read",
+   "why": "used by policies or other functions; no client data"
+  },
+  "fb_opening_signoff(uuid,text)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "fb_status(text)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "work",
+   "why": "argument p_client"
+  },
+  "fb_tb(uuid,date)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "fb_tieout_ask(uuid)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "work",
+   "why": "argument p_book"
+  },
+  "fc_post_sub(text,text)": {
+   "class": "helper",
+   "mode": "read",
+   "why": "used by policies or other functions; no client data"
+  },
+  "finding_choose(uuid,text)": {
+   "class": "row:night_finding",
+   "guard": "select public.assert_row('night_finding', $1::text)",
+   "mode": "read",
+   "why": "argument p_id: the row's client"
+  },
+  "finding_undo(uuid)": {
+   "class": "row:night_finding",
+   "guard": "select public.assert_row('night_finding', $1::text)",
+   "mode": "read",
+   "why": "argument p_id: the row's client"
+  },
+  "firm_is_writable()": {
+   "class": "helper",
+   "mode": "read",
+   "why": "used by policies or other functions; no client data"
+  },
+  "firm_name_set(text)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "flags_for_me()": {
+   "class": "self",
+   "mode": "read",
+   "why": "own"
+  },
+  "gst_calc_cached(text,text,text)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "gst_calc_poke(text)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "gst_helper_run_add(text,text,text,text,text,jsonb,jsonb,text,text,text,text,text)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "gst_portal_login_delete(text,text)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "gst_portal_login_list(text)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "gst_portal_login_read(text,text)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "gst_portal_login_save(text,text,text,text,uuid[])": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "gst_portal_role()": {
+   "class": "helper",
+   "mode": "read",
+   "why": "used by policies or other functions; no client data"
+  },
+  "is_firm_admin()": {
+   "class": "helper",
+   "why": "made by the sub-users migrations"
+  },
+  "is_superadmin()": {
+   "class": "helper",
+   "mode": "read",
+   "why": "used by policies or other functions; no client data"
+  },
+  "keep_books_conflict(text,text,integer,jsonb)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "work",
+   "why": "argument p_client"
+  },
+  "mfa_ok()": {
+   "class": "helper",
+   "mode": "read",
+   "why": "used by policies or other functions; no client data"
+  },
+  "mfa_status()": {
+   "class": "self",
+   "mode": "read",
+   "why": "own"
+  },
+  "ml_examples_add(jsonb)": {
+   "class": "jsonrows",
+   "guard": "select public.assert_rows_json($1, 'client_id')",
+   "mode": "work",
+   "why": "every row's client_id"
+  },
+  "my_account()": {
+   "class": "self",
+   "mode": "read",
+   "why": "the person's own account"
+  },
+  "my_backups()": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "my_books()": {
+   "class": "helper",
+   "why": "made by the sub-users migrations"
+  },
+  "my_clients()": {
+   "class": "helper",
+   "why": "made by the sub-users migrations"
+  },
+  "my_drop_keys()": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "my_firm()": {
+   "class": "helper",
+   "mode": "read",
+   "why": "used by policies or other functions; no client data"
+  },
+  "my_firm_status()": {
+   "class": "self",
+   "mode": "read",
+   "why": "firm status, no client data"
+  },
+  "my_gstins()": {
+   "class": "helper",
+   "why": "made by the sub-users migrations"
+  },
+  "post_inbox(text,text,text,jsonb)": {
+   "class": "key",
+   "mode": "read",
+   "why": "drop-key agents (anon, no person)"
+  },
+  "prefs_set(text,boolean)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "record_merge(text,text,bigint,jsonb,text[],jsonb,text)": {
+   "class": "custom",
+   "guard": "select case when $1 = 'client' then public.assert_client($2) end",
+   "mode": "work",
+   "why": "custom guard"
+  },
+  "refresh_inbox_link(text,text,text,timestamp with time zone)": {
+   "class": "key",
+   "mode": "read",
+   "why": "drop-key agents (anon, no person)"
+  },
+  "revoke_drop_key(uuid)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "run_monthly(uuid)": {
+   "class": "platform",
+   "mode": "read",
+   "why": "FinCom staff (is_superadmin inside) or the person's own support/tax review"
+  },
+  "save_book_items(text,jsonb)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "work",
+   "why": "argument p_client"
+  },
+  "save_client_books(text,text,integer,jsonb)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "work",
+   "why": "argument p_client"
+  },
+  "signup_info()": {
+   "class": "self",
+   "mode": "read",
+   "why": "sign-up"
+  },
+  "subuser_keep(jsonb,text)": {
+   "class": "helper",
+   "why": "made by the sub-users migrations"
+  },
+  "subuser_row_client(text,text)": {
+   "class": "helper",
+   "why": "made by the sub-users migrations"
+  },
+  "subuser_trusted()": {
+   "class": "helper",
+   "why": "made by the sub-users migrations"
+  },
+  "support_get(uuid)": {
+   "class": "platform",
+   "mode": "read",
+   "why": "FinCom staff (is_superadmin inside) or the person's own support/tax review"
+  },
+  "support_list()": {
+   "class": "platform",
+   "mode": "read",
+   "why": "FinCom staff (is_superadmin inside) or the person's own support/tax review"
+  },
+  "support_new(text,text,text,text,text,jsonb,jsonb)": {
+   "class": "platform",
+   "mode": "read",
+   "why": "FinCom staff (is_superadmin inside) or the person's own support/tax review"
+  },
+  "support_reply(uuid,text,jsonb,boolean)": {
+   "class": "platform",
+   "mode": "read",
+   "why": "FinCom staff (is_superadmin inside) or the person's own support/tax review"
+  },
+  "support_set(uuid,text,text,text)": {
+   "class": "platform",
+   "mode": "read",
+   "why": "FinCom staff (is_superadmin inside) or the person's own support/tax review"
+  },
+  "take_backup(uuid)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_ageing(text,date,text)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_alert_read(bigint)": {
+   "class": "row:alert",
+   "guard": "select public.assert_row('alert', $1::text)",
+   "mode": "read",
+   "why": "argument p_id: the row's client"
+  },
+  "tally_balances_at(uuid,date[])": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_balances_json(uuid,date[])": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_balances_on(uuid,date)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_baseline_clear(uuid,text)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_bridge_alert_read(bigint)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_bridge_changes_only(uuid,text,boolean)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_bridge_follow_ask(text,uuid)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "work",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_bridge_make_main(uuid,text)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_bridge_own_key(text,uuid)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "work",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_bridge_reset(text,text)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_bridge_whose(text)": {
+   "class": "self",
+   "mode": "work",
+   "why": "which member a computer belongs to, no client data"
+  },
+  "tally_calc_cached(text,date,text,text)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_catchup_status(uuid)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_check_ask_status(text)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_check_request(text,date,date)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_check_resume(uuid)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_check_status(uuid)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_company_link(text,text)": {
+   "class": "client",
+   "guard": "select public.assert_client($2)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_connect_status()": {
+   "class": "filter",
+   "mode": "read",
+   "why": "firm-wide read narrowed to the person's clients"
+  },
+  "tally_connect_step(text,text,text)": {
+   "class": "self",
+   "mode": "read",
+   "why": "own set-up steps"
+  },
+  "tally_days_list(uuid,date,date)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_days_read_at(uuid[],date[])": {
+   "class": "books",
+   "guard": "select public.assert_books($1)",
+   "mode": "read",
+   "why": "argument p_books"
+  },
+  "tally_device_create(text)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "work",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_device_period_fetch(uuid,boolean)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_device_period_night(uuid,integer,integer,boolean)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_device_post_settings(uuid,jsonb,integer,integer)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_device_recorder_source(uuid,text)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_device_revoke(uuid)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "work",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_device_trial_tools(uuid,boolean)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_devices_wake()": {
+   "class": "trigger",
+   "mode": "read",
+   "why": "a trigger function (cannot be called as an RPC)"
+  },
+  "tally_fetch_summary(uuid)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_fill_request(text,date[])": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_find(text,text,date,date,text,integer,integer)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_first_week(uuid)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_gst_summary(text,date,date)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_held_status(text)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_install_token_mint()": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "work",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_led_kinds(text)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_ledger(text,text,date,date)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_ledger_drop_confirm(uuid)": {
+   "class": "row:ledger_drop",
+   "guard": "select public.assert_row('ledger_drop', $1::text)",
+   "mode": "read",
+   "why": "argument p_drop: the row's client"
+  },
+  "tally_ledger_drop_keep(uuid)": {
+   "class": "row:ledger_drop",
+   "guard": "select public.assert_row('ledger_drop', $1::text)",
+   "mode": "read",
+   "why": "argument p_drop: the row's client"
+  },
+  "tally_ledger_rename_confirm(uuid,text)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_ledgers_mark_log()": {
+   "class": "trigger",
+   "mode": "read",
+   "why": "a trigger function (cannot be called as an RPC)"
+  },
+  "tally_link_guid_pick(uuid,text)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_link_guid_pick_facts(uuid)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_link_pause(uuid)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "work",
+   "why": "argument p_book"
+  },
+  "tally_link_place_choose(uuid,text)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_link_posting(uuid,boolean,bigint)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "work",
+   "why": "argument p_book"
+  },
+  "tally_link_resume(uuid)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "work",
+   "why": "argument p_book"
+  },
+  "tally_link_resume_all()": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "work",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_link_set(text,text)": {
+   "class": "client",
+   "guard": "select public.assert_client($2)",
+   "mode": "work",
+   "why": "argument p_client"
+  },
+  "tally_member_bridge_link(uuid,uuid,text)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "work",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_mis(text,date,date)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_mis_part(text,text,date,date,date)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_month_lock(text,date,text)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_month_unlock(text,date,text)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_monthly(text,date,date)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_now(text,date,date)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_openings_decide(uuid,text)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_period(text,date,date)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_period_cancel(uuid)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_period_choose(uuid,date,text)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_period_choose_lean(uuid,date,text)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_period_held_list(uuid)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_period_held_retry(uuid,date)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_period_pause(uuid,boolean)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_period_status(uuid)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_post_access_send(uuid)": {
+   "class": "subusers",
+   "why": "made by the sub-users migrations"
+  },
+  "tally_post_bank_release(uuid,text,text)": {
+   "class": "row:post_job",
+   "guard": "select public.assert_row('post_job', $1::text)",
+   "mode": "read",
+   "why": "argument p_job: the row's client"
+  },
+  "tally_post_cancel(uuid)": {
+   "class": "row:post_job",
+   "guard": "select public.assert_row('post_job', $1::text)",
+   "mode": "work",
+   "why": "argument p_id: the row's client"
+  },
+  "tally_post_check_confirm(uuid,text,text)": {
+   "class": "row:post_job",
+   "guard": "select public.assert_row('post_job', $1::text)",
+   "mode": "work",
+   "why": "argument p_job: the row's client"
+  },
+  "tally_post_check_withdraw(bigint,text)": {
+   "class": "row:post_check",
+   "guard": "select public.assert_row('post_check', $1::text)",
+   "mode": "work",
+   "why": "argument p_check: the row's client"
+  },
+  "tally_post_confirm_old(uuid,boolean)": {
+   "class": "row:post_job",
+   "guard": "select public.assert_row('post_job', $1::text)",
+   "mode": "work",
+   "why": "argument p_job: the row's client"
+  },
+  "tally_post_copy_resend(uuid,text)": {
+   "class": "row:post_job",
+   "guard": "select public.assert_row('post_job', $1::text)",
+   "mode": "work",
+   "why": "argument p_job: the row's client"
+  },
+  "tally_post_copy_resend_many(uuid,text[])": {
+   "class": "row:post_job",
+   "guard": "select public.assert_row('post_job', $1::text)",
+   "mode": "work",
+   "why": "argument p_job: the row's client"
+  },
+  "tally_post_day_again(text,date[])": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "work",
+   "why": "argument p_client"
+  },
+  "tally_post_dismiss(uuid,boolean)": {
+   "class": "row:post_job",
+   "guard": "select public.assert_row('post_job', $1::text)",
+   "mode": "work",
+   "why": "argument p_id: the row's client"
+  },
+  "tally_post_enqueue(uuid,text,jsonb)": {
+   "class": "client",
+   "guard": "select public.assert_client($2)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_post_enqueue_to(uuid,text,jsonb,text,uuid)": {
+   "class": "client",
+   "guard": "select public.assert_client($2)",
+   "mode": "work",
+   "why": "argument p_client"
+  },
+  "tally_post_id_release_owner(uuid,text,text)": {
+   "class": "row:post_job",
+   "guard": "select public.assert_row('post_job', $1::text)",
+   "mode": "work",
+   "why": "argument p_job: the row's client"
+  },
+  "tally_post_job_mark_posted(uuid,text,text,text)": {
+   "class": "row:post_job",
+   "guard": "select public.assert_row('post_job', $1::text)",
+   "mode": "work",
+   "why": "argument p_job: the row's client"
+  },
+  "tally_post_jobs_resend_guard()": {
+   "class": "trigger",
+   "mode": "read",
+   "why": "a trigger function (cannot be called as an RPC)"
+  },
+  "tally_post_jobs_wake()": {
+   "class": "trigger",
+   "mode": "read",
+   "why": "a trigger function (cannot be called as an RPC)"
+  },
+  "tally_post_owner_release(uuid,text,text)": {
+   "class": "row:post_job",
+   "guard": "select public.assert_row('post_job', $1::text)",
+   "mode": "work",
+   "why": "argument p_job: the row's client"
+  },
+  "tally_post_parked_resend(uuid,text[])": {
+   "class": "row:post_job",
+   "guard": "select public.assert_row('post_job', $1::text)",
+   "mode": "work",
+   "why": "argument p_job: the row's client"
+  },
+  "tally_post_person_resend(uuid,text,boolean)": {
+   "class": "row:post_job",
+   "guard": "select public.assert_row('post_job', $1::text)",
+   "mode": "work",
+   "why": "argument p_job: the row's client"
+  },
+  "tally_post_record(uuid,text,text,text,jsonb,jsonb,text)": {
+   "class": "client",
+   "guard": "select public.assert_client($2)",
+   "mode": "work",
+   "why": "argument p_client"
+  },
+  "tally_post_register_claim(text,text,boolean)": {
+   "class": "row:register",
+   "guard": "select public.assert_row('register', $1::text)",
+   "mode": "read",
+   "why": "argument p_fincom_id: the row's client"
+  },
+  "tally_post_register_close(text[],text,text,boolean)": {
+   "class": "rows:register",
+   "guard": "select public.assert_rows('register', $1)",
+   "mode": "read",
+   "why": "argument p_fincom_ids: each row's client"
+  },
+  "tally_post_register_mark_posted(text,text,text)": {
+   "class": "row:register",
+   "guard": "select public.assert_row('register', $1::text)",
+   "mode": "work",
+   "why": "argument p_fincom_id: the row's client"
+  },
+  "tally_post_register_release(text,text)": {
+   "class": "row:register",
+   "guard": "select public.assert_row('register', $1::text)",
+   "mode": "work",
+   "why": "argument p_fincom_id: the row's client"
+  },
+  "tally_post_register_resolve(text)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_post_row_flags_now()": {
+   "class": "filter",
+   "mode": "read",
+   "why": "firm-wide read narrowed to the person's clients"
+  },
+  "tally_post_row_hide(text[],boolean)": {
+   "class": "rows:row_key",
+   "guard": "select public.assert_rows('row_key', $1)",
+   "mode": "read",
+   "why": "argument p_keys: each row's client"
+  },
+  "tally_post_row_remove(text[],text)": {
+   "class": "rows:row_key",
+   "guard": "select public.assert_rows('row_key', $1)",
+   "mode": "work",
+   "why": "argument p_keys: each row's client"
+  },
+  "tally_post_row_restore(text[])": {
+   "class": "rows:row_key",
+   "guard": "select public.assert_rows('row_key', $1)",
+   "mode": "work",
+   "why": "argument p_keys: each row's client"
+  },
+  "tally_post_settle_ask(uuid,text,text)": {
+   "class": "row:post_job",
+   "guard": "select public.assert_row('post_job', $1::text)",
+   "mode": "work",
+   "why": "argument p_job: the row's client"
+  },
+  "tally_post_undismiss(uuid)": {
+   "class": "row:post_job",
+   "guard": "select public.assert_row('post_job', $1::text)",
+   "mode": "work",
+   "why": "argument p_id: the row's client"
+  },
+  "tally_post_withdraw(uuid,text,text)": {
+   "class": "row:post_job",
+   "guard": "select public.assert_row('post_job', $1::text)",
+   "mode": "work",
+   "why": "argument p_job: the row's client"
+  },
+  "tally_post_withdraw_undo(uuid,text,text)": {
+   "class": "row:post_job",
+   "guard": "select public.assert_row('post_job', $1::text)",
+   "mode": "read",
+   "why": "argument p_job: the row's client"
+  },
+  "tally_progress_now()": {
+   "class": "filter",
+   "mode": "read",
+   "why": "firm-wide read narrowed to the person's clients"
+  },
+  "tally_read_resume(uuid)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "work",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_read_stop(uuid,text)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_read_view()": {
+   "class": "filter",
+   "mode": "read",
+   "why": "firm-wide read narrowed to the person's clients"
+  },
+  "tally_recorder_release_held(bigint)": {
+   "class": "row:recorder_line",
+   "guard": "select public.assert_row('recorder_line', $1::text)",
+   "mode": "work",
+   "why": "argument p_line: the row's client"
+  },
+  "tally_recorder_silent(uuid)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_release_approve(text)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_release_hold(text,text)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_release_pilot(text,uuid)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_release_rollback(text,text)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_release_rollback_clear(text)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_release_unhold(text,text)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_release_withdraw(text,text)": {
+   "class": "admin",
+   "guard": "select public.assert_admin()",
+   "mode": "read",
+   "why": "Admin only (D6/D7)"
+  },
+  "tally_split_link(text,text,date)": {
+   "class": "client",
+   "guard": "select public.assert_client($2)",
+   "mode": "work",
+   "why": "argument p_client"
+  },
+  "tally_split_of(text)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_split_unlink(uuid)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "work",
+   "why": "argument p_book"
+  },
+  "tally_status(text)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_tb(text,date)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_tds_details(uuid)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_tds_details_marked(uuid)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_tds_summary(text,date,date)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_tell_view()": {
+   "class": "filter",
+   "mode": "read",
+   "why": "firm-wide read narrowed to the person's clients"
+  },
+  "tally_tieout(text,text[])": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_tieout_save(text,date,jsonb,jsonb,boolean)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_today_from_tally(uuid)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_unknown_ledger_entries(uuid)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_unread_status(uuid)": {
+   "class": "book",
+   "guard": "select public.assert_book($1)",
+   "mode": "read",
+   "why": "argument p_book"
+  },
+  "tally_voucher_numbers_taken(text,jsonb)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_vouchers_in(text,date,date,text,text[])": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tally_want_update(text)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "tax_change_undo(bigint)": {
+   "class": "platform",
+   "mode": "read",
+   "why": "FinCom staff (is_superadmin inside) or the person's own support/tax review"
+  },
+  "tax_rate_at(text,text,date)": {
+   "class": "helper",
+   "mode": "read",
+   "why": "used by policies or other functions; no client data"
+  },
+  "tax_rates_in_force(text,date)": {
+   "class": "helper",
+   "mode": "read",
+   "why": "used by policies or other functions; no client data"
+  },
+  "tax_review_allowed()": {
+   "class": "helper",
+   "mode": "read",
+   "why": "used by policies or other functions; no client data"
+  },
+  "tax_review_choose(bigint,text)": {
+   "class": "platform",
+   "mode": "read",
+   "why": "FinCom staff (is_superadmin inside) or the person's own support/tax review"
+  },
+  "tax_review_ignore(bigint)": {
+   "class": "platform",
+   "mode": "read",
+   "why": "FinCom staff (is_superadmin inside) or the person's own support/tax review"
+  },
+  "trust_dismiss(text,text)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "trust_set(text,text,integer,numeric)": {
+   "class": "client",
+   "guard": "select public.assert_client($1)",
+   "mode": "read",
+   "why": "argument p_client"
+  },
+  "trust_stats()": {
+   "class": "filter",
+   "mode": "read",
+   "why": "firm-wide read narrowed to the person's clients"
+  },
+  "ttfv_mark(text)": {
+   "class": "self",
+   "mode": "read",
+   "why": "first-week marks, no client data"
+  },
+  "ttfv_mine()": {
+   "class": "self",
+   "mode": "read",
+   "why": "first-week marks"
+  },
+  "zoho_status()": {
+   "class": "filter",
+   "mode": "read",
+   "why": "firm-wide read narrowed to the person's clients"
+  }
+ },
+ "project": "staging",
+ "read_at": "27-Dec-2026"
+}
