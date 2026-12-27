@@ -30,6 +30,7 @@ import { clientTallyState } from "./lib/tallyState.js";
 import TallyIcon from "./parts/TallyIcon.jsx";
 import { density, setDensity } from "./parts/density.js";
 import { newLook, setNewLook } from "./newlook/flag.js";
+import { subUser } from "./subusers/gate.js";   // sub-users (D7): the credit and the plan are an Admin's
 // the new look's + New and search (Ctrl+K), in its own file
 const NLTop = lazy(() => import("./newlook/Shell.jsx").then((m) => ({ default: m.NLTop })));
 
@@ -221,7 +222,7 @@ function PanelUpload({ co }) {
 }
 
 function TopRight() {
-  const bal = accountBalance(), plan = S.account && S.account.firm ? planName(S.account.firm.plan) : "";
+  const sub = subUser(), bal = sub ? null : accountBalance(), plan = !sub && S.account && S.account.firm ? planName(S.account.firm.plan) : "";
   const inCo = S.view === "company" && CO();
   // stability batch 1: two parts. The page's own buttons (left), which come and go with the page; then the bell, the
   // Tally sign and the firm, each in a place of its own width (steady.css), at the same spot on every page
@@ -301,16 +302,16 @@ function TallyPanel({ open }) {
 
 // the firm menu under the firm button: open while S.firmMenu is (doAct firmMenu / firmMenuClose), Radix's menu in Arc's style
 function FirmMenu() {
-  const a = S.account, bal = accountBalance();
+  const a = S.account, sub = subUser(), bal = sub ? null : accountBalance();
   const item = (label, go, extra) => <Menu.Item asChild onSelect={go}><button type="button" className={"fm-item " + menu.item}>{label}{extra}</button></Menu.Item>;
   return <Menu.Portal><Menu.Content className={"firmmenu " + menu.menu} sideOffset={6} align="end" collisionPadding={12} loop>
       <Menu.Label className="fm-head"><b>{S.firm.firmName || "Firm"}</b>{a && a.me && <span className="note">{(a.me.email || "") + " · " + (a.me.role || "")}</span>}</Menu.Label>
-      {a && a.firm && <div className="fm-plan"><span>{planName(a.firm.plan) || "Plan"}</span>{bal != null && <b>credit {money(bal)}</b>}</div>}
+      {a && a.firm && !sub && <div className="fm-plan"><span>{planName(a.firm.plan) || "Plan"}</span>{bal != null && <b>credit {money(bal)}</b>}</div>}
       <Menu.Separator className={menu.separator} />
       {/* clean-up batch 1: the firm's own things; Tally, Today's inbox and the clients are in the sidebar */}
       {item("Settings", () => doAct("openSettings"))}
       {item("People", () => goSettings("account"))}
-      {item("Plan and credit", () => goSettings("plan"))}
+      {!sub && item("Plan and credit", () => goSettings("plan"))}
       {/* next-ui-table-filters: the rows' density, remembered per person in this browser (parts/density.js) */}
       <Menu.Item asChild onSelect={() => setDensity(density() === "compact" ? "comfortable" : "compact")}><button type="button" className={"fm-item " + menu.item} data-density={density()}>{density() === "compact" ? "Rows: Compact · switch to Comfortable" : "Rows: Comfortable · switch to Compact"}</button></Menu.Item>
       <Menu.Item asChild onSelect={() => setNewLook(!newLook())}><button type="button" className={"fm-item " + menu.item} data-newlook-switch={newLook() ? "on" : "off"}>{newLook() ? "New look: on · switch off" : "Try the new look"}</button></Menu.Item>

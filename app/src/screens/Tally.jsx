@@ -27,13 +27,14 @@ import SimpleTally, { SupportTools } from "../parts/TallySimple.jsx";
 import { AllowSteps } from "../parts/LocalAllow.jsx";   // next-fix-local-allow: the browser's leave, its numbered steps
 import { ownBridge, ownOpen, NO_TALLY } from "../lib/tallySimple.js";
 import { connectNow, stepLine } from "../lib/connectSteps.js";
-import { useState, useEffect, Children } from "react";
+import { useState, useEffect, Children, Suspense } from "react";
 import { press, busyOf, Said, useSaid } from "../parts/TallyBtn.jsx";   // next-buttons: every click says what came of it
 import FastMeasure from "../parts/FastMeasure.jsx";   // next-fast-measure: the fast read measured on the company open in Tally (read only)
 import { pcCtx, pcLabel, removePc, keyLogin, supportUser, supportLog } from "../lib/pcLabels.js";
 import PcMap from "../parts/PcMap.jsx";
 import PcLabel from "../parts/PcLabel.jsx";   // next-fix-no-names: which label is which computer (Help & support only)   // next-fix-basics-1: computers named "Computer 2", one numbering
-import AutoLink from "../parts/AutoLink.jsx";   // next-autolink: board 2, a new firm's first company (no client linked yet)
+import AutoLink from "../parts/AutoLink.jsx";
+import { subUser, subAdmin, HeldPosts } from "../subusers/gate.js";   // sub-users (D6): the bridge's download, set-up and computers are an Admin's   // next-autolink: board 2, a new firm's first company (no client linked yet)
 
 const Act = ({ act, className = "btn small", children, disabled }) => <button className={className} disabled={disabled} onClick={() => doAct(act)}>{children}</button>;
 
@@ -1270,18 +1271,19 @@ export default function TallyHome({ connectStep = null, sourcesSlot = null, afte
   // next-tally-progress (the owner's single page): the bridge's Download, top right in every state
   const head = <DownloadHead set={set} m={m} />;
   // (ux wave 2: in the new look the one "Connect Tally in 3 steps" card above has the look and the code box: not twice)
-  const panel = inFold ? null : <ConnectThisComputer download={<span className="note">Press Download FinCom Bridge, in the step marked “Do this now”.</span>} linked={gx.done.install && Bridge.on()} />;
+  const sub = subUser(), panel = inFold || sub ? null : <ConnectThisComputer download={<span className="note">Press Download FinCom Bridge, in the step marked “Do this now”.</span>} linked={gx.done.install && Bridge.on()} />;
   return <>
-    {head}
+    {!inFold && subAdmin() && <Suspense fallback={null}><HeldPosts /></Suspense>}
+    {sub ? <p className="note" data-su-admin-only="tally">Tally computers and FinCom Bridge are set up by an Admin.</p> : head}
     {(S.autoLink || !companyRows().some((r) => r.client)) && <AutoLink />}
     <GuideRefresh />
     {!Bridge.blocked() && <ThisWatch rows={rows} />}
-    <SimpleTally latest={latest} installed={gx.done.install} ready={TCloud.pane.devices != null || !!TCloud.pane.err} download={dl} sha={set ? set.sha : ""} checkAgain={checkAgain} connectPanel={panel} />
+    <SimpleTally latest={latest} installed={gx.done.install} ready={TCloud.pane.devices != null || !!TCloud.pane.err} download={sub ? null : dl} sha={set ? set.sha : ""} checkAgain={checkAgain} connectPanel={panel} />
     {afterSimple}
     {ctl.err && <p className="bk-alert bad" data-control-err="" style={{ margin: "6px 0 0" }}><Msg text={ctl.err} /></p>}
     {ctl.ok && <p className="note" data-control-ok="" style={{ margin: "6px 0 0" }}>{ctl.ok}</p>}
     <NeedsYou sources={sourcesSlot} />
-    <ForSupport flat={inFold}>
+    {!sub && <ForSupport flat={inFold}>
       {advanced}
       <SupportTools checkAgain={checkAgain} />
       <InstallAgain m={m} rows={rows} />
@@ -1289,6 +1291,6 @@ export default function TallyHome({ connectStep = null, sourcesSlot = null, afte
       <OpenCompanies rows={rows} />
       <PageMore rows={rows} latest={latest} m={m} cards={week} older={older} connectStep={connectStep} />
       <FastMeasure />
-    </ForSupport>
+    </ForSupport>}
   </>;
 }

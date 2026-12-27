@@ -14,6 +14,7 @@ import Filters, { Search } from "../parts/Filters.jsx";
 import { FirstRunTally } from "../parts/TallyFirstRun.jsx";
 import { lazyModule } from "./lazy.js";
 import LookOnly, { canWrite } from "../parts/LookOnly.jsx";
+import { subUser, SubLine } from "../subusers/gate.js";
 
 // "Needs you" of a client: its duplicates and its bills to check, the same count as on Today
 const needsYou = (c) => { const st = c.stats || {}; return (st.dups || 0) + (st.check || 0); };
@@ -84,6 +85,7 @@ export default function Clients() {
       {offN > 0 && <label className="chk" data-show-inactive=""><input type="checkbox" checked={!!S.showInactive} onChange={FirmGate.showAll} /> Show inactive ({offN})</label>}
       {/* a look-only member: the one line in Add client's place */}
       {!canWrite() ? <LookOnly as="span" /> : !S.addingCo && <button className={"btn small" + (S.multiUp ? "" : " primary")} data-add-client="" onClick={() => doAct("addCo")}>Add client</button>}</>} />
+    {subUser() && <Suspense fallback={null}><SubLine where="clients" /></Suspense>}
     {S.addingCo && canWrite() && <div className="pane" style={{ marginTop: 0 }}><Suspense fallback={null}><AddClient /></Suspense></div>}
     {panel && <Panel id={panel} />}
     <Jobs which="auto" />

@@ -58,6 +58,10 @@ import { newLook, setNewLook } from "../newlook/flag.js";
 import { siteWords } from "../Side.jsx";
 const NLMail = lazy(() => import("../newlook/Mail.jsx"));
 import { density, setDensity } from "../parts/density.js";
+// sub-users (flag "subusers"): billing and Tally computers are an Admin's (D6, D7); a client's People section
+import { subFlag, subUser, isAdmin } from "../subusers/gate.js";
+const ClientPeople = lazy(() => import("../subusers/Sub.jsx").then((m) => ({ default: m.ClientPeople })));
+const ADMIN_ONLY = ["plan", "bridge", "tcloud"];
 
 // the list on the left: groups of sections; each section one line, its label and, at the right, where it stands now
 // (a section that needs something done: warn, in the warning colour; its whole status in the tip)
@@ -306,15 +310,16 @@ export function FirmSettings() {
   if (nl && NL_MOVED[S.settingsTab]) { const t = NL_MOVED[S.settingsTab]; S.settingsTab = null; setTimeout(() => { goTallyPage(t); if (t === "sent") { S.logAll = true; render(); } }, 0); }
   // GST portal links: on the firm's GST page (Due dates › GST portal links)
   if (nl && S.settingsTab === "gstapi") { S.settingsTab = null; setTimeout(() => { S.nlDueTab = "gstapi"; navHome("compliance"); }, 0); }
-  const sig = firmSignals(), groups = nl ? nlGroups(firmGroups(sig)) : firmGroups(sig), ids = groups.flatMap((g) => g.items.map((i) => i.id));
+  const sig = firmSignals(), sub = subUser(), groups = (nl ? nlGroups(firmGroups(sig)) : firmGroups(sig)).map((g) => (sub ? { ...g, items: g.items.filter((i) => !ADMIN_ONLY.includes(i.id)) } : g)).filter((g) => g.items.length), ids = groups.flatMap((g) => g.items.map((i) => i.id));
   // no section asked for (Settings in the sidebar, #/settings): Firm details on a computer, the list on a phone
   const list = !ids.includes(S.settingsTab);
   const cur = list ? "firm" : S.settingsTab;
-  const pick = (id) => { focusNext("head"); S.settingsTab = id; render(); if (list && S.settingsTab === id && phone()) markStep({ fcSetFrom: 1 }); window.scrollTo(0, 0); };
+  const pick = (id) => { focusNext("head"); S.settingsTab = id; S.suView = null; render(); if (list && S.settingsTab === id && phone()) markStep({ fcSetFrom: 1 }); window.scrollTo(0, 0); };
   const back = () => { focusNext("list:" + cur); if (hst().fcSetFrom) history.back(); else { S.settingsTab = null; render(); } window.scrollTo(0, 0); };
   const body = {
     firm: () => <FirmDetails />,
-    account: () => <><FirmAccount />{Cloud.on() && <PeopleEtc />}</>,
+    // sub-users: an Admin's People first (mockup a), their own sign-in below it
+    account: () => (subFlag() && isAdmin() && Cloud.on() ? <><PeopleEtc />{!S.suView && <FirmAccount />}</> : <><FirmAccount />{Cloud.on() && <PeopleEtc />}</>),
     plan: () => <><PlanCredit /><Suspense fallback={null}><CouponBox /></Suspense><RecordsUsed /></>,
     batches: () => <Suspense fallback={<p className="note">Loading…</p>}><Batches /></Suspense>,
     // clean-up batch 2: one home each, the Tally page; here one line that leads there
@@ -730,8 +735,10 @@ export function ClientSetup() {
     coclosed: () => <ClosedPeriods co={co} />,
     cosheets: () => <SheetFormats />,
     coremove: () => <Remove />,
+    copeople: () => (subFlag() && isAdmin() ? <Suspense fallback={null}><ClientPeople key={co.id} /></Suspense> : <Company />),
   }[tab] || (() => <Company />);
-  const sig = clientSignals(co), groups = clientGroups(co, sig), cur = isSetupTab(tab) && tab !== "coremove" ? tab : "settings";
+  const sig = clientSignals(co), people = subFlag() && isAdmin() && Cloud.on(), groups = clientGroups(co, sig).concat(people ? [{ title: "Access", items: [{ id: "copeople", label: "People", about: "Who can open this client, and recent work by person.", status: "" }] }] : []);
+  const cur = isSetupTab(tab) && tab !== "coremove" && (tab !== "copeople" || people) ? tab : "settings";
   const list = cur === "settings" && (setupListAsked() || !!hst().fcSetList);
   const pick = (id) => {
     focusNext("head");
