@@ -2,6 +2,8 @@
 // column's filter box, ✕ to remove it) and Clear all; and the note when nothing matches. Was colChipBar and noMatchNote
 // (src/js/23); the chips are colChips(t), the filter box is still colPopHtml, drawn by render(). Through colChipOpen,
 // colChipX, colChipAll (src/js/23).
+// next-shrink-legacy: the methods this file calls that only screens use come with src/js/99-screen-parts.js, out of legacy.js
+import "../../../src/js/99-screen-parts.js";
 export function ChipBar({ t, shown, total, extra }) {
   const chips = colChips(t);
   if (!chips.length) return null;

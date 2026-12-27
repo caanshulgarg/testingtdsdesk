@@ -257,30 +257,6 @@ const LedPage = {
     }
     return b.ledCheck;
   },
-  rows(b){
-    const c = this.ensure(b), info = b.ledInfo || {}, names = new Set();
-    Object.entries(b.map || {}).forEach(([n, m]) => { if (LedMaster.taxLike(n, m, info[n])) names.add(n); });
-    (c.names || []).forEach(n => names.add(n));
-    return Array.from(names).sort((x, y) => x.localeCompare(y)).map(n => this.row(b, n));
-  },
-  row(b, n){
-    const has = !!(b.map && b.map[n]), m = has ? b.map[n] : {}, it = ((b.ledCheck || {}).items || {})[n], ok = !!m.ok, cp = it ? LedCheck.pick(it) : null;
-    // the ledger master's answer (what the returns use) wherever it has one; the check's for a ledger it alone found, or
-    // one the master has no answer for
-    const fromCheck = !!(cp && (!has || (!m.what && !ok)));
-    const p = fromCheck ? cp : {what: m.what || "", side: m.side || "", tax: m.tax || "", rate: LedMaster.isGst(m.what) ? m.gstRate : m.rate, section: m.section || "",
-      conf: ok ? "high" : cp && this.same(cp, m) ? cp.conf : "medium", ev: cp ? cp.ev : [], fromAi: false};
-    // the check reads it otherwise: said under Why (its answer is taken only with "Confirm the check's sure answers")
-    const alt = cp && has && !ok && !this.same(cp, m) ? this.says(cp) : "";
-    const kind = LedMaster.isGst(p.what) ? "gst" : LedMaster.isTds(p.what) ? "tds" : "none";
-    let unclear = "";
-    if (!ok){
-      if (!p.what || (p.what === "none" && LedMaster.taxLike(n, null, (b.ledInfo || {})[n]) && !(cp && cp.what === "none" && cp.conf !== "low")) || (fromCheck && p.conf === "low" && !p.fromAi)) unclear = "FinCom could not tell what this ledger is";
-      else if ((p.what === "tds_payable" || p.what === "tcs_payable") && !p.section) unclear = "a TDS ledger without its section";
-      else if (/^(gst|gst_rcm|gst_import)$/.test(p.what) && (!p.tax || !p.side)) unclear = "a GST ledger whose head (CGST, SGST, IGST) or side (input, output) is not known";
-    }
-    return {n, m, it, ok, fromCheck, p, alt, kind, unclear, group: ((b.ledInfo || {})[n] || {}).group || (b.under || {})[n] || "", why: m.why || ""};
-  },
   // review M5 of next-241: the rate (when both have one) and the registration (when both have one) are compared too
   same(cp, m){
     const has = v => v !== null && v !== undefined && v !== "" && !Number.isNaN(Number(v)), mr = LedMaster.isGst(m.what) ? (has(m.gstRate) ? m.gstRate : m.rate) : m.rate;
@@ -302,32 +278,6 @@ const LedPage = {
     if (!k || typeof RULE_DEFAULTS === "undefined") return "";
     return Array.from(new Set(RULE_DEFAULTS.filter(r => String(r.old || "").toUpperCase().replace(/[^0-9A-Z]/g, "") === k).map(r => r.label))).slice(0, 3).join(" / ");
   },
-  // Confirm on a row: the ledger confirmed as the row says (the master's answer, as its Confirm did); a ledger only the
-  // check found goes into the master with the check's answer. A confirm is its own step: saved at once. The check's
-  // "only confirmed ledgers count" switch is still set only by "Confirm the check's sure answers" (lcConfirm)
-  confirm(b, names, how){
-    const rows = [].concat(names || []).map(n => this.row(b, n)).filter(r => !r.ok && (r.fromCheck || (b.map && b.map[r.n])));
-    if (!rows.length) return 0;
-    const was = this.before(b, rows.map(r => r.n));
-    Drafts.direct(() => {
-      b.map = b.map || {};
-      rows.filter(r => r.fromCheck).forEach(r => { const p = r.p, m = b.map[r.n] = b.map[r.n] || {n: 0};
-        LedMaster.applyWhat(m, p.what || "none");
-        if (LedMaster.isGst(p.what)){ m.tax = p.tax || m.tax; m.side = p.side || m.side; if (p.rate) m.gstRate = p.rate; }
-        if (LedMaster.isTds(p.what)){ m.section = p.section || ""; if (p.rate) m.rate = p.rate; }
-        m.why = (p.ev || []).map(e => LedCheck.SRC[e.src] + ": " + e.say).join("; "); });
-      const names2 = rows.map(r => r.n), u = LedCheck.usage(b, names2);
-      LedMaster.confirm(b, names2, true);
-      names2.forEach(n => { const it = ((b.ledCheck || {}).items || {})[n]; if (it){ it.okSig = LedCheck.sig(u[n]); it.okAt = new Date().toISOString(); it.okBy = whoAmI(); it.state = "confirmed"; } });
-      // 2.4.1: how it was confirmed, and what it was before (a row's Undo puts that back)
-      was.forEach(([n, prev]) => { const m = b.map[n]; if (m){ m.okHow = how || "row"; m.prev = prev; } });
-      this.dirty(b); saveBooks();
-    }, {bypass: true});
-    S.ledUndo = {cid: b.cid, text: rows.length === 1 ? "Confirmed: " + rows[0].n + "." : rows.length + " ledgers confirmed.", list: was};
-    render();
-    return rows.length;
-  },
-
   // ---------- FinCom 2.4.1: the simple page (the owner's decisions of 09-Oct-2026) ----------
   // "Keep today's figures": the returns read b.map (Books.ledgerOf) as before; nothing here moves a figure unless a person
   // changes a ledger (Confirm keeps the answer as it is; Change and "Use the check's" change that one ledger)
@@ -351,20 +301,9 @@ const LedPage = {
     (c.names || []).forEach(n => { if (!map[n]){ const s = this.checkOf(b, n); if (s && this.taxW(s.what)) names.add(n); } });
     return Array.from(names).sort((x, y) => x.localeCompare(y)).map(n => this.line(b, n));
   },
-  // "Confirm all": the ledgers used in entries (n > 0), not confirmed, whose answer is the check's too
-  agreeing(b){ return this.main(b).filter(r => r.has && !r.ok && r.used > 0 && r.agree).map(r => r.n); },
   // what each ledger was before a change (for Undo): a copy with its own history (prev), the last 5 steps kept, so an
   // Undo puts back exactly what was there and a second Undo goes one step further back
   bare(m){ const c = JSON.parse(JSON.stringify(m || {})); let x = c; for (let i = 0; i < 4 && x && x.prev; i++) x = x.prev; if (x && x.prev) delete x.prev; return c; },
   before(b, names){ return [].concat(names).map(n => [n, b.map && b.map[n] ? this.bare(b.map[n]) : null]); },
   dirty(b){ b.mapV = (b.mapV || 0) + 1; b.reco = null; if (typeof GSTR === "object") GSTR._carry = null; if (typeof GST2B === "object") GST2B._memo = null; },
-  confirmAgree(b){
-    const names = this.agreeing(b); if (!names.length) return 0;
-    this.confirm(b, names, "agree");
-    S.ledUndo = Object.assign({}, S.ledUndo, {text: names.length === 1 ? "1 ledger confirmed." : names.length + " ledgers confirmed."});
-    return names.length;
-  },
-  // a confirmed ledger now used differently: kept as confirmed, with its use now (the warning goes)
-  // release-240 review M5: saved at once, as fine() (its own confirm step, not a draft)
-  keepUse(b, n){ const it = ((b.ledCheck || {}).items || {})[n]; if (it) Drafts.direct(() => { it.okSig = LedCheck.sig(LedCheck.usage(b, [n])[n]); it.okAt = new Date().toISOString(); it.okBy = whoAmI(); saveBooks(); }, {bypass: true}); render(); },
 };

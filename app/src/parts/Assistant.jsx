@@ -21,6 +21,8 @@ import { useDismiss } from "./dismiss.js";
 import { subscribeAs, asSnapshot } from "../store.js";
 import { AssistantLauncher } from "./AssistantLauncher.jsx";
 import { VoiceInput, SpeakButton, stopVoice } from "./AssistantVoice.jsx";
+// next-shrink-legacy: the methods this file calls that only screens use come with src/js/99-screen-parts.js, out of legacy.js
+import "../../../src/js/99-screen-parts.js";
 
 // what an answer rests on, said once in a small grey "Source:" line at the end of the reply (the owner, 14-Oct-2026: a plain
 // chat, no coloured labels); the line opens the detail (the entries the AI used, the web pages, the figures recomputed)

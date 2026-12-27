@@ -15,6 +15,8 @@ import More from "../../parts/More.jsx";
 import { useCF, Th } from "./ColF.jsx";
 import { PanBox, PanConflict } from "./PanBook.jsx";
 import "../../lib/tdsGlobals.js";   // next-challan-match: TDSMatch, PANCheck and the matcher's rules come with the TDS screens
+// next-shrink-legacy: the methods this file calls that only screens use come with src/js/99-screen-parts.js, out of legacy.js
+import "../../../../src/js/99-screen-parts.js";
 
 const money = (v) => "₹" + INR.format(r2(v || 0));
 const day = (d) => (d ? fmtDate(tallyDate(TDS.ymd(d))) : "");

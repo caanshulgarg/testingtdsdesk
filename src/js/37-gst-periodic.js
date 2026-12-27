@@ -1,4 +1,1 @@
-// IFF: filed (a date or ARN: its documents are recorded then), or not filed on purpose (they go in the quarter's GSTR-1)
-// (the date taken off takes the whole mark off: its ARN and the documents recorded, GSTMark in src/js/35)
-function gqIffFiled(ym, k, v){ const reg = S.gstReg || "", r = GSTF.rec(ym, reg); if (v === "" && k === "iff") return GSTMark.ask(ym, reg, "iff", () => { saveBooks(); render(); }); if (v === "") delete r[k]; else { r[k] = v; delete r.iffSkip; GSTQ.iffSnap(ym, reg); } GSTR._carry = null; saveBooks(); render(); }
-function gqIffSkip(ym, on){ const reg = S.gstReg || "", r = GSTF.rec(ym, reg); if (on){ GSTMark.clear(ym, reg, "iff"); r.iffSkip = new Date().toISOString(); } else delete r.iffSkip; GSTR._carry = null; saveBooks(); render(); }
+// gqIffFiled, gqIffSkip (IFF filed, or not filed on purpose): src/js/99-screen-parts.js, with the screens that use them (next-shrink-legacy)

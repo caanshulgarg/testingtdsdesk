@@ -45,18 +45,3 @@ function gstfSet(k, v){
   if (k === "portalFee1" || k === "portalFee3" || k === "portalInt"){ if (v === "") delete r[k]; else r[k] = num(v); }
   GSTR._carry = null; saveBooks(); render();
 }
-// after filing: keep the 3B as filed (or remove the kept copy), and the set-off journal for Tally
-function gstfSnap(){ const ym = S.gstYm || "", r = GSTF.rec(ym, S.gstReg || ""); r.snap = GSTF.snapOf(GSTR.threeB(ym, S.gstReg || "")); r.snapAt = new Date().toISOString(); GSTF.stamp37(r, ""); if (!r.r3b) r.r3b = GSTF.today(); GSTR._carry = null; saveBooks(); render(); toast("3B for " + GSTR.label(ym) + " kept as filed."); }
-// the kept copy removed (to keep it again from the books as they are now): the month stays filed, its date as it is. One
-// filed with an ARN keeps its copy (take the date off to take the whole mark off)
-// The next month's 3B carries its credit from this copy: with that one filed, asked first, and the audit trail records it
-function gstfUnsnap(){
-  const ym = S.gstYm || "", reg = S.gstReg || "", r = GSTF.rec(ym, reg);
-  if (r.r3bArn){ toast("GSTR-3B for " + GSTR.label(ym) + " was filed with ARN " + r.r3bArn + ": its kept copy stays."); return; }
-  const go = () => { delete r.snap; delete r.snapAt; GSTR._carry = null; saveBooks(); render(); };
-  const nx = GSTR.nextYm(ym), w = typeof GSTLock === "object" ? GSTLock.why(reg, [nx]) : "";
-  if (!w) return go();
-  askConfirm({title: "Remove the kept copy?", ok: "Remove it", danger: true,
-    body: esc(w) + " Its credit carried forward came from this kept copy of " + esc(GSTR.label(ym)) + "; without it the carry is worked out from the books as they are now."})
-    .then(a => { if (!a || !a.ok) return; try { auditEvent("gst_kept_copy_removed", {reg, ym, nextFiled: nx}, S.coId); } catch (e){} go(); });
-}

@@ -14,6 +14,8 @@ import QueueDone from "../parts/QueueDone.jsx";
 import FormatLink from "../parts/FormatLink.jsx";
 // the bill desk's suppliers: waiting bills' new suppliers, the year read from Tally (src/js/99, kept out of legacy.js)
 import "../../../src/js/99-bill-suppliers.js";
+// next-shrink-legacy: the methods this file calls that only screens use come with src/js/99-screen-parts.js, out of legacy.js
+import "../../../src/js/99-screen-parts.js";
 
 const needsLook = (r) => notReadYet(r.e) || (r.c.missing || []).length || r.c.flags.some((f) => f.lvl === "hi") || r.e.confirmType;
 const NO_TALLY0 = "Needs Tally open with this client's company and FinCom Bridge running (see the Tally sign at the top)";

@@ -33,7 +33,6 @@ const TDSReg = {
   books(){ return S.books || {}; },
   memo(k, f){ return typeof perRender === "function" ? perRender(this, k, f) : f(); },
   key(form, fy, q){ return form + "|" + fy + "|" + q; },
-  chOf(id){ return TDS.challans().find(z => z.id === id); },
   // ---------------- one context per action: every deduction with its form, what each return uses of each challan ----------------
   // {byRow: {id: {r, form}}, uses: {chId: {"form|fy|q": {form, fy, q, tax, n, ids}}}, use: {chId: tax used}}; kept up to
   // date by tag/untag within the action (track), so a loop of tags reads it, never works it out again
@@ -99,8 +98,6 @@ const TDSReg = {
   explicit(c){ return !!this.portions(c); },
   pp(c, x){ const t = num(x.fee), f = "others" in x ? t : Math.min(t, num(c.fee)), o = "others" in x ? num(x.others) : r2(t - f); return {interest: num(x.interest), fee: r2(f + o), fee234: f, others: o}; },
   portionsUsed(c, cx){ const v = Object.values(this.portions(c, cx) || {}).map(x => this.pp(c, x)), s = (f) => r2(v.reduce((a, x) => a + x[f], 0)); return {interest: s("interest"), fee: s("fee"), fee234: s("fee234"), others: s("others")}; },
-  // what a return uses of every challan: its own share (the return's Challans figure; the TDS review, M6)
-  usedBy(fy, q, form, cx){ const k = this.key(form, fy, q); return r2(Object.values((cx || this.ctx()).uses).reduce((a, m) => a + num((m[k] || {}).tax), 0)); },
   // what is left of a challan, by head: {tax, interest, fee, total}. Tax: less what its deductions use and what was moved
   // to interest or fee (next-tds-interest, the owner, 20-Oct-2026: interest or fee allocated past the challan's own, from
   // its free tax, one way only); interest and fee: less what was given to returns
@@ -140,22 +137,6 @@ const TDSReg = {
     for (const id of ids || []){ const x = by[id]; if (x && this.locked(x.r.fy, x.r.q, x.form)) return this.lockWords(x.r.fy, x.r.q, x.form); }
     return "";
   },
-  openCorrection(fy, q, form){
-    const b = S.books; if (!b) return false;
-    b.tdsCorr = Object.assign({}, b.tdsCorr || {}, {[this.corrKey(fy, q, form)]: {at: new Date().toISOString(), by: this.who()}});
-    this.log({act: "correction", form, fy, q, note: "correction opened: allocations may change"});
-    this.done(); saveBooks(); return true;
-  },
-  closeCorrection(fy, q, form){
-    const b = S.books; if (!b || !b.tdsCorr) return false;
-    const t = Object.assign({}, b.tdsCorr); delete t[this.corrKey(fy, q, form)]; b.tdsCorr = t;
-    this.lockReturn(fy, q, form, "correction closed");
-    this.done(); saveBooks(); return true;
-  },
-  // a return marked filed (TDSFiled.mark), or a correction closed: each of its allocations goes to the trail as locked
-  lockReturn(fy, q, form, why){
-    Object.entries(this.ctx().uses).forEach(([chId, m]) => { const u = m[this.key(form, fy, q)]; if (u) this.log({act: "lock", ch: this.chOf(chId), form, fy, q, tax: u.tax, locked: true, note: why || "return marked filed"}); });
-  },
   // ---------------- the audit trail ----------------
   who(){ try { return (Cloud.st && Cloud.st.email) || ((Cloud.sess && Cloud.sess()) || {}).email || ""; } catch (e){ return ""; } },
   // one line: {act: tag | untag | auto | tally | suggestion | balance | portion | lock | correction | challan-add |
@@ -176,7 +157,6 @@ const TDSReg = {
   logUntag(list, cx){
     list.forEach(({r, ch}) => { const form = this.formOfRow(r.id, cx) || "26Q"; this.log({act: "untag", ch, form, fy: r.fy, q: r.q, row: r.id, tax: r.tds}); });
   },
-  trail(chId){ return (this.books().allocLog || []).filter(x => !chId || x.ch === chId).slice().reverse(); },
   // the cloud's copy (migration 80): the lines after this browser's sent-up-to marker (kept in this browser only, so marking
   // them sent changes nothing in the books and starts no sync), in calls of 500; a line sent twice is kept once (client_ref)
   cloud: {none: false, busy: false},
@@ -210,44 +190,6 @@ const TDSReg = {
     // (next-fix-asst-hang, review: through the client's queue, BookItems.pull: never in the middle of a pass sending items)
     try { await Promise.race([BookItems.pull(b.cid), new Promise(res => setTimeout(res, 4000))]); return true; } catch (e){ return false; }
   },
-  // ---------------- auto-allocation ----------------
-  // (TDSReg.sameYear, called by nothing, taken out with next-fix-tds-party for legacy.js's budget)
-  // the return's deductions on no challan, oldest first (the smaller first on one day)
-  openRows(fy, q, form, cx){
-    return Object.values(this.byRow(cx)).filter(x => x.form === form && x.r.fy === fy && x.r.q === q && !x.r.challan && x.r.tds > 0).map(x => x.r)
-      .sort((a, b) => String(TDS.ymd(a.date)).localeCompare(String(TDS.ymd(b.date))) || TDSCH.p(a.tds) - TDSCH.p(b.tds));
-  },
-  // next-challan-match: the "Auto-allocate N" button (autoAllocate) and the one-click suggestions of other forms' and
-  // earlier periods' balances (suggestions) are gone: the one matcher (TDSMatch, src/js/86) suggests, a person confirms.
-  // ---------------- one rule, one function: a challan's balance used by a return ----------------
-  // the open returns a challan may be used by: every form and quarter with deductions, of any year (a challan may pay a
-  // later return from its unused balance, or an earlier one paid late), not marked filed (or under correction); its own
-  // return first. [{form, fy, q, open (₹ still on no challan), own}]
-  openReturns(c, cx){
-    cx = cx || this.ctx();
-    const seen = {}, out = [], own = this.ownReturn(c);
-    Object.values(cx.byRow).forEach(({r, form}) => {
-      const k = this.key(form, r.fy, r.q);
-      if (seen[k]) return;
-      seen[k] = 1;
-      if (!this.locked(r.fy, r.q, form)) out.push({form, fy: r.fy, q: r.q, open: this.openTotal(r.fy, r.q, form, cx), own: !!own && own === k});
-    });
-    return out.sort((a, b) => (b.own - a.own) || b.fy.localeCompare(a.fy) || a.q.localeCompare(b.q) || this.FORMS.indexOf(a.form) - this.FORMS.indexOf(b.form));
-  },
-  // ---------------- a new challan goes in by itself (the owner, 14-Oct-2026) ----------------
-  // A challan made from now on (typed by hand, uploaded, made from a Tally payment, or read from Tally) is marked autoPlace
-  // "pending" where it is made; one already in the books never is, so nothing already allocated moves. Once Tally's own
-  // tags are in (TDSTally.sync runs first), each pending challan with nothing used yet goes to the draft return of its own
-  // type (homeForm) and quarter: the quarter it was deposited in, else the one before (the last month's TDS is paid in the
-  // next quarter). Only that return's open deductions of the challan's section, dated on or before the deposit, oldest
-  // first, each whole, up to the challan's tax (useBalance, the one rule). A return marked filed is never changed. A
-  // challan whose type cannot be told is not placed: To fix of its quarter's returns asks which return.
-  ownReturn(c){
-    const d = TDS.ymd(c.date), form = this.homeForm(c);
-    if (!form || !d) return "";
-    if (c.placedIn) return c.placedIn;
-    return this.key(form, TDS.fyOf(d), TDS.qOf(d));
-  },
   // what Tally links (its bill references): the deductions, Tally's to tag (TDSTally.sync) or the person's where Tally's link
   // is unclear ("tag it by hand"), never placed by autoPlace; and the payments, whose challan waits for the sync's tags
   // before it is placed (the owner's order: Tally's tags first). {rows: Set, vids: Set}
@@ -279,192 +221,13 @@ const TDSReg = {
   },
   // every pending challan, once the challans are made (addHand, TDSCH.add, TDSTally.sync, challanFromBooks)
   placeNew(synced){ const p = TDS.challans().filter(c => c.autoPlace === "pending"), tl = p.length ? this.tallyLinked() : null; return p.map(c => Object.assign({c}, this.autoPlace(c, tl, synced))); },
-  // the words and the way to the return whose Challans tab suggests what a new challan pays: "Matches suggested on 26Q Q2 →"
-  placedToast(p, lead){
-    if (!p || !p.suggested) return toast(lead);
-    toast(lead + " What it can pay is suggested on " + p.form + " " + p.q + " " + p.fy + ": confirm it there.", {actions: [{label: p.form + " " + p.q + " →", run: () => tdsGoTab(p.fy, p.q, p.form, "challans")}]});
-  },
-  // the challans whose type could not be told, deposited in this quarter or the next (To fix asks which return)
-  unknownType(fy, q){
-    return this.memo("unk" + fy + q, () => {
-      const nq = q === "Q4" ? {fy: (num(fy.slice(0, 4)) + 1) + "-" + String(num(fy.slice(0, 4)) + 2).slice(2), q: "Q1"} : {fy, q: "Q" + (num(q.slice(1)) + 1)}, cx = this.ctx();
-      return TDS.challans().filter(c => c.autoPlace === "unknown" && this.usedTax(c, cx) < 0.005 && ((TDS.fyOf(c.date) === fy && TDS.qOf(c.date) === q) || (TDS.fyOf(c.date) === nq.fy && TDS.qOf(c.date) === nq.q)));
-    });
-  },
-  // challans this return uses beyond their amount (two browsers at once; an old tagging): To fix says so
-  overUsed(fy, q, form){ const cx = this.ctx(); return TDS.challans().filter(c => (cx.uses[c.id] || {})[this.key(form, fy, q)] && this.balance(c, cx).tax < -0.005); },
-  // ---------------- the register ----------------
-  // every challan of the client's TAN: {c, uses: [{form, fy, q, tax, n, ids, locked, notes, portion}], bal}
-  register(){
-    return this.memo("register", () => {
-      const cx = this.ctx();
-      return TDS.challans().map(c => ({c, bal: this.balance(c, cx),
-        uses: Object.values(cx.uses[c.id] || {}).sort((a, b) => (a.fy + a.q + a.form).localeCompare(b.fy + b.q + b.form))
-          .map(u => Object.assign({}, u, {locked: this.locked(u.fy, u.q, u.form), notes: this.notes(c, u.form, u.fy, u.q), portion: this.portionFor(c, u.form, u.fy, u.q, cx)}))}));
-    });
-  },
-  // the split of a challan's amount by head (the register's row shows the total; the split on hover)
-  split(c){ return {tax: num(c.tax), interest: num(c.interest), fee: num(c.fee), others: num(c.others), total: r2(num(c.tax) + num(c.interest) + num(c.fee) + num(c.others))}; },
-  // ---------------- challans entered by hand (the owner's request of 14-Oct-2026) ----------------
-  // The same rules as every other challan once in (never overbooked, other form and earlier year with a note, filed returns
-  // locked). Checked here, without TRACES: the TAN is the client's, the BSR code 7 digits, the date a real day not after
-  // today, the serial 5 digits, the minor head 200 or 400, the nature of payment one FinCom knows, amounts not below nil
-  // and not all nil, mode bank or online. The year is the date's (financial year). The challan itself is made by TDSCH.make,
-  // as an uploaded one is.
-  MODES: [["online", "Online (e-Pay Tax)"], ["bank", "Over the bank counter"]],
-  realDay(d){ if (!/^\d{8}$/.test(d)) return false; const x = new Date(tallyDate(d) + "T00:00:00Z"); return !isNaN(x) && x.toISOString().slice(0, 10) === tallyDate(d); },
   srcOf(c){
     if (!c) return "";
     if (typeof TDSTally === "object" && TDSTally.made(c)) return "tally";
     return c.from === "upload" ? "upload" : c.from === "books" || c.fromVoucher ? "books" : "hand";
   },
-  srcWords(c){ return {tally: "From Tally", hand: "Entered by hand", upload: "Uploaded from the portal", books: "From a Tally payment"}[this.srcOf(c)] || ""; },
-  // the register's row (round 3 B, the owner 14-Oct-2026): the source in two words beside the BSR code / serial
-  srcShort(c){ return {tally: "Tally", hand: "by hand", upload: "portal", books: "Tally payment"}[this.srcOf(c)] || ""; },
-  // "Set type" (round 3 B): a challan that gives no nature of payment (or a wrong one) gets one. Kept with the challan as
-  // FinCom's own note (Tally is not changed), in the trail, and a challan of unknown type is then placed in its own draft
-  // return as a new one is (autoPlace). Not while a filed return uses it.
-  setNature(chId, code){
-    const c = this.chOf(chId);
-    if (!c) return {ok: false, why: "No such challan."};
-    const fw = this.filedWords(c);
-    if (fw) return {ok: false, why: fw};
-    const raw = String(code || "").trim().toUpperCase(), section = /^6C[A-Z]{1,2}$/.test(raw) ? "20" + raw : raw;
-    if (!TDSCH.secNorm(section)) return {ok: false, why: "Give the nature of payment (section code), e.g. 94C or 194C, 92B for salary."};
-    const was = this.natureCode(c) || "none";
-    c.section = section; c.natureCode = /^(9[2-6][A-Z]{0,3}|6C[A-Z]{1,2})$/.test(raw) ? raw : "";
-    c.natureSet = {at: new Date().toISOString(), by: this.who(), was};
-    this.log({act: "challan-edit", ch: c, tax: c.tax, note: "type set: " + was + " to " + (this.natureCode(c) || section)});
-    let placed = null;
-    if (c.autoPlace === "unknown"){ c.autoPlace = "pending"; this.forget(); placed = this.autoPlace(c, this.tallyLinked(), true); }
-    this.forget(); this.done(); saveBooks();
-    return {ok: true, placed};
-  },
-  // {ok, errors: {field: words}, c (the challan as it would be kept), dup, dupTally}
-  check(x, editId){
-    const e = {}, t = (v) => String(v == null ? "" : v).trim();
-    let co = null; try { co = CO(); } catch (err){}
-    const ctan = String((co && co.tan) || "").toUpperCase(), tan = t(x.tan || ctan).toUpperCase();
-    if (!/^[A-Z]{4}\d{5}[A-Z]$/.test(tan)) e.tan = "The TAN is 10 characters: 4 letters, 5 digits, a letter.";
-    else if (ctan && tan !== ctan) e.tan = "This client's TAN is " + ctan + ": a challan of another TAN belongs to that deductor.";
-    if (!/^\d{7}$/.test(t(x.bsr))) e.bsr = "The BSR code is 7 digits.";
-    const date = TDSCH.date8(t(x.date));
-    if (!this.realDay(date)) e.date = "Give the date of deposit.";
-    else if (date > istToday()) e.date = "The date of deposit cannot be after today.";
-    else if (date < "20040401") e.date = "A challan of before April 2004 is not one TRACES holds.";
-    if (!/^\d{5}$/.test(t(x.serial))) e.serial = "The challan serial number is 5 digits (as printed, with leading zeros).";
-    const minor = t(x.minorHead || "200");
-    if (minor !== "200" && minor !== "400") e.minorHead = "The minor head is 200 (TDS payable by taxpayer) or 400 (regular assessment).";
-    // a TCS nature as the challan writes it (6CE, 6CR, ...) is section 206C and its letters
-    const secIn = t(x.section).toUpperCase(), section = /^6C[A-Z]{1,2}$/.test(secIn) ? "20" + secIn : secIn;
-    if (!TDSCH.secNorm(section)) e.section = "Give the nature of payment (section code), e.g. 94C or 194C, 92B for salary.";
-    const AM = ["tax", "surcharge", "cess", "interest", "fee", "others"];
-    AM.forEach(k => { const raw = t(x[k]).replace(/[₹\s]/g, ""); if (raw && !/^\d[\d,]*(\.\d{0,2})?$/.test(raw)) e[k] = /^-/.test(raw) ? "Not below nil." : "An amount in rupees."; });
-    if (!AM.some(k => TDSCH.money2(x[k]) > 0) && !AM.some(k => e[k])) e.tax = "Give the amounts paid: they are all nil.";
-    const mode = !x.mode || x.mode === "online" ? "online" : x.mode === "bank" ? "bank" : "";
-    if (!mode) e.mode = "Online or over the bank counter.";
-    // the challan, made as an uploaded one is (TDSCH.make), then what only a hand entry has
-    const c = Object.keys(e).length ? null : Object.assign(TDSCH.make({bsr: t(x.bsr), serial: t(x.serial), date: tallyDate(date), section, minor, tax: x.tax, surcharge: x.surcharge, cess: x.cess,
-      interest: x.interest, fee: x.fee, others: x.others}) || {}, {natureCode: /^(9[2-6][A-Z]{0,3}|6C[A-Z]{1,2})$/.test(secIn) ? secIn : "", year: TDS.fyOf(date), yearKind: "FY", mode, tan},
-      t(x.note) ? {note: t(x.note).slice(0, 500)} : {});
-    // the same BSR code, date and serial, of this TAN: never twice
-    const dup = c ? TDS.challans().find(z => z.id !== editId && TDSCH.chKey(z) === TDSCH.chKey(c)) || null : null;
-    const dupTally = dup && this.srcOf(dup) === "tally" ? dup : null;
-    if (dup && !dupTally) e.dup = "Challan " + TDSCH.label(dup) + " is already in the register (" + this.srcWords(dup).toLowerCase() + "): the same BSR code, date and serial cannot be added twice.";
-    if (dupTally) e.dup = "This challan was read from Tally already (" + TDSCH.label(dupTally) + "). Link your details to it rather than add a second copy.";
-    return {ok: !Object.keys(e).length, errors: e, c, dup, dupTally};
-  },
   // anything filed (and not under correction) that uses the challan; its allocations, if any
   filedUsing(c){ return Object.values(this.uses()[c.id] || {}).filter(u => this.locked(u.fy, u.q, u.form)); },
-  filedWords(c){ const f = this.filedUsing(c); return f.length ? "A filed return uses this challan (" + f.map(u => u.form + " " + u.q + " " + u.fy).join(", ") + "): open a correction for it first." : ""; },
-  hasAlloc(c){ return Object.keys(this.uses()[c.id] || {}).length > 0 || this.explicit(c); },
-  canEdit(c){
-    if (!c) return "No such challan.";
-    if (this.srcOf(c) === "tally") return "This challan was read from Tally: change it in Tally, and it comes in again with the books.";
-    return this.filedWords(c);
-  },
-  // why a challan cannot be deleted ("" when it can): one read from Tally, or one anything is allocated to
-  canDelete(c){
-    if (!c) return "No such challan.";
-    if (this.srcOf(c) === "tally") return "This challan was read from Tally: remove it in Tally.";
-    if (this.hasAlloc(c)) return "Deductions or an interest or fee portion are allocated to this challan: take them off first.";
-    return "";
-  },
-  async keepReceipt(id, file){
-    if (!file) return null;
-    let co = null; try { co = CO(); } catch (e){}
-    if (!co) return null;
-    try { await FileStore.put(co.id, id, file); S.files[id] = file; } catch (e){}
-    if (typeof CloudDocs === "object" && CloudDocs.on()) CloudDocs.add(co.id, id, file, "challan");
-    return {name: file.name, size: file.size};
-  },
-  // add a challan typed in: {ok, why, errors, dupTally, c, placed}; it goes to its own draft return by itself (autoPlace)
-  async addHand(x, file){
-    const b = S.books; if (!b) return {ok: false, why: "Open the client's books first."};
-    const r = this.check(x);
-    if (!r.ok) return {ok: false, errors: r.errors, dupTally: r.dupTally, why: Object.values(r.errors)[0]};
-    const c = Object.assign({id: uid("ch"), from: "hand", madeBy: "hand", autoPlace: "pending", enteredBy: this.who() || (typeof whoAmI === "function" ? whoAmI() : ""), enteredAt: new Date().toISOString()}, r.c);
-    if (file){ const k = await this.keepReceipt(c.id, file); if (k) c.receipt = k; }
-    b.challans = (b.challans || []).concat([c]);
-    this.log({act: "challan-add", ch: c, tax: c.tax, interest: c.interest, fee: this.feeOf(c), note: "entered by hand" + (c.note ? ": " + c.note : "")});
-    const placed = this.autoPlace(c);
-    this.done(); saveBooks();
-    return {ok: true, c, placed};
-  },
-  // a hand-typed challan that Tally already has: the person's note and receipt kept on Tally's challan (its figures stay Tally's)
-  async linkToTally(chId, x, file){
-    const c = this.chOf(chId);
-    if (!c || this.srcOf(c) !== "tally") return {ok: false, why: "That challan is not one read from Tally."};
-    const note = String((x && x.note) || "").trim();
-    if (note) c.note = note.slice(0, 500);
-    if (file){ const k = await this.keepReceipt(c.id, file); if (k) c.receipt = k; }
-    c.linkedBy = this.who(); c.linkedAt = new Date().toISOString();
-    this.log({act: "challan-link", ch: c, note: "details typed by hand linked to Tally's challan" + (note ? ": " + note : "")});
-    this.done(); saveBooks();
-    return {ok: true, c};
-  },
-  async editHand(chId, x, file){
-    const c = this.chOf(chId);
-    const no = this.canEdit(c); if (no) return {ok: false, why: no};
-    const r = this.check(x, chId);
-    if (!r.ok) return {ok: false, errors: r.errors, why: Object.values(r.errors)[0]};
-    const used = this.usedTax(c);
-    if (TDSCH.p(r.c.tax) < TDSCH.p(used)) { const why = money(used) + " of this challan's tax is used by returns: the tax cannot be less."; return {ok: false, errors: {tax: why}, why}; }
-    const was = TDSCH.label(c) + ", tax " + money(c.tax);
-    ["incomeTax", "surcharge", "cess", "fee", "others", "note", "cin"].forEach(k => { delete c[k]; });
-    Object.assign(c, r.c, {editedBy: this.who(), editedAt: new Date().toISOString()});
-    if (file){ const k = await this.keepReceipt(c.id, file); if (k) c.receipt = k; }
-    this.log({act: "challan-edit", ch: c, tax: c.tax, interest: c.interest, fee: this.feeOf(c), note: "edited; was " + was});
-    this.done(); saveBooks();
-    return {ok: true, c};
-  },
-  // a soft delete, with its reason (canDelete says when it cannot); restore brings it back
-  deleteHand(chId, reason){
-    const c = this.chOf(chId), no = this.canDelete(c);
-    if (no) return {ok: false, why: no};
-    const why = String(reason || "").trim();
-    if (why.length < 3) return {ok: false, why: "Say why the challan is deleted."};
-    c.deleted = {at: new Date().toISOString(), by: this.who(), reason: why.slice(0, 300)};
-    this.log({act: "challan-delete", ch: c, tax: c.tax, note: "deleted: " + why.slice(0, 300)});
-    this.done(); saveBooks();
-    return {ok: true};
-  },
-  restore(chId){
-    const c = ((this.books().challans) || []).find(z => z.id === chId && z.deleted);
-    if (!c) return {ok: false, why: "No such deleted challan."};
-    const dup = TDS.challans().find(z => TDSCH.chKey(z) === TDSCH.chKey(c));
-    if (dup) return {ok: false, why: "Challan " + TDSCH.label(dup) + " is in the register again: this one cannot come back beside it."};
-    delete c.deleted;
-    this.log({act: "challan-add", ch: c, tax: c.tax, note: "restored"});
-    this.done(); saveBooks(); return {ok: true};
-  },
-  deletedList(){ return ((this.books().challans) || []).filter(c => c.deleted); },
-  async receipt(chId){
-    const c = ((this.books().challans) || []).find(z => z.id === chId), r = c && c.receipt;
-    if (!r) return;
-    try { const f = await FileStore.get((CO() || {}).id, chId, r.docPath, r.name); if (!f) throw new Error("missing"); saveFile(r.name, f); }
-    catch (e){ toast("The receipt is not on this computer" + (r.docPath ? " and could not be fetched from the firm's documents." : ". Attach it again.")); }
-  },
   // ---------------- TRACES ----------------
   // TRACES' consumed amount per challan against FinCom's use: from a consolidated file (the statement's challans) and a
   // challan status file (each challan's consumed amount across statements); a challan entered by hand that TRACES does not

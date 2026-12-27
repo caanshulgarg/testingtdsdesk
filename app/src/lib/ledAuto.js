@@ -8,6 +8,8 @@
 // FinCom (N) — review", folded, each with Unconfirm. In the new look (the default); the classic look is as before.
 /* global TaxLed, S */
 import { newLook } from "../newlook/flag.js";
+// next-shrink-legacy: the methods this file calls that only screens use come with src/js/99-screen-parts.js, out of legacy.js
+import "../../../src/js/99-screen-parts.js";
 
 const same = (a, b) => !a || !b || String(a).toUpperCase() === String(b).toUpperCase();
 export function sureNames(b, kind) {

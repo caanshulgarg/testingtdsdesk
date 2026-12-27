@@ -32,6 +32,8 @@ import "../../../src/js/96-bank-sent-heal.js";
 // (a credit card's lines are posted with the card's vouchers: src/js/96-bank-card.js)
 import "../lib/bankCard.js";
 import { useState } from "react";
+// next-shrink-legacy: the methods this file calls that only screens use come with src/js/99-screen-parts.js, out of legacy.js
+import "../../../src/js/99-screen-parts.js";
 
 const digits = (s) => String(s || "").replace(/\D/g, "");
 const SUG = (n) => "Suggested: " + n + " — pick to use";

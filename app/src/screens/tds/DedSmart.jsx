@@ -13,6 +13,8 @@
 //   KeysHelp    the keyboard: ↑ ↓ move between rows, Space ticks, Enter edits the row, ? shows the keys
 import { useState } from "react";
 import { SideDrawer } from "./Shell.jsx";
+// next-shrink-legacy: the methods this file calls that only screens use come with src/js/99-screen-parts.js, out of legacy.js
+import "../../../../src/js/99-screen-parts.js";
 
 const money = (v) => "₹" + INR.format(r2(v || 0));
 const iso = (d) => { const t = TDS.ymd(d); return t.length === 8 ? t.slice(0, 4) + "-" + t.slice(4, 6) + "-" + t.slice(6, 8) : ""; };

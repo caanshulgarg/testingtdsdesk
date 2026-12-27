@@ -26,6 +26,8 @@ import { stepName, PrevPrn } from "./Shell.jsx";
 import { PreFileButton } from "../../parts/PreFile.jsx";
 import ListTable from "../../parts/ListTable.jsx";
 import { Panel } from "../../parts/DetailDrawer.jsx";
+// next-shrink-legacy: the methods this file calls that only screens use come with src/js/99-screen-parts.js, out of legacy.js
+import "../../../../src/js/99-screen-parts.js";
 
 const money = (v) => "₹" + INR.format(r2(v || 0));
 // the late fee in whole rupees where it is whole (₹17,200); every other figure as FinCom writes money (₹31,594.43)

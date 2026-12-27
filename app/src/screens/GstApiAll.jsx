@@ -5,6 +5,8 @@
 import { useEffect, useState } from "react";
 import { ListRows } from "../parts/ListTable.jsx";
 import Loading from "../parts/Loading.jsx";
+// next-shrink-legacy: the methods this file calls that only screens use come with src/js/99-screen-parts.js, out of legacy.js
+import "../../../src/js/99-screen-parts.js";
 
 const per = (n) => { const t = new Date(Date.now() + 5.5 * 3600000); let y = t.getUTCFullYear(), m = t.getUTCMonth() + 1 - n; while (m < 1) { m += 12; y--; } return String(m).padStart(2, "0") + y; };
 const ymOfPer = (p) => p.slice(2, 6) + p.slice(0, 2);

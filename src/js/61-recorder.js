@@ -20,15 +20,7 @@ const Rec = {
   // a local date as yyyy-mm-dd
   ymdLocal(t){ const d = new Date(t); return isNaN(d) ? "" : d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); },
 
-  // ---------------------------------------------------------------- H54: the tie-out of a month
-  FIGS: [["receivables", "Receivables"], ["payables", "Payables"], ["cash_bank", "Cash and bank"], ["profit", "Profit"], ["tb_total", "Trial balance total"]],
   tie: {},                 // cid -> {rows: {month: row}, locks: {month: row}, no44, at, busy, err, msg: {month: {ok|err}}}
-  tieOf(cid){
-    const t = this.tie[cid] = this.tie[cid] || {rows: {}, locks: {}, msg: {}, at: 0, busy: false};
-    if (typeof Live === "object" && Live.want) Live.want("sync");     // next-db-load-2: the tie-out is on screen
-    if (typeof TCloud === "object" && TCloud.on() && !t.busy && !t.no44 && Date.now() - t.at > 60000){ t.at = Date.now(); setTimeout(() => this.tieLoad(cid), 0); }
-    return t;
-  },
   async tieLoad(cid){
     const t = this.tie[cid] = this.tie[cid] || {rows: {}, locks: {}, msg: {}, at: 0};
     t.busy = true;
@@ -42,94 +34,7 @@ const Rec = {
     } catch (e){ if (this.missing(e)) t.no44 = true; else t.err = this.say(e); }
     t.busy = false; t.at = Date.now(); render();
   },
-  // the months of the copy's period ("YYYY-MM-01"), newest first: the cloud copy's dates, else the books read here
-  months(cid){
-    const bk = typeof TCloud === "object" ? TCloud.book(cid) : null, b = S.books && S.books.cid === cid ? S.books : null;
-    const d8 = x => String(x || "").replace(/-/g, "").slice(0, 8);
-    const from = [bk && d8(bk.from), b && d8((b.meta || {}).from)].filter(Boolean).sort()[0] || "";
-    const to = [bk && d8(bk.to), b && d8((b.meta || {}).to)].filter(Boolean).sort().pop() || "";
-    if (!from || !to || to < from) return [];
-    return MIS.monthsOf(from, to).map(ym => ym.slice(0, 4) + "-" + ym.slice(4, 6) + "-01").reverse();
-  },
-  monthEnd(m){ const y = num(m.slice(0, 4)), mo = num(m.slice(5, 7)), last = new Date(y, mo, 0).getDate(); return m.slice(0, 4) + m.slice(5, 7) + String(last).padStart(2, "0"); },
-  // FinCom's five figures at a month-end, from the books read here, by the helpers the books screens use (no working of
-  // its own): receivables and payables Parties.position (customers in debit, suppliers in credit, as MIS, Reports and
-  // Letters show them); cash and bank Audit.balances on the cash and bank ledgers (Audit.isCash, Audit.isBankL), as MIS's
-  // run does; profit MIS.pl from the year's start (the profit after tax, as Tally's P&L shows the year so far); the trial
-  // balance total LK.tbBooks (Look up's trial balance, its debit total; one that does not total is not given).
-  // {receivables, payables, cash_bank, profit, tb_total, why: {figure: words when not available}}
-  _fc: null,
-  fincom(cid, month){ const it = this.fincomSteps(cid, month); let r; while (!(r = it.next()).done); return r.value; },
-  // the same in steps (the tie-out works them out behind the page, app/src/screens/books/Tieout.jsx)
-  *fincomSteps(cid, month){
-    const b = S.books && S.books.cid === cid ? S.books : null, out = {why: {}};
-    const na = (k, w) => { out[k] = null; out.why[k] = w; };
-    if (!b || !(b.vouchers || []).length){ this.FIGS.forEach(([k]) => na(k, "the books are not open here")); return out; }
-    const end = this.monthEnd(month), key = [cid, end, (b.vouchers || []).length, (b.tb || {}).at || "", b.mapV || 0, Object.keys(b.under || {}).length, typeof BOOKS_REV === "number" ? BOOKS_REV : 0].join("|");
-    const memo = this._fc && this._fc.b === b ? this._fc.m : new Map();
-    this._fc = {b, m: memo};
-    if (memo.has(key)) return memo.get(key);
-    const tryIt = (k, f) => { try { const v = f(); if (v && v.na) na(k, v.na); else out[k] = r2(v); } catch (e){ na(k, (e && e.message) || String(e)); } };
-    let P = null;
-    try { P = Parties.position(end); } catch (e){ P = {ok: false, why: (e && e.message) || String(e)}; }
-    tryIt("receivables", () => P.ok ? P.owed : {na: P.why});
-    tryIt("payables", () => P.ok ? P.youOwe : {na: P.why});
-    yield;
-    tryIt("cash_bank", () => {
-      const tb = b.tb, fs = Audit.fyStart(end), base = tb && tb.from > fs && tb.from <= end ? tb.from : fs;
-      const B = Audit.balances(base, end);
-      if (!B.ok) return {na: B.why};
-      const at = B.at(end);
-      return Object.keys(at).filter(l => Audit.isCash(l) || Audit.isBankL(l)).reduce((s, l) => s + r2(-at[l]), 0);
-    });
-    yield;
-    tryIt("profit", () => {
-      const fs = Audit.fyStart(end);
-      if (!MIS.covered(fs)) return {na: "the books here begin after " + fmtDate(tallyDate(fs))};
-      return MIS.pl(fs, end).pat.t;
-    });
-    yield;
-    tryIt("tb_total", () => {
-      const T = LK.tbBooks(end);
-      if (T.none) return {na: T.none};
-      if (T.refused) return {na: "the trial balance here does not total (off by " + INR.format(T.off) + ")"};
-      return T.dr;
-    });
-    memo.set(key, out);
-    return out;
-  },
-  // a figure typed from Tally: "" -> null; "1,23,456.50", "-2,000", "(2,000)" -> numbers; anything else -> NaN
-  parse(s){
-    let t = String(s == null ? "" : s).replace(/[\s,₹]/g, "");
-    if (!t) return null;
-    let neg = false;
-    if (/^\(.*\)$/.test(t)){ neg = true; t = t.slice(1, -1); }
-    if (!/^[-+]?\d*\.?\d+$/.test(t)) return NaN;
-    const n = Number(t);
-    return neg ? -n : n;
-  },
-  async lockCall(cid, month, fn, args){
-    const t = this.tieOf(cid);
-    t.msg[month] = {busy: true}; render();
-    try {
-      const r = await TCloud.rpc(fn, args);
-      if (r && r.ok === false) throw new Error(r.error || "It was not done.");
-      t.msg[month] = {ok: fn === "tally_month_lock" ? (r && r.already ? "The month was locked already." : "Locked.") : "Unlocked."};
-    } catch (e){ t.msg[month] = {err: this.missing(e) ? "Month locks: " + REC_NOT44 + "." : this.say(e)}; }
-    await this.tieLoad(cid);
-  },
-
   act: {},                 // {rows, no44, busy, at, err, cid (whose lines were read), msg}
-  async actLoad(){
-    const a = this.act, cid = S.syncClient || "";
-    a.busy = true; a.cid = cid;
-    try {
-      const rows = await Cloud.api("tally_recorder_lines?select=id,client_id,book_id,device_id,pc,company,line_id,event,object_guid,alter_id,vch_type,vch_no,vch_date,saved_at,received_at,applied_at,state,held_why,ledgers,fid:payload->>fid,short:payload->>short,checks:payload->checkNotes" +
-        "&firm_id=eq." + encodeURIComponent(this.firm()) + (cid ? "&client_id=eq." + encodeURIComponent(cid) : "") + "&order=received_at.desc&limit=200");
-      a.rows = [].concat(rows || []); a.no44 = false; a.err = "";
-    } catch (e){ if (this.missing(e)){ a.no44 = true; a.rows = []; } else a.err = this.say(e); }
-    a.busy = false; a.at = Date.now(); render();
-  },
   // a line from the live channel (Live, src/js/54): put in its place, newest first
   lineIn(r){
     if (!r || r.id == null) return false;
@@ -142,21 +47,8 @@ const Rec = {
     (typeof soonRender === "function" ? soonRender : render)();   // (next-fix-hangs-1212: as TCloud.jobRow, drawn with the background's drawing)
     return true;
   },
-  sorted(){ return [].concat(this.act.rows || []).sort((x, y) => String(y.received_at || "").localeCompare(String(x.received_at || "")) || num(y.id) - num(x.id)); },
   // the computer a line came from, from the firm's computers as the Tally page or the Tally light read them
   devOf(id){ return [].concat((typeof TCloud === "object" && TCloud.pane.devices) || [], (typeof TLight === "object" && TLight.st.devs) || []).find(d => d && d.id === id) || null; },
-  // the lines received or held more than 2 minutes ago, each with why it waits: the PC offline, Tally closed there, or
-  // the cloud's own words (held_why)
-  waiting(){
-    const now = Date.now(), c = PcName.get().cache;
-    return this.sorted().filter(r => (r.state === "received" || r.state === "held" || r.state === "fetching") && r.received_at && now - Date.parse(r.received_at) > 120000).map(r => {
-      const d = this.devOf(r.device_id), x = this.rowWords(r, d, c), pc = x.pc;
-      let why = x.why;
-      if (!why && d){ const ds = devState(d, now); why = ds.bridge === "offline" || ds.bridge === "none" ? pcCap(pc) + " is offline" : ds.tally === "closed" ? "Tally not open on " + pc : ""; }
-      else if (d && r.state === "received"){ const ds = devState(d, now); if (ds.bridge === "offline" || ds.bridge === "none") why = pcCap(pc) + " is offline"; else if (ds.tally === "closed") why = "Tally not open on " + pc; }
-      return {r, why: why || "not yet entered in the books"};
-    });
-  },
   // FinCom 2.3.5 (the owner: "in tally sync there is a yellow field coming all the time.. there should be clear flow"):
   // the lines waiting over 2 minutes (waiting(), above) by what will actually happen to them - THE one classifier, used by
   // Sync activity, the books' held banner and the bell (AlertHub.oursHeld), so they never disagree (review of f0f1531f).
@@ -196,46 +88,6 @@ const Rec = {
     if (!why && /-0{8}$/.test(String(r.object_guid || ""))) return "";     // the add-on's placeholder, no words yet: the bridge asks for it
     return "other";
   },
-  // {needs: [{key, kind, cid, company, day (yyyy-mm-dd), lines, text}], fetching: [{r, why}]}
-  flow(){
-    const needs = new Map(), fetching = [], c = PcName.get().cache;
-    this.waiting().forEach(w => {
-      const r = w.r, kind = this.needKind(r);
-      if (!kind){ fetching.push(w); return; }
-      const company = r.company || (((S.companies || {})[r.client_id] || {}).name) || "a company";
-      const day = /^\d{4}-\d{2}-\d{2}/.test(String(r.vch_date || "")) ? String(r.vch_date).slice(0, 10) : istDay(r.received_at) || "";
-      const dev = this.devOf(r.device_id), pc = this.rowWords(r, dev, c).pc;
-      const key = kind + "|" + company + "|" + (kind === "readstop" ? pc : kind === "masters" || kind === "baseline" ? "" : day) + (kind === "other" ? "|" + (globalThis.pcHash || String)(r.held_why || "") : "");
-      if (!needs.has(key)) needs.set(key, {key, kind, cid: r.client_id || "", company, day: kind === "readstop" || kind === "masters" || kind === "baseline" ? "" : day, pc, deviceId: r.device_id || "", lines: []});
-      needs.get(key).lines.push(r);
-    });
-    const n = (k) => k + (k === 1 ? " entry" : " entries"), out = [...needs.values()].sort((a, b) => a.company.localeCompare(b.company) || b.day.localeCompare(a.day));
-    out.forEach(g => {
-      const k = g.lines.length, d = g.day ? fmtDate(g.day) : "", head = g.company + (d ? " · " + d : "") + ": ";
-      const w = pcScrub(String(g.lines[0].held_why || ""), "held"), m = /^FinCom id (\S+)/.exec(w);
-      g.text = head + (g.kind === "daybook" ? n(k) + " could not be read from Tally yet \u2014 FinCom brings " + (d || "that day") + " from Tally by itself"
-        : g.kind === "dupid" ? n(k) + " carry FinCom id " + (m ? m[1] : "") + ", which is on another Tally entry already \u2014 check Tally for a double posting; FinCom then brings " + (d || "that day") + " by itself"
-        : g.kind === "readstop" ? n(k) + " waiting: reading from Tally is stopped on " + g.pc + " \u2014 " + (this.role() === "owner" ? "Resume reading" : "an owner of the firm resumes it on the Tally page")
-        : g.kind === "baseline" ? n(k) + " waiting: the company's starting point is not recorded \u2014 see the Tally page (the computer's More)"
-        : g.kind === "masters" ? n(k) + " of a ledger with no GUID \u2014 read the ledgers again: From Tally \u2192 Tally ledgers"
-        : g.kind === "locked" ? n(k) + (k === 1 ? " falls" : " fall") + " in a month locked in FinCom (" + w + ") \u2014 unlock the month in Tie-out; " + (k === 1 ? "it applies" : "they apply") + " then"
-        : n(k) + " not yet entered in the books (" + (w || "held") + ") \u2014 Apply now once it is settled");
-    });
-    // bridge 2.4.0 (next-outbox; the coordinator, 08-Oct-2026: "nothing lost", shown): saves FinCom answered 'failed' again
-    // and again; the bridge keeps them and sends them every 30 minutes, its beat says how many, since when and the oldest's
-    // day. Through the one classifier (a held row in the bridge's words: daybook), one group per computer and company
-    this.stuck().forEach(x => {
-      const kind = this.needKind(this.stuckRow(x));
-      if (!kind) return;
-      const d = x.day ? fmtDate(x.day) : "", hm = /T(\d{2}:\d{2})/.exec(String(x.since || "")), k = num(x.n);
-      out.push({key: kind + "|" + x.company + "|" + (x.day || "") + "|stuck|" + x.deviceId, kind, cid: this.clientOf(x.company), company: x.company, day: x.day || "", pc: x.pc, deviceId: x.deviceId, lines: [], stuck: true,
-        text: x.company + (d ? " \u00b7 " + d : "") + ": " + k + (k === 1 ? " save" : " saves") + " from " + x.pc + " could not be stored in FinCom" + (hm ? " since " + hm[1] : "") +
-          "; FinCom keeps trying by itself"});
-    });
-    // 2.4.0 review MEDIUM (next-renumber): the bridges' renumbering alerts are "Needs you" too (kind renumber), first
-    const rn = this.renumberNeeds().filter(g => !S.syncClient || g.cid === S.syncClient);
-    return {needs: rn.concat(out), fetching};
-  },
   // 2.4.0 review MEDIUM (next-renumber): an entry inserted or deleted in Tally makes Tally renumber the later entries of
   // that voucher type with no line for them; FinCom Bridge reads them again, and says the ones it could not
   // (renumber.go: below the starting point, Tally too slow twice, an answer it cannot read, more than 500, or not
@@ -261,40 +113,8 @@ const Rec = {
       text: g.company + " \u00b7 " + fmtDate(g.day) + ": " + (g.more ? "more than " : "") + g.n + (g.n === 1 && !g.more ? " entry" : " entries") +
         " may have been renumbered in Tally (an entry was inserted or deleted there) and could not be read again yet \u2014 FinCom brings the days from " + fmtDate(g.day) + " by itself"}));
   },
-  // the Day Book upload from a day to today: Books -> From Tally
-  async uploadFrom(cid, day){
-    if (!cid || !day) return;
-    if (S.view !== "company" || S.coId !== cid) await openCompany(cid);
-    S.dbFrom = day; S.dbTo = this.ymdLocal(Date.now());
-    goClient("books:import");
-  },
-  // the lines a computer's bridge keeps because FinCom could not store them (its beat's recorderStuck), each
-  // {company, n, since, day, pc, deviceId}
-  stuck(){
-    const seen = new Set(), out = [];
-    [].concat((typeof TCloud === "object" && TCloud.pane.devices) || [], (typeof TLight === "object" && TLight.st.devs) || []).forEach(d => {
-      if (!d || d.revoked || seen.has(d.id)) return;
-      seen.add(d.id);
-      const info = d.info || {}, b = info.beat || {};
-      [].concat(b.recorderStuck || []).forEach(x => { if (x && x.company && num(x.n) > 0) out.push({company: String(x.company), n: num(x.n), since: x.since || "", day: x.day || "", pc: this.pcOf(d), deviceId: d.id}); });
-    });
-    return out;
-  },
-  // a stuck group as a held row in the bridge's words, so the one classifier (needKind) decides it
-  stuckRow(x){ return {state: "held", object_guid: "", stuck: x, held_why: "could not be stored in FinCom; FinCom Bridge keeps it and sends it again every 30 minutes"}; },
-  // the FinCom client a Tally company is linked to (its Tally name, else its name), "" when none here
-  clientOf(company){
-    const k = String(company || "").trim().toLowerCase(), c = Object.values(S.companies || {}).find(x => x && String(x.tallyName || "").trim().toLowerCase() === k)
-      || Object.values(S.companies || {}).find(x => x && String(x.name || "").trim().toLowerCase() === k);
-    return c ? c.id : "";
-  },
   // a client's Tie-out (unlocking a month), its From Tally (the ledgers), the Tally page, Resume reading on one computer
   async openClientTab(cid, tab){ if (!cid) return; if (S.view !== "company" || S.coId !== cid) await openCompany(cid); goClient(tab); },
-  openTallyPage(){ tallyBasic(); S.tallyFocus = ""; S.tallyAdv = null; navHome("tally"); },
-  // a client's own lines: the Tally page's Sync activity, for that client
-  // filter: the list shown first ("held": the lines held, from the books' "not yet in these books" line)
-  openActivity(cid, filter){ S.syncClient = cid || ""; S.syncFilter = filter || "all"; S.tallyTab = "activity"; this.act.at = 0; navHome("tally"); },
-
   // ---------------------------------------------------------------- unknown ledgers (the owner, 06-Oct-2026; migration 56)
   // The live entries whose lines name a ledger FinCom's copy does not have (tally_unknown_ledger_entries(p_book null):
   // every book of the firm; members read). Read once a minute at most; nothing shown (and no error) while migration 56
@@ -393,12 +213,6 @@ const Rec = {
     if (m && m.ok) return {as: name, how: "confirmed"};
     return null;
   },
-  // a client's books in FinCom's cloud (TCloud.st[cid].books[].book): its Books page asks for these books only (the
-  // firm-wide list stops at 500 entries)
-  unkBooks(cid){
-    const st = cid && typeof TCloud === "object" && TCloud.st && TCloud.st[cid];
-    return [...new Set([].concat((st && st.books) || []).map(b => b && b.book).filter(Boolean).map(String))].sort();
-  },
   unkNames(r){ return Array.isArray(r.ledgers) ? r.ledgers.map(String) : String(r.ledgers || "").replace(/^\{|\}$/g, "").split(",").map(x => x.replace(/^"|"$/g, "")).filter(Boolean); },
   // one group a client ("" : every client; books: read those books only, a client's pages), the ledgers FinCom does not
   // have yet, most used first: [{cid, ledgers: [{n, rows}], entries (distinct), settled: [{n, as, how}]}]
@@ -438,21 +252,6 @@ const Rec = {
     });
     return out;
   },
-  openOf(dev){
-    const info = (dev && dev.info) || {}, s = new Set([].concat((info.beat || {}).open || []));
-    Object.values(info.bridges || {}).forEach(b => [].concat((b && b.open) || []).forEach(n => s.add(n)));
-    return [...s].filter(Boolean);
-  },
-  // a computer in words: its label ("Computer 2", "this computer"), never its name (next-fix-no-names); a line's own pc
-  // (the cloud's) said with the label too
-  // a line's computer and reason as shown (its label, the reason's names said as labels), kept with the line while the
-  // computers stay the same (next-fix-no-names: thousands of held lines, every drawing)
-  rowMemo: new WeakMap(),
-  rowWords(r, d, c = PcName.get().cache){
-    const h = this.rowMemo.get(r);
-    if (h && h.c === c && h.d === d && h.w === r.held_why) return h;
-    const x = {c, d, w: r.held_why, pc: this.pcOf(d, r.pc), why: pcScrub(r.held_why || "", "held")}; this.rowMemo.set(r, x); return x;
-  },
   pcOf(dev, pc){ return dev ? tallyPcLabel(dev) : pc ? PcName.ofHost(pc) : "the Tally computer"; },
   // (bridge 2.3.1, the owner's last change: nothing is switched off by the 2-second rule any more; the per-company
   // "switched off" lines and their "Changes come from" advice are gone. A request not answered in time is said on the
@@ -491,13 +290,6 @@ const Rec = {
   // next-fix-gap-after-post (migration 182): checking only until checkUntil (a gap written before 182: an hour after its
   // last check), so a gap no beat rewrites never keeps a stale "Checking with Tally"
   gapChecking(g){ return !!g && g.checking === true && Date.parse(g.checkUntil || g.at) + (g.checkUntil ? 0 : 36e5) > Date.now(); },
-  // Upload the Day Book for these days: Books -> From Tally with the Day Book's dates from gap.since (182: older.from) to today
-  async uploadDays(cid, gap){
-    S.dbFrom = this.ymdLocal(gap && ((gap.older || {}).from || gap.since || gap.last_match_at || gap.at) || Date.now()) || ""; S.dbTo = this.ymdLocal(Date.now());
-    if (S.view !== "company" || S.coId !== cid) await openCompany(cid);
-    goClient("books:import");
-  },
-
   // ---------------------------------------------------------------- J64: silent today
   silent: {},              // {rows, at, busy, none}
   silentOf(){

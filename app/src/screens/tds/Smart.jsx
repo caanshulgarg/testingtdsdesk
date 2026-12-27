@@ -5,6 +5,8 @@
 //   - T-S2 a filed return whose entries changed in Tally since: the correction needed (TDSDrift).
 // Nothing here changes a figure; "Correction filed" asks first and only takes the copy again.
 import ListTable from "../../parts/ListTable.jsx";
+// next-shrink-legacy: the methods this file calls that only screens use come with src/js/99-screen-parts.js, out of legacy.js
+import "../../../../src/js/99-screen-parts.js";
 
 const money = (v) => "₹" + INR.format(r2(v || 0));
 const day = (d) => fmtDate(tallyDate(TDS.ymd(d)));

@@ -8,11 +8,6 @@ const ClosedP = {
   set(co, k, v){ co.closed = Object.assign(this.cfg(co), {[k]: v}); Store.saveCompany(co); },
   qKey(d){ const y = num(d.slice(0, 4)), m = num(d.slice(4, 6)), fy = m >= 4 ? y : y - 1; return fy + "-" + String(fy + 1).slice(2) + "|Q" + (Math.floor(((m + 8) % 12) / 3) + 1); },
   qLabel(k){ const [fy, q] = k.split("|"); return q + " " + fy; },
-  quarters(){
-    const t = Audit.today(), out = []; let fy = num(Audit.fyStart(t).slice(0, 4));
-    for (let i = 0; i < 3; i++, fy--) ["Q4", "Q3", "Q2", "Q1"].forEach(q => { const k = fy + "-" + String(fy + 1).slice(2) + "|" + q, first = {Q1: fy + "0401", Q2: fy + "0701", Q3: fy + "1001", Q4: (fy + 1) + "0101"}[q]; if (first <= t) out.push(k); });
-    return out;
-  },
   // what a date runs into: books closed, a GST return filed for its month, a TDS return filed for its quarter (only for entries with TDS)
   // booksOnly: the books closed (Settings › Closed periods) alone: a posting and auto-posting ask nothing of a filed return
   // (the owner, 20-Dec-2026: "entries dated in a period whose return is filed..it should go"); the screens' tags still say it
@@ -35,9 +30,6 @@ const ClosedP = {
     if (c.tds && hasTds){ const k = this.qKey(d), f = (c.tdsFiled || {})[k]; if (f) out.push("the TDS return for " + this.qLabel(k) + " was filed on " + fmtDate(f) + "; a correction statement will be needed"); }
     return out;
   },
-  // the same, for a screen, with the books already open
-  note(d, hasTds){ const co = CO(); if (!co) return []; const b = S.books && S.books.cid === co.id ? S.books : null; return this.why(co, b, FC.d8(d), hasTds); },
-  tag(d, hasTds){ const w = this.note(d, hasTds); return w.length ? ' <span class="tag warn cp-tag" title="' + esc("Closed period: " + w.join("; ")) + '">closed period</span>' : ""; },
   async booksOf(co){
     if (S.books && S.books.cid === co.id && !S.books.loading) return S.books;
     if (this._b && this._b.cid === co.id && Date.now() - this._b.at < 60000) return this._b.b;

@@ -77,16 +77,6 @@ const TDS_SEC_CODES = {
   "194LBA": {by: {}, note: "BA1 or BA2 by the clause of 194LBA: not known to FinCom"}
 };
 const TDS26Q = {
-  // next-challan-match (the owner, 17-Oct-2026): no deduction is left out of a file silently; next-tds-validate-short (25-Oct-
-  // 2026): a deduction the file cannot carry is left out and said (TDS26Q.leftOut, src/js/92), never a refusal. A nil
-  // deduction on no challan (a nil challan FinCom does not make) is counted in the file's answer (nilOut)
-  // the deductee's name as the file writes it: the name corrected in FinCom (Deductees (PAN), b.panFix), else the books'
-  fileName(r){ const f = (TDS.panRec ? TDS.panRec(r.party || r.employee) : ((S.books || {}).panFix || {})[r.party || r.employee]) || {}; return f.name || r.party || r.employee || ""; },
-  nilOut(rows){ return (rows || []).filter(r => !r.challan && !(num(r.tds) > 0.005)).length; },
-  // the file builders (build, the old forms' oldBuild / oldText and their helpers) and nrChecks: src/js/92 (TDS26QFile),
-  // with the TDS screens (legacy.js's size; the TDS check of 22-Oct-2026)
-  // the payment code of the Act of 2025 for a deduction or collection (new forms); "" until the table has it
-  payCode(r, form){ return this.payCodeOf(r, form).code; },
   // {code, why}: the code, or "" with why it has none ("payment code to confirm: …")
   payCodeOf(r, form, firm){
     const t = PAY_CODES[form] || {};
@@ -134,22 +124,6 @@ const TDS26Q = {
     const firm = this.firmDetails();
     return TDS_FORMS[form].rows().filter(r => r.fy === fy && r.q === q).map(r => ({row: r, why: this.payCodeOf(r, form, firm).why})).filter(x => x.why);
   },
-  // the section code as the 26Q / 27Q file carries it (FVU 8.7's list): 194C is 94C, 194EE 4EE, 194LC 4LC; 193, 194 and 195
-  // stay as they are; 196D is 96D
-  code(section){
-    const s = TDS.sec(section);
-    if (/^19[345]$/.test(s)) return s;
-    if (/^196[A-D]$/.test(s)) return s.slice(1);
-    if (/^194[A-Z]{2}$/.test(s)) return "4" + s.slice(3);
-    return "9" + s.replace(/^19/, "");
-  },
-  // a deduction's code, from the one table (TDS_SEC_CODES); "" when its section is split and what was paid for is not known
-  codeFor(r){
-    const s = TDS.sec(r.section), t = TDS_SEC_CODES[s];
-    if (!t) return this.code(r.section);
-    if (t.code) return t.code;
-    return (t.by && t.by[r.pay || this.payGuess(r)]) || "";
-  },
   // A: a certificate covers the payment (its number goes beside); C: the higher rate, with no PAN or an inoperative one
   // M4: no tax deducted, a deduction typed with its reason: T a transporter's declaration (194C(6), with PAN), Y below the
   // threshold (B, Form 15G/15H, asks the declaration's own details the file has fields for: not written yet)
@@ -170,17 +144,6 @@ const TDS26Q = {
     const sec = TDS.sec(r.section);
     return noPanRate(/^194[QO]$/.test(sec) ? {noPanRate: 5} : null, Math.max(0, ...TDS.stdOn(sec, r.date)));
   },
-  // 27Q: the deductee's details a non-resident return asks for, kept per party in S.books.nrInfo
-  nrInfo(party){ return ((S.books || {}).nrInfo || {})[party] || {}; },
-  nrTail(r){
-    const i = this.nrInfo(r.party), t = v => String(v == null ? "" : v).replace(/[\^\r\n]/g, " ").replace(/[^\x20-\x7E]/g, "").trim();
-    // rate under the Act (A) or the treaty (B); the nature of the remittance; the Form 15CA acknowledgement; the country;
-    // e-mail, phone, address and tax identification number in the country of residence
-    return [i.dtaa ? "B" : "A", t(i.nature).slice(0, 2), t(i.ack15ca).slice(0, 15), t(i.country).slice(0, 3), t(i.email).slice(0, 75),
-      t(i.phone).slice(0, 15), t(i.address).slice(0, 150), t(i.tin).slice(0, 25)];
-  },
-  // 27EQ: the collectee's PAN status and whether the buyer is a non-resident
-  tcsTail(r){ return [r.nonResident ? "Y" : "N", ""]; },
   // the deductor's details: what the client's settings keep (co.tds26q), else the TAN, PAN and name. category: the deductor
   // category the files up to FY 2025-26 carry (oldText): the one set, else from the PAN's fourth letter (K company, F firm,
   // Q individual or HUF, P AOP, T trust, B BOI, J artificial juridical person; "" for any other: a government body, an LLP,
@@ -242,18 +205,4 @@ const TCS27EQ = {
   },
   // no valid PAN (old 206CC; 397(2)(b)(ii) of the 2025 Act): the higher of twice the code's rate and 5%, at most 20%
   noPanRate(code, date){ return Math.min(20, Math.max(2 * (TDS.tcsRate(code, date) || 0), 5)); },
-  // what is missing before a 27EQ can be filed
-  checks(fy, q){
-    const out = [];
-    TDS.tcsRows().filter(r => r.fy === fy && r.q === q).forEach(r => {
-      if (!r.code){ out.push({row: r, why: "No collection code for the ledger " + r.ledger + ". Choose one."}); return; }
-      // the rate that applies on the collection's date (overseas tours before April 2026: 5%, or 20% above ₹10 lakh); with no
-      // valid PAN the higher rate (TDS-01, 26-Dec-2026: noPanRate; for a tour before April 2026, 10% or 20%)
-      const noPan = !Certs.validPan(r.pan) || Certs.inoperative(r.pan), tour = r.code === "6CO" && TDS.ymd(r.date) < "20260401";
-      const want = TDS.tcsRate(r.code, r.date), alt = want == null ? [] : noPan ? (tour ? [TCS27EQ.noPanRate(r.code, r.date), 20] : [TCS27EQ.noPanRate(r.code, r.date)]) : tour ? [5, 20] : [want];
-      if (want != null && r.rate != null && !alt.some(a => Math.abs(a - r.rate) < 0.05))
-        out.push({row: r, why: r.party + " (" + fmtDate(tallyDate(r.date)) + "): TCS at " + r.rate + "%, but " + alt.join("% or ") + "% applies to " + r.code + " on that date" + (noPan ? " with no valid PAN (206CC)." : ".")});
-    });
-    return out;
-  }
 };

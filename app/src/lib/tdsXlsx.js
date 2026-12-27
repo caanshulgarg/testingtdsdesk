@@ -23,6 +23,8 @@
 //                            payDetails (the employees' declarations), and the client's deductor details (co.tds26q)
 //   undo(form, fy, q)        the last upload of the return taken back, all of it: what each store held before (kept with the
 //                            books in S.books.matchNo "xlsx|<form|fy|q>", synced; the allocation trail keeps both ways)
+// next-shrink-legacy: the methods this file calls that only screens use come with src/js/99-screen-parts.js, out of legacy.js
+import "../../../src/js/99-screen-parts.js";
 const G = globalThis;
 const VERSION = "fincom-tds-1";
 const KEEP = ["tdsEdits", "tdsAdded", "alloc", "allocFrom", "challans", "chPortions", "panFix", "nrInfo", "panInoperative", "payDetails", "tdsSplits", "tcsCodes", "certs"];

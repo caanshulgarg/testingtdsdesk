@@ -138,14 +138,6 @@ const TDSTally = {
   // a challan this sync made (and only such a one is changed or removed by it); a challan a person made from a Tally
   // payment ("Make it a challan", before 2.4.3 also marked from "tally") is a person's (review 243 R1)
   made(c){ return !!c && (c.madeBy === "tally-sync" || String(c.id || "").indexOf("tally:") === 0); },
-  // a TDS payment in the books not yet a challan: no challan names it, and none without a payment has its date and tax
-  // (review 243 R3)
-  notChallan(p, challans){
-    const cs = challans || [];
-    // next-tds-excel: a challan a person removed (removedByUser, kept deleted) still names its payment: not proposed again
-    if (cs.concat(((S.books || {}).challans || []).filter(c => c.removedByUser)).some(c => c.fromVoucher === p.vid)) return false;
-    return !cs.some(c => !c.fromVoucher && TDS.ymd(c.date) === TDS.ymd(p.date) && Math.abs(num(c.tax) - num(p.tax)) < 1);
-  },
   keyOf(c){ return TDSCH.chKey(c); },
   // the links Tally keeps: [{row: the deduction's row id, vid: the paying voucher, ref}] where exactly one deduction carries
   // the payment's reference for that party and duty ledger (Tally's reference names are unique only per party and duty,
@@ -361,8 +353,4 @@ const TDSTally = {
     b.tallyTds = {at: new Date().toISOString(), disagree: res.disagree, conflicts: res.conflicts, bad: res.bad};
     return res;
   },
-  // what is shown on the pages (the last sync)
-  disagreements(){ return ((this.books().tallyTds || {}).disagree || []); },
-  bad(){ return ((this.books().tallyTds || {}).bad || []); },
-  conflicts(kind){ return ((this.books().tallyTds || {}).conflicts || []).filter(c => !kind || c.kind === kind); }
 };

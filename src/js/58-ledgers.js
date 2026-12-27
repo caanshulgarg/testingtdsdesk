@@ -243,13 +243,6 @@ const Ledgers = {
       if (bk && (s.src !== "cloud" || s.book !== bk.book || (s.cloudAt || "") !== (bk.ledgersAt || "") || (bk.ledgers && bk.ledgers !== s.list.length))) this.load(cid);
     }, () => {});
   },
-  status(cid){
-    cid = cid || S.coId;
-    const h = this.cur(cid);
-    // masters: the list is the ledger masters uploaded on Books (books()), not one held: the status line says the file
-    const n = this.list(cid).length, masters = n > 0 && !this.held(cid).length;
-    return {n, masters, at: h ? h.at || h.importedAt : "", src: h ? h.src : "", busy: !!this.busy[cid], err: this.err[cid] || ""};
-  },
   // FinCom Bridge 2.1.4 (owner's request of 02-Oct-2026): a bill's ledger chooser opened with a list older than the
   // client's last posting asks for the list to be read again: the bridge here when it serves the company (POST
   // /ledgers/refresh), else the client's Tally computer through FinCom's cloud (tally-ingest wake, what "ledgers").
@@ -291,47 +284,6 @@ const Ledgers = {
     } catch (e){ r.err = (e && e.message) || String(e); }
     return r;
   },
-  // round 63 (the owner, 16-Oct-2026: "for a big company, upload the masters file"): Tally's List of Accounts exported as
-  // XML (masters), read with the books' own reader (Books.importMasters). The list is this client's ledger list at once
-  // (src "file"), and goes to FinCom's cloud through the existing upload_ledgers declared complete with its count
-  // (migration-34: only then may the cloud mark a ledger missing from it; its guard keeps one with entries or an
-  // opening). No figure moves: the book's own start and openings date are sent back as they are, and each ledger's
-  // opening is the one the cloud holds (a ledger new to the cloud: none), never the masters' books-beginning opening.
-  // Without a book in the cloud yet the list stays here, and the Tally computer's own read brings it later.
-  async fromMasters(cid, file){
-    const co = CO(cid);
-    if (!co || !file) return {ok: false, err: "no client"};
-    let fc = null; try { fc = await Books.fileCompany(file); } catch (e){}
-    const linked = typeof tallyLinkOf === "function" ? (tallyLinkOf(co) || {}).company || "" : "";
-    if (fc && fc.name && linked && ledNm(fc.name).toLowerCase() !== ledNm(linked).toLowerCase())
-      return {ok: false, err: file.name + " is " + fc.name + "'s, not " + linked + "'s. Export List of Accounts from " + linked + "."};
-    let res;
-    try { res = await Books.importMasters(file); } catch (e){ return {ok: false, err: "Could not read " + file.name + ": " + ((e && e.message) || e)}; }
-    const by = new Map();
-    Object.entries(res.info || {}).forEach(([name, i]) => { const n = ledNm(name); if (!n || by.has(n.toLowerCase())) return;
-      by.set(n.toLowerCase(), {name: n, group: ledNm((i && i.group) || ""), gstin: String((i && i.gstin) || "").toUpperCase(), pan: String((i && i.pan) || "").toUpperCase(),
-        taxType: (i && i.taxType) || "", dutyHead: (i && i.dutyHead) || "", tdsNature: (i && i.tdsNature) || ""}); });
-    const list = Array.from(by.values());
-    if (!list.length) return {ok: false, err: file.name + " has no ledgers. In Tally: Gateway → Display More Reports → List of Accounts, then Alt+E → XML (masters)."};
-    const parents = {}; Object.entries(res.groups || {}).forEach(([g, p]) => { if (g) parents[ledNm(g)] = ledNm(p || ""); });
-    const now = new Date().toISOString();
-    this.take(cid, {list, parents, at: now, srcAt: now, src: "file", file: file.name});
-    let cloud = "";
-    if (typeof TCloud === "object" && TCloud.on()){
-      try { await TCloud.status(cid, true); } catch (e){}
-      const bk = TCloud.has(cid) ? TCloud.book(cid) : null, d8 = (x) => String(x || "").replace(/-/g, "").slice(0, 8);
-      if (bk && bk.book && /^\d{8}$/.test(d8(bk.from)) && /^\d{8}$/.test(d8(bk.openAsOn))){
-        const open = new Map();
-        try { (await TCloud.restAll("tally_ledgers?select=name,open&merged_into=is.null&book_id=eq." + encodeURIComponent(bk.book)) || []).forEach((r) => { if (r && r.name) open.set(ledNm(r.name).toLowerCase(), String(r.open == null ? 0 : r.open)); }); } catch (e){}
-        const rows = list.map((l) => [l.name, l.group, open.get(l.name.toLowerCase()) || "0", l.gstin, l.pan]);
-        const groups = Object.entries(parents).map(([g, p]) => [g, p]);
-        try { await TCloudUp.post({kind: "upload_ledgers", from: d8(bk.from), openAsOn: d8(bk.openAsOn), complete: true, count: rows.length, ledgers: rows, groups, file: file.name}, {client: cid, company: linked || bk.company || tallyCoName(co)});
-          cloud = "sent"; } catch (e){ cloud = "not sent: " + ((e && e.message) || String(e)); }
-      } else cloud = "later";
-    }
-    render();
-    return {ok: true, n: list.length, cloud};
-  },
   async staleAsk(cid){
     cid = cid || this.cid();
     const co = CO(cid), post = this.lastPost(cid), at = this.listAt(cid);
@@ -341,9 +293,6 @@ const Ledgers = {
     if (r.ans && !r.err) setTimeout(() => { this.seen[cid] = 0; this.watch(cid); }, 60000);
     return r;
   },
-  // "1,110 ledgers from Tally · 02-Oct 10:56"
-  when(at){ if (!at) return ""; const s = fmtDateTime(at); return s === "—" ? "" : s; },
-
   // ---------- a rename in Tally that carried the ledger's saved choices (migration 39) ----------
   // tally_ledgers.needs_confirm is true until an owner confirms; the rename's entry (before_clean.renamed[], confirm: true)
   // says from which name, when, and what was carried ({items, flow, values, clash}). Shown once per rename: a row
@@ -355,37 +304,6 @@ const Ledgers = {
     const c = e.carried && typeof e.carried === "object" ? e.carried : {};
     return {from: ledNm(e.from || e.mergedFrom || ""), at: e.at || "", carried: c, clash: Array.isArray(c.clash) ? c.clash.map(String) : [], merged: !!e.mergedFrom};
   },
-  renamed(cid){ return this.list(cid || this.cid()).filter(l => l && l.renamed); },
-  renamedOf(cid, name){ const k = String(name || "").toLowerCase(); return this.list(cid || this.cid()).find(l => l && l.renamed && l.name.toLowerCase() === k) || null; },
-  // "Renamed in Tally from X on 02-Oct-2026: its saved choices were carried; confirm" (and the clash, when both names had one)
-  CLASH_KEY: {map: "map", ledInfo: "ledger-info", gstins: "GSTIN", pans: "PAN"},
-  renameLine(rn){
-    if (!rn) return "";
-    const day = rn.at ? (typeof fmtDate === "function" ? fmtDate(String(rn.at).slice(0, 10)) : String(rn.at).slice(0, 10)) : "";
-    let s = (rn.merged ? "Merged in Tally with " : "Renamed in Tally from ") + (rn.from || "another name") + (day ? " on " + day : "") + ": its saved choices were carried; confirm";
-    if (rn.clash.length) s += " (the new name already had a " + rn.clash.map(k => this.CLASH_KEY[k] || k).join(" and ") + " choice; the new name's stands)";
-    return s;
-  },
-  // only an owner of the firm may confirm (the RPC refuses anyone else)
-  // owners only, as tally_ledger_rename_confirm itself (a superadmin who is not an owner of the firm would be refused)
-  canConfirmRename(){ return !!(S.account && ((S.account.me || {}).role === "owner")); },
-  async confirmRename(cid, name){
-    cid = cid || this.cid();
-    const bk = typeof TCloud === "object" && TCloud.on() && TCloud.has(cid) ? TCloud.book(cid) : null;
-    if (!bk || !bk.book){ toast("This client's ledgers are not in FinCom's cloud."); return null; }
-    const key = cid + "|" + name;
-    if (this.confirming && this.confirming[key]) return null;
-    (this.confirming = this.confirming || {})[key] = true; render();
-    try {
-      const r = await TCloud.rpc("tally_ledger_rename_confirm", {p_book: bk.book, p_name: name});
-      toast(name + ": the rename is confirmed.");
-      // the list read again: the flag is cleared in the cloud, so the line goes
-      await this.load(cid, {force: true});
-      return r;
-    } catch (e){ toast("Could not confirm: " + ((e && e.message) || String(e))); return null; }
-    finally { delete this.confirming[key]; render(); }
-  },
-
   // a ledger's GSTIN and PAN: as Tally has them now (the cloud's ledger list from migration 28, or a bridge read), and
   // as the books copy has them (ledger masters read with the books: ledInfo, gstins, pans; staging client_book_items)
   ids(cid, name){
@@ -444,8 +362,6 @@ const Ledgers = {
     if (has(/^(bank\s*accounts?|bank\s*od\s*a\/c|cash-in-hand|cash\s*in\s*hand)$/i)) return "bank";
     return "other"; });
   },
-  groupOf(cid, name){ const ch = this.chain(cid || this.cid(), name); return ch.length ? ch[ch.length - 1] : ""; },
-
   // ---------- searching (the drop-down under each ledger box) ----------
   // case, dots, spaces and "&" / "and" do not matter: "kashi", "kashi i.t" and "KASHI IT" all find "Kashi IT Solutions"
   key(s){ return String(s || "").toLowerCase().replace(/&/g, " and ").replace(/\./g, "").replace(/[^a-z0-9]+/g, " ").trim(); },
@@ -551,10 +467,6 @@ const Ledgers = {
     return "";
   },
 
-  // ---------- GST and TDS ledgers ----------
-  // which tax a ledger is for: from the confirmed GST ledger check (S.books.map) first, Tally's own duty head next,
-  // and its name only when neither says
-  HEADS: {cgst: "CGST", sgst: "SGST", igst: "IGST", cess: "CESS"},
   headOfName(n){
     const u = String(n || "").toUpperCase();
     const h = [/\bC\.?\s*GST\b|CGST|CENTRAL\s*(GST|TAX)/.test(u) && "CGST", /\bS\.?\s*GST\b|SGST|UTGST|STATE\s*(GST|TAX)/.test(u) && "SGST", /\bI\.?\s*GST\b|IGST|INTEGRATED/.test(u) && "IGST", /\bCESS\b/.test(u) && "CESS"].filter(Boolean);

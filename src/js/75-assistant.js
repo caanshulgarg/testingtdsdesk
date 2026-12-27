@@ -39,11 +39,7 @@ const ASST = {
     }
     a.open = true; if (q != null) a.q = q; this.draw(); setTimeout(() => { const el = document.getElementById("asstQ"); if (el) el.focus(); }, 80);
   },
-  // the short notice on first use (the owner's decision of 14-Oct-2026: on by default, no consent tick; the notice instead)
-  noticeSeen(){ try { return lsGet("tdsdesk:asst-notice") === "1"; } catch (e){ return false; } },
-  noticeOk(){ try { lsSet("tdsdesk:asst-notice", "1"); } catch (e){} this.st().noticeOk = true; this.draw(); },
   close(){ this.st().open = false; this.draw(); },
-  setScope(s){ this.st().scope = s; this.draw(); },
   async ask(q){
     const a = this.st();
     q = String(q == null ? a.q : q).trim();
@@ -158,82 +154,11 @@ const ASST = {
     const wait = Math.min(30000, 1000 * Math.pow(2, Math.min(a.settingsTries - 1, 5)));
     a.settingsTimer = setTimeout(() => { a.settingsTimer = null; this.loadSettings(true); }, wait);
   },
-  async setSettings(enabled){
-    try { this.st().settings = await Cloud.rpc("asst_set_settings", {p_enabled: !!enabled, p_consent: true}); toast(enabled ? "FinCom Assistant is on for the firm." : "FinCom Assistant is off for the firm."); }
-    catch (e){ toast("Could not change it: " + (e && e.message)); }
-    this.draw();
-  },
   on(){ const st = this.st().settings; return !!(st && !st.error && st.enabled); },
-  // ---------- what the answer's buttons do
-  copy(t){
-    const lines = [t.q, "", this.plain(t.text)];
-    t.results.forEach(r => { lines.push("", r.title || r.tool); lines.push(r.columns.map(c => c.label).join("\t")); r.rows.forEach(row => lines.push(r.columns.map(c => this.cell(c, row[c.k])).join("\t"))); });
-    const txt = lines.join("\n");
-    (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => toast("Copied."), () => toast("Could not copy here.", {sticky: false}));
-  },
-  cell(c, v){ if (v == null) return ""; if (c.t === "amount") return INR.format(r2(num(v))); if (c.t === "date") return this.dmy(v); return String(v); },
-  dmy(v){ const s = String(v || ""); return /^\d{4}-\d{2}-\d{2}/.test(s) ? fmtDate(s.slice(0, 10)) : s; },
-  excel(t, r){
-    const list = r ? [r] : t.results;
-    if (!list.length){ toast("No table to export."); return; }
-    FC.excel(r ? (r.title || r.tool) : "Assistant", list.map(x => [String(x.title || x.tool).slice(0, 31), [x.columns.map(c => c.label)].concat(x.rows.map(row => x.columns.map(c => c.t === "amount" || c.t === "int" || c.t === "pct" ? (row[c.k] == null ? "" : num(row[c.k])) : c.t === "date" ? this.dmy(row[c.k]) : row[c.k] == null ? "" : String(row[c.k]))))]))
-      .catch(er => toast("Could not build the file: " + (er && er.message)));
-  },
-  // an entry of a table: Look up's "Find entries" on its number and date, in the client's books
-  openEntry(row, cid){
-    const id = cid || S.coId, d8 = String(row.day || row.date || "").replace(/-/g, "").slice(0, 8);
-    const go = () => {
-      const x = LK.st();
-      Object.assign(x, {kind: "find", q: String(row.vno || row.no || ""), typ: "", from: d8 || x.from, to: d8 || x.to, heard: "", led: ""});
-      FC.go("lookup"); LK.run("auto");
-    };
-    this.close();
-    if (S.view !== "company" || S.coId !== id) openCompany(id).then(go); else go();
-  },
-  screen(s){
-    const cid = this.cid();          // the open client: the Tally page opens on it (its link card)
-    this.close();
-    const m = {post_to_tally: () => goClient("post"), bills: () => goClient("bills"), bank: () => goClient("bank"), sales: () => goClient("sales"), gst_filing: () => goClient("books:gst"),
-      gst_settings: () => goGstSettings ? goGstSettings() : goClient("books:gst"), tds_returns: () => goClient("books:tds"), tds_challans: () => goClient("books:tds"), tally_ledgers: () => goClient("books:ledgers"),
-      tally_sync: () => openTallyFor(cid || ""), closed_periods: () => goSettings("closed"), due_list: () => navHome("today")};
-    try { (m[s] || (() => navHome("today")))(); } catch (e){ navHome("today"); }
-  },
-  async download(f){
-    try {
-      await Cloud.fresh().catch(() => {});
-      const c = Cloud.cfg(), s = Cloud.sess();
-      const r = await fetch(String(c.url).replace(/\/+$/, "") + "/storage/v1/object/authenticated/assistant-files/" + f.path.split("/").map(encodeURIComponent).join("/"), {headers: {apikey: c.key, Authorization: "Bearer " + s.access_token}});
-      if (!r.ok) throw new Error("the file is not there any more (" + r.status + ")");
-      saveFile(f.name, await r.blob());
-    } catch (e){ toast("Could not download: " + (e && e.message)); }
-  },
   // files for the assistant to read in this conversation (a signed balance sheet, a certificate format, a letterhead):
   // into the firm's private bucket (<firm>/<client or _firm>/uploads/...), sent with every question of the conversation;
   // the tool reads them, the model is not sent them as they are
   ups(){ const a = this.st(), k = this.key(); a.upsBy = a.upsBy || {}; return a.upsBy[k] = a.upsBy[k] || []; },
-  // the files themselves are chosen, dropped or pasted into the question box (app/src/parts/asst-upload.js, ASST.upload/prep)
-  // the notice's reply date on the client's due list: only when the user clicks
-  async addTask(t){
-    const n = t.notice || {};
-    if (!n.reply_by || !t.cid){ toast("This notice has no reply date to add."); return; }
-    try {
-      await Cloud.api("client_due_tasks", {method: "POST", body: {client_id: t.cid, title: "Reply to " + (n.form || "notice") + (n.reference ? " " + n.reference : ""), due: n.reply_by, source: "notice", ref: String(n.reference || "")}});
-      t.taskAdded = true; toast("Added to the due list: reply by " + fmtDate(n.reply_by) + "."); this.draw();
-    } catch (e){ toast("Could not add it: " + (e && e.message)); }
-  },
-  // "Wrong answer?": the owner sees it under Settings › Assistant, and the developers are told (no figures leave FinCom)
-  async report(t, note){
-    try {
-      await Cloud.fresh().catch(() => {});
-      const c = Cloud.cfg(), s = Cloud.sess();
-      const entries = t.results.flatMap(r => (r.rows || []).map(x => x.guid).filter(Boolean)).concat((t.citations.ok || []).map(x => x.guid)).slice(0, 50);
-      const r = await fetch(this.url(), {method: "POST", headers: {apikey: c.key, Authorization: "Bearer " + s.access_token, "Content-Type": "application/json"},
-        body: JSON.stringify({action: "report", client_id: t.cid, question: t.q, note: String(note || "").slice(0, 300), tools: t.tools.map(x => x.name), entries})});
-      const j = await r.json().catch(() => ({}));
-      if (!j.ok) throw new Error(j.error || r.status);
-      t.reported = true; toast("Thank you. The firm's owner sees it, and FinCom's developers look into it."); this.draw();
-    } catch (e){ toast("Could not send it: " + (e && e.message)); }
-  },
   // ---------- saved conversations (per client, or firm-wide): the firm's members see them
   async autosave(){
     const a = this.st(), k = this.key(), list = this.turns().filter(t => t.done);
@@ -253,48 +178,6 @@ const ASST = {
       if (!quiet) toast("Saved for " + (cid ? CO().name : "the firm") + ".");
     } catch (e){ if (!quiet) toast("Could not save: " + (e && e.message)); }
     this.draw();
-  },
-  async listSaved(){
-    const a = this.st(), cid = this.cid();
-    try { a.saved = await Cloud.api("assistant_chats?select=id,title,updated_at,client_id&order=updated_at.desc&limit=20&client_id=" + (cid ? "eq." + encodeURIComponent(cid) : "is.null")); }
-    catch (e){ a.saved = []; }
-    this.draw();
-  },
-  async loadSaved(id){
-    const a = this.st();
-    try {
-      const r = await Cloud.api("assistant_chats?select=id,turns&id=eq." + encodeURIComponent(id));
-      const row = r && r[0]; if (!row) return;
-      const k = this.key();
-      a.by[k] = (row.turns || []).map((t, i) => Object.assign({id: "s" + i, cid: this.cid(), live: "", tools: [], slices: [], done: true, results: [], files: [], drafts: [], screens: [], verdicts: [], links: [], unchecked: [], citations: {ok: [], dropped: []}}, t));
-      a.chatIds[k] = id; a.saveOn = true; a.saved = null; this.draw();
-    } catch (e){ toast("Could not open it: " + (e && e.message)); }
-  },
-  newChat(){ const a = this.st(), k = this.key(); a.by[k] = []; delete a.chatIds[k]; if (a.upsBy) delete a.upsBy[k]; a.saveOn = false; this.draw(); },
-  // ---------- Settings › Assistant (the owner): this month's use, the monthly cap, the days, the questions, the mismatches
-  async loadUsage(){
-    const a = this.st();
-    try { a.usage = await Cloud.rpc("asst_usage", {p_days: 30}); } catch (e){ a.usage = {error: e.message}; }
-    try { a.mismatches = await Cloud.rpc("asst_mismatches", {p_limit: 200}); } catch (e){ a.mismatches = null; }
-    this.draw();
-  },
-  // the firm's monthly cap in rupees (a calendar month, India's date; migration 96), and the rupees to a dollar (null keeps it)
-  async setCap(inr, rate){
-    const p = {p_inr: inr === "" || inr == null ? null : Math.max(0, Math.min(10000000, r2(num(inr)))), p_rate: rate === "" || rate == null ? null : Math.max(1, Math.min(1000, r2(num(rate))))};
-    try { const r = await Cloud.rpc("asst_set_cap", p); toast("Monthly limit ₹" + INR.format(r.cap_inr) + " at ₹" + r.rate + " to the dollar."); this.loadUsage(); }
-    catch (e){ toast("Could not set it: " + (e && e.message)); }
-  },
-  // a notice's documents: ticked as they are attached; its status, filed with the acknowledgement number (FinCom files nothing)
-  async tick(t, item, done){
-    if (!t.noticeId) return;
-    try { const r = await Cloud.rpc("asst_notice_tick", {p_id: t.noticeId, p_item: item, p_done: !!done}); t.checklist = (r && r.checklist) || t.checklist; this.draw(); }
-    catch (e){ toast("Could not change it: " + (e && e.message)); }
-  },
-  async noticeStatus(t, status, ack){
-    if (!t.noticeId) return;
-    if (status === "filed" && !String(ack || "").trim()){ toast("Type the acknowledgement number of the reply filed."); return; }
-    try { const r = await Cloud.rpc("asst_notice_status", {p_id: t.noticeId, p_status: status, p_ack: ack || null}); t.noticeStatus = r.status; t.noticeAck = r.ack_no; toast(status === "filed" ? "Marked filed (" + r.ack_no + ")." : "Status: " + status + "."); this.draw(); }
-    catch (e){ toast("Could not change it: " + (e && e.message)); }
   },
 };
 // the due list's tasks added from a notice (client_due_tasks), for app/src/parts/DueList.jsx and the client's due list

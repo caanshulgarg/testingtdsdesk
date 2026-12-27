@@ -4,6 +4,8 @@
 // return's page calls them (TDSEdit.read and applyAll: screens/TdsReturn.jsx, which imports this file, so it is in before
 // that page draws); the corrections themselves, laid over every figure, stay in lib/tdsEdit.js with the first file.
 import TDSEdit from "./tdsEdit.js";
+// next-shrink-legacy: the methods this file calls that only screens use come with src/js/99-screen-parts.js, out of legacy.js
+import "../../../src/js/99-screen-parts.js";
 
 Object.assign(TDSEdit, {
   // the rate as the file carries it: the one that gives the TDS back from the amount paid (so the formula agrees)

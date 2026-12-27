@@ -4,6 +4,8 @@
 // every entry is downloaded. With the books in, the full MIS, TDS and GST screens take over as before.
 import Msg from "../../parts/Msg.jsx";
 import DateRange from "../../parts/DateRange.jsx";
+// next-shrink-legacy: the methods this file calls that only screens use come with src/js/99-screen-parts.js, out of legacy.js
+import "../../../../src/js/99-screen-parts.js";
 const m = (v) => INR.format(r2(v || 0));
 const d8 = (iso) => String(iso || "").replace(/-/g, "");
 const Tile = ({ l, v, sub }) => <div className="dtile"><span>{l}</span><b>{v}</b><small>{sub || ""}</small></div>;

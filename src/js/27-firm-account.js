@@ -1211,23 +1211,6 @@ function billGst(e, k, v){
 // (billReadLedgers, focusBillField: src/js/99-bill-suppliers.js, with the bill screens)
 // "Booked before for this supplier": use that expense ledger
 function billUseExpense(e, name){ if (e && e.status === "draft"){ e.expenseLedger = name; e.expenseUserSet = true; e.expenseFrom = ""; Store.saveEntry(S.coId, e); render(); } }
-// a ledger not in Tally: use a suggested one (to) or create it; the same fix goes to every bill waiting with it
-function billFixLedger(role, old, to){
-  const cid = S.coId;
-  const apply = name => {
-    const e0 = curEntry();
-    if (e0 && !e0.snapshot){
-      if (role === "party"){ e0.partyLedger = name; e0.partyUserSet = true; e0.partyAuto = false; e0.partyFrom = ""; }
-      else if (role === "expense"){ e0.expenseLedger = name; e0.expenseUserSet = true; e0.expenseAuto = false; e0.expenseFrom = ""; }
-      Store.saveEntry(cid, e0);
-    }
-    const n = replaceLedgerInWaiting(cid, old, name, role);
-    toast("\u201c" + name + "\u201d used" + (n > 1 ? " in " + n + " bills" : "") + (["gst", "tds", "roundoff", "rcm-in", "rcm-out"].includes(role) ? ", and saved in Client setup" : "") + ".");
-    refreshStats(cid); render();
-  };
-  if (to) apply(to);
-  else openCreateLedger(old, null, null, {group: role === "party" ? "Sundry Creditors" : role === "expense" ? "Indirect Expenses" : role === "roundoff" ? "Indirect Expenses" : "Duties & Taxes", onCreated: name => apply(name)});
-}
 /* ---------- navigation actions: called by the React screens and by the click handler below ---------- */
 function goClient(to){
   const cid = S.coId;
@@ -1324,16 +1307,6 @@ function billRestore(id){
 const MISSING_FIELD = {"invoice date": "invoiceDate", "supplier name": "vendorName", "taxable value": "taxable", "party ledger": "partyLedger", "expense ledger": "expenseLedger", "TDS ledger": "tdsLedger"};
 function missingField(item){ return MISSING_FIELD[String(item || "").trim()] || ""; }
 function firstMissingField(missing){ for (const m of (missing || [])){ const k = missingField(m); if (k) return k; } return ""; }
-// C1 (the bulk buttons): why no bill is ready, counted from the drafts' missing lists: "No bill is ready: 2 need an invoice
-// date, 1 a party ledger"
-function noneReadyWords(rows){
-  const counts = new Map();
-  (rows || []).forEach(r => { const c = r.c || compute(r.e), seen = new Set(); (c.missing || []).forEach(m => { if (seen.has(m)) return; seen.add(m); counts.set(m, (counts.get(m) || 0) + 1); }); });
-  if (!counts.size) return "";
-  const art = m => /^(your |a |an |confirmation)/.test(m) ? m : /^[aeiou]/i.test(m) ? "an " + m : "a " + m;
-  const parts = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]).map(([m, n], i) => n + " " + (i === 0 ? (n === 1 ? "needs " : "need ") : "") + art(m));
-  return "No bill is ready: " + parts.join(", ") + ".";
-}
 // the bills in the list as shown (Invoices.jsx orders them the same way), and a step to the next or previous one
 function billList(){
   const all = Object.values(D().entries || {}), f = S.filter || "draft";
@@ -1359,15 +1332,6 @@ function txnOpenDoc(key, path, name){
 // a filter kept in S[id] (S.r1F, S.b2F, …): a box typed in (typed: the page follows a moment later) or a choice
 function setFilter(id, key, val, typed){ S[id] = Object.assign({}, S[id], {[key]: val}); if (typed){ FinComReact.redraw(); later(id + "q", render, 250); } else render(); }
 function clearFilter(id){ S[id] = {}; render(); }
-// (a new tolerance re-matches every month: one that moves the credit of a filed 3B is asked first, with a reason)
-function r2SetTol(v){
-  const tol = Math.max(0, num(v)), reg = (typeof r2Reg === "function" ? r2Reg(S.books) : "") || S.gstReg || "";
-  if (typeof GSTLock === "object" && !GSTLock.now(reg)){ render(); return; }
-  const go = () => { const st = GST2B.state(); st.opt = Object.assign({}, st.opt, {tol}); saveBooks(); render(); };
-  const w = typeof GSTLock === "object" && GSTLock.pair ? GSTLock.pair(reg, null, null, st => { st.opt = Object.assign({}, st.opt, {tol}); }) : "";
-  if (!w) return go();
-  GSTLock.ask(reg, GSTLock.moved || [], ["r3b"], "2B tolerance " + tol, w).then(y => { if (y) go(); else render(); });
-}
 // "Same": a likely pair confirmed; "Not the same" or "Unlink": the 2B document and those Tally entries are kept apart
 // (a change that would move the credit of a GSTR-3B already filed is refused: GSTLock.pair, src/js/47, works it out)
 function r2Locked(keys, ids, change){ const reg = (typeof r2Reg === "function" ? r2Reg(S.books) : "") || S.gstReg || ""; if (typeof GSTLock !== "object") return false; if (!GSTLock.now(reg)) return true; const w = GSTLock.pair ? GSTLock.pair(reg, keys, ids, change) : ""; if (w) toast(w); return !!w; }
@@ -1391,26 +1355,6 @@ function tdsSortBy(tab, k){ const cur = (S.tdsSort || {})[tab] || {}; S.tdsSort 
 // many deductions at once (Entries: the ticked ones): to a challan (off their challans: tdsTakeOff, src/js/86; the old
 // tdsUntagMany here, called by nothing since the React screens, taken out with next-fix-tds-party for legacy.js's budget)
 function tdsTagMany(ids, chId){ const r = TDSCH.tag(ids, chId); if (!r.ok){ toast(r.why); return r; } toast(r.n + " deduction" + (r.n === 1 ? "" : "s") + " tagged to challan " + TDSCH.label(TDS.challans().find(c => c.id === chId)) + "."); S.tdsSel = {}; render(); return r; }
-// a TDS payment voucher in Tally becomes a challan, once its BSR code and serial are given, or its CIN (tds-challans:
-// the CIN's own date of deposit then; the voucher's section when it pays one section only)
-function challanFromBooks(vid, bsr, ser){
-  const p = TDS.paymentsFromBooks().find(x => x.vid === vid); if (!p) return false;
-  const k = TDSCH.cin(bsr);
-  if (!k && (!String(bsr || "").trim() || !String(ser || "").trim())){ toast("Fill the BSR code and the challan serial number, or the 20-digit CIN, first."); return false; }
-  const secs = (p.sections || []).filter(Boolean);
-  // the TDS check of 22-Oct-2026, H3: a payment of several sections, a challan a section (whole rupees, adding up to what the
-  // bank paid); the serial given goes on the largest, the others are drafts that ask for their own (Challans)
-  S.books.challans = (S.books.challans || []).concat((p.parts || [{section: secs.length === 1 ? secs[0] : "", tax: p.tax}]).map((x, i) => {
-    const c = {id: uid("ch"), bsr: k ? k.bsr : bsr.trim(), serial: i ? "" : k ? k.serial : ser.trim(), date: k ? k.date : p.date, tax: x.tax, interest: i ? 0 : num(p.interest), fromVoucher: p.vid,
-      section: TDS.sec(x.section), minorHead: "200", from: "books", autoPlace: "pending"};
-    if (i) c.draft = "serial";
-    if (k && !i) c.cin = k.cin;
-    if (num(p.fee) && !i) c.fee = num(p.fee);              // bridge 2.4.3 (review 243 R2): the interest and fee Tally marks on the payment
-    if (num(p.others) && !i) c.others = num(p.others);
-    return c; }));
-  const pl = typeof TDSReg === "object" ? TDSReg.placeNew().filter(x => x.suggested) : [];
-  saveBooks(); toast("Challan added from the books." + (pl.length ? " What it pays is suggested on " + pl[0].form + " " + pl[0].q + " " + pl[0].fy + ": confirm it on Challans." : "")); render(); return true;
-}
 // a table printed, or saved as PDF, with the client's name above it
 function printTable(id, title){
   const co = CO(), el = document.getElementById(id);
@@ -1426,12 +1370,6 @@ function tdsGo(fy, q, form){
   if (q){ S.tdsQ = q; S.tdsForm = form || "26Q"; S.tdsView = "return"; S.tdsTab = ""; S.tdsOpen = ""; S.chOpen = ""; S.tdsFix = ""; }
   else { S.tdsView = "year"; S.tdsQ = ""; S.tdsPickForm = ""; }
   render(); window.scrollTo(0, 0);
-}
-// tds-layout (14-Oct-2026): a return opened on one of its tabs (the old TDS tabs' addresses lead here: Salary, TRACES files,
-// Checks), with the To fix list or the salary part chosen (S.tdsFix, S.paySub)
-function tdsGoTab(fy, q, form, tab, extra){
-  S.tdsFy = fy; S.tdsQ = q; S.tdsForm = form || "26Q"; S.tdsPickForm = S.tdsForm; S.tdsView = "return"; S.tdsTab = tab || ""; S.tdsOpen = ""; S.chOpen = ""; S.tdsFix = "";
-  Object.assign(S, extra || {}); render(); window.scrollTo(0, 0);
 }
 // the bar of year, quarter and form above the TDS pages (redesign of 09-Oct-2026): a quarter and a form chosen open that
 // return; either left at "every" shows the year's grid of forms and quarters
@@ -1450,19 +1388,10 @@ function gstOpen(ym, part, reg, sub){ if (reg) S.gstReg = reg; if (ym && ym !== 
 function gstSubGo(sub){ S.gstSub = sub; render(); }
 // the review table (app/src/screens/Review.jsx)
 function revPick(id, on){ S.revSel = S.revSel || new Set(); if (on) S.revSel.add(id); else S.revSel.delete(id); render(); }
-// only the rows the filters show (the column filters too), looked up in one Set
-function revPickAll(on){ const sh = typeof listShownSet === "function" ? listShownSet("rev") : null; S.revSel = new Set(on ? revFiltered().filter(r => !sh || sh.has(r.e.id)).map(r => r.e.id) : []); render(); }
 function revOpen(id){ S.selected = id; S.drawerOpen = true; render(); }
 // one row of the review table: the table stays (smart moves 5: with Undo)
 function revApproveOne(id){ const e = D().entries[id]; if (e){ approve(e, {hold: true}); refreshStats(S.coId); if (e.status !== "approved" && (e.uncertain || []).length) toast("This bill needs a look first: open it and check the fields in amber."); else if (e.status === "approved") toast("Approved.", {actions: [{label: "Undo", run: () => { if (e.status === "approved" && !e.exportedAt){ undoApproval(e); S.reviewTable = true; S.selected = null; render(); } }}]}); render(); } }
 function revNature(id, v){ const e = D().entries[id]; if (e){ e.natureId = v; e.confirmType = false; Store.saveEntry(S.coId, e); render(); } }
-function revTds(id, on){
-  const e = D().entries[id]; if (!e) return;
-  // one bill ticked below the limits: "Deduct anyway", recorded with who and why
-  if (on && compute(e).tdsWould <= 0) return billDeductAnyway(e, true);
-  if (!on && compute(e).anyway) return billDeductAnyway(e, false);
-  revSet(e, on); render();
-}
 // the firm account in Settings (app/src/screens/Account.jsx): a person's password, two-step or switching on and off; a
 // backup downloaded; a drop key switched off; the platform page's buttons (they read its boxes by id) and a firm's plan
 // the firm account's admin service not yet updated (Phase 2 waits for the database): it does not know the new actions

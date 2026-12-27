@@ -12,6 +12,8 @@ import { Info } from "../parts/Answer.jsx";
 import AutoMastersWords from "../parts/AutoMastersWords.jsx";
 // the bill desk's suppliers: waiting bills' new suppliers, the year read from Tally (src/js/99, kept out of legacy.js)
 import "../../../src/js/99-bill-suppliers.js";
+// next-shrink-legacy: the methods this file calls that only screens use come with src/js/99-screen-parts.js, out of legacy.js
+import "../../../src/js/99-screen-parts.js";
 
 // ui-tidy (13-Oct-2026): how the bill was read, in one short line ("Read free from the PDF text · all checks passed ✓")
 const readWords = (m) => m === "free (PDF text)" ? "Read free from the PDF text" : m === "free OCR" ? "Read free by OCR" : m === "Google OCR" ? "Read by Google OCR" : m === "pasted" ? "Pasted in" : "Read by " + m;

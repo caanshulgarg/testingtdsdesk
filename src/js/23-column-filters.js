@@ -152,47 +152,6 @@ function colChipAll(t, keepTicks){
   else { S.revF = {}; if (!keepTicks) S.revSel = new Set(); }
   S.colPop = null; render();
 }
-function colChips(t){
-  const chips = [];
-  const money = v => INR.format(num(v));
-  const rng = (a, b2) => a && b2 ? money(a) + "\u2013" + money(b2) : a ? "\u2265 " + money(a) : "\u2264 " + money(b2);
-  const d = v => fmtDate(v);
-  if (t === "bank"){ const b = B(), f = b.f || {};
-    if (b.from || b.to) chips.push(["date", "Date " + (b.from && b.to ? d(b.from) + " \u2013 " + d(b.to) : b.from ? "from " + d(b.from) : "to " + d(b.to))]);
-    if (f.narr) chips.push(["narr", "Particulars " + (f.narrNot ? "does not have" : "has") + " \u201c" + f.narr + "\u201d"]);
-    if (f.modes && f.modes.length) chips.push(["narr", "Mode: " + f.modes.map(m => MODE_NAMES[m] || m).join(", ")]);
-    if (f.wmin || f.wmax) chips.push(["wd", "Withdrawal " + rng(f.wmin, f.wmax)]);
-    if (f.dmin || f.dmax) chips.push(["dep", "Deposit " + rng(f.dmin, f.dmax)]);
-    if (f.led) chips.push(["led", f.led === "none" ? "No ledger yet" : "Ledger chosen"]);
-    if (f.leds && f.leds.length) chips.push(["led", "Ledger: " + f.leds.slice(0, 2).join(", ") + (f.leds.length > 2 ? " +" + (f.leds.length - 2) : "")]);
-  } else if (t === "txn"){ const f = txnF();
-    if (f.from || f.to) chips.push(["date", "Date " + (f.from && f.to ? d(f.from) + " \u2013 " + d(f.to) : f.from ? "from " + d(f.from) : "to " + d(f.to))]);
-    if (f.vchs && f.vchs.length) chips.push(["vch", "Voucher: " + f.vchs.join(", ")]);
-    if (f.no) chips.push(["no", "Number has \u201c" + f.no + "\u201d"]);
-    if (f.party) chips.push(["party", "Party has \u201c" + f.party + "\u201d"]);
-    if (f.parties && f.parties.length) chips.push(["party", "Party: " + f.parties.slice(0, 2).join(", ") + (f.parties.length > 2 ? " +" + (f.parties.length - 2) : "")]);
-    if (f.min || f.max) chips.push(["val", "Amount " + rng(f.min, f.max)]);
-    if (f.states && f.states.length) chips.push(["status", f.states.join(", ")]);
-    if (f.doc) chips.push(["doc", f.doc === "yes" ? "Document attached" : "No document"]);
-  } else if (t === "sales"){ const f = (SL() || {}).f || {};
-    if (f.from || f.to) chips.push(["date", "Date " + (f.from && f.to ? d(f.from) + " \u2013 " + d(f.to) : f.from ? "from " + d(f.from) : "to " + d(f.to))]);
-    if (f.no) chips.push(["no", "Invoice has \u201c" + f.no + "\u201d"]);
-    if (f.cust) chips.push(["cust", "Customer has \u201c" + f.cust + "\u201d"]);
-    if (f.custs && f.custs.length) chips.push(["cust", "Customer: " + f.custs.slice(0, 2).join(", ") + (f.custs.length > 2 ? " +" + (f.custs.length - 2) : "")]);
-    if (f.min || f.max) chips.push(["val", "Total " + rng(f.min, f.max)]);
-    if (f.leds && f.leds.length) chips.push(["led", "Ledger: " + f.leds.slice(0, 2).join(", ")]);
-  } else { const f = S.revF || {}, lab = Object.fromEntries(rules().map(r => [r.id, r.id === "none" ? "No TDS" : r.label]));
-    if (f.from || f.to) chips.push(["date", "Date " + (f.from && f.to ? d(f.from) + " \u2013 " + d(f.to) : f.from ? "from " + d(f.from) : "to " + d(f.to))]);
-    if (f.sup) chips.push(["sup", "Supplier has \u201c" + f.sup + "\u201d"]);
-    if (f.sups && f.sups.length) chips.push(["sup", "Supplier: " + f.sups.slice(0, 2).join(", ") + (f.sups.length > 2 ? " +" + (f.sups.length - 2) : "")]);
-    if (f.no) chips.push(["no", "Bill no. has \u201c" + f.no + "\u201d"]);
-    if (f.min || f.max) chips.push(["val", "Value " + rng(f.min, f.max)]);
-    if (f.natures && f.natures.length) chips.push(["nature", "Type: " + f.natures.map(n => lab[n] || n).join(", ")]);
-    if (f.tds) chips.push(["tds", f.tds === "yes" ? "TDS booked" : "No TDS"]);
-    if (f.look) chips.push(["look", f.look === "yes" ? "Check" : "Ready to approve"]);
-  }
-  return chips;
-}
 function placeColPop(){
   const pop = document.getElementById("colpop"); if (!pop || !S.colPop) return;
   const btn = document.querySelector('.colf[data-colf="' + S.colPop.k + '"][data-colt="' + S.colPop.t + '"]');

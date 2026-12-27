@@ -3,6 +3,8 @@
 // deducted in the client's books over the period they cover; the TDS ledgers that have no entries, by name (not the TDS
 // receivable: TDS deducted by the client's customers). The salary import stays. (The TDS not deducted is in Audit only, the
 // owner of 19-Oct-2026.)
+// next-shrink-legacy: the methods this file calls that only screens use come with src/js/99-screen-parts.js, out of legacy.js
+import "../../../../src/js/99-screen-parts.js";
 
 const d8 = (x) => String(x || "").replace(/-/g, "").slice(0, 8);
 

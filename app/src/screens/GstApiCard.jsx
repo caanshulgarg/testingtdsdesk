@@ -1,6 +1,8 @@
 // Fetch 2B from the GST portal: the taxpayer's OTP once, then 2B for any month. Was viewGstApiCard() and its click
 // handler in src/js/39-gst-api.js; the talking to the firm's server (GSTAPI) stays there.
 import { useEffect, useState } from "react";
+// next-shrink-legacy: the methods this file calls that only screens use come with src/js/99-screen-parts.js, out of legacy.js
+import "../../../src/js/99-screen-parts.js";
 
 const reg = () => S.gstReg || ((GSTR.gstins(S.books) || [])[0] || "").slice(0, 2);
 

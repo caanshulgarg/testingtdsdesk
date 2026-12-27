@@ -22,7 +22,6 @@ const Payroll = {
   books(){ return S.books || {}; },
   // next-24q-ready: a copy kept here of another shape (an older one) is no payroll (PayLoad.ok reads it again)
   data(){ const p = this.books().payroll; return p && Array.isArray(p.allocs) && Array.isArray(p.employees) ? p : {employees: [], heads: {}, allocs: [], pays: [], vouchers: {}}; },
-  has(fy){ const d = this.data(); return (d.allocs || []).some(a => !fy || TDS.fyOf(a.day) === fy); },
   // ---------- the cloud copy (TCloud.load): read whole each time the books come in (a payroll is small)
   async into(b, book){
     if (!book || typeof TCloud !== "object") return 0;
@@ -101,9 +100,6 @@ const Payroll = {
     return this.tdsName(name) ? "name" : "";
   },
   isTds(name){ return !!this.tdsHow(name); },
-  tdsHeads(){ return Object.keys(this.data().heads || {}).filter(h => this.isTds(h)).sort(); },
-  // the heads a person may mark as TDS: the employee's deductions (and heads Tally gave no type)
-  dedHeads(){ return Object.keys(this.data().heads || {}).filter(h => { const t = String(this.head(h).type || ""); return /deduction/i.test(t) || !t.trim() && (this.data().allocs || []).some(a => a.head === h); }).sort(); },
   // F: pay heads read before Bridge 2.4.4 carry no type (the ledgers were last read before it): asked to read them again
   headsOld(){ const H = this.data().heads || {}, k = Object.keys(H); return k.length > 0 && k.every(n => !String(H[n].type || "").trim() && !String(H[n].stat || "").trim()); },
   // ---------- D: an employee's PAN: Tally's employee PAN, else FinCom's PAN book by the employee's name (TDS.panPick), else
@@ -164,19 +160,11 @@ const Payroll = {
     });
     return out;
   },
-  isPT(name){ return /professional\s*tax/i.test(String(this.head(name).stat || "")); },
-  // an earning's part of salary for the forms: basic, HRA, or other
-  part(name){ const c = String(this.head(name).it || ""); return /^basic/i.test(c) ? "basic" : /house\s*rent/i.test(c) ? "hra" : /dearness/i.test(c) ? "da" : "other"; },
   employees(){ return this.data().employees.filter(e => !e.group); },
-  groups(){ return this.data().employees.filter(e => e.group); },
   empByName(name){ const k = normName(name); return this.employees().find(e => normName(e.name) === k) || null; },
   // ---------- the details FinCom keeps for an employee (items: b.payDetails, id "emp:<Tally GUID>")
   FIELDS: ["regime", "senior", "hraMetro", "rent", "landlordPan", "landlordName", "hlInterest", "lenderPan", "lenderName", "prevSalary", "prevTds", "address",
     "d80C", "d80CCD1B", "d80D", "d80DParents", "parentsSenior", "d80E", "d80G", "d80TTA", "d80CCD2", "dOther"],
-  detail(e){
-    const id = "emp:" + (e && e.guid || ""), list = this.books().payDetails || [];
-    return list.find(x => x && x.id === id) || {id};
-  },
   setDetail(e, k, v){
     if (!e || !e.guid || this.FIELDS.indexOf(k) < 0) return false;
     const b = this.books(), id = "emp:" + e.guid;
@@ -196,26 +184,6 @@ const Payroll = {
   },
   // ---------- the months
   ym(d){ return TDS.ymd(d).slice(0, 6); },
-  months(fy){ return Array.from(new Set(this.data().allocs.filter(a => TDS.fyOf(a.day) === fy).map(a => this.ym(a.day)))).sort(); },
-  // the pay register of a month: one row per employee, each pay head's amount as Tally keeps it (an earning as a positive
-  // figure), gross (earnings), the employee's deductions, net pay, the employer's contributions, the TDS (Income Tax head)
-  register(ym){
-    const by = {}, heads = new Set();
-    this.data().allocs.filter(a => this.ym(a.day) === ym).forEach(a => {
-      const k = normName(a.employee), r = by[k] = by[k] || {employee: a.employee, heads: {}, gross: 0, ded: 0, employer: 0, reimb: 0, loan: 0, tds: 0, pt: 0, vouchers: new Set()};
-      const kind = this.kind(a.head), v = kind === "ded" || kind === "loan" ? r2(a.amt) : r2(-a.amt);
-      heads.add(a.head); r.heads[a.head] = r2((r.heads[a.head] || 0) + v); r.vouchers.add(a.guid);
-      if (kind === "earn") r.gross = r2(r.gross + v);
-      else if (kind === "ded") r.ded = r2(r.ded + v);
-      else if (kind !== "other") r[kind] = r2(r[kind] + v);
-      if (this.isTds(a.head)) r.tds = r2(r.tds + v);
-      if (this.isPT(a.head)) r.pt = r2(r.pt + v);
-    });
-    const rows = Object.values(by).map(r => { const e = this.empByName(r.employee); return Object.assign(r, {pan: e ? e.pan : "", guid: e ? e.guid : "", net: r2(r.gross + r.reimb - r.ded - r.loan), vouchers: Array.from(r.vouchers)}); })
-      .sort((a, c) => a.employee.localeCompare(c.employee));
-    const order = ["earn", "reimb", "ded", "loan", "employer"];
-    return {rows, heads: Array.from(heads).sort((a, c) => order.indexOf(this.kind(a)) - order.indexOf(this.kind(c)) || a.localeCompare(c))};
-  },
   // ---------- 24Q: one row per employee and payroll entry, dated when the entry credits the salary and the Income Tax pay head
   // deducts the TDS (review 244 M2: the same date Annexure II and Form 16 count the year's TDS by, so a March salary paid in
   // April is March's in every one of them); the salary payment's date beside it when Tally keeps one for that employee
@@ -293,72 +261,6 @@ const Payroll = {
   // shown on Form 138's Challans tab for a person to confirm. Nothing is tagged here any more; kept so its callers (the
   // cloud read, src/js/49) stay as they are. How many tagged: none
   autoTag(){ return 0; },
-  // ---------- 24Q Annexure I: per employee per month, the amount paid or credited, the TDS, the dates and the challan
-  annexI(fy, q){
-    const ch = {}; (this.books().challans || []).forEach(c => { ch[c.id] = c; });
-    // round 92 (C): with the books' salary entries of the year (months kept without payroll), as TDS.salaryRows has them
-    return TDS.salaryRows().filter(r => r.fy === fy && r.q === q).map(r => {
-      const c = ch[r.challan] || null;
-      return Object.assign({}, r, {deducted: r.tds > 0.005 ? r.date : "", challanBsr: c ? c.bsr : "", challanNo: c ? c.serial : "", challanDate: c ? c.date : ""});
-    });
-  },
-  // ---------- 24Q Annexure II and Form 16 Part B: the year, per employee
-  yearOf(e, fy){
-    const rows = this.data().allocs.filter(a => normName(a.employee) === normName(e.name) && TDS.fyOf(a.day) === fy);
-    const s = {basic: 0, da: 0, hra: 0, other: 0, gross: 0, pt: 0, tds: 0, employerNps: 0, months: new Set()};
-    rows.forEach(a => {
-      const kind = this.kind(a.head);
-      if (kind === "earn"){ const p = this.part(a.head), v = r2(-a.amt); s[p] = r2(s[p] + v); s.gross = r2(s.gross + v); }
-      if (this.isPT(a.head)) s.pt = r2(s.pt + a.amt);
-      if (this.isTds(a.head)) s.tds = r2(s.tds + a.amt);
-      s.months.add(this.ym(a.day));
-    });
-    // round 92 (C): a month the books carry for this employee without payroll (a salary journal): its salary and TDS
-    TDS.salaryRows().filter(r => r.from === "books" && r.fy === fy && normName(r.employee) === normName(e.name)).forEach(r => {
-      s.other = r2(s.other + r.paid); s.gross = r2(s.gross + r.paid); s.tds = r2(s.tds + r.tds); s.months.add(this.ym(r.date));
-    });
-    s.months = s.months.size;
-    return s;
-  },
-  annexII(fy){ return this.employees().filter(e => this.yearOf(e, fy).months > 0 || num(this.detail(e).prevSalary) > 0 && this.yearOf(e, fy).months > 0).map(e => this.form16(e, fy)); },
-  form16(e, fy){
-    const y = this.yearOf(e, fy), d = this.detail(e);
-    const old = d.regime === "old";
-    const c = PayTax.compute({fy, regime: old ? "old" : "new", senior: d.senior === "yes", parentsSenior: d.parentsSenior === "yes", hraMetro: d.hraMetro === "yes",
-      basic: y.basic, da: y.da, hra: y.hra, other: y.other, pt: y.pt, nps: num(d.d80CCD2), rent: num(d.rent), hlInterest: num(d.hlInterest),
-      prevSalary: num(d.prevSalary), prevTds: num(d.prevTds), tdsHere: y.tds, pan: e.pan,
-      ded: {c80C: num(d.d80C), c80CCD1B: num(d.d80CCD1B), c80D: num(d.d80D), c80DParents: num(d.d80DParents), c80E: num(d.d80E), c80G: num(d.d80G), c80TTA: num(d.d80TTA), c80CCD2: num(d.d80CCD2), other: num(d.dOther)}});
-    return Object.assign({name: e.name, pan: e.pan, guid: e.guid, designation: e.designation, joined: e.joined, left: e.left, address: d.address || "",
-      landlordPan: d.landlordPan || "", lenderPan: d.lenderPan || "", landlordName: d.landlordName || "", lenderName: d.lenderName || "", regimeChosen: d.regime ? true : false, months: y.months,
-      senior: old && d.senior === "yes", category: old && d.senior === "yes" ? "S" : "G"}, c);
-  },
-  // ---------- before filing
-  checks(fy, q){
-    const out = [], rows = this.annexI(fy, q), emp = this.employees();
-    const noPan = Array.from(new Set(rows.filter(r => !Certs.validPan(r.pan)).map(r => r.employee)));
-    if (noPan.length) out.push({what: "Employees without a valid PAN", n: noPan.length, how: "Tax is at least 20% without one (section 206AA). Add the PAN on the employee in Tally (Payroll Info, Employee).", who: noPan.slice(0, 4)});
-    // round 92 (B): TDS of a salary entry not split by employee
-    const uns = rows.filter(r => r.unsplit || r.unsplitBooks);
-    if (uns.length) out.push({what: "Salary TDS not split by employee", n: uns.length, how: "The books carry ₹" + INR.format(r2(uns.reduce((a, r) => a + r.tds, 0))) + " of TDS under 192 that is not on any employee. Mark the TDS pay head (Employees & declarations), or check the payroll in Tally.", who: uns.slice(0, 4).map(r => fmtDate(tallyDate(r.date)) + " ₹" + INR.format(r.tds))});
-    const untagged = rows.filter(r => r.tds > 0.005 && !r.challan);
-    if (untagged.length) out.push({what: "Salary TDS not tagged to a challan", n: untagged.length, how: "Pay it with Tally's Stat Payment of Income Tax and its challan (Challan Reconciliation), or tag it under Challans.", who: untagged.slice(0, 4).map(r => r.employee + " " + fmtDate(tallyDate(r.date)))});
-    if (q === "Q4"){
-      const noReg = emp.filter(e => this.yearOf(e, fy).months > 0 && !this.detail(e).regime);
-      if (noReg.length) out.push({what: "Employees without a tax regime chosen", n: noReg.length, how: "The new regime is taken until one is chosen (Salary, Employees).", who: noReg.slice(0, 4).map(e => e.name)});
-      const rentNoPan = emp.filter(e => this.detail(e).regime === "old" && num(this.detail(e).rent) > 100000 && !Certs.validPan(this.detail(e).landlordPan));
-      if (rentNoPan.length) out.push({what: "Rent over ₹1,00,000 a year without the landlord's PAN", n: rentNoPan.length, how: "The landlord's PAN is needed for the HRA exemption on rent over ₹1,00,000 a year.", who: rentNoPan.slice(0, 4).map(e => e.name)});
-      // 24Q's salary record asks the landlord's and the lender's name with the PAN (FVU 8.7, T_FV_6073 / T_FV_6083)
-      const noName = emp.filter(e => this.detail(e).regime === "old" && (num(this.detail(e).rent) > 100000 && !String(this.detail(e).landlordName || "").trim() || num(this.detail(e).hlInterest) > 0 && !String(this.detail(e).lenderName || "").trim()));
-      if (noName.length) out.push({what: "Landlord's or lender's name missing", n: noName.length, how: "24Q's salary record asks the name with the PAN (Salary, Employees).", who: noName.slice(0, 4).map(e => e.name)});
-      const hlNoPan = emp.filter(e => this.detail(e).regime === "old" && num(this.detail(e).hlInterest) > 0 && !this.detail(e).lenderPan);
-      if (hlNoPan.length) out.push({what: "Housing-loan interest without the lender's PAN", n: hlNoPan.length, how: "Annexure II asks the lender's PAN with the interest.", who: hlNoPan.slice(0, 4).map(e => e.name)});
-      const short = this.annexII(fy).filter(x => x.shortfall > 1);
-      if (short.length) out.push({what: "TDS for the year less than due", n: short.length, how: "The year's tax (at least 20% of the income where there is tax and no PAN, section 206AA) is more than the TDS here and with the previous employer; deduct the rest before the year ends.", who: short.slice(0, 4).map(x => x.name + " " + INR.format(x.shortfall))});
-      const noRules = this.annexII(fy).filter(x => !x.rulesKnown);
-      if (noRules.length) out.push({what: "Tax rules of " + fy + " not in FinCom", n: noRules.length, how: "FinCom works out salary tax for " + PayTax.YEARS.join(" and ") + " only; work out this year's by hand.", who: noRules.slice(0, 4).map(x => x.name)});
-    }
-    return out;
-  }
 };
 
 /* ---------- the tax on salary: FinCom's rule, written out (tax year 2026-27 and before) ---------- */

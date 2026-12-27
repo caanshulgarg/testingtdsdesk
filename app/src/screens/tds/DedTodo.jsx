@@ -23,6 +23,8 @@ import { openAllChallans } from "./AllChallans.jsx";
 import { chIds, chMissing, missingName, chipW, BAD_K } from "./onChallan.js";
 import { DedName } from "./DedName.jsx";
 import "./clear.css";
+// next-shrink-legacy: the methods this file calls that only screens use come with src/js/99-screen-parts.js, out of legacy.js
+import "../../../../src/js/99-screen-parts.js";
 
 const money = (v) => "₹" + INR.format(r2(v || 0));
 const day = (d) => (d ? fmtDate(tallyDate(TDS.ymd(d))) : "");

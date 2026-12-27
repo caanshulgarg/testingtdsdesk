@@ -150,7 +150,6 @@ const TCloud = {
     return s.split;
   },
   has(cid){ return !!this.book(cid); },
-  big(cid){ const b = this.book(cid); return !!(b && b.entries > this.BIG); },
   // ---------- answers from the cloud's ready totals
   async tb(cid, asOn){
     const raw = await this.balRows(cid, asOn);
@@ -215,30 +214,9 @@ const TCloud = {
     // migration-10: an Optional entry comes marked and is not in the total
     return {kind: "find", src: "cloud", q, from, to, typ, rows: (had ? had.rows : []).concat(rows), n: num(j.n), total: r2(num(j.total)), opt: num(j.opt)};
   },
-  // fast-sync (migration-14): MIS and the TDS and GST summaries worked out by the database from the cloud copy's ready
-  // totals, so a computer without the books loaded (a new one, or one still bringing them in) shows them in a moment.
-  // One answer per client, report and period, kept for the page's life; asked again after a minute
-  srv: {},
-  report(kind, cid, from, to){
-    const fn = {mis: "tally_mis", tds: "tally_tds_summary", gst: "tally_gst_summary"}[kind];
-    const k = kind + "|" + cid + "|" + from + "|" + to, x = this.srv[k] = this.srv[k] || {};
-    if (!fn || !this.on() || x.busy || (x.at && Date.now() - x.at < 60000)) return x;
-    x.busy = true; x.err = ""; const t0 = Date.now();
-    this.rpc(fn, {p_client: cid, p_from: this.iso(from), p_to: this.iso(to)}).then(j => { x.res = j; x.ms = Date.now() - t0; }, e => { x.err = (e && e.message) || String(e); if (/tally_mis|tally_tds_summary|tally_gst_summary|does not exist|PGRST202|schema cache/i.test(x.err)) x.missing = true; })
-      .finally(() => { x.busy = false; x.at = Date.now(); render(); });
-    return x;
-  },
   // review M1 of 2.4.0 part 2: the TDS details of Tally's entries in the client's book (migration 62,
   // tally_tds_details_marked: each line with rate_worked_out and exempt), kept for the page's life, asked again after a minute
   tdsl: {},
-  tdsLines(cid){
-    const bk = this.book(cid), x = this.tdsl[cid] = this.tdsl[cid] || {};
-    if (!bk || !bk.book || !this.on() || x.busy || (x.at && Date.now() - x.at < 60000)) return x;
-    x.busy = true; x.err = "";
-    this.rpc("tally_tds_details_marked", {p_book: bk.book}).then(j => { x.rows = [].concat(j || []); }, e => { x.err = (e && e.message) || String(e); if (/tally_tds_details_marked|does not exist|PGRST202|schema cache/i.test(x.err)) x.missing = true; })
-      .finally(() => { x.busy = false; x.at = Date.now(); render(); });
-    return x;
-  },
   // fast-sync (migration-13): the server's jobs for a client (a day book handed over, the kept day books read again),
   // the latest five; changes come live (Live.joinJobs), else every few seconds while one is going
   jobs: {}, jobsOk: null,
@@ -272,20 +250,6 @@ const TCloud = {
     // background's drawing (soonRender: once for a burst of rows, at the next frame), not the whole page in the message
     if (!quiet) (typeof soonRender === "function" ? soonRender : render)();
     this.jobsPoll(r.client_id);
-  },
-  jobLine(j){
-    // round 20 (d.2): a Day Book that went through Storage, split into days by FinCom's server
-    if (j.kind === "upload"){
-      const per = typeof TCloudUp === "object" ? TCloudUp.periodOf(j) : "", head = "Day Book" + (per ? " " + per : "");
-      if (j.status === "failed") return head + ": stopped. " + (j.message || "");
-      if (!num(j.total) && j.status !== "done") return head + ": in FinCom’s cloud, being split into days. It carries on if this page is closed.";
-      return head + ": " + num(j.done) + " of " + num(j.total) + " days read" + (j.bad && j.bad.length ? " (" + j.bad.length + " could not be read)" : "") + (j.status === "done" ? ", " + fmtTime(Date.parse(j.updated_at)) + "." : "");
-    }
-    const unit = j.kind === "reparse" ? "month" : "day", n = j.total, pl = x => x + " " + unit + (x === 1 ? "" : "s");
-    const what = j.kind === "reparse" ? "Reading the kept day books again" : "Reading the day book" + (j.message && j.status !== "failed" ? " " + j.message : "");
-    if (j.status === "done") return what + ": done, " + pl(j.done) + (j.bad && j.bad.length ? " (" + j.bad.length + " could not be read)" : "") + ", " + fmtTime(Date.parse(j.updated_at)) + ".";
-    if (j.status === "failed") return what + ": stopped. " + (j.message || "");
-    return what + " on FinCom’s server: " + j.done + " of " + pl(n) + (j.sealed ? "" : " handed over so far") + ". It carries on if this page is closed.";
   },
   // the period a client's cloud copy covers: the financial year of its last entry
   // round 64 (the owner's GB TEXCOAT): the year shown first is the latest financial year that has entries (a book's last
@@ -640,7 +604,6 @@ const TCloud = {
   },
   // when the entries were last checked in full: now when this read did, else as kept for the same book
   fullAtOf(copy, was, bk){ return (copy && copy.fullAt) || (was && was.book === bk.book ? was.fullAt || "" : ""); },
-  async copyInto(b, bk, copy){ return this.copyPut(b, bk, copy, await this.copyRows(b, bk, copy)); },
   // the lines and bills of the entries to take; held (TCloud.load): the entries the books will hold once the months read
   // are put in (guid -> entry), when they are read before anything is put into the books
   async copyRows(b, bk, copy, held){
@@ -711,19 +674,6 @@ const TCloud = {
       } else MIS.maybeRun();
       Audit.maybeRun(); saveBooks(); render();
     } catch (e){}
-  },
-  // ---------- Settings: computers and companies
-  // speed round: the page's reads in three paces. o.auto (the page by itself, every 5 minutes while seen): the computers,
-  // companies, stops, alerts and books' states; the releases, the rollback, the prefs, the member links, the self-checks
-  // and the computers' apart columns once a page open (paneOpen) and on demand. No o (a person's Refresh, Check again, or
-  // after an action here): all of it. Between, the computers' beats come from TLight's 30-second read (paneDevs) and the
-  // beat channel
-  paneOpen(){ const p = this.pane; p.onceAt = 0; if (!p.busy){ p.at = 0; this.paneTick(); } },
-  paneTick(){
-    if (!this.on() || !pollOk()) return;
-    if (typeof TLight === "object") TLight.refresh();
-    const p = this.pane;
-    if (!p.busy && (p.devices === null || Date.now() - (p.at || 0) >= SLOW_MS)){ p.at = Date.now(); setTimeout(() => this.refreshPane({auto: true}), 0); }
   },
   paneDevs(devs){
     const p = this.pane;
@@ -1029,42 +979,6 @@ const TCloud = {
     const d = (this.pane.devices || []).find(x => x.id === devId), rs = d && d.info && d.info.readStop;
     return rs ? {device_id: devId, reason: rs.reason || ""} : null;
   },
-  stoppedAll(){ return Array.isArray(this.pane.stops) && !this.pane.noControl && this.pane.stops.some(s => !s.device_id && !s.cleared_at); },
-  // the latest resume that holds for a computer (its own, or one for all computers, whichever is later): {by, at}, or null
-  resumeFor(devId){
-    const r = this.pane.resumes || {}, own = r[devId], all = r.all;
-    if (own && all) return String(own.at || "") >= String(all.at || "") ? own : all;
-    return own || all || null;
-  },
-  // item 10: the books of a computer's companies whose reading needs a fresh baseline (tally_sync_cursor.state), and the
-  // ones cleared in the last week (who, when, the note): [{book, company, cur}]
-  baselines(devId){
-    const p = this.pane;
-    if (!Array.isArray(p.cursors) || !p.cursors.length) return [];
-    const cos = (p.companies || []).filter(c => c.device_id === devId), week = Date.now() - 7 * 86400000, out = [];
-    (p.books || []).forEach(b => {
-      if (!cos.some(c => c.company === b.company && (!c.client_id || !b.client_id || String(c.client_id) === String(b.client_id)))) return;
-      const cur = p.cursors.find(x => x.book_id === b.book_id);
-      if (!cur) return;
-      if (cur.state === "needs_baseline" || (cur.cleared_at && Date.parse(cur.cleared_at) > week)) out.push({book: b.book_id, company: b.company, cur});
-    });
-    return out;
-  },
-  // next release (item e): under a computer, each of its companies' latest nightly self-check (tally_selfchecks):
-  // [{book, company, row, old}], old when it ran more than two nights ago (Tally closed at night, or the bridge off). On a
-  // shared computer key (2.3.0, one bridge per Windows user) each bridge's line shows the checks that bridge made
-  selfChecks(devId, bridgeId){
-    const rows = Array.isArray(this.pane.selfchecks) ? this.pane.selfchecks : [], seen = new Set(), out = [];
-    rows.filter(r => r && r.device_id === devId && (!bridgeId || !r.bridge || r.bridge === bridgeId)).sort((a, b) => String(b.ran_at || "").localeCompare(String(a.ran_at || ""))).forEach(r => {
-      const k = r.book_id || r.company || "";
-      if (!k || seen.has(k)) return;
-      seen.add(k);
-      out.push({book: r.book_id || "", company: String(r.company || ""), row: r, old: !!r.ran_at && Date.now() - Date.parse(r.ran_at) > 2 * 86400000});
-    });
-    return out.sort((a, b) => a.company.localeCompare(b.company));
-  },
-  // a request's line: "vouchers 1.2 s at 15:34"
-  reqSay(q){ if (!q || !q.kind) return ""; const ms = Number(q.ms) || 0; return q.kind + " " + (ms < 1000 ? ms + " ms" : (ms / 1000).toFixed(1) + " s") + (q.at ? " at " + tallyHm(q.at) : ""); },
   // Stop reading / Resume reading / a pilot / approval (owners; the cloud checks it again): migration-35's RPCs. What
   // was done, or the refusal in plain words, is kept for the page (pane.ctl)
   async control(fn, args, done){
@@ -1084,17 +998,6 @@ const TCloud = {
         : m.replace(/^ERROR:\s*/i, "").replace(/^./, c => c.toUpperCase())};
     }
     await this.refreshPane();
-  },
-  // (audit 22-Nov-2026: changesOnly, releaseIdentity, linkMember, postSettings, trialTools and recorderSource, called
-  // by the Tally page only, are app/src/lib/tallyActs.js's, to keep legacy.js within its budget)
-  async readStop(r){
-    const all = !r, where = all ? "every computer" : "the Tally computer";
-    const a = await askConfirm({title: all ? "Stop reading Tally on all computers?" : "Stop reading Tally on the Tally computer?", ok: "Stop reading",
-      body: "<p>FinCom Bridge on " + esc(where) + " stops reading Tally at its next heartbeat (within 30 seconds). Posting to Tally goes on. Reading starts again only when an owner presses Resume reading.</p>" +
-        '<div class="bk-form one"><label><span>Why (shown on the Tally page and by the bridge)</span><input id="readStopWhy" maxlength="300" placeholder="Stopped from FinCom"></label></div>',
-      read: () => ({why: ((document.getElementById("readStopWhy") || {}).value || "").trim()})});
-    if (!a || !a.ok) return;
-    await this.control("tally_read_stop", {p_device: all ? null : r.device.id, p_reason: (a.data && a.data.why) || ""}, "Reading stopped on " + where + "; it stops within 30 seconds.");
   },
   async readResume(r){
     await this.control("tally_read_resume", {p_device: r ? r.device.id : null}, "Reading resumes on " + (r ? "the Tally computer" : "every computer") + " within 30 seconds.");
@@ -1631,68 +1534,6 @@ const TCloudUp = {
 // the books up to date, from the bridge's heartbeat (every 5 minutes; the bridge asks Tally nothing for it)
 // review of 01-Oct-2026: on TCloud (its pane, status, rpc and restAll); the call to FinCom's cloud goes through TCloudUp.post
 Object.assign(TCloud, {
-  // review of 01-Oct-2026: the day books kept in the cloud, read again by FinCom's cloud with today's reading (the party's
-  // GSTIN, the place of supply, HSN and rate on lines were not kept before). One month a call; owners only. Nothing is
-  // asked of the computer with Tally
-  async reparse(cid){
-    // review of 01-Oct-2026: what happened stays on the screen (p.rp), not only in a toast. "Read again" is said only
-    // when FinCom's cloud answered for each month with the days it read; an answer of another shape, no months kept, or
-    // no day read at all is an error on the screen. The line names the cloud asked, so a wrong address shows
-    const co = S.companies[cid] || {name: "This client"};
-    const p = this.pane; p.rp = p.rp || {};
-    let host = ""; try { host = new URL(this.ingestUrl()).host.split(".")[0]; } catch (e){}
-    if (p.rp[cid] && p.rp[cid].busy){ toast("Already reading " + co.name + "’s kept day books again."); return; }
-    // fast-sync: handed to the server's queue (a month a piece); it carries on if this page is closed
-    try {
-      const j = await TCloudUp.post({kind: "reparse_queue"}, {client: cid});
-      if (j && j.job){ p.rp[cid] = {job: j.job, months: j.months, host, at: new Date().toISOString()}; this.done[j.job] = "queued"; await this.jobsLoad(cid); toast(co.name + ": the server reads the " + j.months + " months of kept day books again; it carries on if this page is closed."); render(); return; }
-    } catch (e){ if (/not allowed|owner/i.test(String(e && e.message))){ p.rp[cid] = {err: (e && e.message) || String(e), n: 0, host}; render(); return; } }   // no queue yet: read again as before
-    let month = null, n = 0, bad = 0, total = 0, calls = 0;
-    const seen = new Set();
-    try {
-      do {
-        p.busy = "Reading " + co.name + "’s kept day books again" + (month ? " (" + FC.monthLabel(month) + ")" : "") + "…"; p.rp[cid] = {busy: true, n, months: calls, host}; render();
-        const j = await TCloudUp.post({kind: "reparse", month}, {client: cid});
-        calls++;
-        if (!j || j.ok !== true || !Array.isArray(j.done) || !("next" in j)) throw new Error("FinCom's cloud (" + host + ") gave an answer that is not a re-read; nothing was read. Its function may be out of date.");
-        if (!j.months) throw new Error("FinCom's cloud (" + host + ") keeps no day books for this client; nothing was read.");
-        if (j.month){ if (seen.has(j.month)) throw new Error("FinCom's cloud answered " + j.month + " twice; stopped."); seen.add(j.month); }
-        n += j.done.length; bad += (j.bad || []).length; total = j.months || total; month = j.next;
-        if (calls > 240) throw new Error("More than 240 months; stopped.");
-      } while (month);
-      if (!n) throw new Error("No day was read (" + total + " months kept" + (bad ? ", " + bad + " days could not be read" : "") + ").");
-      p.busy = ""; p.rp[cid] = {n, bad, months: total, at: new Date().toISOString(), host};
-      toast(co.name + ": " + n + " days of " + total + " months read again" + (bad ? ", " + bad + " could not be read" : "") + ". Open the client again to see them.");
-      const s = this.st[cid]; if (s) s.at = 0;
-    } catch (e){ p.busy = ""; p.rp[cid] = {err: (e && e.message) || String(e), n, host}; toast("Could not read the kept day books again: " + ((e && e.message) || e)); }
-    render();
-  },
-  // review of 01-Oct-2026: "Send ledgers and groups now": the Tally computer reads every ledger and group and sends
-  // them (bridge 1.14.8), asked the way Update from Tally is: through the bridge here, or through the cloud's heartbeat
-  async sendLedgers(cid){
-    const here = typeof Bridge === "object" && Bridge.on() && Bridge.up();
-    try {
-      // review of 01-Oct-2026: asked through the cloud too, always: the bridge here may keep another company, or this
-      // may not be the computer that keeps this client's books
-      if (here){ try { await LK.keepSet({now: true}, "Asked the bridge here to read every ledger and group from Tally and send them."); } catch (e){} }
-      const j = await this.rpc("tally_want_update", {p_client: cid});
-      toast(j && j.ok ? "The Tally computer is asked to send every ledger and group; it starts within a minute (Tally must be open there). Press What is in the cloud? after two minutes." : here ? "Asked the bridge here. No other Tally computer is linked to this client." : "No Tally computer is linked to this client yet.");
-    } catch (e){ toast("Could not ask the Tally computer: " + ((e && e.message) || e)); }
-    setTimeout(() => this.groupStatus(cid), 1500);
-  },
-  // what of the client's ledgers is in the cloud: groups, and ledgers with a group
-  async groupStatus(cid){
-    const p = this.pane; p.gs = p.gs || {};
-    try {
-      const bk = (await this.status(cid, true) || []).find(b => b.from); if (!bk){ p.gs[cid] = {none: true}; render(); return; }
-      // a twin kept from a trial balance file (merged_into, migration-9) is not a ledger of its own; Profit & Loss A/c has
-      // no group in Tally either
-      const [g, led] = await Promise.all([this.restAll("tally_groups?select=name&book_id=eq." + bk.book).catch(() => []), this.restAll("tally_ledgers?select=name,parent&merged_into=is.null&book_id=eq." + bk.book).catch(() => [])]);
-      const own = led.filter(l => l.name !== "Profit & Loss A/c");
-      p.gs[cid] = {groups: g.length, ledgers: own.length, grouped: own.filter(l => l.parent).length, pl: own.length < led.length, at: new Date().toISOString()};
-    } catch (e){ p.gs[cid] = {err: (e && e.message) || String(e)}; }
-    render();
-  }
 });
 
 // go-bridge (review of 01-Oct-2026: the status went between connected and disconnected while the bridge was busy with

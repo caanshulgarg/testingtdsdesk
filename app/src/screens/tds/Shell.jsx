@@ -15,6 +15,8 @@ import { Lock as LockIcon } from "lucide-react";
 import "./clear.css";
 import { openAllChallans } from "./AllChallans.jsx";
 import { excelItems, ExcelBox, ReturnExcel } from "./TdsExcel.jsx";
+// next-shrink-legacy: the methods this file calls that only screens use come with src/js/99-screen-parts.js, out of legacy.js
+import "../../../../src/js/99-screen-parts.js";
 
 const day = (d) => (d ? fmtDate(tallyDate(TDS.ymd(d))) : "");
 export const Q_MON = { Q1: "Apr–Jun", Q2: "Jul–Sep", Q3: "Oct–Dec", Q4: "Jan–Mar" };

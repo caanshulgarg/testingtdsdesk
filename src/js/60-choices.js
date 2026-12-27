@@ -225,11 +225,6 @@ function bankLedOwner(co, acc, name, all){
 // (review 5) the statement's number against its account, and FinCom's one decision of the bank ledger (bankStNo, bankNoFits,
 // bankSameBank, bankStmtOk, bankStmtCheck, bankLedgerDecide, bankStmtWhy): src/js/96-bank-decide.js, loaded with the Bank
 // screen and the Post press, and soon after the page opens (app/src/main.jsx)
-// the ledger is confirmed for another bank account of the client: the words why it cannot be this one's, or ""
-function bankLedUsedWhy(co, accId, name){
-  const o = co && name ? bankLedOwner(co, {id: accId}, name, false) : null;
-  return o ? name + " is already used for " + (o.bank || "Bank") + " ··" + (o.last4 || bankDigits(o.acct).slice(-4) || "?") + ": choose another ledger for this account." : "";
-}
 // the bank account of a statement: a statement whose account is missing from the client (lost in a sync before the merge
 // of 02-Oct-2026) gets it back from the statement itself, with the ledger choice kept under its id
 function bankAccountOf(co, st){

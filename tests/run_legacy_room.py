@@ -23,6 +23,12 @@ next-size-room: the words of every guide (src/js/34-help-texts.js: Help.T, GUIDE
 parts.js: the built-in OCR's engine, a ledger list's file, the bills' zip and register, the 2B and 24Q Excel) and Motion's
 drag and layout (app/src/arc/lib/calm-motion-max.js) are files of their own kept by the service worker: none in legacy.js;
 not in the page before they are needed (a line that saves data), then brought by what needs them; offline, there too.
+next-shrink-legacy: legacy.js keeps at least 30,000 bytes gzip of headroom under 600,000 (the headroom is printed): more of
+the methods only the React screens call (TDSReg's register, Rec's Tally page, ASST's panel, Ledgers' renames, GSTAPI's card,
+TaxLed's and LedPage's confirmations, ClosedP's notes, the TDS smart checks) are in src/js/99-screen-parts.js, as they were,
+line for line; every file in app/src that calls a method of that file imports it (itself or through a file it imports);
+none of them is in the page before a screen that uses it (a line that saves data), what the rest of the program calls stays
+there from the start, a screen brings them, and offline they come from the file the service worker kept.
 Run on the React build (app/dist-test, or TDSDESK_SITE)."""
 import os, sys, re, json, gzip, glob, threading, functools, http.server
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
@@ -48,6 +54,14 @@ RARE_FILES = {"22-rare-parts": "TST-4821", "34-help-texts": "Your outward suppli
 # the same objects by those pages' files; and what the rest of the program calls, which stays in the page from the start
 LATER = ["GSTX.cross", "GSTX.r1Match", "GSTX.corrections", "GSTV.detect", "GSTV.addRecord", "AIH.reviewLedgers", "AIH.readNotice", "TDSEdit.read", "TDSEdit.applyAll"]
 STAYS = ["GSTX.fig", "GSTX.portal", "GSTX.takePortal", "GSTV.expected", "GSTV.filedOn", "GSTV.copies", "AIH.enabled", "AIH.ready", "AIH.tdsRule", "AIH.blocked", "TDSEdit.apply", "TDSEdit.problems"]
+# next-shrink-legacy: a few of the methods moved to src/js/99-screen-parts.js (brought by a screen that uses them), and what
+# the rest of the program calls on the same objects (in legacy.js from the start)
+SHRINK = ["TDSReg.register", "TDSReg.trail", "TDSReg.unknownType", "Rec.flow", "Rec.openActivity", "ASST.report", "ASST.setScope", "Ledgers.renameLine", "Ledgers.status",
+          "GSTAPI.otp", "GSTAPI.fetch", "TaxLed.forKind", "LedPage.confirmAgree", "ClosedP.note", "TDSTie.quarters", "TDSDrift.check", "TDSFiled.unmark"]
+# (and the functions of legacy.js only the screens call, moved there the same way: globalThis.<name> once the file is in)
+SHRINK_FNS = ["colChips", "challanFromBooks", "gsetIsd", "gstfUnsnap", "billFixLedger", "noneReadyWords", "r2SetTol", "gstfSnap", "gqIffFiled", "gqIffSkip",
+              "revTds", "revPickAll", "custImsLetter", "bankLedUsedWhy", "tdsGoTab"]
+SHRINK_STAYS = ["TDSReg.fresh", "TDSReg.placeNew", "Ledgers.ids", "Ledgers.gstinParty", "GSTAPI.accessLeft", "GSTAPI.on", "ClosedP.gate", "ClosedP.why", "TaxLed.go", "Rec.needKind"]
 METH = "(ns) => Object.fromEntries(ns.map((n) => { const [o, m] = n.split('.'); return [n, typeof (0, eval)(o)[m]]; }))"
 OPEN = {"gst": "S.tab = 'books'; S.booksTab = 'gst'; S.gstPart = 'g9'; S.gstYm = '202603'; S.gstReg = '07';",
         "mis": "S.tab = 'books'; S.booksTab = 'mis';",
@@ -61,6 +75,9 @@ leg_file = os.path.join(SITE, "legacy.js"); leg = open(leg_file, encoding="utf8"
 main_js = glob.glob(os.path.join(SITE, "assets", "index-*.js"))
 lg, mg = gz(leg_file), sum(gz(f) for f in main_js)
 ok(lg <= 600000, "legacy.js: %d bytes gzip <= 600,000 (%d bytes under its budget of 615,423)" % (lg, 615423 - lg))
+# next-shrink-legacy: room left for the next change to legacy.js (it was about 4,700 bytes)
+print("  headroom of legacy.js: %d bytes gzip under 600,000" % (600000 - lg))
+ok(600000 - lg >= 30000, "legacy.js has at least 30,000 bytes gzip of headroom (%d)" % (600000 - lg))
 ok(mg <= 264192, "the first file: %d bytes gzip <= 264,192 (%d bytes under its budget of 266,240)" % (mg, 266240 - mg))
 # next-first-file-room: room left for the next change to the first file (it was about 520 bytes)
 print("  headroom of the first file: %d bytes gzip under 264,192" % (264192 - mg))
@@ -100,6 +117,33 @@ for k, w in RARE_FILES.items():
     if w: ok(w not in leg and w not in main_txt, "%s: its words (%s) are not in legacy.js nor the first file" % (k, w))
 ok(not re.search(r"[\w$]+\.ocrFreeTest\b|function ocrFreeTest", main_txt), "nor the OCR test in the first file")
 ok(len(purchase) == 1 and purchase[0] in kept, "Purchase: in %s, kept by the service worker" % (purchase[0] if purchase else "no file"))
+# next-shrink-legacy: every file in app/src that calls a method src/js/99-screen-parts.js puts on an object imports that file,
+# itself or through the files it imports (a static import: the file is in before the screen's code runs)
+ROOT = os.path.join(HERE, "..")
+parts_src = open(os.path.join(ROOT, "src", "js", "99-screen-parts.js"), encoding="utf8").read()
+on_parts = {}
+for m in re.finditer(r"(?m)^Object\.assign\(([A-Za-z_$][\w$]*), \{\n(.*?)^\}\);", parts_src, re.S):
+    for mm in re.finditer(r"(?m)^  (?:async\s+)?(?:\*\s*)?([A-Za-z_$][\w$]*)\s*(?:\(|:)", m.group(2)): on_parts.setdefault(m.group(1), set()).add(mm.group(1))
+app_files = {os.path.normpath(f): open(f, encoding="utf8").read() for f in glob.glob(os.path.join(ROOT, "app", "src", "**", "*.js*"), recursive=True)}
+def imports(f):
+    out = []
+    for s in re.findall(r"""(?m)^import\s+(?:[^'";]*?\s+from\s+)?["']([^"']+)["']""", app_files[f]):
+        q = os.path.normpath(os.path.join(os.path.dirname(f), s))
+        out += [c for c in [q, q + ".js", q + ".jsx"] if os.path.isfile(c)][:1]
+    return out
+PARTS_FILE = os.path.normpath(os.path.join(ROOT, "src", "js", "99-screen-parts.js"))
+def brings(f, seen=None):
+    seen = seen if seen is not None else set()
+    if f in seen: return False
+    seen.add(f)
+    return any(g == PARTS_FILE or (g in app_files and brings(g, seen)) for g in imports(f))
+lacking = []
+for f, s in app_files.items():
+    code = re.sub(r"(?m)^\s*//.*$", "", s)
+    calls = [o + "." + n for o, ns in on_parts.items() for n in ns if re.search(r"(?<![\w$.])" + re.escape(o) + r"\s*\??\.\s*" + re.escape(n) + r"(?![\w$])", code)]
+    calls += [n for n in SHRINK_FNS if re.search(r"(?<![\w$.])" + n + r"(?![\w$])", code)]
+    if calls and not brings(f): lacking.append("%s (%s)" % (os.path.relpath(f, ROOT), ", ".join(calls[:3])))
+ok(not lacking, "every file in app/src that calls a method of src/js/99-screen-parts.js imports it (%s)" % "; ".join(lacking[:5]))
 
 class Q(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -153,6 +197,10 @@ try:
         m0, s0 = pg.evaluate(METH, LATER), pg.evaluate(METH, STAYS)
         ok(all(v == "undefined" for v in m0.values()), "nor the pages' own parts of GSTX, GSTV, AIH and TDSEdit (%s)" % ", ".join(n for n, v in m0.items() if v != "undefined"))
         ok(all(v == "function" for v in s0.values()), "what the rest of the program calls is there from the start (%s)" % ", ".join(n for n, v in s0.items() if v != "function"))
+        sh0, ss0 = pg.evaluate(METH, SHRINK), pg.evaluate(METH, SHRINK_STAYS)
+        sh0.update(pg.evaluate("(ns) => Object.fromEntries(ns.map((n) => [n, typeof globalThis[n]]))", SHRINK_FNS))
+        ok(all(v == "undefined" for v in sh0.values()), "next-shrink-legacy: on the Overview none of the moved methods is in the page (%s)" % ", ".join(n for n, v in sh0.items() if v != "undefined"))
+        ok(all(v == "function" for v in ss0.values()), "next-shrink-legacy: what the rest of the program calls on those objects is there from the start (%s)" % ", ".join(n for n, v in ss0.items() if v != "function"))
         ok(all(v == "undefined" for v in k0.values()), "on the Overview none of them is in the page yet (%s)" % ", ".join(n for n, v in k0.items() if v != "undefined"))
         # next-first-file-room: Purchase's file not fetched until Purchase is opened (a line that saves data), then drawn from it
         ok(pg.evaluate(GOT_PURCHASE) == 0 and pg.locator("#app .desk").count() == 0, "Purchase's file is not fetched before Purchase is opened (a line that saves data)")
@@ -178,6 +226,10 @@ try:
             ok(all(kk[n] != "undefined" for n in want), "%s: the screen brings %s" % (k, ", ".join("%s (%s)" % (n, kk[n]) for n in want)))
         m1 = pg.evaluate(METH, LATER)
         ok(all(v == "function" for v in m1.values()), "the screens bring their own parts of GSTX, GSTV, AIH and TDSEdit (%s)" % ", ".join(n for n, v in m1.items() if v != "function"))
+        sh1 = pg.evaluate(METH, SHRINK); sh1.update(pg.evaluate("(ns) => Object.fromEntries(ns.map((n) => [n, typeof globalThis[n]]))", SHRINK_FNS))
+        ok(all(v == "function" for v in sh1.values()), "next-shrink-legacy: the screens bring the moved methods (%s)" % ", ".join(n for n, v in sh1.items() if v != "function"))
+        reg = pg.evaluate("() => { const r = TDSReg.register('2025-26', '24Q'); return [Array.isArray(r) || (r && typeof r === 'object'), TDSReg.MODES.length]; }")
+        ok(reg[0] and reg[1] == 2, "next-shrink-legacy: and they work there (TDSReg.register, TDSReg.MODES: %s)" % reg)
         # the In Tally page of documents other than bills (screens/Done.jsx): its own file now, drawn when it comes
         pg.evaluate("() => { S.view = 'company'; S.step = null; S.tab = 'done'; S.postFocus = 'bank'; render(); }")
         try: pg.wait_for_selector("#app [data-in-tally]", timeout=15000)
@@ -259,6 +311,8 @@ try:
         ok(pg.locator(PURCHASE_DRAWN).count() == 1 and pg.locator("#app [data-lazy-failed]").count() == 0, "offline, Purchase opens with its bills")
         mo = pg.evaluate(METH, LATER)
         ok(all(v == "function" for v in mo.values()), "offline, the pages' own parts of GSTX, GSTV, AIH and TDSEdit are there (%s)" % ", ".join(n for n, v in mo.items() if v != "function"))
+        sho = pg.evaluate(METH, SHRINK); sho.update(pg.evaluate("(ns) => Object.fromEntries(ns.map((n) => [n, typeof globalThis[n]]))", SHRINK_FNS))
+        ok(all(v == "function" for v in sho.values()), "offline, the moved methods are there (next-shrink-legacy: %s)" % ", ".join(n for n, v in sho.items() if v != "function"))
         pg.evaluate("() => { S.view = 'company'; S.step = null; S.tab = 'done'; S.postFocus = 'bank'; render(); }")
         try: pg.wait_for_selector("#app [data-in-tally]", timeout=15000)
         except Exception: pass

@@ -52,6 +52,8 @@ import { HERE } from "../lib/tallyConnect.js";
 import { noAnswer, readWhere, followOn } from "../lib/readFollow.js";
 import { connectSteps, LAPTOP, LAPTOP_HERE } from "../lib/connectSteps.js";
 import { portHowWords } from "../lib/tallyPort.js";
+// next-shrink-legacy: the methods this file calls that only screens use come with src/js/99-screen-parts.js, out of legacy.js
+import "../../../src/js/99-screen-parts.js";
 
 const shown = (n) => String(n || "").replace(/\s+/g, " ").trim();
 // next-tally-words: a client named as its Tally company (case and spaces aside): the button says only "Link"

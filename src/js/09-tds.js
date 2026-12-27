@@ -17,39 +17,8 @@ const TDS = {
   NEW_FROM: "2026-27",
   isNew(fy){ return String(fy || "") >= this.NEW_FROM; },
   formNo(kind, fy){ return this.isNew(fy) && this.NEW_FORM[kind] ? this.NEW_FORM[kind] : kind; },
-  // a return FinCom may call fileable: an old form always; a form of the Act of 2025 once NEW_FORMS_VALIDATED (src/js/16)
-  // marks it, else its file is a draft
-  validated(kind, fy){ return !this.isNew(fy) || (typeof NEW_FORMS_VALIDATED === "object" && NEW_FORMS_VALIDATED[this.formNo(kind, fy)] === true); },
   formName(kind, fy){ return this.isNew(fy) && this.NEW_FORM[kind] ? "Form " + this.NEW_FORM[kind] : kind; },
-  certName(fy){ return this.isNew(fy) ? "Form 130" : "Form 16"; },
-  // names only, for the return pages (redesign of 09-Oct-2026, app/src/screens/Books.jsx and TdsReturn.jsx): nothing here
-  // is used by a figure or a file. From tax year 2026-27 a form is shown as the Income Tax Department's own PDFs head it,
-  // "Form No. 140 (Earlier Form No. 26Q)": Form 140 (earlier 26Q); earlier years keep the old name alone
-  FORM_ABOUT: {"24Q": "Salary", "26Q": "Non-salary, residents", "27Q": "Non-residents", "27EQ": "TCS"},
   formShort(kind, fy){ return this.isNew(fy) && this.NEW_FORM[kind] ? "Form " + this.NEW_FORM[kind] + " (earlier " + kind + ")" : kind; },
-  // Protean's RPU and FVU 1.2 say "Tax Year" for the years of the Act of 2025
-  yearWord(fy){ return this.isNew(fy) ? "Tax Year" : "Financial Year"; },
-  // a section as the return pages show it: from tax year 2026-27 the new provision of section 393 with the old section
-  // beside it, "393(1) Sl. 6(i) [old 194C]", taken only from the mapping FinCom already holds (RULE_DEFAULTS: ref and old);
-  // a section that mapping does not cover is shown under its old number alone. Earlier years: the old number alone.
-  secNew(section, fy){
-    const old = String(section || ""), k = this.sec(old);
-    if (!this.isNew(fy) || !k || typeof RULE_DEFAULTS === "undefined") return {old, ref: "", label: "", text: old};
-    const hits = RULE_DEFAULTS.filter(r => r.old && r.ref && /^39/.test(r.ref) && this.sec(r.old) === k);
-    if (!hits.length) return {old, ref: "", label: "", text: old};
-    // one old section can be several entries of the table (194J: professional, technical, director): the part they share
-    const refs = Array.from(new Set(hits.map(r => r.ref)));
-    let ref = refs[0];
-    refs.slice(1).forEach(x => { let i = 0; while (i < ref.length && ref[i] === x[i]) i++; ref = ref.slice(0, i); });
-    if (refs.length > 1) ref = ref.slice(0, ref.lastIndexOf(")") + 1);
-    const label = Array.from(new Set(hits.map(r => r.label))).slice(0, 3).join(" / ");
-    return {old, ref, label, text: ref + " [old " + old + "]"};
-  },
-  // a section's plain name (t70, the owner: "section name is not there"): the words of the table FinCom holds for it
-  // (RULE_DEFAULTS' label, found by the old section), for any year; "" for a section it does not cover
-  secName(section){ return this.secNew(section, "2026-27").label || ""; },
-  // what a section can be found by in a search: its old number and, from 2026-27, its new provision and table entry
-  secFind(section, fy){ const x = this.secNew(section, fy); return [x.old, x.ref, x.label].join(" "); },
   // TCS rates by date (old section 206C; section 394 of the Act of 2025 from 1 April 2026): [from, code, rate %]. The latest
   // row on or before the collection's date applies. The codes are the official ones of Form 27EQ (tds-layout, the TDS review
   // of 14-Oct-2026, H3: they were shifted by one from 6CB to 6CI): 6CA liquor, 6CB timber under a forest lease, 6CC timber
@@ -152,26 +121,9 @@ const TDS = {
     if (f && f.pan && (!ok || t === f.pan || f.keep === t || (f.keep == null && f.was === t))) return f.pan;
     return t;
   },
-  // Tally and FinCom's PAN book disagree on a party, and no one has chosen: {tally, fincom}, else null
-  panConflict(party, tally){
-    const t = String(tally == null ? this.panTally(party) : tally).toUpperCase().trim(), f = this.panRec(party);
-    if (!f || !f.pan || !/^[A-Z]{5}\d{4}[A-Z]$/.test(t) || t === f.pan || f.keep === t || (f.keep == null && f.was === t)) return null;
-    return {tally: t, fincom: f.pan};
-  },
   ymd(d){ const t = String(d || "").replace(/[^0-9]/g, ""); return t.length >= 6 ? t : ""; },
   qOf(d){ const m = num(this.ymd(d).slice(4, 6)); return m >= 4 && m <= 6 ? "Q1" : m >= 7 && m <= 9 ? "Q2" : m >= 10 && m <= 12 ? "Q3" : "Q4"; },
   fyOf(d){ const t = this.ymd(d), y = num(t.slice(0, 4)), m = num(t.slice(4, 6)); return (m >= 4 ? y : y - 1) + "-" + String((m >= 4 ? y + 1 : y)).slice(2); },
-  // review M1 of 2.4.0 part 2 (08-Oct-2026): a TDS line of Tally's entry (tally_tds_details_marked, migration 62) in words:
-  // the rate and, where it is not Tally's own, why: worked out by FinCom where Tally stored 0 (the owner's decision of
-  // 07-Oct-2026, option A), or none worked out where Tally marked the line exempt (review L2). Tally's own rate: the rate alone
-  tallyRateWords(l){
-    const has = l && l.rate != null && l.rate !== "", pct = (has ? r2(num(l.rate)) : 0) + "%";
-    // round 86: exempt only with no tax booked; with tax, the rate booked (TDS / assessable)
-    if (l && l.exempt && !(Math.abs(num(l.amount)) > 0.005)) return pct + " \u00b7 exempt in Tally: no rate worked out";
-    if (l && l.exempt && num(l.assessable) > 0) return r2(Math.abs(num(l.amount)) / num(l.assessable) * 100) + "%";
-    if (l && l.rate_worked_out) return pct + " \u00b7 rate worked out: Tally stored 0 (TDS \u00f7 assessable amount)";
-    return has ? pct : "";
-  },
   // 26Q: every deduction from a resident other than salary, and other than those filed in a challan-cum-statement on the
   // portal (194-IA 26QB, 194-IB 26QC, 194M 26QD: RULE_DEFAULTS' form; the TDS review of 14-Oct-2026, M3)
   // books-speed: worked out once a drawing (a TDS page asks 15 times; each a test of every deduction's section)
@@ -182,8 +134,6 @@ const TDS = {
     if (!this._portal){ this._portal = {}; (typeof RULE_DEFAULTS === "object" ? RULE_DEFAULTS : []).forEach(x => { if (x.form && x.old) this._portal[this.sec(x.old)] = x.form; }); }
     return this._portal[s] || "";
   },
-  // those deductions, listed apart (To fix of 26Q: "file in 26QB / 26QC / 26QD on the portal")
-  portalRows(){ const f = () => this.allRows().filter(r => this.portalForm(r.section)).map(r => Object.assign({}, r, {portalForm: this.portalForm(r.section)})); return typeof perRender === "function" ? perRender(this, "portalRows", f) : f(); },
   // 27Q: deductions from non-residents
   nrRows(){ const f = () => this.allRows().filter(r => this.NR.test(this.sec(r.section))); return typeof perRender === "function" ? perRender(this, "nrRows", f) : f(); },
   // 27EQ: tax collected at source on sales, one row per voucher and TCS ledger
@@ -230,12 +180,6 @@ const TDS = {
   },
   // round 92: a TDS ledger for salary by its name: "TDS on Salary", "Salary TDS", "Income Tax (Salary)", "TDS 192"
   salaryLedger(l){ const u = String(l || "").toUpperCase(); return /SALAR/.test(u) && /\bTDS\b|INCOME[\s-]*TAX|\bI\.?\s?T\.?\b/.test(u); },
-  // the source of a year's Form 138 rows: "payroll", "sheet" or "books"
-  salarySource(fy){
-    if (typeof Payroll === "object" && Payroll.tdsRows().some(x => x.fy === fy)) return "payroll";
-    if (typeof TDS24Q === "object" && TDS24Q.dedRows && TDS24Q.dedRows().some(x => x.fy === fy)) return "sheet";
-    return "books";
-  },
   // the deductee of an entry with no party in Tally: the one ledger credited that is no tax, bank or cash, expense, income
   // or sales ledger (the party of a bill booked as a journal), else ""
   billParty(v){
@@ -293,7 +237,6 @@ const TDS = {
     this._rev = list;
     for (let i = out.length - 1; i >= 0; i--) if (out[i].reversed && out[i].tds < 0.005) out.splice(i, 1);
   },
-  reversals(){ this.allRows(); return this._rev || []; },
   // every voucher that carries a TDS ledger becomes one deduction row (but a TDS ledger's adjustment: TDS.adjOnly)
   allRows(){ return typeof perRender === "function" ? perRender(this, "allRows", () => this.kept("allRows", () => this.allRowsNow(), () => this._rev, v => { this._rev = v; })) : this.allRowsNow(); },
   // next-speed-pages (11-Nov-2026, made-up books of 51,758 entries): a page change draws 2 to 6 times, and each drawing
@@ -520,8 +463,6 @@ const TDS = {
     const last = form === "27EQ" && !this.isNew(fy) ? {Q1: "0715", Q2: "1015", Q3: "0115", Q4: "0515"}[q] : {Q1: "0731", Q2: "1031", Q3: "0131", Q4: "0531"}[q];
     return String(num(fy.slice(0, 4)) + (q === "Q3" || q === "Q4" ? 1 : 0)) + last;
   },
-  // the due date in words, as the pages say it ("31 Jul"): from returnDue, so the screen and the late fee agree
-  dueWords(fy, q, form){ const d = this.returnDue(fy, q, form || "26Q"); return num(d.slice(6, 8)) + " " + MONTHS3[num(d.slice(4, 6)) - 1]; },
   // the fee for filing the statement late (234E): 200 a day, capped at the tax of the quarter; worked out to the date it was
   // filed, else to today. penaltyBy: a year after the due date; filed after it, a penalty of 10,000 to 1,00,000 can be
   // levied under 271H (and filed by it with the fee and interest paid, it is not)
@@ -572,17 +513,6 @@ const TDS = {
     });
     return n;
   },
-  summary(fy, q, form){
-    const rows = (typeof TDS_FORMS === "object" && TDS_FORMS[form] ? TDS_FORMS[form].rows() : this.rows()).filter(r => (!fy || r.fy === fy) && (!q || r.q === q));
-    const bySec = {};
-    rows.forEach(r => {
-      const s = bySec[r.section] = bySec[r.section] || {section: r.section, count: 0, paid: 0, tds: 0, unallocated: 0, noPan: 0};
-      s.count++; s.paid = r2(s.paid + r.paid); s.tds = r2(s.tds + r.tds);
-      if (!r.challan) s.unallocated = r2(s.unallocated + r.tds);
-      if (!r.pan) s.noPan++;
-    });
-    return Object.values(bySec).sort((a, b) => a.section.localeCompare(b.section));
-  }
   // the working file (TDS.toExcel): src/js/91, with the TDS screens (L1 of the TDS check of 22-Oct-2026)
 };
 

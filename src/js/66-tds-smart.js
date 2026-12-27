@@ -28,51 +28,7 @@ const TDSFiled = {
     if (old && (form || "26Q") === "26Q") return {on: old, token: "", from: "old"};
     return null;
   },
-  // the last day of the quarter: a return cannot be filed before it ends
-  qEnd(fy, q){ const y = num(String(fy).slice(0, 4)); return {Q1: y + "0630", Q2: y + "0930", Q3: y + "1231", Q4: (y + 1) + "0331"}[q] || ""; },
   todayIst(){ return new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10).replace(/-/g, ""); },
-  // what is wrong with what was typed, in words ("" when it can be kept)
-  problem(fy, q, on, token){
-    const d = TDS.ymd(on);
-    if (d.length !== 8) return "Give the date the return was filed.";
-    if (d <= this.qEnd(fy, q)) return "The date is before the quarter ended (" + fmtDate(tallyDate(this.qEnd(fy, q))) + "): a return is filed after its quarter.";
-    if (d > this.todayIst()) return "The date is after today.";
-    const t = String(token || "").replace(/\s/g, "");
-    if (t && !/^\d{15}$/.test(t)) return "The token (or RRR) number is 15 digits, as on the acknowledgement.";
-    return "";
-  },
-  // the quarter's date under Settings › Closed periods (one for every form of the quarter; ClosedP.why reads it): one FinCom
-  // filled follows the returns of the quarter still marked filed (another form's date when this one's mark is taken off;
-  // cleared when none is left); one typed there by a person is never changed. The company record is written once, after
-  // the books (two stores: the books with the client's books, the date with the company)
-  quarterDate(fy, q, ours){
-    let co = null; try { co = CO(); } catch (e){}
-    if (!co || typeof ClosedP !== "object") return;
-    const b = S.books || {}, cp = this.closedOf(fy, q), mine = Object.keys(b.tdsFiled || {}).filter(k => k.indexOf(fy + "|" + q + "|") === 0 && b.tdsFiled[k] && b.tdsFiled[k].on).map(k => b.tdsFiled[k]);
-    if (cp && !ours && !mine.some(x => x.closedFilled && TDS.ymd(x.on) === TDS.ymd(cp))) return;
-    const pick = mine.slice().sort((a, c) => String(a.on).localeCompare(String(c.on)))[0], f = Object.assign({}, ClosedP.cfg(co).tdsFiled);
-    let ch = false; mine.forEach(x => { const want = x === pick; if (!!x.closedFilled !== want){ ch = true; if (want) x.closedFilled = true; else delete x.closedFilled; } });
-    if (pick) f[fy + "|" + q] = pick.on; else delete f[fy + "|" + q];
-    if (ch) saveBooks();
-    if ((f[fy + "|" + q] || "") !== cp) try { ClosedP.set(co, "tdsFiled", f); } catch (e){}
-  },
-  async unmark(fy, q, form){
-    const name = TDS.formShort(form, fy) + ", " + q + " " + fy;
-    const b = S.books, r = (b.tdsFiled || {})[this.key(fy, q, form)] || {}, cp = this.closedOf(fy, q);
-    const clear = r.closedFilled && cp && TDS.ymd(cp) === TDS.ymd(r.on);
-    // another form of the quarter still marked filed keeps the quarter closed (its date in its place)
-    const other = Object.keys(b.tdsFiled || {}).filter(k => k !== this.key(fy, q, form) && k.indexOf(fy + "|" + q + "|") === 0 && (b.tdsFiled[k] || {}).on).map(k => k.split("|")[2]);
-    const corr = typeof TDSReg === "object" && TDSReg.corrOpen(fy, q, form);
-    const ok = await askConfirm({title: "Take off the filed mark?", body: esc(name) + " goes back to not filed: the late fee is again worked out as if it were filed today." +
-      (clear ? (other.length ? " The date under Settings › Closed periods stays: " + esc(other.join(", ")) + " of " + q + " " + fy + " is still marked filed." : " The date under Settings › Closed periods, filled when it was marked, is cleared too.") : cp ? " The date under Settings › Closed periods is not changed." : "") +
-      (corr ? " The correction open for it is closed too: a return not filed has nothing to correct." : ""), ok: "Take it off", danger: true});
-    if (!ok || !ok.ok) return false;
-    b.tdsFiled = Object.assign({}, b.tdsFiled); delete b.tdsFiled[this.key(fy, q, form)];
-    if (b.tdsSnap){ b.tdsSnap = Object.assign({}, b.tdsSnap); delete b.tdsSnap[this.key(fy, q, form)]; }
-    if (corr){ b.tdsCorr = Object.assign({}, b.tdsCorr); delete b.tdsCorr[TDSReg.corrKey(fy, q, form)]; TDSReg.log({act: "correction", form, fy, q, note: "correction closed: the return's filed mark was taken off"}); TDSReg.done(); }
-    try { auditEvent("tds_return_unfiled", {form, fy, q, on: r.on || "", token: r.token || "", correctionClosed: !!corr}, S.coId); } catch (e){}
-    saveBooks(); if (clear) this.quarterDate(fy, q, true); render(); return true;
-  }
 };
 
 // T-A2. The rate that applies, decided by who the deductee is (the PAN's 4th letter) and what was paid for (the expense
@@ -360,48 +316,12 @@ const TDSLdc = {
     const d = TDS.ymd(r.date);
     return (!c.from || d >= TDS.ymd(c.from)) && (!c.to || d <= TDS.ymd(c.to));
   },
-  // a certificate's state, for its list: used, left, and a warning at 80% and near or past its last day
-  state(c){
-    const u = this.use()[c.id] || {used: 0}, lim = num(c.limit), used = r2(u.used), today = TDSFiled.todayIst(), to = TDS.ymd(c.to);
-    const days = to ? Math.round((new Date(to.slice(0, 4) + "-" + to.slice(4, 6) + "-" + to.slice(6, 8)) - new Date(today.slice(0, 4) + "-" + today.slice(4, 6) + "-" + today.slice(6, 8))) / 86400000) : null;
-    let st = "ok", words = "In force";
-    if (days != null && days < 0){ st = "ended"; words = "Ended " + fmtDate(tallyDate(to)); }
-    else if (lim && used >= lim - 0.5){ st = "full"; words = "Amount used up: the usual rate applies"; }
-    else if (lim && used >= lim * 0.8){ st = "warn"; words = Math.floor(used / lim * 100) + "% of the amount used"; }
-    else if (days != null && days <= 30){ st = "warn"; words = "Ends in " + days + " day" + (days === 1 ? "" : "s"); }
-    return {used, left: lim ? r2(Math.max(0, lim - used)) : null, st, words, days};
-  }
 };
 
 // T-A4. The TDS payable ledgers in Tally against the return, quarter by quarter: they should move by the TDS deducted less
 // the challans deposited. The day book's own entries to those ledgers (TDS payable and the month-end clearing account) are
 // added up; a difference is named. The challans are also set against the TDS payments in Tally.
 const TDSTie = {
-  quarters(fy){ return ["Q1", "Q2", "Q3", "Q4"].map(q => this.quarter(fy, q)); },
-  quarter(fy, q){
-    const inQ = d => TDS.fyOf(d) === fy && TDS.qOf(d) === q;
-    const tcsCh = new Set(TDS.tcsRows().filter(r => r.challan).map(r => r.challan));
-    const deducted = r2(TDS.allRows().filter(r => r.fy === fy && r.q === q).reduce((a, r) => a + r.tds, 0));
-    const ch = TDS.challans().filter(c => inQ(c.date) && !tcsCh.has(c.id)), challans = r2(ch.reduce((a, c) => a + num(c.tax), 0));
-    const paidBooks = r2(TDS.paymentsFromBooks().filter(p => inQ(p.date)).reduce((a, p) => a + p.tax, 0));
-    let moved = 0, n = 0;
-    ((S.books || {}).vouchers || []).forEach(v => {
-      if (v.opt || v.cancel || !inQ(v.date)) return;
-      v.ent.forEach(e => { const k = Books.ledgerOf(e.l).kind; if (k === "tds_payable" || k === "tds_clearing"){ moved += e.a; n++; } });
-    });
-    moved = r2(moved);
-    const should = r2(deducted - challans), gap = r2(moved - should), chGap = r2(challans - paidBooks);
-    return {fy, q, deducted, challans, paidBooks, should, moved, gap, chGap, entries: n, ok: Math.abs(gap) < 1 && Math.abs(chGap) < 1};
-  },
-  // the difference in words
-  why(x){
-    const out = [];
-    if (Math.abs(x.gap) >= 1) out.push((x.gap > 0 ? "The TDS ledgers in Tally rose by " : "The TDS ledgers in Tally fell by ") + "₹" + INR.format(Math.abs(x.gap)) +
-      " more than TDS deducted less challans: an entry to a TDS ledger that is neither a deduction nor a payment (a journal adjusting it), a payment not entered as a challan here, or a challan here not paid in Tally.");
-    if (Math.abs(x.chGap) >= 1) out.push(x.chGap > 0 ? "Challans here are ₹" + INR.format(x.chGap) + " more than the TDS payments in Tally: a payment is missing in Tally, or a challan is entered twice."
-      : "TDS payments in Tally are ₹" + INR.format(-x.chGap) + " more than the challans here: make a challan of each payment (Challans tab).");
-    return out;
-  }
 };
 
 // T-S1. Each party's running total for the year by payment type, from the day book, against the TDS limit (194C 30,000 a
@@ -531,36 +451,4 @@ const TDSDrift = {
     b.tdsSnap = Object.assign({}, b.tdsSnap);
     b.tdsSnap[TDSFiled.key(fy, q, form)] = {at: new Date().toISOString(), rows};
   },
-  check(fy, q, form){
-    const s = ((S.books || {}).tdsSnap || {})[TDSFiled.key(fy, q, form)];
-    if (!s || !s.rows) return null;
-    const now = {}, out = [];
-    TDS.formRows(form).filter(r => r.fy === fy && r.q === q).forEach(r => { now[r.id] = this.rowOf(r); });
-    const money = v => "₹" + INR.format(v);
-    Object.keys(now).forEach(id => {
-      const n = now[id], w = s.rows[id];
-      if (!w){ out.push({id, what: "added", type: "C3", party: n[1], tds: n[5], words: "added in Tally: " + money(n[5]) + " TDS on " + fmtDate(tallyDate(n[0]))}); return; }
-      const ch = [];
-      if (w[0] !== n[0]) ch.push("date " + fmtDate(tallyDate(w[0])) + " → " + fmtDate(tallyDate(n[0])));
-      if (w[1] !== n[1]) ch.push("deductee " + w[1] + " → " + n[1]);
-      if (w[3] !== n[3]) ch.push("section " + w[3] + " → " + n[3]);
-      if (Math.abs(w[4] - n[4]) >= 0.5) ch.push("amount " + money(w[4]) + " → " + money(n[4]));
-      if (Math.abs(w[5] - n[5]) >= 0.5) ch.push("TDS " + money(w[5]) + " → " + money(n[5]));
-      const pan = w[2] !== n[2];
-      if (!ch.length && !pan) return;
-      out.push({id, what: "changed", type: ch.length ? "C3" : "C5", party: n[1], tds: n[5], words: ch.concat(pan ? ["PAN " + (w[2] || "none") + " → " + (n[2] || "none")] : []).join("; ")});
-    });
-    Object.keys(s.rows).forEach(id => { if (!now[id]){ const w = s.rows[id]; out.push({id, what: "deleted", type: "C3", party: w[1], tds: w[5], words: "deleted in Tally: " + money(w[5]) + " TDS of " + fmtDate(tallyDate(w[0])) + " (set it to nil in the correction)"}); } });
-    return {at: s.at, rows: out};
-  },
-  async corrected(fy, q, form){
-    const d = this.check(fy, q, form); if (!d || !d.rows.length) return false;
-    const ok = await askConfirm({title: "Correction filed?", body: "The copy of " + esc(TDS.formShort(form, fy) + ", " + q + " " + fy) + " is taken again from the books as they are now, and the " + d.rows.length + " change" + (d.rows.length === 1 ? "" : "s") + " listed stop showing. Do this once the correction statement is filed.", ok: "Correction filed"});
-    if (!ok || !ok.ok) return false;
-    this.keep(fy, q, form);
-    const k = TDSFiled.key(fy, q, form), f = (S.books.tdsFiled || {})[k];
-    if (f){ S.books.tdsFiled = Object.assign({}, S.books.tdsFiled); S.books.tdsFiled[k] = Object.assign({}, f, {corrected: (f.corrected || []).concat([new Date().toISOString()])}); }
-    try { auditEvent("tds_correction_filed", {form, fy, q, changes: d.rows.length}, S.coId); } catch (e){}
-    saveBooks(); render(); return true;
-  }
 };

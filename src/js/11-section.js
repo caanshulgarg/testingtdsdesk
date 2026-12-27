@@ -4,7 +4,6 @@
 /* ================================================================== */
 // GST2B's part the GSTR-3B engine runs is in server/_shared/gst3b.js (shared with the gst-run function); the rest is put on it here
 Object.assign(GST2B, {
-  dmy(s){ const p = String(s || "").split("-"); return p.length === 3 ? p[2] + p[1] + p[0] : String(s || "").replace(/\D/g, "").slice(0, 8); },
   RSN: {P: "place of supply rule: supplier and recipient in the same state, different place of supply", C: "filed after the time limit in section 16(4)"},
   IMS: {N: "no action", A: "accepted", R: "rejected", P: "pending"},
   // the portal's JSON: one row per document, every section 2B carries. The reading is server/_shared/match2b.js
@@ -31,14 +30,6 @@ Object.assign(GST2B, {
     sc.only2b.forEach(p => { const s = get(p.gstin, p.party); s.t2b = r2(s.t2b + tx(p)); s.only2b++; s.p2b.push(p); });
     sc.onlyBooks.forEach(d => { const s = get(d.gstin, d.party); if (!s.party) s.party = d.party; s.tbk = r2(s.tbk + tx(d)); s.onlyBooks++; s.pbk.push(d); });
     return Object.values(m).map(s => Object.assign(s, {gap: r2(s.t2b - s.tbk)})).sort((a, c) => Math.abs(c.gap) - Math.abs(a.gap));
-  },
-  // what to send a supplier whose invoices are not in 2B
-  followUp(s){
-    const co = CO();
-    return "Dear " + (s.party || "Sir/Madam") + ",\n\nThe following invoices issued to " + co.name + (co.gstin ? " (GSTIN " + co.gstin + ")" : "") +
-      " are in our books but do not appear in our GSTR-2B. Please report them in your GSTR-1 / IFF, or let us know if any detail differs:\n\n" +
-      s.pbk.map((d, i) => (i + 1) + ". Invoice " + d.no + " dated " + GSTAmend.dmy(d.date) + ", taxable " + INR.format(d.taxable) + ", tax " + INR.format(r2(d.igst + d.cgst + d.sgst + d.cess))).join("\n") +
-      "\n\nRegards";
   },
   // next-size-room: the Excel in src/js/22-rare-parts.js (put in this place when it comes), loaded first
   async toExcel(sc, label){ try { await needRare(); } catch (e){ throw new Error(rareSay(e, "try again")); } return this.toExcel(sc, label); },

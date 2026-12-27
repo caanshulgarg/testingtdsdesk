@@ -19,11 +19,6 @@ const TDSCH = {
   p: (v) => Math.round(num(v) * 100),                          // paisa, so sums are exact
   // every deduction a challan can pay: 26Q, 27Q, 27EQ and the salary TDS the books carry under 192
   rowsAll(){ return TDS.rows().concat(TDS.nrRows(), TDS.tcsRows(), TDS.salaryRows()); },
-  // the deductions of one return: 26Q (Form 140), 27Q (144), 27EQ (143), or the 192 the books carry for 24Q (138)
-  formRows(form){ return form === "24Q" ? TDS.salaryRows() : form === "27Q" ? TDS.nrRows() : form === "27EQ" ? TDS.tcsRows() : form ? TDS.rows() : this.rowsAll(); },
-  ym(d){ return TDS.ymd(d).slice(0, 6); },
-  // the tax left on a challan: the one balance (TDSReg.balance); use: the tax used, where the caller has it already
-  left(c, use){ return use ? r2(num(c.tax) - (use[c.id] || 0)) : TDSReg.balance(c).tax; },
   // a challan's key: BSR code | date of deposit | serial (5 digits): one challan in the register, whoever made it
   chKey(c){ return c ? String(c.bsr || "") + "|" + TDS.ymd(c.date) + "|" + String(c.serial || "").padStart(5, "0") : ""; },
   label(c){ return [c.bsr || "", c.date ? fmtDate(tallyDate(c.date)) : "", c.serial || ""].join("/"); },
@@ -80,26 +75,6 @@ const TDSCH = {
     if (!opt.nosave){ TDSReg.done(); saveBooks(); }
     return {ok: true, n: rows.length};
   },
-  untag(ids, opt){
-    opt = opt || {};
-    const b = S.books; if (!b) return {ok: true, n: 0};
-    const cx = opt.cx || TDSReg.ctx(), on = (ids || []).filter(id => b.alloc && b.alloc[id]);
-    const lock = TDSReg.lockedOf(on, cx);
-    if (lock) return {ok: false, n: 0, locked: true, why: lock};
-    const chs = TDS.challans(), gone = [];
-    // a deduction a person takes off the challan Tally linked it to stays off ("off": the sync lists it, never tags it back) (review 243 T2)
-    on.forEach(id => {
-      const x = cx.byRow[id], chId = b.alloc[id];
-      if (x){ gone.push({r: x.r, ch: chs.find(c => c.id === chId) || null}); TDSReg.track(cx, x.r, x.form, chId, -1); x.r.challan = ""; }
-      delete b.alloc[id];
-      if (b.allocFrom && (b.allocFrom[id] === "tally" || b.allocFrom[id] === "off")) b.allocFrom[id] = "off"; else if (b.allocFrom) delete b.allocFrom[id];
-    });
-    if (gone.length) TDSReg.logUntag(gone, cx);
-    TDSReg.kept(cx);
-    if (on.length && !opt.nosave){ TDSReg.done(); saveBooks(); }
-    return {ok: true, n: on.length};
-  },
-  /* ---------- reading challans ---------- */
   money2(v){ const t = String(v == null ? "" : v).replace(/rs\.?|inr|₹|,|\s/gi, ""); const n = parseFloat(t); return isFinite(n) ? r2(n) : 0; },
   MON: {JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12},
   // a date as the portal writes it (05-May-2026, 05/05/2026, 2026-05-05, an Excel day number) -> yyyymmdd
@@ -160,38 +135,5 @@ const TDSCH = {
     }
     if (cell || row.length){ row.push(cell); rows.push(row); }
     return rows;
-  },
-  // add what was read: one challan per BSR, date and serial (one already there gets what was missing: CIN, section, minor
-  // head, the parts of the tax); each new one linked to the Tally TDS payment of the same amount, the same date first
-  add(list){
-    const b = S.books;
-    b.challans = b.challans || [];
-    const key = c => this.chKey(c);
-    const have = {};
-    b.challans.forEach(c => { have[key(c)] = c; });
-    const linked = new Set(b.challans.map(c => c.fromVoucher).filter(Boolean));
-    const pays = TDS.paymentsFromBooks();
-    let added = 0, updated = 0, linkedN = 0;
-    list.forEach(x => {
-      const old = have[key(x)];
-      if (old){
-        let ch = false;
-        ["cin", "section", "minorHead", "surcharge", "cess", "incomeTax", "fee", "others"].forEach(k => { if (x[k] && !old[k]){ old[k] = x[k]; ch = true; } });
-        if (ch) updated++;
-        return;
-      }
-      const c = Object.assign({id: uid("ch"), from: "upload", autoPlace: "pending"}, x);   // next-challan-match: what it pays is suggested (TDSReg.placeNew)
-      const near = (d) => pays.find(p => !linked.has(p.vid) && this.p(p.tax) === this.p(c.tax) && Math.abs(this.days(p.date, c.date)) <= d);
-      const p = c.tax > 0 ? near(0) || near(3) : null;
-      if (p){ c.fromVoucher = p.vid; linked.add(p.vid); linkedN++; }
-      b.challans.push(c); have[key(c)] = c; added++;
-    });
-    const placed = added && typeof TDSReg === "object" ? TDSReg.placeNew().filter(x => x.suggested).length : 0;
-    if (added || updated) saveBooks();
-    return {added, updated, linked: linkedN, placed};
-  },
-  days(a, b){
-    const d = s => { const t = TDS.ymd(s); return Date.UTC(num(t.slice(0, 4)), num(t.slice(4, 6)) - 1, num(t.slice(6, 8))); };
-    return Math.round((d(a) - d(b)) / 86400000);
   },
 };

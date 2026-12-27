@@ -10,6 +10,8 @@ import "../../../../src/js/56-gst-recon-filed.js";
 import { useState } from "react";
 import CommitBox from "../../parts/CommitBox.jsx";
 import ListTable from "../../parts/ListTable.jsx";
+// next-shrink-legacy: the methods this file calls that only screens use come with src/js/99-screen-parts.js, out of legacy.js
+import "../../../../src/js/99-screen-parts.js";
 
 const d = (s) => s ? GSTAmend.dmy(String(s).replace(/-/g, "")) : "";
 

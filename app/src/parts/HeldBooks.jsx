@@ -10,6 +10,8 @@
 // is not shown again, until another line is held. Printed reports keep their words (a record, not a notification).
 import { ClearBtn } from "./Bell.jsx";
 import { bringingOf } from "./HeldBlock.jsx";
+// next-shrink-legacy: the methods this file calls that only screens use come with src/js/99-screen-parts.js, out of legacy.js
+import "../../../src/js/99-screen-parts.js";
 export default function HeldBooks({ cid, led, to, where }) {
   const h = typeof booksHeld === "function" ? booksHeld(cid) : null;
   if (!h) return null;
