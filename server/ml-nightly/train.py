@@ -496,7 +496,7 @@ def rollback_why(prev, m, streak=0, at98=True):
     if not prev: return None
     if streak >= ROLLBACK_MAX:
         h = hold_why(prev, m) if at98 else None
-        return h and "kept past the %d-night limit: %s" % (ROLLBACK_MAX, h)
+        return h and "kept past the %d-night limit (%d nights held): %s" % (ROLLBACK_MAX, streak + 1, h)
     why = []
     if prev.get("all_top1") is not None and m.get("all_top1") is not None and m["all_top1"] < prev["all_top1"] - ROLLBACK_TOP1 - 1e-9:
         why.append("top-1 fell from %.1f%% to %.1f%%" % (prev["all_top1"] * 100, m["all_top1"] * 100))
@@ -507,10 +507,11 @@ def rollback_why(prev, m, streak=0, at98=True):
 
 
 def hold_why(prev, m):
-    """why a last good model whose >= 98% bucket was proven (>= 98% right) is never replaced by tonight's, however many
-    nights: tonight's top-1 more than HOLD_TOP1 lower, or its >= 98% bucket lost (under 98% right, or no line at 98%)"""
+    """why a last good model whose >= 98% bucket was proven (>= 98% right on 20 lines or more, as the app's proven()) is never
+    replaced by tonight's, however many nights: tonight's top-1 more than HOLD_TOP1 lower, or its >= 98% bucket lost (under
+    98% right, or no line at 98%)"""
     pa = (prev.get("at98") or {}).get("accuracy")
-    if pa is None or pa < TARGET: return None
+    if pa is None or pa < TARGET or (prev.get("at98") or {}).get("n", 0) < 20: return None
     why, na = [], (m.get("at98") or {}).get("accuracy")
     if prev.get("all_top1") is not None and m.get("all_top1") is not None and m["all_top1"] < prev["all_top1"] - HOLD_TOP1 - 1e-9:
         why.append("top-1 fell from %.1f%% to %.1f%%" % (prev["all_top1"] * 100, m["all_top1"] * 100))

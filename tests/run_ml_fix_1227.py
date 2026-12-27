@@ -60,9 +60,9 @@ ok(mdl.mem.get("ct:demoshop|out", [None])[0] == "Office Supplies", "   a real pa
 
 # 3. the rollback limit: a proven >= 98% bucket is never replaced by a clearly worse model
 R = train.rollback_why
-good = {"all_top1": 0.699, "at98": {"accuracy": 0.9828}}
+good = {"all_top1": 0.699, "at98": {"n": 20, "accuracy": 0.9828}}
 why = R(good, {"all_top1": 0.499, "at98": {"accuracy": 0.9742}}, streak=train.ROLLBACK_MAX)
-ok(why and "kept past the %d-night limit" % train.ROLLBACK_MAX in why and "top-1 fell from 69.9% to 49.9%" in why,
+ok(why and "kept past the %d-night limit (%d nights held)" % (train.ROLLBACK_MAX, train.ROLLBACK_MAX + 1) in why and "top-1 fell from 69.9% to 49.9%" in why,
    "rollback: the 4th night, 20 points lower and the >= 98%% bucket lost: the last good model is kept, the reason logged (%s)" % why)
 ok(R(good, {"all_top1": 0.66, "at98": {"accuracy": 0.9742}}, streak=5) and R(good, {"all_top1": 0.70, "at98": {"accuracy": None}}, streak=3),
    "   the bucket lost alone (under 98%, or no line at 98% tonight) also holds, however many nights")
@@ -71,9 +71,11 @@ ok(R(good, {"all_top1": 0.648, "at98": {"accuracy": 0.985}}, streak=3) and R(goo
    "   more than 5 points lower: held; exactly 5: not")
 ok(R({"all_top1": 0.477, "at98": {"accuracy": None}}, {"all_top1": 0.431}, streak=3) is None,
    "   no proven bucket (a last good model never >= 98% right at 98%): the 3-night limit as before")
+ok(R({"all_top1": 0.699, "at98": {"n": 19, "accuracy": 1.0}}, {"all_top1": 0.3, "at98": {"accuracy": None}}, streak=3) is None,
+   "   a bucket of 19 lines is not proven (the app's proven(): 20 or more): the 3-night limit as before")
 ok(R(good, {"all_top1": 0.3, "at98": {"accuracy": 0.5}}, streak=3, at98=False) is None, "   tasks and the shared model (top-1 only): the 3-night limit as before")
 train.ROLLBACK_ON = True
-m, learned, preds = train.finish({"all_top1": 0.699, "at98": {"accuracy": 0.9828}}, 3, 0, {"status": "ok", "examples": 300, "all_top1": 0.499, "at98": {"accuracy": 0.9742},
+m, learned, preds = train.finish({"all_top1": 0.699, "at98": {"n": 20, "accuracy": 0.9828}}, 3, 0, {"status": "ok", "examples": 300, "all_top1": 0.499, "at98": {"accuracy": 0.9742},
                                  "models": {"linear": {"all_top1": 0.499, "at98": {"accuracy": 0.9742}}}, "model": {}}, [("new", "k", "L", None, "s", 3)], [("r1", "L", 0.5, [], True)])
 ok(m["status"] == "rolled_back" and "kept past" in m["error"] and preds == [] and learned == [] and "kept past" in m["model"]["rolled_back"],
    "finish: the 4th night writes nothing over the last good suggestions; ml_client_metrics.error says why (%s)" % m.get("error"))

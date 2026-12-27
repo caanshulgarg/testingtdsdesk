@@ -42,7 +42,7 @@ try:
            [("Demo Bank", "Bank Accounts"), ("SUSPENS", "Suspense A/c"), ("Demo Vendor Pvt Ltd", "Sundry Creditors"), ("Input CGST", "Duties & Taxes"),
             ("Office Rent", "Indirect Expenses"), ("Professional Fees", "Indirect Expenses"), ("Demo Shop", "Sundry Creditors")]))
     rows = []
-    def entry(fid, amt, after, day="2026-07-14", seen_change="1 day"):
+    def entry(fid, amt, after, day="2026-07-14", seen_change="1 day", row=True):
         """a bank payment FinCom posted to SUSPENS (its statement row stm-<fid>, fingerprint fp-<fid>), then changed in Tally to `after`"""
         db.sql("insert into tally_post_register (firm_id, client_id, fincom_id, entry_id, kind, book_id, state, amount, vch_date, settled_at) values ('%s', 'cT', '%s', 'stm-%s', 'bank', '%s', 'in_tally', %s, '%s', now() - interval '2 days')"
                % (FA, fid, fid, TA, amt, day))
@@ -51,7 +51,7 @@ try:
         for alter, seen, lines in ((10, "2 days", [["Demo Bank", amt], ["SUSPENS", -amt]]), (11, seen_change, [["Demo Bank", amt]] + after)):
             db.sql("insert into tally_voucher_versions (book_id, firm_id, tally_guid, alter_id, payload, seen_at, lines) values ('%s', '%s', 'g-%s', %d, %s, now() - interval '%s', %s)"
                    % (TA, FA, fid, alter, J({"day": day, "party": "SUSPENS", "vtype": "Payment"}), seen, J(lines)))
-        rows.append({"id": "stm-%s" % fid, "fp": "fp-%s" % fid, "date": day, "debit": str(amt), "credit": "0", "narr": "INF/NEFT/IN426000000%s/DEMO NARRATION %s" % (fid, fid), "state": "intally", "ledger": "Suspense"})
+        if row: rows.append({"id": "stm-%s" % fid, "fp": "fp-%s" % fid, "date": day, "debit": str(amt), "credit": "0", "narr": "INF/NEFT/IN426000000%s/DEMO NARRATION %s" % (fid, fid), "state": "intally", "ledger": "Suspense"})
     entry("a1", 5000, [["Demo Vendor Pvt Ltd", -5000]])                                  # Suspense -> a party, no example anywhere
     entry("t1", 270, [["Input CGST", -270]], day="2026-07-15")                            # Suspense -> a tax ledger
     entry("s1", 1000, [["Office Rent", -700], ["Professional Fees", -300]], day="2026-07-16")   # a split
@@ -102,6 +102,26 @@ try:
     ok(W("select tally_corrections_scan(30) n")[0]["n"] == "0" and db.one("select count(*) from ml_examples where event = 'correct_after_post'") == "4",
        "the scan again: nothing recorded or learnt twice")
     ok(db.one("select count(*) from ml_training_rows where item_ref = 'fp-a1' and label = 'Demo Vendor Pvt Ltd'") == "1", "the night's learning reads Tally's answer (ml_training_rows)")
+
+    # two Rs 500 payments on one day: x1 posted to SUSPENS in bulk (its statement row, no example), p1 decided by a person.
+    # Tally's correction of x1 is x1's: never p1's (its label stays the person's). y1 (no statement row) paid Rs 300 the day
+    # a Rs 300 receipt was decided: the direction differs, nothing matched.
+    rows.clear()
+    entry("x1", 500, [["Office Rent", -500]], day="2026-07-20")
+    entry("y1", 300, [["Office Rent", -300]], day="2026-07-21", row=False)
+    rows.append({"id": "stm-p1", "fp": "fp-p1", "date": "2026-07-20", "debit": "500", "credit": "0", "narr": "UPI/PERSON DECIDED", "state": "intally", "ledger": "Demo Shop"})
+    db.sql("insert into records (firm_id, kind, id, client_id, data) values ('%s', 'bank_rows', 'stm2', 'cT', %s)" % (FA, J({"rows": rows})))
+    for ref, day, amt, d, lab in (("fp-p1", "2026-07-20", 500, "out", "Demo Shop"), ("fp-r1", "2026-07-21", 300, "in", "Demo Vendor Pvt Ltd")):
+        db.sql("insert into ml_examples (firm_id, client_id, task, item_ref, event, label, suggested_by, features, is_human, decided_at) values ('%s', 'cT', 'bank_ledger', '%s', 'confirm', '%s', 'you', %s, true, now() - interval '3 days')"
+               % (FA, ref, lab, J({"narr": "a person's", "date": day, "amt": amt, "dir": d})))
+    pex = db.rows("select * from ml_examples where item_ref in ('fp-p1', 'fp-r1') order by id")
+    ok(W("select tally_corrections_scan(30) n")[0]["n"] == "2", "x1 and y1 recorded")
+    got = {r["fincom_id"]: r for r in db.rows("select fincom_id, task, item_ref, label_new, ml_example from tally_post_corrections where fincom_id in ('x1', 'y1')")}
+    ok(got["x1"]["item_ref"] == "fp-x1" and got["x1"]["ml_example"] and db.one("select label from ml_examples where event = 'correct_after_post' and item_ref = 'fp-x1'") == "Office Rent",
+       "same amount, same day: the correction goes to the Suspense line by its statement row (%s)" % got["x1"])
+    ok(db.rows("select * from ml_examples where item_ref in ('fp-p1', 'fp-r1') order by id") == pex
+       and db.one("select label from ml_training_rows where item_ref = 'fp-p1'") == "Demo Shop", "   the person's example unchanged, and still what the night learns")
+    ok(not got["y1"]["ml_example"] and not got["y1"]["task"], "a payment never matched to a receipt of the same amount and day (%s)" % got["y1"])
 
     db.sql("drop function public.tally_corrections_relink(integer); create function public.tally_corrections_relink(p integer) returns int language sql as $$ select 1 $$; comment on function public.tally_corrections_relink(integer) is 'someone else'")
     try: db.sql(open(M("migration-291-corrections-link.sql")).read()); ok(False, "another function stops 291")

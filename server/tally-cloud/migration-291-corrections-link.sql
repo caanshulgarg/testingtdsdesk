@@ -17,7 +17,9 @@
 --      ml_open_bank_lines does); then one 'correct_after_post' example (the same eid as the scan's, so never twice) and
 --      the row's task, item, example, label_old / label_new filled where they were empty. -> rows linked.
 --   3. tally_corrections_scan(days): 263's text with one line added ("291"): it runs tally_corrections_relink(days) after
---      recording, so the nightly job (which calls only the scan) links tonight's and the last 30 days' rows.
+--      recording, so the nightly job (which calls only the scan) links tonight's and the last 30 days' rows. Its date-and-
+--      amount match of a bank line ("291") now needs the same direction and an entry with no statement row (else the relink
+--      links it by that row: another line of the same amount that day may be a person's decision).
 -- One transaction, lock_timeout 10 s, safe twice. SECURITY DEFINER with search_path public, pg_temp; grants explicit: the
 -- scan as before (ml_worker, service_role); the relink only through the scan (nobody else may run it).
 begin;
@@ -48,12 +50,12 @@ comment on column public.tally_post_corrections.labels_new is 'every ledger that
 create or replace function public.tally_corrections_relink(p_days integer default 30)
 returns integer language plpgsql security definer set search_path = public, pg_temp as $function$
 declare
-  r record; ex record; g record; b record; k text; olds text[]; news text[]; tax text[]; main text; nid bigint; n integer := 0; cnt integer; item text; who text;
+  r record; ex record; g record; b record; k text; olds text[]; news text[]; tax text[]; main text; nid bigint; n integer := 0; cnt integer; item text; who text; dir text;
   d integer := greatest(1, least(coalesce(p_days, 30), 400));
   park constant text := 'suspen[cs]e|\msuspens\M';   -- Suspense, SUSPENS, SUSPENCES; never Suspension
 begin
   for r in
-    select t.id, t.firm_id, t.client_id, t.entry_id, t.book_id, t.guid, t.alter_to, t.kinds, t.before_lines, t.after_lines, t.changed_at, t.task, t.item_ref,
+    select t.id, t.firm_id, t.client_id, t.entry_id, t.kind, t.book_id, t.guid, t.alter_to, t.kinds, t.before_lines, t.after_lines, t.changed_at, t.task, t.item_ref,
            t.label_old, t.suggested_by, v.day,
            (select x.amount from tally_post_register x where x.firm_id = t.firm_id and x.book_id = t.book_id and x.fincom_id = t.fincom_id order by x.id desc limit 1) as amount
       from tally_post_corrections t
@@ -79,6 +81,8 @@ begin
     if cardinality(olds) = 1 and olds[1] ~* park and cardinality(news) = 0 then news := tax; end if;
     if cardinality(olds) <> 1 or cardinality(news) = 0 then continue; end if;
     select x into main from unnest(news) x order by abs((r.after_lines ->> x)::numeric) desc, x limit 1;
+    -- the line's direction: the ledger that went was debited (negative: positive is credit, 252) when money went out
+    dir := case when (r.before_lines ->> olds[1])::numeric < 0 then 'out' else 'in' end;
     -- the item: by the entry id, by the statement row's fingerprint, by date and amount (one line only), else the row itself
     ex := null; item := null;
     select e.task, e.item_ref, e.suggested_by, e.features into ex from ml_examples e
@@ -99,10 +103,13 @@ begin
          where e.firm_id = r.firm_id and e.client_id = r.client_id and e.superseded_by is null and e.event <> 'correct_after_post'
            and e.task in ('bank_ledger', 'card_ledger') and e.item_ref = b.ref order by e.decided_at desc, e.id desc limit 1;
       end if;
-      if ex.task is null and r.amount is not null and r.day is not null then
+      -- by date and amount only when the statement row is not found: a found row's line is that line, never another of the
+      -- same amount that day (a person's label would be overwritten); the direction must match too (train.py's default 'in')
+      if ex.task is null and b.ref is null and r.amount is not null and r.day is not null then
         select count(distinct e.item_ref), min(e.item_ref) into cnt, item from ml_examples e
          where e.firm_id = r.firm_id and e.client_id = r.client_id and e.task in ('bank_ledger', 'card_ledger') and e.superseded_by is null
-           and e.features->>'date' = r.day::text and (e.features->>'amt') ~ '^-?[0-9]+(\.[0-9]+)?$' and abs((e.features->>'amt')::numeric) = abs(r.amount);
+           and e.features->>'date' = r.day::text and (e.features->>'amt') ~ '^-?[0-9]+(\.[0-9]+)?$' and abs((e.features->>'amt')::numeric) = abs(r.amount)
+           and coalesce(e.features->>'dir', 'in') = dir;
         if cnt = 1 then
           select e.task, e.item_ref, e.suggested_by, e.features into ex from ml_examples e
            where e.firm_id = r.firm_id and e.client_id = r.client_id and e.item_ref = item and e.task in ('bank_ledger', 'card_ledger') and e.superseded_by is null
@@ -110,7 +117,7 @@ begin
         end if;
       end if;
       if ex.task is null and b.ref is not null then   -- posted with no example (a bulk Suspense posting): the line as the page has it
-        select 'bank_ledger'::text as task, b.ref as item_ref, null::text as suggested_by, b.f as features into ex;
+        select case when r.kind = 'card' then 'card_ledger' else 'bank_ledger' end as task, b.ref as item_ref, null::text as suggested_by, b.f as features into ex;
       end if;
     end if;
     if ex.task is null then continue; end if;
@@ -132,12 +139,12 @@ begin
 end $function$;
 comment on function public.tally_corrections_relink(integer) is 'corrections after posting linked to the learning: Suspense to a tax ledger, splits, a bank entry by its statement row (migration 291)';
 
--- 3. the scan: 263's text, one line added (291)
+-- 3. the scan: 263's text, the relink line added and the bank line's date-and-amount match narrowed (291)
 create or replace function public.tally_corrections_scan(p_days integer default 30)
 returns integer language plpgsql security definer set search_path = public, pg_temp as $function$
 declare
   c record; b record; l record; ex record; n integer := 0; d integer := greatest(1, least(coalesce(p_days, 30), 400));
-  kinds text[]; why text; bl jsonb; ll jsonb; gone boolean; k text; olds text[]; news text[]; who text; at timestamptz; nid bigint; cnt integer; item text;
+  kinds text[]; why text; bl jsonb; ll jsonb; gone boolean; k text; olds text[]; news text[]; who text; at timestamptz; nid bigint; cnt integer; item text; dir text;
   posted timestamptz; got integer; ledger_tasks constant text[] := array['bank_ledger', 'card_ledger', 'purchase_ledger', 'sales_ledger'];
   gst constant text := '(^|[^a-z])(i|c|s|ut)gst([^a-z]|$)|integrated tax|central tax|state tax|(^|[^a-z])cess([^a-z]|$)';
   tds constant text := '(^|[^a-z])tds([^a-z]|$)';
@@ -213,10 +220,20 @@ begin
     select e.task, e.item_ref, e.suggested_by, e.features into ex from ml_examples e
      where e.firm_id = c.firm_id and e.client_id = c.client_id and e.superseded_by is null and e.event <> 'correct_after_post'
        and e.task = any (ledger_tasks) and e.item_ref in (c.entry_id, 'sales:' || c.entry_id) order by e.decided_at desc, e.id desc limit 1;
-    if ex.task is null and c.amount is not null then
+    -- 291: as FinCom posted it, the bank / cash ledgers' sum (positive is credit: 'out'), else the party's (counter) line
+    dir := (select case when sum(e.v::numeric) > 0 then 'out' when sum(e.v::numeric) < 0 then 'in' end from jsonb_each_text(coalesce(bl, '{}'::jsonb)) e(k2, v)
+              join tally_ledgers g on g.book_id = c.book_id and g.name = e.k2
+             where g.parent in ('Bank Accounts', 'Bank OD A/c', 'Bank OCC A/c', 'Cash-in-Hand') or coalesce(g.chain, '{}') && array['Bank Accounts', 'Bank OD A/c', 'Bank OCC A/c', 'Cash-in-Hand']);
+    dir := coalesce(dir, case when (bl ->> c.party)::numeric < 0 then 'out' when (bl ->> c.party)::numeric > 0 then 'in' end);
+    -- 291: by date and amount only for an entry with no statement row (the relink takes a found row's own line, never
+    -- another line of the same amount that day) and only in the same direction; an unknown direction matches nothing
+    if ex.task is null and c.amount is not null and dir is not null
+       and not exists (select 1 from records x, jsonb_array_elements(case when jsonb_typeof(x.data->'rows') = 'array' then x.data->'rows' else '[]'::jsonb end) e
+                        where x.firm_id = c.firm_id and x.client_id = c.client_id and x.kind = 'bank_rows' and not coalesce(x.deleted, false) and e->>'id' = c.entry_id) then
       select count(distinct e.item_ref), min(e.item_ref) into cnt, item from ml_examples e
        where e.firm_id = c.firm_id and e.client_id = c.client_id and e.task in ('bank_ledger', 'card_ledger') and e.superseded_by is null
-         and e.features->>'date' = c.day::text and (e.features->>'amt') ~ '^-?[0-9]+(\.[0-9]+)?$' and abs((e.features->>'amt')::numeric) = abs(c.amount);
+         and e.features->>'date' = c.day::text and (e.features->>'amt') ~ '^-?[0-9]+(\.[0-9]+)?$' and abs((e.features->>'amt')::numeric) = abs(c.amount)
+         and coalesce(e.features->>'dir', 'in') = dir;
       if cnt = 1 then
         select e.task, e.item_ref, e.suggested_by, e.features into ex from ml_examples e
          where e.firm_id = c.firm_id and e.client_id = c.client_id and e.item_ref = item and e.task in ('bank_ledger', 'card_ledger') and e.superseded_by is null
