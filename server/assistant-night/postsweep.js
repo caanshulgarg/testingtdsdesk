@@ -32,7 +32,7 @@ export const JOB_WORDS = "Tally could not be reached for over 6 hours (FinCom Br
 export const OFF_MS = 10 * 60000, DONE_MS = 24 * 3600000, STUCK_MS = 7 * 24 * 3600000;
 const nm = (x) => String(x || "").replace(/[\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
 // facts {company, guid (null: no Tally company; undefined: not known), paused, devs: [{at, open: [names], cos: [{name, open}]}]}
-// -> {code: nolink | paused | off | closed, last?} | null (nothing known explains it)
+// -> {code: nolink | paused | off | closed | other, last?} | null (nothing known explains it)
 export function causeOf(f, now) {
   if (!f) return null;
   if (f.guid === null) return { code: "nolink" };
@@ -42,7 +42,16 @@ export function causeOf(f, now) {
   if (!on.length) { const last = Math.max(0, ...f.devs.map((d) => t(d && d.at) || 0)); return { code: "off", last: last || null }; }
   const c = nm(f.company);
   const open = on.some((d) => (Array.isArray(d.open) ? d.open : []).some((x) => nm(x) === c) || (Array.isArray(d.cos) ? d.cos : []).some((x) => x && x.open !== false && nm(x.name) === c));
-  return open ? null : { code: "closed" };
+  if (!open) return { code: "closed" };
+  // (next-fix-tally-1228) open by name, but every one the beats give a GUID for is another company of that name: the
+  // bridge takes a posting by the linked GUID only (tally_post_linked_ok), so it never would. A beat without GUIDs: not known
+  const lg = (x) => String(x || "").trim().toLowerCase();
+  let unknown = false; const guids = [];
+  for (const d of on) {
+    if (Array.isArray(d.cos)) { for (const x of d.cos) if (x && x.open !== false && nm(x.name) === c) { if (x.guid) guids.push(lg(x.guid)); else unknown = true; } }
+    else if ((Array.isArray(d.open) ? d.open : []).some((x) => nm(x) === c)) unknown = true;
+  }
+  return typeof f.guid === "string" && f.guid && !unknown && guids.length && !guids.includes(lg(f.guid)) ? { code: "other" } : null;
 }
 // the reason in plain words (never a computer's name)
 export function whyWords(c, co) {
@@ -50,6 +59,7 @@ export function whyWords(c, co) {
   if (c.code === "nolink") return "the company isn't linked to a Tally company yet: an owner must choose it on the Tally page";
   if (c.code === "paused") return "posting into " + co + " is paused on the Tally page: an owner resumes it there";
   if (c.code === "closed") return "the company " + co + " was not open in Tally";
+  if (c.code === "other") return "the company " + co + " open in Tally was not the one linked to this client (another Tally company of the same name): an owner checks the link on the Tally page";
   return "the Tally computer was off (FinCom Bridge off" + (c.last ? ", last heard " + istWhen(c.last) : "") + ")";
 }
 // the posting's words (the first part is what the Post page and the shared reasons read: postreasons.js posting_blocked,
@@ -58,6 +68,7 @@ export function jobWords(c, co) {
   if (!c) return JOB_WORDS;
   if (c.code === "nolink" || c.code === "paused") return ("Posting into Tally is not allowed for this posting now: " + whyWords(c, co) + ". Nothing was posted; send it again after that.").slice(0, 500);
   if (c.code === "closed") return ("Not posted: for over 6 hours the company " + co + " was not open in Tally on any computer with FinCom Bridge. Send it again once it is open.").slice(0, 500);
+  if (c.code === "other") return ("Not posted: for over 6 hours " + whyWords(c, co) + ". Send it again once the linked company is open.").slice(0, 500);
   return ("Not posted: for over 6 hours " + whyWords(c, co) + ". Send it again once it is on with " + co + " open in Tally.").slice(0, 500);
 }
 // the facts of one posting's company (read once a sweep per client, company and computer); null when the link cannot be read

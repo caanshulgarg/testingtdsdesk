@@ -200,6 +200,16 @@ ok(x9.j.message === JOB_WORDS, "the facts not readable: the old words");
 x9 = await w9(L("guid-1", false), [{ id: D1, firm_id: F1, at: iso(NOW - 3 * H), open: [] }, { id: "dddddddd-0000-4000-8000-000000000002", firm_id: F1, at: iso(NOW - 60000), open: [] }], { device_id: null });
 ok(/was not open in Tally/.test(x9.j.message), "queued for any computer: one is on, the company open on none: not open");
 ok(!x9.calls.some((c) => /rpc\/tally_post_enqueue|POST \/rest\/v1\/tally_post_jobs/.test(c)), "nothing sent again");
+// (next-fix-tally-1228) the computer is on with a company of that name open, but its GUID is not the linked one (two
+// companies of one name, as C&I's on 23-Dec-2026): the bridge never takes it (tally_post_linked_ok goes by the GUID).
+// Said so, never "Tally could not be reached"; a beat without GUIDs, or the linked GUID open: as before
+x9 = await w9(L("guid-1", false), [{ id: D1, firm_id: F1, at: iso(NOW - 60000), cos: [{ name: CO.toUpperCase(), guid: "guid-2", open: true }] }]);
+ok(/^Not posted: for over 6 hours the company Sample Traders Pvt Ltd open in Tally was not the one linked to this client/.test(x9.j.message) && !/could not be reached/.test(x9.a.words), "another company of the same name open: said so: " + x9.j.message);
+ok(/not the one linked/.test(x9.a.words), "the bell: " + x9.a.words);
+x9 = await w9(L("guid-1", false), [{ id: D1, firm_id: F1, at: iso(NOW - 60000), cos: [{ name: CO, guid: "GUID-1", open: true }, { name: CO, guid: "guid-2", open: true }] }]);
+ok(x9.j.message === JOB_WORDS, "the linked one open too: the old words");
+x9 = await w9(L("guid-1", false), [{ id: D1, firm_id: F1, at: iso(NOW - 60000), cos: [{ name: CO, open: true }] }]);
+ok(x9.j.message === JOB_WORDS, "a beat without GUIDs: the old words");
 ok(causeOf({ company: CO, guid: null, paused: true, devs: [] }, NOW).code === "nolink" && causeOf({ company: CO, guid: "g", paused: true, devs: [] }, NOW).code === "paused" && causeOf({ company: CO, guid: "g", paused: false, devs: [] }, NOW).code === "off", "the order: link, pause, computer");
 
 // ---- 10. a posting once taken and stuck (TALLY-04)
