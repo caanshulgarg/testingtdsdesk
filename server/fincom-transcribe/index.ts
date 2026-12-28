@@ -272,7 +272,7 @@ export function handler(deps: Deps & { now?: () => number }) {
     const secs = Math.max(0, Number(u.searchParams.get("secs")) || 0);
     if (secs > MAX_SECS) { await drop(); return reply(413, { ok: false, kind: "length", error: "A clip may be at most 60 seconds." }); }
     if (Number(req.headers.get("Content-Length") || 0) > MAX_BYTES + (multi ? 16_384 : 0)) { await drop(); return reply(413, { ok: false, kind: "size", error: "A clip may be at most 5 MB." }); }
-    let audio: Uint8Array, atype = type, screenRaw = "";
+    let audio: Uint8Array<ArrayBuffer>, atype = type, screenRaw = "";
     if (multi) {
       let form: FormData;
       try { form = await req.formData(); } catch { return reply(400, { ok: false, kind: "empty", error: "No audio was sent." }); }
