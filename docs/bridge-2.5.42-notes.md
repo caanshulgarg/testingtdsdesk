@@ -27,3 +27,10 @@ Tally request. Details: `docs/tds-forms-2025/GAPS.md` section 5a.
 
 A statement named `_DRAFT` (a form FinCom has not marked validated) is checked and its errors kept, but its .fvu and
 Form 27A (PDF, statistics pages, pictures) are removed and no upload file is named.
+
+## Bank lines 50 at a time (next-fix-tally-1228)
+
+The owner's rule "bank posts go 50 at a time": with pacing on (the default) a fast company's bank parts doubled past
+50 (up to 500) when `PostBatchBank` was not in the file. A bank part is now never over `PostBatchBank` (50 unless set);
+bills are as before. No request to Tally added or changed (the same Import, fewer lines a part at most); no setting of
+the customer's changed. Test: `TestBankPartsNeverOver50PacingOn`.

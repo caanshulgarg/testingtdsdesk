@@ -91,14 +91,14 @@ func newPostQueueFor(company, guid string, masters, vouchers []M) *postQueue {
 	return q
 }
 
-// the most a part holds: PostBatchBills / PostBatchBank when set, else maxBatch
+// the most a part holds: PostBatchBills when set, else maxBatch; bank lines PostBatchBank (50 unless set) always:
+// the owner's rule, bank posts go 50 at a time (next-fix-tally-1228)
 func paceCap(bank bool) int {
-	k, f := "PostBatchBills", postBatchBills
 	if bank {
-		k, f = "PostBatchBank", postBatchBank
+		return postBatchBank()
 	}
-	if cfg(k) != nil {
-		return f()
+	if cfg("PostBatchBills") != nil {
+		return postBatchBills()
 	}
 	return maxBatch
 }
