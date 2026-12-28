@@ -92,6 +92,26 @@ _, _, _, b1, b3 = train.scored(G, z, 0, cut + 1, len(G))
 ok(abs(a1.mean() - b1.mean()) < 0.015 and abs(a3.mean() - b3.mean()) < 0.015,
    "one example more, the same holdout: top-1 %.1f%% -> %.1f%%, top-3 %.1f%% -> %.1f%% (under 1.5 points each)" % (a1.mean() * 100, b1.mean() * 100, a3.mean() * 100, b3.mean() * 100))
 ok(not conv, "   the linear model converges (no ConvergenceWarning: %d)" % len(conv))
+mdl = train.Model().fit(F[:cut], y[:cut])
+ok(mdl.lr.n_iter_ <= 30, "   in at most 30 passes, as many as before the fix (%d): the night's time box" % mdl.lr.n_iter_)
+
+# 2b. the same-holdout comparison costs one fit more, never a whole evaluate (3 fits)
+fits = [0]
+real_fit = train.Model.fit
+def counted(self, F, y): fits[0] += 1; return real_fit(self, F, y)
+train.Model.fit = counted
+try:
+    train.learn(prev, old, [], "v"); plain = fits[0]; fits[0] = 0
+    m3, _, _ = train.learn(prev, old + back, [], "v")
+finally:
+    train.Model.fit = real_fit
+ok(fits[0] == plain + 1 and (m3.get("model") or {}).get("same_holdout"), "same holdout: one fit more than a night with nothing new (%d, %d)" % (fits[0], plain))
+# every new line in the holdout: tonight is compared with itself (rollback moot), so drift still reads the stored number
+late = [row(3000 + j, "NEFT/DEMOREF%d/DEMONEWPARTY%s" % (j, "MNOPQRSTUVWXYZ"[j % 14]), L[j % 14 % len(L)] if j % 3 else L[j * 5 % len(L)],
+            200 + j, new=True, event="correct_after_post") for j in range(30)]
+m4, _, _ = night(prev, old + late)
+ok(m4["status"] == "ok" and m4.get("drift") and "accuracy fell from 100%" in (m4.get("drift_why") or ""),
+   "   all new lines in the holdout: kept (the training lines are the same), drift read against the stored number (%s, %s)" % (m4["status"], m4.get("drift_why")))
 
 # 3. kept past the rollback limit: flagged as drift
 lin = lambda t1, at=None: {"status": "ok", "examples": 4000, "all_top1": t1, "at98": at, "threshold98": None,
