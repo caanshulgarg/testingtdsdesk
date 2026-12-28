@@ -59,8 +59,9 @@ def bridge(route):
         res = [{"id": i, "ok": i != "bad", "verified": True, **({} if i != "bad" else {"message": "Ledger missing"})} for i in j["items"][:j["done"]] if i != "skip"]
         return J(route, {"ok": True, "id": jid, "status": j["status"], "done": j["done"], "total": j["total"], "company": "ZZ", "port": 9000, "results": res, "message": "Posting " + str(j["done"]) + " of " + str(j["total"])})
     return J(route, {"ok": True})
-POST = """async (a) => { const prog = []; const t0 = Date.now();
-  const r = await Bridge.post({company: "ZZ", masters: a.m.map(id => ({id, xml: "<x/>"})), vouchers: a.v.map(id => ({id, xml: "<x/>"}))}, p => prog.push([p.done, p.total, p.message || ""]));
+# a voucher with a real date: zeroExc.js (19e2f4d21, 18-Dec-2026) holds an entry with no real date before sending
+POST = """async (a) => { const VX = '<VOUCHER VCHTYPE="Journal"><DATE>20260701</DATE></VOUCHER>'; const prog = []; const t0 = Date.now();
+  const r = await Bridge.post({company: "ZZ", masters: a.m.map(id => ({id, xml: "<x/>"})), vouchers: a.v.map(id => ({id, xml: VX}))}, p => prog.push([p.done, p.total, p.message || ""]));
   return {r, prog, ms: Date.now() - t0, posting: Bridge.posting, left: lsGet("tdsdesk:bridgejob") || lsGet("tdsdesk-test:bridgejob")}; }"""
 with sync_playwright() as p:
     br = p.chromium.launch(); pg = br.new_page(viewport={"width": 1300, "height": 900}); pg.on("pageerror", lambda e: errors.append(str(e)))
@@ -68,11 +69,14 @@ with sync_playwright() as p:
     pg.goto("http://localhost:8153/"); pg.wait_for_timeout(1500); pg.evaluate("() => new Promise((r) => { const go = () => (typeof doAct === 'function' && typeof signInNeeded === 'function' && typeof S === 'object' && S && S.firm) ? (() => { try { if (signInNeeded()) doAct('useOffline'); } finally { r(); } })() : setTimeout(go, 50); go(); })"); pg.wait_for_timeout(500)
     pg.evaluate("() => { Bridge.setCfg({key: 'K'.repeat(32)}); }"); pg.evaluate("Bridge.refresh()")
     ok(pg.evaluate("Bridge.up() && Bridge.st.version") == "1.12.0", "bridge 1.12 seen")
+    # LinkRec (src/js/98-link-record.js) comes with the screens' files, fetched once the first page is drawn, and Post
+    # automatically (AutoPost) only when needed (app/src/lib/autopostBoot.js loadAutoPost): both waited for
+    pg.wait_for_function("() => typeof LinkRec === 'object'", timeout=30000); pg.evaluate("() => window.loadAutoPost()")
     # the final review (item 2): a forced read of the link records while a read is in flight waits for it, then reads afresh
     # (never the in-flight read, which may have begun before what the caller just changed)
     lf = pg.evaluate("""async () => { const L = LinkRec, was = [L.on, TCloud.restPages, L.st.rows, L.st.at, L.st.missing], calls = []; let rel = null;
       L.on = () => true; L.st.missing = false; L.st.p = null;
-      TCloud.restPages = (u) => { if (!/^tally_links\\?/.test(u)) return Promise.resolve([]); const n = calls.length; calls.push(n);
+      TCloud.restPages = (u) => { if (!/^tally_links\\?/.test(u) || /guid_pick/.test(u)) return Promise.resolve([]); const n = calls.length; calls.push(n);
         return n === 0 ? new Promise((r) => { rel = () => r([{book_id: 'old'}]); }) : Promise.resolve([{book_id: 'new'}]); };
       try { const a = L.load(); await new Promise((r) => setTimeout(r, 0)); const b = L.load(true), c = L.load(true), same = a === b, n0 = calls.length;
         if (rel) rel(); const ra = await a, rb = await b, rc = await c;
@@ -174,7 +178,7 @@ with sync_playwright() as p:
     # the link record read afresh (past the 15 s copy) right before the write
     pg.evaluate(LINK, LG); M["bodies"].clear(); M["jobs"].clear()
     f = pg.evaluate("""async () => { const fs = []; LinkRec.load = async (force) => { fs.push(!!force); return LinkRec.st.rows; };
-      await Bridge.post({company: "ZZ", masters: [], vouchers: [{id: "fr1", xml: "<x/>"}]}); return fs; }""")
+      await Bridge.post({company: "ZZ", masters: [], vouchers: [{id: "fr1", xml: '<VOUCHER VCHTYPE="Journal"><DATE>20260701</DATE></VOUCHER>'}]}); return fs; }""")
     ok(True in f and any(pth == "/jobs" for pth, b in M["bodies"]), "the link record read afresh before the posting (%s)" % f)
     pg.evaluate(LINK, LG); M["bodies"].clear(); M["jobs"].clear()
     pg.evaluate("""async () => { const was = [toast, askConfirm, ensureTallyCompany]; toast = m => {}; askConfirm = async () => true; ensureTallyCompany = async () => 'ZZ';
