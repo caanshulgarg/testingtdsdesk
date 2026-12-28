@@ -56,7 +56,8 @@ jobs:
       - name: NSIS (makensis)
         run: sudo apt-get update -q && sudo apt-get install -y -q nsis
       - name: Tests
-        run: go test -count=1 -timeout 25m ./...
+        # over 25 minutes by Dec-2026 (run 51996847508: stopped at 25m mid-suite, no test hung)
+        run: go test -count=1 -timeout 50m ./...
       - name: Program and setup
         # FORCE_REBUILD: a version already published is built again here only to be tested, never published
         run: FORCE_REBUILD=1 ./build.sh
