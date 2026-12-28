@@ -22,6 +22,9 @@ SHIM = r"""
 var S = {data: {}, companies: {}, account: null}, logged = [], audited = [];
 function num(v){ if (typeof v === "number") return isFinite(v) ? v : 0; const n = parseFloat(String(v == null ? "" : v).replace(/[^0-9.\-]/g, "")); return isFinite(n) ? n : 0; }
 function r2(n){ return Math.round((n + Number.EPSILON) * 100) / 100; }
+// postStatus scrubs the cloud's words for a job (pcScrub, src/js/49, d90762b1e): as 49's stand-in for a page without
+// app/src/lib/pcName.js (nothing rewritten); the scrub itself is tested by post_wait_test.mjs and run_no_names_*
+function pcScrub(t){ return t == null ? "" : String(t); }
 const MONTHS3 = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 function fmtDate(d){ const m = String(d || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + "-" + MONTHS3[+m[2] - 1] + "-" + m[1] : String(d || ""); }
 function fmtDateTime(d){ return String(d); }

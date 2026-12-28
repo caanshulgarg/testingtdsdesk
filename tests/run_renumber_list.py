@@ -88,7 +88,9 @@ try:
     ok(c == 200 and r.get("entries") == [], "1. the voucher type as Tally names it (%s)" % r.get("entries"))
     after = {t: v for t, v in F.T.items() if t != "tally_devices"}
     ok(after == before, "4. nothing in the database changed")
-    ok(set(F.ARGS) <= {"tally_book_for"}, "4. no database function but tally_book_for (%s)" % sorted(F.ARGS))
+    # (and tally_link_place_check, the place check every bridge request makes since 457769967, 17-Dec-2026, which keeps
+    # the place a computer reads from: it refuses data from another place)
+    ok(set(F.ARGS) <= {"tally_book_for", "tally_link_place_check"}, "4. no database function but tally_book_for and the place check (%s)" % sorted(F.ARGS))
     c, r = call(dict(ASK, company="NOT LINKED"))
     ok(c == 409 and r.get("notLinked") is True, "5. a company not linked: 409 (%s %s)" % (c, r))
     c, r = call(dict(ASK, vtype=""))
@@ -102,7 +104,10 @@ try:
     c, r = call(dict(BEAT, renumberAlerts=RA + [{"company": "", "words": ""}, "x", {"company": "Y", "words": "w" * 900, "n": -5, "from": "5-Oct", "more": "yes"}] + RA * 30))
     bt = ((F.T["tally_devices"][0].get("info") or {}).get("beat") or {})
     ra = bt.get("renumberAlerts") or []
-    ok(c == 200 and ra[:1] == [{k: v for k, v in RA[0].items() if k != "junk"}], "6. the beat keeps the bridge's renumbering alert, its fields only (%s)" % ra[:1])
+    # the bridge's "upload the Day Book" put in FinCom's words (tellday.js noUploadAsk: the owner's decision of 24-Nov-2026,
+    # 7a652d47e, FinCom brings the days by itself and never asks for an upload)
+    want = dict({k: v for k, v in RA[0].items() if k != "junk"}, words="FinCom could not read this day from Tally by itself.")
+    ok(c == 200 and ra[:1] == [want], "6. the beat keeps the bridge's renumbering alert, its fields only (%s)" % ra[:1])
     ok(len(ra) == 20 and ra[1]["company"] == "Y" and len(ra[1]["words"]) == 300 and ra[1]["n"] == 0 and ra[1]["from"] == "" and ra[1]["more"] is False,
        "6. cleaned: at most 20, an empty one left out, the words cut at 300, n never below 0, a date not yyyymmdd dropped (%s %s)" % (len(ra), ra[1:2]))
     c, r = call(BEAT)

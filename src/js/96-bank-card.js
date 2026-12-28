@@ -184,7 +184,7 @@ function cardMeta(lines){
   const D = "(\\d{1,2}[\\/\\-.]\\d{1,2}[\\/\\-.]\\d{2,4}|\\d{1,2}[\\s\\-]?[A-Za-z]{3,9}[\\s\\-,]*\\d{2,4}|[A-Za-z]{3,9}\\.?\\s+\\d{1,2},?\\s+\\d{4})";
   const per = all.match(new RegExp("(?:statement|billing)\\s+period\\s*:?\\s*(?:from\\s+)?" + D + "\\s*(?:to|-|–)\\s*" + D, "i"));
   if (per){ out.from = cardDate(per[1]); out.to = cardDate(per[2]); }
-  const LAB = [["due", /total\s+(?:amount\s+)?dues?|total\s+payment\s+due/i, "amt"], ["min", /min(?:imum)?\.?\s+(?:amount\s+|amt\.?\s+)?(?:payment\s+)?due/i, "amt"], ["limit", /(?<!available\s)(?<!avail\.\s)credit\s+limit/i, "amt"],
+  const LAB = [["due", /total\s+(?:amount\s+)?dues?|total\s+payment\s+due/i, "amt"], ["min", /min(?:imum)?\.?\s+(?:amount\s+|amt\.?\s+)?(?:payment\s+)?due/i, "amt"], ["limit", {[Symbol.match]: t => { for (const m of t.matchAll(/credit\s+limit/gi)) if (!/avail(?:able|\.)\s$/i.test(t.slice(Math.max(0, m.index - 10), m.index))) return m; return null; }}, "amt"],   // (not after "available ": no look-behind, Safari before 16.4)
     ["prev", /previous\s+(?:statement\s+)?(?:balance|dues)|opening\s+balance|balance\s+b\/?f\b|balance\s+brought\s+forward/i, "amt"], ["dueDate", /payment\s+due\s+date|^\W*due\s+date/i, "date"], ["stDate", /statement\s+date/i, "date"]];
   const val = (s, kind) => { if (kind === "date"){ const m = s.match(new RegExp(D)); return m ? cardDate(m[1]) : ""; } const m = s.match(/(\d[\d,]*\.\d{2})\s*(Cr|Dr)?/i); return m ? (/cr/i.test(m[2] || "") ? -1 : 1) * parseFloat(m[1].replace(/,/g, "")) : null; };
   L.forEach((t, i) => {

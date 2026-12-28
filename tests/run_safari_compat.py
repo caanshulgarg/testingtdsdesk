@@ -42,10 +42,14 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 srv = http.server.ThreadingHTTPServer(("localhost", PORT), functools.partial(Quiet, directory=SITE)); threading.Thread(target=srv.serve_forever, daemon=True).start()
 OLD = """for (const [o, k] of [[Array.prototype,'at'],[String.prototype,'at'],[Array.prototype,'findLast'],[Array.prototype,'findLastIndex'],
   [Array.prototype,'toSorted'],[Array.prototype,'toReversed'],[Array.prototype,'toSpliced'],[Array.prototype,'with'],[Object,'hasOwn']]) { try { delete o[k]; } catch (e) {} }
-try { delete window.structuredClone; } catch (e) {} window.__errs = []; addEventListener('error', e => window.__errs.push(String(e.message)));"""
+try { delete window.structuredClone; } catch (e) {} window.__errs = []; addEventListener('error', e => window.__errs.push(String(e.message)));
+// and, as Safari before 16.4, a regex with a look-behind refused when it is made: one made with new RegExp(...) as the
+// files are read (the build writes a look-behind literal as new RegExp for Safari 14) stops the whole file (28-Dec-2026)
+{ const R = RegExp, LB = /\(\?<[=!]/, no = (a) => { if (LB.test(String(a[0] instanceof R ? a[0].source : a[0]))) throw new SyntaxError("Invalid regular expression: invalid group specifier name"); };
+  window.RegExp = new Proxy(R, {construct(t, a, nt) { no(a); return Reflect.construct(t, a, nt); }, apply(t, th, a) { no(a); return Reflect.apply(t, th, a); }}); }"""
 with sync_playwright() as p:
     b = p.chromium.launch()
-    # 3. Safari-15-like: the helpers removed; the app still opens (the sign-in page or the app, not the frame)
+    # 3. Safari-15-like: the helpers removed and no look-behind; the app still opens (the sign-in page or the app, not the frame)
     pg = b.new_page(); pg.add_init_script(OLD)
     pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(5000)
     ok(pg.locator("[data-boot-part]").count() == 0, "without the newer helpers the app still opens (frame gone)")

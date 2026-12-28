@@ -3083,7 +3083,7 @@ function billMemLearn(e, party, cid, o){
   // the words just before a value on the bill ("doc ref :", "dated :"), when the value is printed there and nowhere else
   const lab = (is, kd) => { if (is.length !== 1) return ""; const l = t.slice(Math.max(0, is[0] - 40), is[0]).replace(/^.*\d/, "").replace(/^\S*\s/, "").trim().toLowerCase().slice(-30); return memLabOk(l, kd) ? l : ""; };
   const nos = [], esc = String(x.invoiceNo || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  if (esc) for (const mm of t.matchAll(new RegExp("(?<![A-Za-z0-9])" + esc + "(?![A-Za-z0-9])", "g"))) nos.push(mm.index);
+  if (esc) for (let re = new RegExp(esc + "(?![A-Za-z0-9])", "g"), mm; (mm = re.exec(t)); ) if (/[A-Za-z0-9]/.test(t[mm.index - 1] || "")) re.lastIndex = mm.index + 1; else nos.push(mm.index);   // (not after a letter or digit: no look-behind, Safari before 16.4)
   // what this bill taught, kept under its id: an undone or rejected approval takes it back (billMemForget)
   const b = {id: e.id, r, h: Array.from(new Set((x.items || []).map(i => i.hsn).filter(Boolean))).slice(0, 8), no: t ? lab(nos, "no") : "", date: t ? lab(datesAt(t, x.invoiceDate), "date") : ""};
   m.gstin = x.vendorGstin; m.bills = (m.bills || []).filter(y => y.id !== e.id).concat([b]).slice(-20);

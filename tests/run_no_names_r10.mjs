@@ -23,7 +23,7 @@ G.Cloud = { st: { firm: "firm-r10" } };
 G.TLight = { st: { all: [], devs: [] } };
 G.Bridge = { st: { user: "" } };
 G.FCOwn = { LOCALB: { list: [] }, bridge: () => null };
-G.document = { visibilityState: "visible" };
+G.document = { visibilityState: "visible", addEventListener() {} };   // ownBridge.js listens for Download FinCom Bridge (4180664ba)
 const { PcName } = await import(path.join(LIB, "pcName.js"));
 await import(path.join(LIB, "pcLabels.js"));
 G.FCPcs = Object.assign({}, G.FCPcs, { hereDev: () => G.__local || "", ownDev: () => "" });

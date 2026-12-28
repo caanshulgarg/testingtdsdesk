@@ -187,7 +187,13 @@ with sync_playwright() as p:
     b2 = pg.locator("[data-lazy-failed] button", has_text="Open without saved files").count()
     ok(b1 == 1 and b2 == 1, "with 'Reload FinCom' and 'Open without saved files' (%d, %d)" % (b1, b2))
     hits0 = ST["hits"].get(BOOKS, 0)
-    ok(hits0 >= 2 and hits0 <= 6, "the Books file asked for again in the page before each reload (%d asks)" % hits0)
+    # 28-Dec-2026 (1077cc251): the retry of a screen file Vite hands out as import(...).then(e => e.a) (Books is one) now
+    # really goes to the line at "?retry=" (it used to get the browser's kept failure, no ask). So in each of the 2 loads:
+    # at its address up to 3 times (ahead, fetched, opened) and with ?retry= once for the fetch ahead and once for the
+    # opening, never more
+    asks = [s for s, c in ST["served"] if s.split("?")[0].endswith("/" + BOOKS)]
+    rt = sum("retry=" in s for s in asks)
+    ok(2 <= rt <= 4 and len(asks) - rt <= 6, "the Books file asked for again in the page (?retry=) before each reload, never more (%d asks, %d of them ?retry=)" % (hits0, rt))
     n0 = len(loads)
     if b2: pg.locator("[data-lazy-failed] button", has_text="Open without saved files").click()
     settle(pg, loads, 5000); open_app(pg, first=False); books(pg); settle(pg, loads, 5000)

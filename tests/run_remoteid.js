@@ -26,7 +26,7 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "remoteid-"));
 const html = path.join(TMP, "index.html");
 fs.writeFileSync(html, '<script id="app-main">\n' + shared.concat(ORDER.map(f => fs.readFileSync(path.join(SRC, f), "utf8"))).join("\n") + "\n</script>");
 const {ctx, x} = load(html, ["uid", "GSTIN_RE", "xesc", "r2", "num", "amt", "toTallyDate", "fmtDate", "MONTHS", "voucherXml", "vchNoFor", "remoteIdFor", "remoteIdTrial",
-  "salesVoucherXml", "GST_STATES", "stateOfGstin", "fpHash", "vchTypeOf", "billVt", "salesVt", "salesAgainstOf", "bankVoucherXml", "OWN_BANK",
+  "salesVoucherXml", "GST_STATES", "stateOfGstin", "fpHash", "vchTypeOf", "billVt", "salesVt", "salesAgainstOf", "bankSalaryCc", "bankVoucherXml", "OWN_BANK",
   "ledCmp", "knownLedgersCache", "knownLedgers", "ledgerKey", "exactLedger", "tallyLedgerName", "pvText", "voucherPreview",
   "postAltered", "postTaken", "postAlready", "postCheckFail", "postWord", "postTallyMark"]);
 let fails = 0;

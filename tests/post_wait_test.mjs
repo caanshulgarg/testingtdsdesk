@@ -23,6 +23,9 @@ function setTimeout(){ return 0; } function clearTimeout(){}
 `);
 for (const f of ["src/js/03-transactions.js", "src/js/59-post-preview.js", "src/js/62-post-reasons.js", "src/js/98-post-register.js", "src/js/51-tally-queue.js"]) vm.runInThisContext(fs.readFileSync(path.join(SRC, f), "utf8"), { filename: f });
 try { await import(path.join(SRC, "app/src/lib/postWait.js")); } catch (e) { console.log("  FAIL app/src/lib/postWait.js does not load: " + e.message); }
+// the cloud's words for a job are scrubbed of names (pcScrub, src/js/49 over PcName.scrub: d90762b1e), as the app does
+const { PcName } = await import(path.join(SRC, "app/src/lib/pcName.js"));
+globalThis.pcScrub = (t, p) => PcName.scrub(t, p);
 
 const NOW = Date.now(), ago = (m) => new Date(NOW - m * 60000).toISOString();
 const RESTART = "No word from the FinCom Bridge on this posting for 2 hours, though the bridge is running: put back for the same bridge (it is never posted from another computer). If it stays so, restart FinCom Bridge on that computer.";

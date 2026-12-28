@@ -19,6 +19,7 @@ import { ownState, ownBridge, localBridges, LOCALB, placeOf, bridgeSay, ownConnO
 import { tallyDevs } from "./tallyState.js";
 import { keptWords, known, ownKnown } from "./ownBridge.js";
 import { freePort, portHowWords } from "./tallyPort.js";
+import { NotAfter } from "./pcName.js";   // (no look-behind: Safari before 16.4)
 
 const lc = (s) => String(s || "").trim().toLowerCase();
 const shown = (n) => String(n || "").replace(/\s+/g, " ").trim();
@@ -157,7 +158,7 @@ function heardSay(b, whoOf) {
 // "another login", then as any bridge's words (lib/pcName.js PcName.scrub): next-fix-no-names
 function noWho(say, off) {
   let w = String(say || ""); const u = off && typeof off === "object" ? String(off.heldUser || "").trim() : "";
-  [u, u.split("\\").pop().split("@")[0]].filter((x) => x.length > 1).forEach((x) => { w = w.replace(new RegExp("(?<![\\p{L}\\p{N}_.-])" + x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?=['’]s Tally)", "giu"), "another login"); });
+  [u, u.split("\\").pop().split("@")[0]].filter((x) => x.length > 1).forEach((x) => { w = w.replace(new NotAfter(new RegExp(x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?=['’]s Tally)", "giu"), /[\p{L}\p{N}_.-]$/u), "another login"); });
   return typeof pcScrub === "function" ? pcScrub(w) : w;
 }
 // the six steps: {mode: login | laptop, login, steps: [{n, key, title, state: done | now | later, say, act, hook}], now, firm}

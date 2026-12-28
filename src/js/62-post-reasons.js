@@ -20,9 +20,10 @@
 // status 6). again: Post again is safe once the fix is made.
 const POST_REASONS = [
   // the cloud's own words for a posting meant for another Tally computer (migration 54 tally_post_reroute and
-  // tally_post_stranded_words, 174, 185): plain, never a computer, a Windows user or a bridge named, never "Tally said"
+  // tally_post_stranded_words, 174, 185): plain, never a computer, a Windows user or a bridge named, never "Tally said".
+  // Also once scrubbed (pcScrub, d90762b1e: the "(computer · user)" taken out, so "it was for has no / is set to")
   {id: "elsewhere", kind: "stopped", again: true,
-    re: /^Not (?:posted into|queued again for) .+?: the (?:computer|FinCom Bridge) it was for \(|^Moved to .+? \(the same Windows user, the same computer\)|^Queued: posts by itself when .+ is opened in Tally on |^This posting was meant for another Tally computer/i,
+    re: /^Not (?:posted into|queued again for) .+?: the (?:computer|FinCom Bridge) it was for (?:\(|has no FinCom Bridge|is set to Changes only)|^Moved to .+? \(the same Windows user, the same computer\)|^Queued: posts by itself when .+ is opened in Tally on |^This posting was meant for another Tally computer/i,
     seen: "Not posted into X: the computer it was for (…) has no FinCom Bridge that may post · the FinCom Bridge it was for (…) is set to Changes only … · Moved to … · Queued: posts by itself when X is opened in Tally on …",
     reason: "This posting was meant for another Tally computer",
     fix: "Post it again: it goes from the computer where this company is open in Tally."},
@@ -187,8 +188,12 @@ function postNameScrub(m, keep, devs){
   const mark = t => { hold.push(t); return "\u0001" + (hold.length - 1) + "\u0002"; };
   cos.forEach(c => { for (let i = lc().indexOf(c.toLowerCase()); i >= 0; i = lc().indexOf(c.toLowerCase(), i + 1)){ const k = mark(s.slice(i, i + c.length)); s = s.slice(0, i) + k + s.slice(i + c.length); } });
   // a quoted ledger, party or voucher type ("Ledger \u201cOutput GST 18%\u201d", 'Sales UP') kept as it is, as a company's name;
-  // an apostrophe ("the firm's") opens no quote (next-posting-followups)
-  s = s.replace(/\u201c[^\u201c\u201d]{1,120}\u201d|"[^"]{1,120}"|(?<![\p{L}\p{N}_])['\u2018][^'\u2018\u2019\n]{1,120}['\u2019](?![\p{L}\p{N}_])/gu, mark);
+  // an apostrophe ("the firm's") opens no quote (next-posting-followups): refused after a letter, digit or _ and looked
+  // for again from the next character (a look-behind did this; Safari before 16.4 has none)
+  for (let re = /\u201c[^\u201c\u201d]{1,120}\u201d|"[^"]{1,120}"|(['\u2018])[^'\u2018\u2019\n]{1,120}['\u2019](?![\p{L}\p{N}_])/gu, q; (q = re.exec(s)); ){
+    if (q[1] && w([...s.slice(Math.max(0, q.index - 2), q.index)].pop())){ re.lastIndex = q.index + 1; continue; }
+    const k = mark(q[0]); s = s.slice(0, q.index) + k + s.slice(q.index + q[0].length); re.lastIndex = q.index + k.length;
+  }
   const has = (t, n, f) => { const l = t.toLowerCase(); for (let i = l.indexOf(n, f || 0); i >= 0; i = l.indexOf(n, i + 1)) if (!w(l[i - 1]) && !w(l[i + n.length])) return i; return -1; };
   s = s.replace(/ ?\(([^()]*)\)/g, (a, x) => / \u00b7 |\\|[A-Z]:\\/.test(x) || [...names.keys()].some(n => has(x, n) >= 0) ? "" : a);
   [...names.keys()].sort((a, b) => b.length - a.length).forEach(n => { for (let i = has(s, n); i >= 0; i = has(s, n, i + 1)){ const k = mark(names.get(n) === "user" ? "the Windows user" : "the Tally computer"); s = s.slice(0, i) + k + s.slice(i + n.length); } });

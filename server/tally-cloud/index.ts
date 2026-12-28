@@ -5530,7 +5530,7 @@ async function bookStartFromState(book: string, o: { stateFrom?: string; day?: s
     if (r.kind === "none") return memo(was);
     if (r.kind === "wait") return memo(was, r.want);
     if (r.kind === "move") {
-      const mv = r.move;
+      const mv = r.move!;
       const { data: up, error: e2 } = await db.from("tally_books").update({ from_date: mv.from_date, open_as_on: mv.open_as_on }).eq("book_id", book).gt("from_date", mv.from_date).select("book_id");
       if (e2) { console.log("tally-ingest: the book's start not moved", book, String(e2.message || "").slice(0, 160)); return m?.want || ""; }
       memo(mv.from_date.replace(/-/g, "")); fromMemo.delete(book);
@@ -5543,7 +5543,7 @@ async function bookStartFromState(book: string, o: { stateFrom?: string; day?: s
       if (ae && !/duplicate|23505/i.test(String(ae.message || "") + String((ae as any).code || ""))) console.log("tally-ingest: the start's bell line not kept", book, String(ae.message || "").slice(0, 160));
       return "";
     }
-    const patch = r.patch;
+    const patch = r.patch!;
     const { error: e1 } = await db.from("tally_books").update(patch).eq("book_id", book).is("from_date", null);
     if (e1) { console.log("tally-ingest: the book's start not set", book, String(e1.message || "").slice(0, 160)); return ""; }
     fromMemo.delete(book); startMemo.delete(book);
@@ -6263,7 +6263,7 @@ Deno.serve(sentry.wrap(async (req) => {
         const bs = prev.bridges && typeof prev.bridges === "object" ? prev.bridges : {};
         if (boundOwn && !bs[boundOwn]) {
           const e = bridgeOf(dev, body, body?.shadow === true).entry;
-          seen.info.bridges = { ...bs, [boundOwn]: { at: e.at, version: e.version, computer: e.computer, user: e.user, port: e.port, mode: e.mode, runMode: e.runMode } };
+          (seen.info as Record<string, unknown>).bridges = { ...bs, [boundOwn]: { at: e.at, version: e.version, computer: e.computer, user: e.user, port: e.port, mode: e.mode, runMode: e.runMode } };
         }
       }
       // next-fix-load (staging OOM 22-Dec-2026): a beat writes last_seen with its own info (one PATCH, not two; beatWrite);
@@ -7281,7 +7281,7 @@ Deno.serve(sentry.wrap(async (req) => {
         for (let round = 0; ; round++) {
           const ver = cur && typeof cur.row_version === "number" ? cur.row_version : null;
           const upd = (r: Record<string, unknown>) => { let qq = db.from("tally_post_jobs").update(r).eq("id", id).eq("device_id", dev.id).neq("status", "cancelled"); if (ver !== null) qq = qq.eq("row_version", ver); return qq.select("id"); };
-          let { data: wrote, error } = await upd(row);
+          let { data: wrote, error } = await upd(row!);
           // (the sixth review) a put-back refused by 36b's resend guard (P0001): written as it would have been ('taken', the
           // bridge's words), never a 500
           if (error && putBack && row && row.status === "waiting" && (error.code === "P0001" || /not sent to Tally again/.test(String(error.message || "")))) {
@@ -7291,18 +7291,18 @@ Deno.serve(sentry.wrap(async (req) => {
             ({ data: wrote, error } = await upd(r0));
           }
           // before migration-36b there is no seq column, before migration-24 no items column: the rest is kept as before
-          if (error && "timing" in row && /timing/.test(error.message)) { delete row.timing; ({ data: wrote, error } = await upd(row)); }
-          if (error && "seq" in row && /seq/.test(error.message)) { delete row.seq; ({ data: wrote, error } = await upd(row)); }
-          if (error && items && /items/.test(error.message)) { delete row.items; ({ data: wrote, error } = await upd(row)); }
+          if (error && "timing" in row! && /timing/.test(error.message)) { delete row!.timing; ({ data: wrote, error } = await upd(row!)); }
+          if (error && "seq" in row! && /seq/.test(error.message)) { delete row!.seq; ({ data: wrote, error } = await upd(row!)); }
+          if (error && items && /items/.test(error.message)) { delete row!.items; ({ data: wrote, error } = await upd(row!)); }
           // migration 199 (never stuck; staging 17-Nov-2026: a status change cancelled by the statement timeout ~470 times, the
           // posting frozen at its last stored report): the report's entries are stored WITHOUT the change of status or checking
           // (nothing the status guards and the sync judge is changed; the acceptances are stamped above), and the bridge is
           // told to report again (not 200: it keeps the report and sends it again, the status change with it)
-          if (error && /statement timeout|canceling statement/i.test(String(error.message || "")) && cur && (row.status !== cur.status || !!row.checking !== !!cur.checking)) {
+          if (error && /statement timeout|canceling statement/i.test(String(error.message || "")) && cur && (row!.status !== cur.status || !!row!.checking !== !!cur.checking)) {
             const lite: Record<string, unknown> = { ...row, status: cur.status, checking: !!cur.checking };
             const { data: w2, error: e2 } = await upd(lite);
             if (!e2 && Array.isArray(w2) && w2.length) {
-              fail("posts_update", error, "posts_update"); console.error("tally-ingest posts_update: the change of status timed out; the entries stored without it", id, cur.status, "->", row.status);
+              fail("posts_update", error, "posts_update"); console.error("tally-ingest posts_update: the change of status timed out; the entries stored without it", id, cur.status, "->", row!.status);
               return reply(503, { ok: false, retry: true, error: "FinCom stored this report's entries; the posting's status follows with the next report." });
             }
           }

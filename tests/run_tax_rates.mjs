@@ -76,7 +76,8 @@ ok(T.hsnRateWarning("87149990", 5, "2026-10-01") === "" && /is 18%/.test(T.hsnRa
 ok(T.hsnRateWarning("24021010", 18, "2026-10-01") === "", "a heading with no bare HSN text (2402): not said for a longer HSN");
 
 console.log("an area with no rule that day: the built-in list (review blocker 2)");
-ok(eq(T.gstSlabsOn("2010-01-01"), [0, 0.1, 0.25, 1, 1.5, 3, 5, 6, 7.5, 12, 18, 28, 40]), "a day before every live rule: built-in");
+// (4bc7ecfa5, GST-07: the built-in list of a day before 22-09-2025 has no 40%, a rate notified only then)
+ok(eq(T.gstSlabsOn("2010-01-01"), [0, 0.1, 0.25, 1, 1.5, 3, 5, 6, 7.5, 12, 18, 28]), "a day before every live rule: built-in (the rates of that time, no 40%)");
 T.reset(); await T.load(async (a) => (a === "gst" ? [] : ROWS[a]));
 ok(T.source() === "live" && eq(T.gstSlabsOn("2026-10-01"), [0, 0.1, 0.25, 1, 1.5, 3, 5, 6, 7.5, 12, 18, 28, 40]), "loaded but no GST rows: built-in");
 T.reset(); await T.load(loader);

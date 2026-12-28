@@ -70,11 +70,29 @@ const LCODE = 5;
 // (from a fresh seed: never the old 3-character code with characters added, so two logins whose 3 characters clashed are
 // as unlikely to read alike as any other two)
 const lcodeOf = (s) => codeOf(s + "#login", LCODE);
+// Safari before 16.4 has no regex look-behind: one made as this file is read (the build writes each look-behind literal as
+// new RegExp for Safari 14) stopped the whole app there (28-Dec-2026). NotAfter(re, before, g) is re with a look-behind
+// in front of the match, or of group g where that group starts the match: a match whose text before it ends with
+// `before` (a regex ending in $) is refused there and the search goes on from the next character, as the look-behind
+// did (exec, test and replace go through exec; split and matchAll copy it as a plain RegExp, without the look-behind)
+class NotAfter extends RegExp {
+  constructor(re, before, g = 0) { super(re); this.before = before; this.g = g; }
+  static get [Symbol.species]() { return RegExp; }
+  exec(s) {
+    s = String(s); const gl = this.global, re = new RegExp(this.source, this.flags.replace(/[gy]/g, "") + "g");
+    re.lastIndex = gl ? this.lastIndex : 0;
+    for (let m; (m = RegExp.prototype.exec.call(re, s)); re.lastIndex = m.index + 1)
+      if ((this.g && m[this.g] === undefined) || !this.before.test(s.slice(Math.max(0, m.index - 16), m.index))) { if (gl) this.lastIndex = m.index + m[0].length; return m; }
+    if (gl) this.lastIndex = 0;
+    return null;
+  }
+}
+const WORD = /[\p{L}\p{N}_]$/u, LN = /[\p{L}\p{N}]$/u;
 // ---- (B) Tally's own words, never looked at: its reply and refusal to the end, and a quoted ledger, party or company
 // ('…', ‘…’, “…”, "…"; an apostrophe inside a word opens no quote). A quote that holds a profile path or a share is the
 // bridge's, not Tally's: it is looked at
 const RX_TALLY = /(?:Tally['\u2019]s reply: |Tally refused: |Tally said: )[^\n]*/g;
-const RX_QUOTE = /“[^“”\n]{1,200}”|"[^"\n]{1,200}"|(?<![\p{L}\p{N}_])['‘][^'‘\u2019\n]{1,200}['\u2019](?![\p{L}\p{N}_])/gu;
+const RX_QUOTE = new NotAfter(/“[^“”\n]{1,200}”|"[^"\n]{1,200}"|(['‘][^'‘\u2019\n]{1,200}['\u2019])(?![\p{L}\p{N}_])/gu, WORD, 1);
 const RX_PATHY = /\\Users\\|\\\\/i;
 // the bridge's lease sentence (jobs.go 1194/1199/1201, keep.go 943/949, safety.go 692: "another FinCom Bridge (<computer>
 // <bridge id>[, until <time>]) is …")
@@ -171,14 +189,14 @@ const USERS = ["user", "windowsUser", "heldUser", "owner", "who"];
 const SENT = /^(say|fix|text|words|error|message|why|tallyWhy|tallyConnectSay|detail|hint|note)$/;
 // what names someone in a bridge's own words (never a bare word: "Tally", "OFFICE", "Rent" stay ordinary words)
 const RX_PROFILE = /(?:^|[\s"'(=[]|[A-Za-z]:)\\Users\\([^\\\n:"]{1,64})(?=\\|$|[\s"':)])|^\/Users\/([^/\n]{1,64})\//giu;
-const RX_UNC = /(?<![\p{L}\p{N}_\\])\\\\[^\\\s]+\\/u;
+const RX_UNC = new NotAfter(/\\\\[^\\\s]+\\/u, /[\p{L}\p{N}_\\]$/u);
 // (a raw error before the computer keys are read: any DOMAIN\login shape, since none is known yet)
-const RX_DOMUSER = /(?<![\p{L}\p{N}_\\:.$/-])[\p{L}\p{N}][\p{L}\p{N}_.-]{0,62}\\[\p{L}\p{N}_$][\p{L}\p{N}_.$-]{0,63}(?![\p{L}\p{N}_.$-]*\\)/u;
+const RX_DOMUSER = new NotAfter(/[\p{L}\p{N}][\p{L}\p{N}_.-]{0,62}\\[\p{L}\p{N}_$][\p{L}\p{N}_.$-]{0,63}(?![\p{L}\p{N}_.$-]*\\)/u, /[\p{L}\p{N}_\\:.$/-]$/u);
 const RX_STATE = /\\FinCom\\state\\([^\\\s:"]{1,64})/giu;
 // the firm's full logins (HOST\login, DOMAIN\login, login@domain, and each key's computer with its logins), longest
 // first, each a whole token: never the start of a longer word ("OFFICE\ravi" in "OFFICE\Ravindra Kumar")
 const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const fullRx = (full) => new RegExp("(?<![\\p{L}\\p{N}_.@\\\\-])(?:" + full.map(esc).join("|") + ")(?![\\p{L}\\p{N}_$@\\\\-])(?![.][\\p{L}\\p{N}_-])", "giu");
+const fullRx = (full) => new NotAfter(new RegExp("(?:" + full.map(esc).join("|") + ")(?![\\p{L}\\p{N}_$@\\\\-])(?![.][\\p{L}\\p{N}_-])", "giu"), /[\p{L}\p{N}_.@\\-]$/u);
 const RX_LABEL = /\b(?:this computer|your Tally computer|Computer [A-Z0-9]{3,12})\b/gi;
 // labels a sentence-maker put in a sentence, by the sentence: the only ones made links (pcParts)
 const LINKS = new Map();
@@ -367,13 +385,13 @@ const PcName = {
     return [...this.allHosts()].some((h) => { if (h.length < 2) return false;
       // (a name with a hyphen, "LAP-7", "QX-PC1", counts whatever comes before it, "OldLAP-7"; one of letters and digits only,
       // "A1", "PC10", only where no letter or digit comes before it: "Data1" kept; fix round 2 of this run, leaks low 2)
-      if (/[\d_-]/.test(h)) return new RegExp((h.includes("-") ? "" : "(?<![\\p{L}\\p{N}])") + esc(h) + "(?!\\p{N})", "u").test(lw);
-      const rx = new RegExp("(?<![\\p{L}\\p{N}])" + esc(h) + "(?![\\p{L}\\p{N}])", "gu"); if (!rx.test(lw)) return false;
+      if (/[\d_-]/.test(h)) { const r = new RegExp(esc(h) + "(?!\\p{N})", "u"); return (h.includes("-") ? r : new NotAfter(r, LN)).test(lw); }
+      const rx = new NotAfter(new RegExp(esc(h) + "(?![\\p{L}\\p{N}])", "gu"), LN); if (!rx.test(lw)) return false;
       return lw.replace(rx, " ").split(/[^\p{L}\p{N}]+/u).filter(Boolean).every((w) => lt.has(w)); });
   },
   // whether a holder's words name one of the firm's computers or logins (each a whole word)
   namesWord(x) { const m = this.get(), v = lc(x), ws = new Set(this.allHosts()); m.pc.forEach((g) => g.logins.forEach((i) => { ws.add(short(i)); ws.add(lc(i)); }));
-    return [...ws].some((w) => w.length > 1 && new RegExp("(?<![\\p{L}\\p{N}_.-])" + esc(w) + "(?![\\p{L}\\p{N}_-])", "u").test(v)); },
+    return [...ws].some((w) => w.length > 1 && new NotAfter(new RegExp(esc(w) + "(?![\\p{L}\\p{N}_-])", "u"), /[\p{L}\p{N}_.-]$/u).test(v)); },
   // a data folder (a company open in two places), never its path: "a data folder on Computer K7R (Windows login M3T),
   // folder Data"; two that would read the same get the folder's own short code ("folder #F4K")
   folder(x, list) {
@@ -440,4 +458,4 @@ function pcParts(text) {
 const pcInto = (el, text) => { el.textContent = ""; pcParts(text).forEach((p) => { if (typeof p === "string") el.appendChild(document.createTextNode(p)); else { const b = document.createElement("button"); b.type = "button"; b.className = "linkbtn pc-label"; b.setAttribute("data-pc-label", p.id); b.textContent = p.w; el.appendChild(b); } }); return el; };
 const FCPcText = { parts: pcParts, into: pcInto, linked };
 Object.assign(globalThis, { PcName, pcRefused, pcHash, FCPcText });
-export { PcName, pcRefused, pcHash, pcParts, linked, RX_LABEL };
+export { PcName, pcRefused, pcHash, pcParts, linked, RX_LABEL, NotAfter };

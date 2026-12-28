@@ -35,6 +35,7 @@ SETUP = """async (cid) => {
   window.__srv = JSON.parse(JSON.stringify(snap.data));
   const m = Cloud.marks(); m['client|' + cid + '|' + cid] = fpHash(JSON.stringify(snap.data)); Cloud.setMarks(m); await ClientBase.set(cid, snap.data);
   Cloud.api = async (path, opts) => { const me = (opts || {}).method || 'GET';
+    if (path === 'rpc/record_merge') throw new Error('Cloud error 404');   // a cloud without record_merge (72efce486): the whole record, as before
     if (me !== 'GET') { const body = JSON.parse(JSON.stringify(opts.body)); window.__sent.push({path, body});
       if (path.startsWith('clients?')) { window.__srv = body.data; return [{data: body.data}]; } return null; }
     if (path.startsWith('clients?firm_id')) return [{data: JSON.parse(JSON.stringify(window.__srv)), updated_at: 'x', deleted: false}];

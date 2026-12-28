@@ -49,6 +49,7 @@ STUB = """(firm) => {
   Cloud.rpc = async (fn, a) => { if (fn === 'charge_usage') { window.__charges.push(a); return {ok: true, balance: 1e6}; } return null; };
   Cloud.api = async (path, opts) => {
     const m = (opts && opts.method) || 'GET';
+    if (path === 'rpc/record_merge') throw new Error('Cloud error 404');   // a cloud without record_merge (72efce486): the whole record, as before
     if (path.startsWith('records?on_conflict') && m === 'POST') { opts.body.forEach(r => { db[r.kind + '|' + r.client_id + '|' + r.id] = JSON.parse(JSON.stringify(r)); }); return null; }
     if (path.startsWith('records?') && m === 'PATCH') return null;
     if (path.startsWith('records?select=') && path.includes('client_id=eq.')) {

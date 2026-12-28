@@ -8,6 +8,8 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+// timings.js brings lib/toastNext.js with it (82f2bd985), which puts toastNext on window as it loads: a stand-in window
+globalThis.window = globalThis.window || {};
 const T = await import(path.join(HERE, "..", "app", "src", "lib", "timings.js"));
 let fails = 0; const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
 const SITE = "https://staging.fincom.live", SB = "https://abcdefghijklmnop.supabase.co";

@@ -20,7 +20,8 @@ const covers = (h, list) => { const have = String(h || "").toLowerCase().split("
   for (const fn of ["gateway", "admin", "signin"]) {
     const dir = path.join(ROOT, "server/security/functions", fn);
     const m = await import(path.join(dir, "cors.ts"));
-    const src = fs.readFileSync(path.join(dir, "index.ts"), "utf8");
+    // (the gateway and sign-in answer in handler.ts since 26/27-Oct-2026, f1942c257 and 79d4b8ab6: index.ts wires it)
+    const src = ["index.ts", "handler.ts"].map((f) => fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), "utf8") : "").join("\n");
     ok(/import \{ corsFor \} from "\.\/cors\.ts"/.test(src) && /req\.method === "OPTIONS"\) return new Response\("ok", \{ headers: cors \}\)/.test(src), fn + ": index.ts answers OPTIONS with corsFor(req)");
     ok(!/const ALLOWED\s*=/.test(fs.readFileSync(path.join(dir, "cors.ts"), "utf8")), fn + ": keeps no list of its own");
     for (const o of SITES) {

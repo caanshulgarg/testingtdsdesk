@@ -26,7 +26,7 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "accents-"));
 const html = path.join(TMP, "index.html");
 fs.writeFileSync(html, '<script id="app-main">\n' + shared.concat(ORDER.map(f => fs.readFileSync(path.join(SRC, f), "utf8"))).join("\n") + "\n</script>");
 const {ctx, x} = load(html, ["uid", "GSTIN_RE", "xesc", "r2", "num", "amt", "toTallyDate", "fmtDate", "MONTHS", "voucherXml", "vchNoFor", "remoteIdFor", "remoteIdTrial",
-  "salesVoucherXml", "GST_STATES", "stateOfGstin", "fpHash", "vchTypeOf", "billVt", "salesVt", "salesAgainstOf", "bankVoucherXml", "OWN_BANK", "ledgerMasterXml", "customerMasterXml",
+  "salesVoucherXml", "GST_STATES", "stateOfGstin", "fpHash", "vchTypeOf", "billVt", "salesVt", "salesAgainstOf", "bankSalaryCc", "bankVoucherXml", "OWN_BANK", "ledgerMasterXml", "customerMasterXml",
   "ledCmp", "knownLedgersCache", "knownLedgers", "ledgerKey", "exactLedger", "tallyLedgerName", "pvText", "voucherPreview", "masterPreview"]);
 let fails = 0;
 const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
