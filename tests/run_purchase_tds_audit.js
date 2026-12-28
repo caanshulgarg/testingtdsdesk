@@ -35,7 +35,7 @@ const NAMES = ["num", "r2", "fmtDate", "INR", "NORM_CACHE", "normNameRaw", "norm
   "RCM_LEDGER_DEFAULTS", "RCM_CATS", "BLOCK_CATS", "rcmTaxOf", "catRate", "catLabel", "SKIP_REASONS", "tdsSkipOf", "skipText", "itcCheck", "compute", "DOC_KIND_TEXT",
   "RCM_KEYS", "ENTRY_REV", "RENDER_GEN", "REACT_SCOPE", "reactScope", "reactScopeEnd", "perRender", "memoJob", "approve", "unapply", "statsRev", "draftNeedsCheck", "refreshStats", "notReadYet", "retryNotRead", "GST_STATES", "salesPan", "salesGstinOfPan",
   "docqFinish"];
-const opt = ["billSetTaxLed", "billReg", "ruleOn", "RULE_OLD", "ownGstins", "partyIdx", "draftParties", "keepFile", "pagesOf", "STATS_HOLD", "statsHeldFor", "statsHeld"];
+const opt = ["billSetTaxLed", "MEM_F", "billRate", "datesAt", "memLabOk", "billMemForget", "billMemLearn", "billReg", "ruleOn", "RULE_OLD", "ownGstins", "partyIdx", "draftParties", "keepFile", "pagesOf", "STATS_HOLD", "statsHeldFor", "statsHeld"];
 const src = require("fs").readFileSync(HTML, "utf8");
 const have = opt.filter(n => new RegExp("\\n(?:async function|function|const|let|var) " + n + "\\b").test(src));
 const {ctx, x} = load(HTML, NAMES.concat(have));
