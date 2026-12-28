@@ -728,6 +728,9 @@ run_dup_cloud_only.py                 240  TDSDESK_SITE=../app/dist-test
 run_sales_reads_off.py                240  TDSDESK_SITE=../app/dist-test
 run_sales_post_reply.py               600  TDSDESK_SITE=../app/dist-test
 run_legacy_room.py                    600  TDSDESK_SITE=../app/dist-test
+# Every page in Chromium and WebKit, computer and iPhone 13, new look (next-fix-ui-1228): no error box, page error, failed
+# request, blank page or page wider than the screen (WebKit is skipped, and says so, where it cannot start)
+run_screens_browsers.py               420  TDSDESK_SITE=../app/dist-test
 # Posting never stuck (next-posting-never-stuck, 23-Nov-2026): the Post page's words for a posting that waits (Tally closed,
 # the company not open, the Tally computer off; never a computer or Windows user named), and the cloud's waiting words
 post_wait_test.mjs                    60
