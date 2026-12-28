@@ -138,7 +138,8 @@ def main():
         OLD = "Your FinCom Bridge is old (2.5.1). Install 2.5.4 to connect this login’s Tally."
         ok(w["own"] == "none" and w["gb"].startswith("— " + OLD) and w["say"].startswith(OLD) and w["dl"] >= 2, "b. an old bridge of this login: the row and the top box say so, with the download (%s)" % w["gb"][:120])
         look([other253, other251]); f = folded(); w = words(); print("      c.", f, w)
-        NOTRUN = "FinCom Bridge is not running in this Windows login: start it, or install it."
+        # ("on this computer" since 4180664ba, 11-Dec-2026, UX wave 1: plainer words for a first-time user)
+        NOTRUN = "FinCom Bridge is not running on this computer: start it, or install it."
         ok(w["own"] == "none" and w["gb"].startswith("— " + NOTRUN) and w["say"].startswith(NOTRUN), "c. only other logins' bridges: not running in this Windows login")
         look([]); f = folded(); w = words(); print("      d.", f, w)
         ok(f["guide"] == 0 and f["link"] == "laptop", "d. nothing answers, the office's bridge online: the steps folded behind How to connect (%s)" % f)
