@@ -30,7 +30,7 @@ let fails = 0; const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + 
 const guard = (w, f) => { try { f(); } catch (e){ ok(false, w + " (threw " + (e && e.message) + ")"); } };
 
 /* ================================================================ the bill desk */
-const NAMES = ["num", "r2", "fmtDate", "INR", "NORM_CACHE", "normNameRaw", "normName", "RULE_DEFAULTS", "rules", "ruleOf", "D", "CO", "PAN_RE", "GSTIN_RE", "GST_CHARS", "gstinCheckChar", "gstinValid", "panInoperative", "NO_PAN_RATE", "noPanRate",
+const NAMES = ["num", "r2", "fmtDate", "INR", "NORM_CACHE", "normNameRaw", "normName", "RULE_DEFAULTS", "rules", "ruleOf", "PostRun", "D", "CO", "PAN_RE", "GSTIN_RE", "GST_CHARS", "gstinCheckChar", "gstinValid", "panInoperative", "NO_PAN_RATE", "noPanRate",
   "ldcList", "ldcFor", "ldcUsed", "money", "money0", "norm", "fyOf", "effectivePan", "findParty", "fyStartEnd", "partyLedgerName", "fetchPartyYtd", "tallyYtdFor", "ourYtd", "ytdOf",
   "RCM_LEDGER_DEFAULTS", "RCM_CATS", "BLOCK_CATS", "rcmTaxOf", "catRate", "catLabel", "SKIP_REASONS", "tdsSkipOf", "skipText", "itcCheck", "compute", "DOC_KIND_TEXT",
   "RCM_KEYS", "ENTRY_REV", "RENDER_GEN", "REACT_SCOPE", "reactScope", "reactScopeEnd", "perRender", "memoJob", "approve", "unapply", "statsRev", "draftNeedsCheck", "refreshStats", "notReadYet", "retryNotRead", "GST_STATES", "salesPan", "salesGstinOfPan",
@@ -295,7 +295,7 @@ guard("TL", () => {
 /* ================================================================ the TDS rows (books from Tally) */
 function tdsRows(){
   const N = ["num", "r2", "xesc", "esc", "MONTHS", "fmtDate", "tallyDate", "STATE_CODES", "RULE_DEFAULTS", "Books", "LedMaster", "Audit", "MIS", "TDS", "Certs", "GSTR", "GSTAdv", "GSTRev", "GSTAmend",
-    "GST2B", "INR", "NORM_CACHE", "normName", "normNameRaw", "nameSim", "gramsOf", "gfN", "Parties", "FS", "GSTSet", "GSTF", "GSTQ", "D", "AS26", "GSTCMP", "GSTAPI", "TDSRate", "TDSInt", "TDSSep", "GSTIN_RE", "TDSFiled", "ClosedP",
+    "GST2B", "INR", "NORM_CACHE", "normName", "normNameRaw", "nameSim", "gramsOf", "gfN", "Parties", "FS", "GSTSet", "GSTF", "GSTQ", "PostRun", "D", "AS26", "GSTCMP", "GSTAPI", "TDSRate", "TDSInt", "TDSSep", "GSTIN_RE", "TDSFiled", "ClosedP",
     "BOOKS_KEYS", "AuditWP", "TDSWatch", "TDSTally", "TDSAudit", "TDSCH", "TDSAdj", "noPanRate", "NO_PAN_RATE", "AIH", "istParts", "p2ist", "istDay", "istToday"];
   const L = load(HTML, N), c2 = L.ctx, y = L.x;
   c2.saveBooks = () => {}; c2.whoAmI = () => "t"; c2.S.data = {};
