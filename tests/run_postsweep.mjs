@@ -25,7 +25,7 @@ const F1 = "11111111-1111-4111-8111-111111111111", F2 = "22222222-2222-4222-8222
 const D1 = "dddddddd-0000-4000-8000-000000000001";
 let seq = 0;
 const job = (o) => Object.assign({ id: "00000000-0000-4000-8000-" + String(++seq).padStart(12, "0"), firm_id: F1, client_id: "c-sample", company: "Sample Traders Pvt Ltd", device_id: D1, status: "waiting", n: 1, done: 0,
-  created_at: iso(NOW - 30 * H), updated_at: iso(NOW - 30 * H), taken_by: null, taken_at: null, first_taken_at: null, seq: null, stop_reason: null, checking: false, message: "", confirmed_at: null }, o);
+  created_at: iso(NOW - 30 * H), updated_at: iso(NOW - 30 * H), taken_by: null, taken_at: null, first_taken_at: null, seq: null, stop_reason: null, checking: false, message: "", confirmed_at: null, access_held_at: null }, o);
 
 // ---- the stand: PostgREST's filters, as the sweep writes them, judged on each row
 function stand(rows, o = {}) {
@@ -58,10 +58,13 @@ function stand(rows, o = {}) {
   const rest = async (path, init = {}) => {
     const [p, qs] = path.split("?"), q = new URLSearchParams(qs || ""), m = init.method || "GET";
     db.calls.push(m + " " + p);
+    // a cloud without migration 289 (sub-users: access_held_at)
+    if (p === "/rest/v1/tally_post_jobs" && o.noHeld && /access_held_at/.test(path)) throw Object.assign(new Error("column tally_post_jobs.access_held_at does not exist"), { status: 400, code: "42703" });
     if (p === "/rest/v1/tally_post_jobs" && m === "GET") {
       if (o.noConfirmed && /confirmed_at/.test(q.get("select"))) throw Object.assign(new Error("column tally_post_jobs.confirmed_at does not exist"), { status: 400 });
       const out = db.jobs.filter((r) => match(r, q)).sort((a, b) => a.created_at.localeCompare(b.created_at)).map((r) => Object.assign({}, r));
       if (o.noConfirmed) out.forEach((r) => delete r.confirmed_at);
+      if (o.noHeld) out.forEach((r) => delete r.access_held_at);
       if (o.afterRead) o.afterRead(db);        // (a bridge, or a person, acts between the read and the update)
       return out;
     }
@@ -264,5 +267,25 @@ const K12 = taken({});
 const s14 = stand([K12], { links: { [F1 + "|c-sample"]: { guid: "g", paused: false } }, devices: DV(NOW - 60000, []), ids: { [K12.id]: ids(K12, 4) }, register: { [K12.id]: reg(K12, 4, 0) } });
 await sweep({ rest: s14.rest, now: NOW });
 ok(st(s14.db, K12.id).status === "done" && JSON.stringify(s14.db.applied) === JSON.stringify([[K12.id, "done"]]), "settled done: the register judged in the same step");
+
+// ---- 13 (next-fix-tally-1228): a posting held for an Admin (migration 289: its maker lost the client) waits for an
+// Admin's Send or Cancel. The sweep never fails it as "Tally could not be reached" (its hold words and the Admin's Send,
+// which needs it waiting, would be lost); not before its read, not between the read and the write; a cloud without 289: as before
+seq = 1500;
+const HOLD = "Held for an Admin: Sample Staff no longer has this client. Nothing of it was sent to Tally. An Admin can Send it on or Cancel it.";
+const H1 = job({ access_held_at: iso(NOW - 29 * H), message: HOLD }), H2 = job({}), H3 = taken({ access_held_at: iso(NOW - 20 * D), message: HOLD }), H4 = taken({});
+const s15 = stand([H1, H2, H3, H4], { links: { [F1 + "|c-sample"]: { guid: "g", paused: false } }, devices: DV(NOW - 60000, []), ids: { [H3.id]: ids(H3, 4), [H4.id]: ids(H4, 4) }, register: { [H3.id]: reg(H3, 1, 3), [H4.id]: reg(H4, 1, 3) },
+  afterRead: (db) => { const h = db.jobs.find((j) => j.id === H2.id); if (!h.access_held_at) Object.assign(h, { access_held_at: iso(NOW), message: HOLD }); } });
+const r15 = await sweep({ rest: s15.rest, now: NOW });
+ok(st(s15.db, H1.id).status === "waiting" && st(s15.db, H1.id).message === HOLD, "held for an Admin, never taken: left waiting with its hold words (" + st(s15.db, H1.id).status + ": " + st(s15.db, H1.id).message.slice(0, 60) + ")");
+ok(st(s15.db, H2.id).status === "waiting" && st(s15.db, H2.id).message === HOLD, "held between the read and the write: left waiting (" + st(s15.db, H2.id).status + ")");
+ok(st(s15.db, H3.id).status === "waiting" && st(s15.db, H3.id).message === HOLD, "held after a take, quiet 30 days: left for the Admin (" + st(s15.db, H3.id).status + ")");
+ok(st(s15.db, H4.id).status === "failed", "the same, not held: failed as before");
+ok(!s15.db.alerts.some((a) => (a.data.jobs || []).some((x) => x === H1.id || x === H2.id || x === H3.id)), "no bell line names a held posting");
+seq = 1600;
+const H5 = job({}), H6 = taken({});
+const s16 = stand([H5, H6], { noHeld: true, links: { [F1 + "|c-sample"]: { guid: "g", paused: false } }, devices: DV(NOW - 60000, []), ids: { [H6.id]: ids(H6, 4) }, register: { [H6.id]: reg(H6, 1, 3) } });
+const r16 = await sweep({ rest: s16.rest, now: NOW });
+ok(st(s16.db, H5.id).status === "failed" && st(s16.db, H6.id).status === "failed" && r16.failed === 1 && r16.stuck === 1, "a cloud without migration 289: the same as before (" + JSON.stringify(r16) + ")");
 console.log(fails ? fails + " of " + n + " FAILED" : "all " + n + " passed");
 process.exit(fails ? 1 : 0);
