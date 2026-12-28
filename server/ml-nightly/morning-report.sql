@@ -130,3 +130,16 @@ select case when r.id is null or r.started_at < now() - interval '20 hours'
        end as last_night
   from (select 1) one left join r on true;
 commit;
+
+-- Server health (28-Dec-2026, migration 292): what went wrong on the server in the last 24 hours, so a failure is seen
+-- the same morning: edge functions that answered pg_cron's calls with 5 or more 5xx / timeouts (by function and action
+-- where gst_run_post logged the call), clients whose night check failed (Daily Check did not run; how many of the last 7
+-- nights), clients waiting over a day for their GST 3B run, pg_cron jobs that failed. No rows: nothing went wrong.
+-- Names and counts only. A database without migration 292: the section is left out (psql's \if).
+select to_regprocedure('public.fn_health_report(integer,integer)') is not null as has_health \gset
+\if :has_health
+begin transaction read only;
+-- section: server health
+select check_name, subject, n, detail from public.fn_health_report(24, 5);
+commit;
+\endif
