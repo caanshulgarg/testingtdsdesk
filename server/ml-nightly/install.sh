@@ -951,6 +951,9 @@ def finish(prev, streak, nights, m, learned, preds, tpreds=(), mm=None, mpreds=(
     last = (prev or {}).get("served") or prev
     if served == "linear" and m["model"].get("same_holdout"): last = m["model"]["same_holdout"]   # compared on tonight's holdout
     why = rollback_why(last, {"all_top1": sm.get("all_top1"), "at98": sm.get("at98")}, streak) if ROLLBACK_ON else None
+    late = ROLLBACK_ON and not why and streak >= ROLLBACK_MAX and rollback_why(last, {"all_top1": sm.get("all_top1"), "at98": sm.get("at98")})
+    if late:   # kept past the limit although worse: flagged as drift
+        m.update(drift=True, drift_why="; ".join(x for x in (m.get("drift_why"), "kept past the %d-night rollback limit: %s" % (ROLLBACK_MAX, late)) if x))
     if why:   # the last good model's suggestions stay (nothing is written over them); this night's numbers are recorded
         m["model"]["rolled_back"] = why
         return dict(m, status="rolled_back", error="rolled back (%s model): %s" % (served, why)), [], []
