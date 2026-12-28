@@ -72,8 +72,9 @@ def main():
               return {c: (r.querySelector('[data-tsm-col=c] [data-tsm-word]') || {}).textContent || '', o: ((r.querySelector('[data-tsm-col=o]') || {}).innerText || '').replace(/\\s+/g, ' ').trim()}; })""")
 
         print("1. from Today to the Tally page, at a %gx slower CPU: every client within 1 s, whatever the bridges do" % CPU)
-        WANT = {"own253": ("No ", "Yes"), "none": ("FinCom Bridge is not running in this Windows login",), "ownhang": ("FinCom Bridge is not running in this Windows login",),
-                "old": ("Your FinCom Bridge is old (2.5.1)",), "allhang": ("FinCom Bridge is not running in this Windows login",)}
+        # (the words "on this computer" since 4180664ba, 11-Dec-2026, UX wave 1: plainer words for a first-time user)
+        NR = "FinCom Bridge is not running on this computer"
+        WANT = {"own253": ("No ", "Yes"), "none": (NR,), "ownhang": (NR,), "old": ("Your FinCom Bridge is old (2.5.1)",), "allhang": (NR,)}
         for scene, label in [("own253", "a. this login's 2.5.3 bridge answers"), ("none", "b. no bridge of this login"), ("ownhang", "c. this login's port never answers"),
                              ("old", "d. only bridges older than 2.5.3"), ("allhang", "e. every port hangs")]:
             ctx, pg, loop = open_(scene, "#/today")
