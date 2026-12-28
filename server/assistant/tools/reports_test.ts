@@ -46,7 +46,8 @@ Deno.test("cash_mis: receipts less payments = the cash and bank movement", async
 });
 Deno.test("tax_audit_draft: a DRAFT with questions for the user", async () => {
   const r = await tool("tax_audit_draft").run({ client: null, year: "2025-26" }, ctx);
-  assert(!r.error && r.tables![0].rows.length === 60 && r.tables![0].rows.some((x: any) => x.src === "for you") && r.files!.length === 2, r.forModel!);
+  // 66 rows, every clause of the form (074a04da7, 22-Nov-2026: clause 31 numbered as the form, every row; was 60)
+  assert(!r.error && r.tables![0].rows.length === 66 && r.tables![0].rows.some((x: any) => x.src === "for you") && r.files!.length === 2, r.forModel!);
 });
 Deno.test("dcf_model: acts first (the owner, 13-Nov-2026): a missing assumption is a stated default; values with the user's", async () => {
   const none = await tool("dcf_model").run({ client: null, assumptions: { years: 3 } }, ctx);
