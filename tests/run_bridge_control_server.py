@@ -86,8 +86,11 @@ try:
        "without migration-35: answered as before, no readStop, readResume or release (%s %s)" % (c, sorted(r)))
     NO35["on"] = False
 
-    # 2. the request timings and the bridge's own stop, cleaned and kept
+    # 2. the request timings and the bridge's own stop, cleaned and kept. (b859627cc, staging OOM 22-Dec: a beat whose only
+    # change is its timings is stored with the line's next write, once the stored line is about a minute old: beatwrite.js;
+    # the stored line made that old here)
     SENT.clear()
+    dev1["info"]["bridges"][GO1["id"]]["at"] = iso(-120)
     c, r = beat(K1, GO1, reqs=REQS, readStopped=None)
     b1 = dev1["info"].get("beat", {})
     ok(c == 200 and b1.get("reqs") == REQS and b1.get("readStopped") is None, "the beat's request timings kept in info.beat (%s)" % b1.get("reqs"))
