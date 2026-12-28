@@ -18,14 +18,16 @@ H = train.Hist([{"narr": "UPI/X/1@ybl/SWIGGY/1", "dir": "out", "date": "2026-12-
                ["Staff Welfare", "Staff Welfare", "Staff Welfare", "Office Expenses"])
 X = train.tfeatures(F, np.array([["Staff Welfare", "Office Expenses", "Conveyance"]]), np.array([[0.7, 0.2, 0.1]]), H)
 r0, r1 = X[0], X[1]
-ok(X.shape == (3, 18), "tfeatures: one row per candidate, 18 features (%s)" % (X.shape,))
-ok(abs(r0[0] - np.log10(1181)) < 1e-9 and r0[1] == 0 and r0[2] == 0 and r0[3] == 1 and r0[4] == 0, "   amount: log, not round, a whole 1,000 before 18% GST (1180 / 1.18)")
-ok(r0[7] == 0 and r0[8] == 19 and r0[9] == datetime.date(2026, 12, 19).weekday() and r0[10] == train.CHANNELS.index("upi"), "   money out, day 19, its weekday, channel upi")
-ok(abs(r0[11] - np.log1p(3)) < 1e-9 and r0[12] == 10, "   its counterparty (swiggy) seen 3 times, last 10 days before")
-ok(np.allclose(r0[13:], [0, 0.7, 0, 1, 1.0]) and np.allclose(r1[13:], [1, 0.2, 0.5, 0, 0.0]), "   candidates: rank, share, gap to the first, the counterparty's last ledger and its share of it")
+# the columns: amount (3), one "whole before GST" flag per slab in train.GST (8 since bd16919a5), then q.. the rest
+q, NF = 3 + len(train.GST), 3 + len(train.GST) + 11
+ok(X.shape == (3, NF) and train.NCOL == q + 4, "tfeatures: one row per candidate, %d features (%s)" % (NF, X.shape))
+ok(abs(r0[0] - np.log10(1181)) < 1e-9 and r0[1] == 0 and r0[2] == 0 and list(r0[3:q]) == [r == 18 for r in train.GST], "   amount: log, not round, a whole 1,000 before 18% GST (1180 / 1.18) and before no other slab")
+ok(r0[q] == 0 and r0[q + 1] == 19 and r0[q + 2] == datetime.date(2026, 12, 19).weekday() and r0[q + 3] == train.CHANNELS.index("upi"), "   money out, day 19, its weekday, channel upi")
+ok(abs(r0[q + 4] - np.log1p(3)) < 1e-9 and r0[q + 5] == 10, "   its counterparty (swiggy) seen 3 times, last 10 days before")
+ok(np.allclose(r0[q + 6:], [0, 0.7, 0, 1, 1.0]) and np.allclose(r1[q + 6:], [1, 0.2, 0.5, 0, 0.0]), "   candidates: rank, share, gap to the first, the counterparty's last ledger and its share of it")
 G = [{"narr": "NEW PAYEE", "amt": 0, "dir": "in", "date": "bad"}]
 g = train.tfeatures(G, np.array([["A", "B"]]), np.array([[0.6, 0.4]]), H)
-ok(g.shape == (2, 18) and g[0][8] == -1 and g[0][11] == 0 and g[0][12] == -1, "   an unknown payee, no date, no amount: defaults, never an error")
+ok(g.shape == (2, NF) and g[0][q + 1] == -1 and g[0][q + 4] == 0 and g[0][q + 5] == -1, "   an unknown payee, no date, no amount: defaults, never an error")
 
 # 2. choose
 L = {"all_top1": 0.85, "at98": {"coverage": 0.60, "accuracy": 0.985}}
