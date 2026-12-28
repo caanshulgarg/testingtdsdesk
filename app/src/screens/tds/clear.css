@@ -76,7 +76,8 @@ table.rt-rows .rt-name { text-align: left; }
 .cm .cm-left { border-right: 0; padding-right: 0; border-bottom: 1px solid var(--rule, var(--border)); padding-bottom: 10px; margin-bottom: 6px; }
 @media (min-width: 1700px) { .cm .cm-pan2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .cm .cm-left { border-right: 1px solid var(--rule, var(--border)); padding-right: 12px; border-bottom: 0; margin-bottom: 0; } }
 /* Validate & file */
-.vf { display: grid; gap: 2px; }
+/* (minmax(0, 1fr): the column no wider than the page; More checks' wide table and one-line notes made it 1739 px) */
+.vf { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .vf-counts { display: flex; flex-wrap: wrap; gap: 6px 24px; padding: 10px 14px; border: 1px solid var(--border, var(--rule)); border-radius: var(--radius-card, 10px); background: var(--surface-raised, var(--sheet)); font-size: 15px; font-weight: 600; }
 .vf-counts small { font-weight: 400; font-size: 12px; color: var(--text-secondary, var(--muted)); }
 .vf-counts .bad { color: var(--bad); } .vf-counts .warn { color: var(--warn); } .vf-counts .ok { color: var(--ok); }
