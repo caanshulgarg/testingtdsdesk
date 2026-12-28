@@ -52,6 +52,9 @@ select m.firm_id, m.client_id, m.status, m.examples, m.holdout,
        case when m.status = 'rolled_back' then m.error || ' (the last good model''s suggestions kept)'
             when m.status <> 'ok' then coalesce(m.error, m.status)
             when m.model -> 'at98' is null then coalesce(m.error, 'not evaluated')
+            when not (coalesce(m.all_top1, 0) >= 0.8 or (m.threshold98 > 0 and m.threshold98 <= 1 and coalesce((m.model -> 'at98' ->> 'accuracy')::numeric, 0) >= 0.98
+                      and coalesce((m.model -> 'at98' ->> 'n')::int, 0) >= 20))
+              then 'below the app''s bar (top-1 under 80%, not proven at 98%): no suggestions written'
             when coalesce((m.model -> 'at98' ->> 'n')::int, 0) = 0 then 'nothing reached 98% on its last 20%: needs more confirmed lines'
             else 'shadow mode: suggested only, never auto-filled' end as why_not_auto
   from public.ml_client_metrics m join last on m.run_id = last.id
