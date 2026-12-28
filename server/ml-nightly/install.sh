@@ -252,7 +252,9 @@ class Model:
         X = hstack([self.tf.fit_transform(self.hv.transform(tx)), self.tw.fit_transform(self.hw.transform(tx)), M]).tocsr()
         del tx, M
         w = np.array([f.get("_w", 1) for f in F], dtype=float) if WEIGHT else None   # known matches (phase 3) weigh more
-        self.lr = SGDClassifier(loss="modified_huber", alpha=1e-5, max_iter=30, tol=1e-3, random_state=0).fit(X, y, sample_weight=w)
+        # adaptive steps, to convergence: the default schedule at this alpha never converged in 30 passes, so the fit was a draw
+        # of the shuffle, which one line more reorders (28-Dec-2026: one example moved a client's top-1 4 points, top-3 13)
+        self.lr = SGDClassifier(loss="modified_huber", alpha=1e-5, max_iter=100, tol=1e-3, learning_rate="adaptive", eta0=0.05, random_state=0).fit(X, y, sample_weight=w)
         del X
         self.classes = list(self.lr.classes_)
         self.hist, self.mem = {}, {}
