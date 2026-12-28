@@ -59,7 +59,7 @@
 import { corsFor } from "../_shared/cors.ts";
 import { clientGate, firmGate, viaRest } from "../_shared/firmgate.ts";
 // @ts-ignore plain JavaScript, shared with the Node test
-import { step, ENGINE, REV, contextOf, ctxOf, ctxDiff, shares, engineMonth, cloudSums, compare, itcMonths, engineItc, itcCompare } from "./engine.js";
+import { step, ENGINE, REV, madeOf, contextOf, ctxOf, ctxDiff, shares, engineMonth, cloudSums, compare, itcMonths, engineItc, itcCompare } from "./engine.js";
 import { load, pickBook, fyOf, unpack } from "./data.ts";
 import { useTaxRates } from "../_shared/taxrates.js";   // next-tax-use2: the live tax rules, read once a run
 
@@ -318,9 +318,9 @@ export function handler(deps: Deps) {
       p_notes: Object.assign({ skipped: why, left: itcWant.length, spentMs: spent }, extra || {}) }).catch(() => null); return { checked: 0, skipped: why }; };
     if (spent > SHARE_BUDGET * 0.7) {
       const why = "reading the book took " + spent + " ms of the run's " + SHARE_BUDGET;
-      // next-fix-srv-1228: the rest of the run makes the entries and keeps them (as "warm" does), so the next run starts
-      // from them and checks; never the rows again on this version
-      const prep = !rows.fromPrep && !!(contextOf(rows), await keepMade());
+      // next-fix-srv-1228: the rest of the run makes the entries (only them: no books, no context) and keeps them (as
+      // "warm" does), so the next run starts from them and checks; never the rows again on this version
+      const prep = !rows.fromPrep && !!(madeOf(rows), await keepMade());
       if (itcOn) await itcSkip(itcWant[0][0], itcWant[0][1], why);
       return Object.assign(asks.length ? await skip(why, asks) : { ok: true, book: book.book_id, skipped: why, checked: 0 }, { prep });
     }

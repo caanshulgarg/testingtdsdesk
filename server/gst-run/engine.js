@@ -42,6 +42,11 @@ for (const [k, v] of Object.entries(names)) if (G[k] === undefined) G[k] = v;
 // the keys the app keeps with Tally's reading and never sends as work (BookSync.FROM_TALLY, src/js/41)
 const FROM_TALLY = ["vouchers", "meta", "tb", "mis", "payroll"];
 
+// the entries fromCopy makes of the book's rows, made once (rows.made: or as gst_calc_prep kept them); no books built
+export function madeOf(rows) {
+  if (!rows.made) rows.made = E.BookSrc.fromCopy(rows.heads || [], rows.lines || [], rows.bills || []);
+  return rows.made;
+}
 // (as in the app, the books being opened are S.books while they are made: LedMaster.refresh looks a ledger's groups up
 // through S.books; run() sets S first)
 export function books(rows) {
@@ -60,7 +65,7 @@ export function books(rows) {
   // the entries: the cloud copy's rows, as Books.importDayBook makes them (BookSrc.fromCopy), deleted ones out; or the
   // list fromCopy made of the same rows before (rows.made: gst_calc_prep, migration 162), put in the same way (BookSrc.put:
   // of a deleted entry nothing is in the list, and the books start with none)
-  if (!rows.made) rows.made = E.BookSrc.fromCopy(rows.heads || [], rows.lines || [], rows.bills || []);
+  madeOf(rows);
   E.BookSrc.apply(b, rows.heads || [], rows.lines || [], rows.bills || [], rows.made);
   // meta as a Day Book read sets it (TallyRead.merge): bill-wise on, the company's GSTINs from its entries
   b.meta = Object.assign({}, b.meta || {}, { bills: 1, gstins: Array.from(new Set(b.vouchers.map((v) => v.cmp).filter(Boolean))).sort() });

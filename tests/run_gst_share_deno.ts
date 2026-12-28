@@ -18,6 +18,8 @@
 // Made-up rows only; nothing real is called.
 import { handler } from "../server/gst-run/handler.ts";
 import { unpack, HEADS } from "../server/gst-run/data.ts";
+// @ts-ignore plain JavaScript (counted below: the over-budget path makes the entries, never the books)
+import { Books, BookSrc } from "../server/_shared/gst3b.js";
 // @ts-ignore plain JavaScript
 import { ENGINE, REV } from "../server/gst-run/engine.js";
 
@@ -208,8 +210,12 @@ T.done = [];
   // stops (nothing checked); the next run starts from them, never from the rows again
   prep.n = 0; prep.row = null; T.done = []; T.calls = []; T.lease = null; T.padRows = true; const kept1 = T.parity.length;
   const h1 = handler({ env: (k) => ({ SUPABASE_URL: "http://fake.local", SUPABASE_SERVICE_ROLE_KEY: SERVICE, SUPABASE_ANON_KEY: "anon" } as any)[k], fetch: fake as any, total: 1 });
+  const spy = { books: 0, made: 0 }, was2 = { map: Books.mapLedgers, copy: BookSrc.fromCopy };
+  Books.mapLedgers = function (...a: any[]) { spy.books++; return was2.map.apply(this, a); };
+  BookSrc.fromCopy = function (...a: any[]) { spy.made++; return was2.copy.apply(this, a); };
   const big = { j: await (await h1(new Request("http://fn.local/gst-run", { method: "POST", headers: { Authorization: "Bearer " + SERVICE, "Content-Type": "application/json" }, body: JSON.stringify({ action: "share_parity", book_id: BOOK }) }))).json() };
-  T.padRows = false;
+  T.padRows = false; Books.mapLedgers = was2.map; BookSrc.fromCopy = was2.copy;
+  ok(spy.books === 0 && spy.made === 1, "over the run's time: the entries made once (BookSrc.fromCopy), the books and context never built (" + JSON.stringify(spy) + ")");
   ok(big.j.ok && big.j.skipped && big.j.prep === true && prep.n === 1 && T.parity.slice(kept1).every((x: any) => x.p_ok === null), "a book too large to read and check in one run: the run keeps the entries it made (prep) and stops");
   T.calls = []; T.lease = null;
   const after = await call({ action: "share_parity", book_id: BOOK });
