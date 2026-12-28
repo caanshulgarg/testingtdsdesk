@@ -20,9 +20,10 @@
 // status 6). again: Post again is safe once the fix is made.
 const POST_REASONS = [
   // the cloud's own words for a posting meant for another Tally computer (migration 54 tally_post_reroute and
-  // tally_post_stranded_words, 174, 185): plain, never a computer, a Windows user or a bridge named, never "Tally said"
+  // tally_post_stranded_words, 174, 185): plain, never a computer, a Windows user or a bridge named, never "Tally said".
+  // Also once scrubbed (pcScrub, d90762b1e: the "(computer · user)" taken out, so "it was for has no / is set to")
   {id: "elsewhere", kind: "stopped", again: true,
-    re: /^Not (?:posted into|queued again for) .+?: the (?:computer|FinCom Bridge) it was for \(|^Moved to .+? \(the same Windows user, the same computer\)|^Queued: posts by itself when .+ is opened in Tally on |^This posting was meant for another Tally computer/i,
+    re: /^Not (?:posted into|queued again for) .+?: the (?:computer|FinCom Bridge) it was for (?:\(|has no FinCom Bridge|is set to Changes only)|^Moved to .+? \(the same Windows user, the same computer\)|^Queued: posts by itself when .+ is opened in Tally on |^This posting was meant for another Tally computer/i,
     seen: "Not posted into X: the computer it was for (…) has no FinCom Bridge that may post · the FinCom Bridge it was for (…) is set to Changes only … · Moved to … · Queued: posts by itself when X is opened in Tally on …",
     reason: "This posting was meant for another Tally computer",
     fix: "Post it again: it goes from the computer where this company is open in Tally."},
