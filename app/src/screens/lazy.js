@@ -13,11 +13,15 @@ import { staleReload, isStaleChunk, failedFile, tellChunk, cleanReload } from ".
 // page (the same import fails again at once, without asking the line), so the second ask goes to the same file with
 // "?retry=…" (a new address: past that failure and past any broken copy the service worker holds). The file's address
 // is read from the loader (Vite's `import("./Books-….js")`, next to this file); a loader that does more than import a
-// file (`.then(...)`) is simply called again.
+// file (`.then(...)` other than taking one part of it, below) is simply called again.
 export function loaderFile(load) {
   try {
     const t = String(load), m = t.match(/import\(\s*["'`]([^"'`]+)["'`]\s*\)(\s*\.)?/);
-    return m ? { url: new URL(m[1], import.meta.url).href, plain: !m[2] } : null;
+    if (!m) return null;
+    // 28-Dec-2026: Vite gives a file shared by two screens as `import("./Bank-….js").then(e=>e.a)`: asked again by its
+    // address too, then the same part taken (calling the loader again got the browser's kept failure: no retry at all)
+    const k = m[2] && t.slice(m.index + m[0].length).match(/^\s*then\(\s*\(?\s*([A-Za-z_$][\w$]*)\s*\)?\s*=>\s*\1\.([A-Za-z_$][\w$]*)\s*\)/);
+    return { url: new URL(m[1], import.meta.url).href, plain: !m[2], pick: k ? k[2] : "" };
   } catch (e) { return null; }
 }
 const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -26,7 +30,7 @@ function again(load, at, e) {
   // a code error in the file (not a file that did not come), or a style that did not come: not asked again here
   if (!isStaleChunk(e) || /unable to preload css/i.test(String((e && e.message) || ""))) return Promise.reject(e);
   tellChunk("retry", file);
-  const next = at && at.plain ? () => import(/* @vite-ignore */ at.url + (at.url.indexOf("?") < 0 ? "?" : "&") + "retry=" + Date.now()) : load;
+  const next = at && (at.plain || at.pick) ? () => import(/* @vite-ignore */ at.url + (at.url.indexOf("?") < 0 ? "?" : "&") + "retry=" + Date.now()).then((m) => (at.pick ? m[at.pick] : m)) : load;
   return pause(300).then(next).then((m) => { tellChunk("healed", file); return m; }, () => { throw e; });
 }
 
