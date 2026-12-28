@@ -1,12 +1,13 @@
 // node run_party_hist.js - how a supplier was booked before comes from the books FinCom has, never from Tally live
 // (build 190: reading each supplier's ledger from Tally made processing slow whenever Tally was connected)
 const {load, HTML} = require("./harness");
-const {ctx, x} = load(HTML, ["num", "r2", "NORM_CACHE", "normNameRaw", "normName", "NOT_EXPENSE", "isTaxLike", "partyExpensesFromTally", "applyPartyHistory", "Ledgers", "billAutoLedgers", "AUTO_SEEN"]);
+const {ctx, x} = load(HTML, ["num", "r2", "NORM_CACHE", "normNameRaw", "normName", "NOT_EXPENSE", "isTaxLike", "partyExpensesFromTally", "partyExpensesNow", "applyPartyHistory", "Ledgers", "billAutoLedgers", "AUTO_SEEN"]);
 let fails = 0;
 const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
 const calls = [];
 ctx.Bridge = {call: async (p) => { calls.push(p); return {rows: []}; }, on: () => true, up: () => true, openFor: () => ({name: "X"})};
 ctx.bridgeLive = () => true;
+ctx.setTimeout = setTimeout;   // Ledgers.chain lets its name index go after the task (51e2abaab)
 ctx.hasLedgerList = () => false; ctx.B = () => null; ctx.TCloud = {on: () => false};
 ctx.ledgerInfo = l => /bank/i.test(l) ? {group: "Bank Accounts"} : {group: "Indirect Expenses"};
 const d = n => { const t = new Date(Date.now() - n * 86400000); return t.getFullYear() + String(t.getMonth() + 1).padStart(2, "0") + String(t.getDate()).padStart(2, "0"); };
