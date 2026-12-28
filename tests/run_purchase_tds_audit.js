@@ -276,7 +276,9 @@ guard("TL", () => {
   data.parties["p-tr"] = {id: "p-tr", name: "Gull Roadways", transporter: true, pan: "", ytd: {}};
   const tr = bill({x: Object.assign(amt(50000), {vendorName: "Gull Roadways", vendorPan: ""}), e: {natureId: "contractor"}});
   c = comp(tr);
-  ok(!c.skip && c.tds === 10000, "TL 194C(6): a transporter with no PAN is not let off; 20% under 206AA (" + c.tds + ", " + (c.skip && c.skip.reason) + ")");
+  // the owner, 20-Dec-2026 (f3fa95035, "Dont use higher rate of pan check"): a bill takes the section's own rate with no PAN,
+  // never 206AA's 20% (the TDS return's checks still say it); not let off is what 194C(6) is about: 2% of 50,000
+  ok(!c.skip && c.tds === 1000, "TL 194C(6): a transporter with no PAN is not let off; the section's own rate, 2% (" + c.tds + ", " + (c.skip && c.skip.reason) + ")");
   data.parties["p-tr"].pan = "AAAFG5555P"; tr.x.vendorPan = "AAAFG5555P"; c = comp(tr);
   ok(c.skip && c.skip.reason === "transporter", "TL 194C(6): with its PAN, the declaration lets it off");
   const pf = bill({x: Object.assign(amt(40000), {invoiceDate: "2025-03-10", vendorName: "Ibis Advisors", vendorPan: "AAAPI6666Q"}), e: {natureId: "professional"}});
