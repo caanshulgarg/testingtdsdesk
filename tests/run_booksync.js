@@ -33,6 +33,9 @@ function makeDb(){
 // one browser: the real BookSync with a stand-in Cloud, IndexedDB and books store
 function browser(db, user){
   const {ctx, x} = load(HTML, ["BOOKS_KEYS", "stableStr", "clone", "BookSync"]);
+  // the one-blob path and its merge (BookSync.merge, push, pull) are in their own file since d0d110e40 (the page loads it
+  // soon after it opens: loadPart("blob")), put on BookSync there: run here as the page does
+  require("vm").runInContext(require("fs").readFileSync(require("path").join(__dirname, "..", "src", "js", "96-books-blob.js"), "utf8"), ctx);
   const idb = {}, saved = {};
   ctx.S = {books: null, companies: {c1: {name: "ZZ TEST"}}};
   ctx.Cloud = {on: () => true, st: {firm: "f1", members: [{user_id: "u1", name: "Anshul"}, {user_id: "u2", name: "Ruchi"}]}, api: async (p, o) => db.call(user, p, o || {})};
