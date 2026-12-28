@@ -1,0 +1,60 @@
+# The gate on staging-next and main (28-Dec-2026): ci.yml runs the whole suite only on pushes to tax-accuracy (and by
+# hand), so nothing was checked when a branch was merged into staging-next or main. This runs, on every push to them, the
+# app's builds and the fast part of tests/ci/tests.txt: its node tests (.js/.mjs; no browser, database or Tally; Deno
+# and openpyxl for a few), with the same runner (tests/ci/run_ci.sh). Needs no secret; publishes nothing. The whole suite
+# stays in ci.yml.
+name: CI fast
+
+on:
+  push:
+    branches: [staging-next, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fast:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: tests/requirements.txt
+      - uses: denoland/setup-deno@v2
+        # run_sentry_cloud.mjs checks the cloud function under Deno (it fails on CI without it)
+        with:
+          deno-version: v2.x
+      - name: Python packages (openpyxl, for run_reports_*.js and run_depreciation*.js)
+        run: python -m pip install -r tests/requirements.txt
+      - name: npm ci
+        working-directory: app
+        run: npm ci
+      - name: Legacy program for the React app (build.py --react)
+        working-directory: app
+        run: npm run legacy
+      - name: React test build (app/dist-test)
+        working-directory: app
+        run: npm run build:test
+      - name: Single-page builds (site/, site-test/)
+        run: python3 build.py
+      - name: The node tests of tests/ci/tests.txt
+        run: |
+          grep -E '^[^#[:space:]]+\.m?js([[:space:]]|$)' tests/ci/tests.txt > "$RUNNER_TEMP/fast.txt"
+          wc -l < "$RUNNER_TEMP/fast.txt"
+          tests/ci/run_ci.sh --list "$RUNNER_TEMP/fast.txt"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fast-test-logs
+          path: tests/out/ci-logs/
+          if-no-files-found: ignore
+          retention-days: 7
