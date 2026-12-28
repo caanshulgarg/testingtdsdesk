@@ -20,7 +20,9 @@ without it on the same holdout (model->'ab'). Rollback (257): a client's model, 
 worse than the last good one (rollback_why) is recorded 'rolled_back' and the last good one's suggestions stay; after
 ROLLBACK_MAX nights the newer one wins, except over a last good model with a proven >= 98% bucket (hold_why, 27-Dec-2026), and
 is flagged as drift. 28-Dec-2026: with examples added since the last good run, the comparison is on tonight's holdout (that
-model's data scored there, model->'same_holdout'); suggestions are written only for a client the app shows (shows: its bar).
+model's data scored there, model->'same_holdout'; every new line in the holdout: the same training lines, so tonight is its
+own baseline and rollback is moot, and drift reads the stored number); suggestions are written only for a client the app
+shows (shows: its bar).
 Phase 2 (shadow): two challengers measured on the same holdout every night, in model->'models' {linear, trees, meaning}:
 boosted trees re-ranking the linear model's top 3 with tabular features (Trees), and a local multilingual sentence-embedding
 model's neighbours (learn_meaning, its own child process; files from install.sh, embeddings cached in STATE_DIR). From a
@@ -238,8 +240,10 @@ class Model:
         del tx, M
         w = np.array([f.get("_w", 1) for f in F], dtype=float) if WEIGHT else None   # known matches (phase 3) weigh more
         # adaptive steps, to convergence: the default schedule at this alpha never converged in 30 passes, so the fit was a draw
-        # of the shuffle, which one line more reorders (28-Dec-2026: one example moved a client's top-1 4 points, top-3 13)
-        self.lr = SGDClassifier(loss="modified_huber", alpha=1e-5, max_iter=100, tol=1e-3, learning_rate="adaptive", eta0=0.05, random_state=0).fit(X, y, sample_weight=w)
+        # of the shuffle, which one line more reorders (28-Dec-2026: one example moved a client's top-1 4 points, top-3 13); small
+        # steps cut short after 2 flat passes converge in about 20-40 (a pass costs about 1.6x the old one: the time box)
+        self.lr = SGDClassifier(loss="modified_huber", alpha=1e-5, max_iter=60, tol=1e-3, learning_rate="adaptive", eta0=0.005, n_iter_no_change=2,
+                                random_state=0).fit(X, y, sample_weight=w)
         del X
         self.classes = list(self.lr.classes_)
         self.hist, self.mem = {}, {}
@@ -411,12 +415,16 @@ def evaluate(F, y, cut):
     seen = {pkey(f) for f in F[:cut] if pkey(f)}
     rep = np.array([bool(pkey(f)) and pkey(f) in seen for f in F[cut:]])
     t, cov = cover98(pc, ok1)
-    at, raw = pc >= TARGET, p >= TARGET
     return {"holdout": len(ok1), "repeat_n": int(rep.sum()), "repeat_top1": float(ok1[rep].mean()) if rep.any() else None,
-            "all_top1": float(ok1.mean()), "all_top3": float(ok3.mean()), "threshold98": t, "coverage98": float(cov),
-            "at98": {"n": int(at.sum()), "coverage": round(float(at.mean()), 4), "accuracy": round(float(ok1[at].mean()), 4) if at.any() else None,
-                     "calibrated": cal is not None, "raw_coverage": round(float(raw.mean()), 4), "raw_accuracy": round(float(ok1[raw].mean()), 4) if raw.any() else None},
-            "cal": Calibrator(np.vstack(Zs[-1:] + [Z]), np.concatenate(oks[-1:] + [ok1])), "wins": wins}
+            "all_top1": float(ok1.mean()), "all_top3": float(ok3.mean()), "threshold98": t, "coverage98": float(cov), "at98": at98(pc, p, ok1, cal),
+            "cal": Calibrator(np.vstack(Zs[-1:] + [Z]), np.concatenate(oks[-1:] + [ok1])), "wins": wins, "cal_h": cal}
+
+
+def at98(pc, p, ok1, cal):
+    """the holdout's >= 98% bucket: calibrated (pc) and raw (p) certainty, top-1 right (ok1)"""
+    at, raw = pc >= TARGET, p >= TARGET
+    return {"n": int(at.sum()), "coverage": round(float(at.mean()), 4), "accuracy": round(float(ok1[at].mean()), 4) if at.any() else None,
+            "calibrated": cal is not None, "raw_coverage": round(float(raw.mean()), 4), "raw_accuracy": round(float(ok1[raw].mean()), 4) if raw.any() else None}
 
 
 NIGHTS = "count(distinct (r.started_at at time zone 'Asia/Kolkata')::date)"   # a night: the IST date its run started
@@ -565,14 +573,18 @@ def _learn(prev, rows, lines, version):
             del o
         new = sum(1 for f in F if f.get("_new"))
         if prev and new and not big:   # the last good model's data on tonight's holdout: what rollback and drift compare with
-            keep = [i for i in range(cut) if not F[i].get("_new")]   # (all new lines in the holdout: the same training lines)
-            o = m if len(keep) == cut else evaluate([F[i] for i in keep] + F[cut:], [y[i] for i in keep] + y[cut:], len(keep)) if len({y[i] for i in keep}) >= 2 else None
-            if o: m["same_holdout"] = {"new": new, "all_top1": o["all_top1"], "all_top3": o["all_top3"], "at98": o["at98"]}
-            del o
+            keep = [i for i in range(cut) if not F[i].get("_new")]
+            if len(keep) == cut:   # every new line in the holdout: the same training lines, tonight is its own baseline
+                m["same_holdout"] = {"new": new, "same_training": True, "all_top1": m["all_top1"], "all_top3": m["all_top3"], "at98": m["at98"]}
+            elif len({y[i] for i in keep}) >= 2:   # one fit, its >= 98% bucket by tonight's windows' calibrator (one evaluate costs 3)
+                _, p, Z, ok1, ok3 = scored([F[i] for i in keep] + F[cut:], [y[i] for i in keep] + y[cut:], 0, len(keep), len(keep) + len(F) - cut)
+                cal = m.get("cal_h")
+                m["same_holdout"] = {"new": new, "all_top1": float(ok1.mean()), "all_top3": float(ok3.mean()),
+                                     "at98": at98(cal.predict(Z) if cal is not None else np.minimum(p, TARGET - 0.001), p, ok1, cal)}
     else:
         m["error"] = "not evaluated: one ledger only in the first 80% by date"
     m["status"] = "ok"
-    cal, wins = m.pop("cal", None), m.pop("wins", None)
+    cal, wins, _ = m.pop("cal", None), m.pop("wins", None), m.pop("cal_h", None)
     models = {"linear": {"all_top1": m.get("all_top1"), "all_top3": m.get("all_top3"), "at98": m.get("at98"), "seconds": round(time.time() - t0, 1) if wins else None}}
     tr = None
     if MODELS_ON and wins and not big:   # shadow: the boosted trees, measured on the same holdout
@@ -588,6 +600,7 @@ def _learn(prev, rows, lines, version):
     learned = list(diff(old, pats)) if prev else [("new", k, l, None, s, n) for k, (l, n, s) in pats.items()]
     # drift: accuracy fell, many more new parties, or many patterns corrected at once ("practice changed?")
     why, unseen, ref = [], (1 - m["repeat_n"] / m["holdout"]) if m.get("holdout") else None, m.get("same_holdout") or prev
+    if ref and ref.get("same_training"): ref = prev   # tonight compared with itself says nothing: drift reads the stored number then
     if prev and ref.get("all_top1") is not None and m.get("all_top1") is not None and m["all_top1"] < ref["all_top1"] - 0.05:
         why.append("accuracy fell from %.0f%% to %.0f%%" % (ref["all_top1"] * 100, m["all_top1"] * 100))
     if prev and prev.get("unseen") is not None and unseen is not None and unseen > prev["unseen"] + 0.15:

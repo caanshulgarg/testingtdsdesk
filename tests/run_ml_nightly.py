@@ -383,6 +383,11 @@ print(json.dumps({k: (lambda m: [m["holdout"], m["all_top1"], m["all_top3"], m["
     mr = db.rows("set role ml_worker;\n" + MR[0])
     ok(len(mr) == len(mt) and {"top1_pct", "at98_coverage_pct", "at98_accuracy_pct", "open_at98", "why_not_auto"} <= set(mr[0]) and not any("NEFT" in json.dumps(x) or "UPI/" in json.dumps(x) for x in mr),
        "morning-report.sql (read-only, as ml_worker): a row per client of the last run, with why not auto-filled, and no narration (%s)" % (mr[:1],))
+    keep = db.rows("select all_top1, threshold98 from ml_client_metrics where run_id = %s and client_id = 'cA'" % run5)[0]
+    db.sql("update ml_client_metrics set all_top1 = 0.5, threshold98 = null where run_id = %s and client_id = 'cA'" % run5)
+    why = [x["why_not_auto"] for x in db.rows("set role ml_worker;\n" + MR[0]) if x["client_id"] == "cA"]
+    db.sql("update ml_client_metrics set all_top1 = %s, threshold98 = %s where run_id = %s and client_id = 'cA'" % (keep["all_top1"] or "null", keep["threshold98"] or "null", run5))
+    ok(why and why[0].startswith("below the app's bar"), "   a client under the app's bar (top-1 50%%, not proven): why not auto-filled says so (%s)" % why)
 
     # memory: a made-up client of 2,000 ledgers and 20,000 lines trains in a child process held to 600 MB more address
     # space (or is skipped as too large); a client raising MemoryError fails alone, the run goes on and its row is closed
