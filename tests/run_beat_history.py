@@ -43,8 +43,10 @@ try:
     ok(any(e["kind"] == "company" and e["state"] == "closed" and e["name"] == "ZZ CO" for e in hist()), "the company closed in Tally")
     beat(open=["ZZ CO"])
     ok(any(e["kind"] == "company" and e["state"] == "open" for e in hist()), "and opened again")
-    old = {"kind": "tally", "state": "busy", "at": "2020-01-01T00:00:00Z"}; dev["info"]["history"].insert(0, old); beat()
-    ok(old not in hist(), "what is older than 24 hours is dropped")
+    # (b859627cc, staging OOM 22-Dec: a beat that says nothing new is not written, up to a minute; the history is worked out
+    # again at the next write, so the beat after the old entry says something new: Tally busy)
+    old = {"kind": "tally", "state": "busy", "at": "2020-01-01T00:00:00Z"}; dev["info"]["history"].insert(0, old); beat(tallyState="busy")
+    ok(old not in hist() and hist()[-1]["state"] == "busy", "what is older than 24 hours is dropped (at the line's next write)")
     beat(every=None, version="1.15.0")
     ok(dev["info"]["beat"]["every"] == 60, "a bridge that does not say how often it beats (1.15.0): every 60 s")
 finally:
