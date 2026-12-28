@@ -80,7 +80,7 @@ if not DENO:
 else:
     env = dict(os.environ, DEP_RPC=os.path.join(OUT, "dep-rpc.json"), NO_COLOR="1")
     if os.path.exists("/root/.ccr/ca-bundle.crt"): env.setdefault("DENO_CERT", "/root/.ccr/ca-bundle.crt")
-    r = subprocess.run([DENO, "test", "--allow-read", "--allow-run", "--allow-env", "server/assistant/tools/depreciation_test.ts"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=300)
+    r = subprocess.run([DENO, "test", "--allow-read", "--allow-run", "--allow-env", "--allow-sys", "server/assistant/tools/depreciation_test.ts"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=300)
     out = r.stdout + r.stderr
     for line in out.splitlines():
         if (" ... ok" in line or " ... FAILED" in line) and "=>" not in line: print("   ", line.strip())
