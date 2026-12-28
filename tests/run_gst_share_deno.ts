@@ -184,6 +184,40 @@ const nDone = new Set(T.done.map((d: any) => d.ym + "|" + d.reg)).size, before2 
 r = await call({ action: "share_parity", book_id: BOOK });
 ok(r.j.ok && r.j.checked === W.months.length * 2 - nDone && T.parity.length === before2 + r.j.checked, "share_parity, the night's next run: the " + nDone + " checked tonight skipped, the other " + r.j.checked + " checked");
 T.done = [];
+// next-fix-srv-1228 (staging, 20-27 Dec 2026: share_parity's nightly runs cut off by the CPU limit, 546, ~100 a night):
+// a run that reads the book's rows keeps the entries it made of them (gst_calc_prep_put, on the book's version and the
+// engine) as soon as they are made; a run cut off after that leaves them, and the next run reads them instead of the
+// rows (nothing made again) and goes on from the months the cut-off run kept
+{
+  const prep: any = { n: 0 }, was = { get: RPC.gst_calc_prep_get, put: RPC.gst_calc_prep_put, pp: RPC.gst_parity_put };
+  RPC.gst_calc_prep_put = (a) => { prep.n++; prep.row = a; return typeof a.p_vouchers === "string" && a.p_vouchers.startsWith("[") && a.p_version === "bv1" && a.p_engine === ENGINE; };
+  RPC.gst_calc_prep_get = (a) => prep.row && a.p_version === prep.row.p_version && a.p_engine === prep.row.p_engine ? JSON.parse(prep.row.p_vouchers) : null;
+  let puts = 0; const kept0 = T.parity.length;
+  RPC.gst_parity_put = (a) => { if (++puts === 3) throw new Error("made-up cut-off"); return was.pp(a); };
+  T.calls = []; T.lease = null;
+  const cut = await call({ action: "share_parity", book_id: BOOK });
+  const rowsRead1 = T.calls.filter((c: string) => c === "rpc/gst_calc_rows").length;
+  ok(!cut.j.ok && prep.n === 1 && rowsRead1 === 1 && T.parity.length === kept0 + 2, "a nightly run cut off after two checks: the entries it made of the rows kept once (gst_calc_prep_put, the book's version and the engine)");
+  RPC.gst_parity_put = was.pp;
+  T.done = T.parity.slice(kept0).map((x: any) => ({ ym: x.p_ym, reg: x.p_reg }));
+  T.calls = []; T.lease = null;
+  const next = await call({ action: "share_parity", book_id: BOOK });
+  ok(next.j.ok && next.j.same && next.j.checked === W.months.length * 2 - 2 && !T.calls.includes("rpc/gst_calc_rows") && prep.n === 1,
+    "the next run reads the kept entries (not the rows, nothing kept again) and goes on: the other " + next.j.checked + " checked, the engine's");
+  // a book whose reading alone is over the run's time (the largest books): that run makes and keeps the entries and
+  // stops (nothing checked); the next run starts from them, never from the rows again
+  prep.n = 0; prep.row = null; T.done = []; T.calls = []; T.lease = null; T.padRows = true; const kept1 = T.parity.length;
+  const h1 = handler({ env: (k) => ({ SUPABASE_URL: "http://fake.local", SUPABASE_SERVICE_ROLE_KEY: SERVICE, SUPABASE_ANON_KEY: "anon" } as any)[k], fetch: fake as any, total: 1 });
+  const big = { j: await (await h1(new Request("http://fn.local/gst-run", { method: "POST", headers: { Authorization: "Bearer " + SERVICE, "Content-Type": "application/json" }, body: JSON.stringify({ action: "share_parity", book_id: BOOK }) }))).json() };
+  T.padRows = false;
+  ok(big.j.ok && big.j.skipped && big.j.prep === true && prep.n === 1 && T.parity.slice(kept1).every((x: any) => x.p_ok === null), "a book too large to read and check in one run: the run keeps the entries it made (prep) and stops");
+  T.calls = []; T.lease = null;
+  const after = await call({ action: "share_parity", book_id: BOOK });
+  ok(after.j.ok && after.j.same && after.j.checked === W.months.length * 2 && !T.calls.includes("rpc/gst_calc_rows") && prep.n === 1 && T.parity.slice(kept1).filter((x: any) => x.p_ok !== null).length === after.j.checked,
+    "and the next run checks every month from them (" + after.j.checked + "), the rows not read");
+  Object.assign(RPC, { gst_calc_prep_get: was.get }); if (was.put) RPC.gst_calc_prep_put = was.put; else delete RPC.gst_calc_prep_put;
+  T.done = []; T.lease = null;
+}
 // over the run's time: kept as not checked, the rest left
 const hs = handler({ env: (k) => ({ SUPABASE_URL: "http://fake.local", SUPABASE_SERVICE_ROLE_KEY: SERVICE, SUPABASE_ANON_KEY: "anon" } as any)[k], fetch: fake as any, total: 1 });
 const callS = async (body: any) => { const x = await hs(new Request("http://fn.local/gst-run", { method: "POST", headers: { Authorization: "Bearer " + SERVICE, "Content-Type": "application/json" }, body: JSON.stringify(body) })); return await x.json(); };

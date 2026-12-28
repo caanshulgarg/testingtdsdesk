@@ -182,7 +182,16 @@ export function handler(deps: Deps) {
     const prep = bver ? await rpc("gst_calc_prep_get", { p_book: book.book_id, p_version: bver, p_engine: ENGINE }).catch(() => null) : null;
     const gstins: string[] = fys && fys.length ? ((await rpc("gst_calc_gstins", { p_book: book.book_id, p_client: client }).catch(() => [])) || []) : [];
     const rows = await load((p: string) => rest(p), rpc, firm, client, book, (cl && cl.data) || {}, fys || [], gstins, Array.isArray(prep) ? prep : undefined);
-    return { rows, cl };
+    // next-fix-srv-1228: the entries made of the book's rows kept once, as soon as they are made (gst_calc_prep, as "warm"
+    // keeps them): the night's next runs, and assistant-night, read those instead of reading and making the whole book
+    // again, and a run cut off by the CPU limit after this leaves them. Without migration 162: nothing kept, as before
+    let kept = false;
+    const keepMade = async () => {
+      if (kept || rows.fromPrep || !rows.made || !bver) return false;
+      kept = true;
+      return (await rpc("gst_calc_prep_put", { p_book: book.book_id, p_version: bver, p_engine: ENGINE, p_vouchers: JSON.stringify(rows.made) }).catch(() => false)) === true;
+    };
+    return { rows, cl, keepMade };
   };
   const bookOf = async (id: string) => ((await rest("/rest/v1/tally_books?select=book_id,firm_id,client_id,company,from_date,open_as_on,ledgers_at&book_id=eq." + enc(id))) || [])[0] || null;
   // the run's own time (reading answers and the work here; never the wait for the database): over SHARE_BUDGET a
@@ -213,12 +222,13 @@ export function handler(deps: Deps) {
       const t0 = Date.now();
       let ctx: any;
       try {
-        const { rows } = await wholeBook(book);
+        const w = await wholeBook(book), rows = w.rows;
         if (spent > SHARE_BUDGET * 0.7) {
           const until = await rpc("gst_share_backoff", { p_book: book.book_id, p_what: "ctx", p_why: "reading the book took " + spent + " ms of the run's " + SHARE_BUDGET });
           return { ok: true, book: book.book_id, ctx: true, big: true, backoff: until, spentMs: spent, more: false };
         }
         ctx = contextOf(rows);
+        await w.keepMade();
         rows.heads = rows.lines = rows.bills = []; rows.made = null;
       } catch (e) {
         const until = await rpc("gst_share_backoff", { p_book: book.book_id, p_what: "ctx", p_why: String((e as Error)?.message || e).slice(0, 300) }).catch(() => null);
@@ -303,13 +313,16 @@ export function handler(deps: Deps) {
     };
     const itcOn = itcWant.length > 0 && (await rpc("gst_itc_ready", {}).catch(() => false)) === true;
     if (!asks.length && !itcOn) return { ok: true, book: book.book_id, checked: 0 };
-    const { rows } = await wholeBook(book, itcOn ? fys : undefined);
+    const { rows, keepMade } = await wholeBook(book, itcOn ? fys : undefined);
     const itcSkip = async (m: string, g: string, why: string, extra?: any) => { await rpc("gst_itc_parity_put", { p_book: book.book_id, p_ym: m, p_reg: g, p_engine: ENGINE, p_ok: null, p_max: 0, p_diffs: [],
       p_notes: Object.assign({ skipped: why, left: itcWant.length, spentMs: spent }, extra || {}) }).catch(() => null); return { checked: 0, skipped: why }; };
     if (spent > SHARE_BUDGET * 0.7) {
       const why = "reading the book took " + spent + " ms of the run's " + SHARE_BUDGET;
+      // next-fix-srv-1228: the rest of the run makes the entries and keeps them (as "warm" does), so the next run starts
+      // from them and checks; never the rows again on this version
+      const prep = !rows.fromPrep && !!(contextOf(rows), await keepMade());
       if (itcOn) await itcSkip(itcWant[0][0], itcWant[0][1], why);
-      return asks.length ? await skip(why, asks) : { ok: true, book: book.book_id, skipped: why, checked: 0 };
+      return Object.assign(asks.length ? await skip(why, asks) : { ok: true, book: book.book_id, skipped: why, checked: 0 }, { prep });
     }
     const t0 = Date.now(), used = () => spent + Date.now() - t0;
     let b: any = null, done = 0, same = 0, first: any = null;
@@ -317,6 +330,7 @@ export function handler(deps: Deps) {
     for (let k = 0; k < asks.length; k++) {
       if (k && used() > SHARE_BUDGET) return Object.assign(await skip("over the run's time after " + done + " checks", asks.slice(k)), { checked: done, same });
       const [m, g] = asks[k], e = engineMonth(rows, m, g, b ? { books: b } : undefined); b = e.books;
+      if (!k) await keepMade();
       const month = ((await rpc("gst_month_get", { p_book: book.book_id, p_ym: m })) || []) as any[];
       const c = compare(e.sums, cloudSums(month, g)), head = month.find((x) => x.sec === "*");
       const notes = { status: head ? head.status : "none", market: e.market, ms: used() };
@@ -357,6 +371,7 @@ export function handler(deps: Deps) {
           const outFrom = prevKept && i >= 2 ? months[i - 2] : "";
           const ref = engineItc(rows, g, [m], { books: b || undefined, kept: kRefs, outFrom });
           b = b || ref.books;
+          await keepMade();
           const cl = itcMonths({ client: String(book.client_id), co: rows.co, items: rows.items, ctx: kept.ctx, sales: rows.sales, salesSeen: rows.salesSeen, runs: rows.runs, first: inp.first, last: inp.last, gstins: inp.gstins || [],
             months: inp.months || {}, docs: inp.docs || [], bills: inp.bills || [], moves: inp.moves || {}, carry, out: ref.out }, g, [m]).months[0];
           const ic = itcCompare(ref.months[m], cl.result), stale = Object.keys(inp.status || {}).filter((x) => x <= m && inp.status[x] !== "fresh").sort();
