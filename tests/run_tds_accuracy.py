@@ -106,6 +106,9 @@ with sync_playwright() as p:
     ok(t and t["party"] == "Scrap Buyer" and t["tds"] == 1000 and t["paid"] == 100000 and t["code"] == "6CE" and t["rate"] == 1, "27EQ: TCS of ₹1,000 on scrap of ₹1,00,000, code 6CE (the official code; 6CF before the TDS review of 14-Oct-2026), from the books")
     ok(pg.evaluate("() => Certs.expected(TDS.rows().find(r => r.party === 'No Pan Prof')).rate") == 20, "no PAN on a 194J deduction: 20% expected")
     pg.evaluate("() => { S.books.nrInfo = {'Foreign Co': {country: 'US', nature: '49', email: 'a@b.com', address: '1 Main St', tin: 'TIN1', dtaa: false}}; }")
+    # TDS26Q.build (src/js/92-tds-file.js) comes with the TDS screens' files (app/src/lib/tdsGlobals.js, 8603644f9), fetched once
+    # the first page is drawn: waited for
+    pg.wait_for_function("() => typeof TDS26Q === 'object' && typeof TDS26Q.build === 'function'", timeout=30000)
     # from 1 April 2026: Forms 140 / 144 / 143, with payment codes, a draft until matched to Protean's format
     n = pg.evaluate("() => { const f = (k) => { const r = TDS26Q.build('2026-27', 'Q2', {tan: 'DELT12345A', name: 'T'}, k); return [r.name, r.formNo, r.draft, r.missingCodes.join(','), r.text.split('\\r\\n')[1].split('^')[4]]; }; return [f('26Q'), f('27Q'), f('27EQ')]; }")
     ok(n[0][0] == "DELT12345A_Form140_Q2_202627_DRAFT.txt" and n[0][1] == "140" and n[0][2] and n[0][4] == "140", "2026-27 Q2 other than salary: Form 140 (was 26Q), file named DRAFT, batch header says 140")
