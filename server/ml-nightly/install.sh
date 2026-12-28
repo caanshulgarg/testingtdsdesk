@@ -36,7 +36,9 @@ same bounded child process, from the client's ml_training_rows and its own Tally
 Bank lines are cleaned first (clean: the channel and one counterparty token beside the raw text); AB also scores the model
 without it on the same holdout (model->'ab'). Rollback (257): a client's model, a task's or the shared one that measures
 worse than the last good one (rollback_why) is recorded 'rolled_back' and the last good one's suggestions stay; after
-ROLLBACK_MAX nights the newer one wins, except over a last good model with a proven >= 98% bucket (hold_why, 27-Dec-2026).
+ROLLBACK_MAX nights the newer one wins, except over a last good model with a proven >= 98% bucket (hold_why, 27-Dec-2026), and
+is flagged as drift. 28-Dec-2026: with examples added since the last good run, the comparison is on tonight's holdout (that
+model's data scored there, model->'same_holdout'); suggestions are written only for a client the app shows (shows: its bar).
 Phase 2 (shadow): two challengers measured on the same holdout every night, in model->'models' {linear, trees, meaning}:
 boosted trees re-ranking the linear model's top 3 with tabular features (Trees), and a local multilingual sentence-embedding
 model's neighbours (learn_meaning, its own child process; files from install.sh, embeddings cached in STATE_DIR). From a
@@ -97,6 +99,7 @@ ROLLBACK_ON = False        # set in main: 257 is there (its status 'rolled_back'
 ROLLBACK_TOP1 = 0.03       # tonight's holdout top-1 more than 3 points under the last good model's: keep the last good one
 ROLLBACK_MAX = 3           # but never more than 3 nights in a row (then the newer data wins, flagged as drift),
 HOLD_TOP1 = 0.05           # unless the last good model's >= 98% bucket was proven and tonight's is clearly worse (hold_why)
+BAR, MIN98 = 0.8, 20       # the app's bar (app/src/lib/mlShow.js): suggestions are written only for a client it shows (shows)
 # words of a client's own ledger names are dropped before the shared model sees a line, except these (the heads' own words)
 GENERIC = set("electricity electric elec power telephone phone mobile internet broadband fuel petrol diesel software subscription bank charges charge "
               "commission interest fixed deposit esi esic epf epfo provident fund tds gst cash ledger professional tax salary salaries wages payable "
@@ -530,6 +533,13 @@ def rollback_why(prev, m, streak=0, at98=True):
     return "; ".join(why) or None
 
 
+def shows(m):
+    """the app shows this client's suggestions (mlShow.js barOk or proven, on the numbers it reads): holdout top-1 >= BAR, or
+    its >= 98% bucket >= 98% right on MIN98+ lines with a threshold98 in (0, 1]"""
+    t, a = m.get("threshold98"), (m.get("model") or {}).get("at98") or {}
+    return (m.get("all_top1") or 0) >= BAR or (t is not None and 0 < t <= 1 and (a.get("accuracy") or 0) >= TARGET and (a.get("n") or 0) >= MIN98)
+
+
 def hold_why(prev, m):
     """why a last good model whose >= 98% bucket was proven (>= 98% right on 20 lines or more, as the app's proven()) is never
     replaced by tonight's, however many nights: tonight's top-1 more than HOLD_TOP1 lower, or its >= 98% bucket lost (under
@@ -957,6 +967,8 @@ def finish(prev, streak, nights, m, learned, preds, tpreds=(), mm=None, mpreds=(
     if why:   # the last good model's suggestions stay (nothing is written over them); this night's numbers are recorded
         m["model"]["rolled_back"] = why
         return dict(m, status="rolled_back", error="rolled back (%s model): %s" % (served, why)), [], []
+    if not shows(m): preds = []   # under the app's bar it shows none: none written (the last ones deleted)
+    m["predictions"] = len(preds)
     return m, learned, preds
 
 

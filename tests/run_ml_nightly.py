@@ -103,6 +103,11 @@ try:
     ok(any(x["kind"] == "corrected" and x["pattern"] == "upi:demoparty1 / out" and x["ledger"] == "Repairs And Maintenance" for x in lr), "   and a corrected one (was %s)" % [x["was_ledger"] for x in lr if x["kind"] == "corrected"])
     u = db.rows("select used_lines, used_accepted, used_changed from ml_client_metrics where run_id = %s and client_id = 'cA'" % run2)[0]
     ok(u == {"used_lines": "4", "used_accepted": "3", "used_changed": "1"}, "where it was used: 4 suggestions decided since, 3 accepted, 1 changed (%s)" % u)
+    t1 = float(db.one("select all_top1 from ml_client_metrics where run_id = %s and client_id = 'cA'" % run2))
+    ok(t1 < 0.8 and db.one("select count(*) from ml_predictions where client_id = 'cA'") == "0",
+       "   top-1 %.0f%% (the 30 corrections are its holdout), under the app's bar: last night's suggestions deleted, none written" % (t1 * 100))
+    # the party is booked the new way from then on: the next run learns it and clears the bar again
+    seed([(FA, "cA", "fix2-%d" % i, "confirm", "Repairs And Maintenance", False, {"narr": "UPI/DEMOPARTY1/%d/okaxis" % (100 + i), "amt": 1200, "dir": "out", "date": "2026-12-05", "key": "upi:demoparty1"}, "2026-12-05") for i in range(30)])
 
     # one client failing (a write refused for client B) does not stop the other
     db.sql("""create function fail_b() returns trigger language plpgsql as $$ begin if new.client_id = 'cB' then raise exception 'demo failure'; end if; return new; end $$;
@@ -152,8 +157,8 @@ try:
        "open lines: a repeated fp is scored once, a ready line the person set is left out, an empty fp falls back to the line id")
     ok(st["cTiny"]["status"] == "skipped" and st["cTiny"]["error"] == "too few examples (10)" and st["cTiny"]["holdout"] == "0" and st["cTiny"]["used_lines"] == "0",
        "fewer than 30 examples: 'skipped', too few examples (10), defaults written")
-    ok(st["cOne"]["all_top1"] == "" and st["cOne"]["error"].startswith("not evaluated") and db.one("select count(*) from ml_predictions where client_id = 'cOne'") != "0",
-       "one ledger only in the first 80%: not evaluated, still trained on all and scored")
+    ok(st["cOne"]["all_top1"] == "" and st["cOne"]["error"].startswith("not evaluated") and db.one("select count(*) from ml_predictions where client_id = 'cOne'") == "0",
+       "one ledger only in the first 80%: not evaluated; with no top-1 it is under the app's bar, so no suggestions written")
     r = subprocess.run([os.environ.get("FINCOM_ML_PY") or sys.executable, JOB, "--env", "/nonexistent"], capture_output=True, text=True, env={k: v for k, v in os.environ.items() if k != "FINCOM_ML_DSN"})
     ok(r.returncode == 2 and "no database address" in r.stdout, "no database address: a plain error, exit code 2")
     unit = subprocess.run([os.environ.get("FINCOM_ML_PY") or sys.executable, "-c", """
@@ -433,7 +438,7 @@ c = train.connect(%r, True); print(train.read_client(c.cursor(), %r, "cA")[1])
     db.sql("""insert into clients (id, firm_id) values ('cAll', '%s'), ('cAll', '%s');
       insert into tally_books (book_id, firm_id, client_id, from_date) values ('%s', '%s', 'cAll', '2026-04-01'), ('%s', '%s', 'cAll', '2026-04-01');""" % (FA, FB, BA, FA, BB, FB))
     FX.seed(db, FA, "cAll", BA, 60, tag=" A"); FX.seed(db, FB, "cAll", BB, 8, tag=" B"); FX.open_items(db, FA, "cAll")
-    bank_before = db.rows("select item_ref, ledger from ml_predictions where client_id = 'cA' order by 1")
+    bank_before = db.rows("select item_ref, ledger from ml_predictions where client_id = 'cB' order by 1")   # (cB: its examples never change from here)
     r = job("--dry-run")
     rep = json.JSONDecoder().raw_decode(r.stdout[r.stdout.index('{\n "status"'):])[0] if '{\n "status"' in r.stdout else {"clients": []}
     ok(r.returncode == 0 and {x.get("task") for x in rep["clients"] if x["client"] == "cAll"} >= set(FX.TASKS), "256: the dry run reports every task for each client %s" % r.stderr[-300:])
@@ -465,7 +470,7 @@ c = train.connect(%r, True); print(train.read_client(c.cursor(), %r, "cA")[1])
        "   the draft bill of supplier One: Purchase GST 18%; buyer Two's invoice: Sales GST 5%")
     ok(db.one("select count(*) from ml_task_predictions p, jsonb_array_elements(p.top3) x where p.client_id = 'cAll' and p.firm_id = '%s' and (x->>'ledger' ~* 'suspense|Freight Inward B|Old Expense')" % FA) == "0",
        "   never Suspense, a gone ledger or firm B's (top 3 included)")
-    ok(db.rows("select item_ref, ledger from ml_predictions where client_id = 'cA' order by 1") == bank_before and db.one("select count(*) from ml_client_metrics where run_id = %s and client_id = 'cAll'" % run7) == "2"
+    ok(db.rows("select item_ref, ledger from ml_predictions where client_id = 'cB' order by 1") == bank_before and db.one("select count(*) from ml_client_metrics where run_id = %s and client_id = 'cAll'" % run7) == "2"
        and db.one("select count(*) from ml_predictions where client_id = 'cAll'") == "0",
        "the bank's tables keep the bank's only: its suggestions as before, one metrics row a client (no task's)")
     peaks = [int(x) for x in re.findall(r"peak (\d+) MB", r.stdout)]
@@ -581,7 +586,7 @@ c = train.connect(%r, True); print(train.read_client(c.cursor(), %r, "cA")[1])
     except Exception as e: ok("permission denied" in str(e), "   and no signed-in user reads the shared patterns (ml_worker and service_role only)")
     sm = [int(x) for x in re.findall(r"shared model: .* peak (\d+) MB", r.stdout)]
     ok(sm and sm[0] < 1500, "the shared model's pass stays inside the unit's 1500 MB (peak %s MB)" % sm)
-    ok(db.one("select count(*) from ml_predictions where client_id = 'cNew'") == "0" and db.rows("select item_ref, ledger from ml_predictions where client_id = 'cA' order by 1") == bank_before,
+    ok(db.one("select count(*) from ml_predictions where client_id = 'cNew'") == "0" and db.rows("select item_ref, ledger from ml_predictions where client_id = 'cB' order by 1") == bank_before,
        "the bank model's own tables are untouched by it")
     # the morning report counts the people's decisions on common-pattern suggestions (suggested_by 'shared')
     seed([(SF[3], "cNew", "new-0", "confirm", "ESIC Contribution", False, {"narr": "ESIC CHALLAN 99887766", "dir": "out"}, "2026-12-11")])
