@@ -1470,7 +1470,7 @@ corrections on staging in the last 30 days, KRATOS 129). Tested: `tests/run_migr
 
 ## 292: the night's parity runs in small batches, and the server's failures reported (branch next-fix-srv-1228, 28-Dec-2026)
 
-**292** (`server/tally-cloud/migration-292-night-batches.sql`, md5 `82a4f98c859ec7a01fee10259ca767ec`; **written, not run yet**). After 164, 206 and
+**292** (`server/tally-cloud/migration-292-night-batches.sql`, md5 `65be84463cceeb0b18b652e759afd5b7`; **written, not run yet**). After 164, 206 and
 209. Staging, 21-27 Dec 2026: gst-run answered 546 WORKER_LIMIT 27-116 times a night (job gst-share-parity posted all 27
 books at once every 5 minutes; requests side by side in a worker take each other down), and nothing in the database
 showed it (pg_cron's job succeeds whatever pg_net gets back). New `gst_parity_tries` and `gst_share_books_parity(n)` (the
@@ -1480,6 +1480,6 @@ books in turn by when last tried; none tried in the last 4 minutes); job gst-sha
 `fn_health_report(hours, min)`, printed by `server/ml-nightly/morning-report.sql` (section "server health"). Guards:
 gst_run_post's body and the job's command must be 209's (md5) or 292's; a same-named object not 292's stops it. Add-only,
 one transaction, lock_timeout 3 s, safe twice, SECURITY DEFINER search_path public, pg_temp; the report for service_role and
-ml_worker only. Deploy gst-run from the same branch with it (the handler keeps the entries made once, so a cut-off run
+ml_worker only. Review additions: `tally_calc_version` replaced (152's text, md5-guarded, plus order-free hashes of each voucher's GST fields and gst_alter_id and each line's ledger, amount, HSN and rate; CALC_V 292.1, so every kept result moves to a new version once and is worked out again on its next ask; 7R about 50 ms -> 157 ms); gst_run_post waits 120 s; assistant-night-a/b claim night_due(1) every 2 minutes (command md5-guarded). Deploy gst-run from the same branch with it (the handler keeps the entries made once, so a cut-off run
 resumes). **Apply:** 1. review; 2. `sbq.sh server/tally-cloud/migration-292-night-batches.sql`; 3. the next morning:
 `select * from public.fn_health_report(24, 5);`. Tested: `tests/run_migration292.py`.
