@@ -21,7 +21,7 @@
      scroll.
 Made-up client: tests/ledpage_setup.py (fixture books and masters). Offline, but for B (a stand-in server).
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_ledpage241.py"""
-import os, re, sys, json, time, itertools, datetime
+import os, re, sys, json, time, itertools, datetime, gzip
 from urllib.parse import urlparse, parse_qs
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.sync_api import sync_playwright
@@ -310,7 +310,7 @@ with sync_playwright() as p:
     def route(r):
         req = r.request; u = urlparse(req.url); path = u.path; q = parse_qs(u.query)
         j = lambda o: r.fulfill(status=200, content_type="application/json", body=json.dumps(o))
-        body = json.loads(req.post_data) if req.post_data else None
+        raw = req.post_data_buffer; body = json.loads(gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw) if raw else None   # (a large save goes gzipped: app/src/lib/gzUpload.js)
         me = USERS.get((req.headers.get("authorization") or "").replace("Bearer ", ""), ("", ""))[0]
         if path.endswith("/rest/v1/members"): return j([{"user_id": v[0], "firm_id": FIRM, "name": v[1], "email": v[0] + "@zz.test", "role": "staff", "active": True} for v in USERS.values()])
         if path.endswith("/rest/v1/client_book_items"):

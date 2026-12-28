@@ -13,7 +13,7 @@ its Bills, with the page scrolled, a box being typed in, and a menu (<details>) 
 Made-up client and books only. Run on the React build, under the lock:
   flock /tmp/fincom-app.lock env TDSDESK_SITE=../app/dist-test python3 tests/run_quiet_refresh.py
 QUIET_MEASURE=1 only prints what was counted (no pass/fail), for a before/after comparison."""
-import os, re, json, time, threading, functools, http.server, itertools, datetime
+import os, re, json, time, threading, functools, http.server, itertools, datetime, gzip
 from urllib.parse import urlparse, parse_qs, unquote
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 from playwright.sync_api import sync_playwright
@@ -71,7 +71,7 @@ def send_beat():
 def route(r):
     req = r.request; u = urlparse(req.url); path = u.path; q = parse_qs(u.query)
     j = lambda o, code=200: r.fulfill(status=code, content_type="application/json", body=json.dumps(o))
-    body = json.loads(req.post_data) if req.post_data else None
+    raw = req.post_data_buffer; body = json.loads(gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw) if raw else None   # (a large save goes gzipped: app/src/lib/gzUpload.js)
     tok = (req.headers.get("authorization") or "").replace("Bearer ", "")
     me = ME if tok == "tA" else OTHER
     if path.endswith("/rest/v1/members"): return j([{"user_id": ME, "firm_id": FIRM, "name": "Asha", "email": "asha@zz.test", "role": "owner", "active": True},
