@@ -74,9 +74,10 @@ const lcodeOf = (s) => codeOf(s + "#login", LCODE);
 // new RegExp for Safari 14) stopped the whole app there (28-Dec-2026). NotAfter(re, before, g) is re with a look-behind
 // in front of the match, or of group g where that group starts the match: a match whose text before it ends with
 // `before` (a regex ending in $) is refused there and the search goes on from the next character, as the look-behind
-// did (exec, test and replace go through exec; never used with split or matchAll)
+// did (exec, test and replace go through exec; split and matchAll copy it as a plain RegExp, without the look-behind)
 class NotAfter extends RegExp {
   constructor(re, before, g = 0) { super(re); this.before = before; this.g = g; }
+  static get [Symbol.species]() { return RegExp; }
   exec(s) {
     s = String(s); const gl = this.global, re = new RegExp(this.source, this.flags.replace(/[gy]/g, "") + "g");
     re.lastIndex = gl ? this.lastIndex : 0;

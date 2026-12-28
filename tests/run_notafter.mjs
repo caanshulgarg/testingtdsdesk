@@ -12,5 +12,8 @@ for (const [a, b, ts] of cases) for (const t of ts) {
   const ra = t.replace(a, "<$&>"), rb = t.replace(b, "<$&>"), ta = a.test(t), tb = b.test(t); a.lastIndex = b.lastIndex = 0;
   if (ra !== rb || ta !== tb) { bad++; console.log("DIFF", JSON.stringify(t), ra, rb, ta, tb); }
 }
+// Symbol.species: split and matchAll build a plain RegExp, not a NotAfter with no `before` (which would throw)
+{ const na = new NotAfter(/'/gu, /x$/u), pl = /'/gu;
+  if (JSON.stringify("a'b".split(na)) !== JSON.stringify("a'b".split(pl)) || [..."a'b'".matchAll(na)].length !== 2) { bad++; console.log("DIFF species split/matchAll"); } }
 console.log(bad ? "FAIL" : "ok NotAfter = look-behind on all cases");
 process.exit(bad ? 1 : 0);

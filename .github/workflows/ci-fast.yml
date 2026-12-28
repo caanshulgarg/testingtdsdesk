@@ -1,5 +1,6 @@
-# The gate on staging-next and main (28-Dec-2026): ci.yml runs the whole suite only on pushes to tax-accuracy (and by
-# hand), so nothing was checked when a branch was merged into staging-next or main. This runs, on every push to them, the
+# The gate on staging-next (28-Dec-2026): ci.yml runs the whole suite only on pushes to tax-accuracy (and by hand), so
+# nothing was checked when a branch was merged into staging-next. This runs, on every push to it (not main: the publish
+# tree, with no app/ or tests), the
 # app's builds and the fast part of tests/ci/tests.txt: its node tests (.js/.mjs; no browser, database or Tally; Deno
 # and openpyxl for a few), with the same runner (tests/ci/run_ci.sh). Needs no secret; publishes nothing. The whole suite
 # stays in ci.yml.
@@ -7,7 +8,7 @@ name: CI fast
 
 on:
   push:
-    branches: [staging-next, main]
+    branches: [staging-next]
   workflow_dispatch:
 
 permissions:
