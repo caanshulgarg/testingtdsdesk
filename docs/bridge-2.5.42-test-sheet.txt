@@ -15,3 +15,5 @@ Fingerprint: (filled in when the setup is built)
 5. A 26Q of 2025-26: Check with FVU uses the older FVU as before.
 6. Quit the bridge from the tray while a run is going: java.exe ends with it.
 7. While a run is going, FinCom's Tally page still answers at once (Check again).
+8. (next-fix-tally-1228) Post a bank statement of 200+ lines to a company that posts fast: the bridge log's parts are
+   never over 50 lines (Vouchers parts: 2, 4, 8, 16, 32, 50, 50 ...).

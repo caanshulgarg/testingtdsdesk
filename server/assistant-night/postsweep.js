@@ -32,7 +32,7 @@ export const JOB_WORDS = "Tally could not be reached for over 6 hours (FinCom Br
 export const OFF_MS = 10 * 60000, DONE_MS = 24 * 3600000, STUCK_MS = 7 * 24 * 3600000;
 const nm = (x) => String(x || "").replace(/[\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
 // facts {company, guid (null: no Tally company; undefined: not known), paused, devs: [{at, open: [names], cos: [{name, open}]}]}
-// -> {code: nolink | paused | off | closed, last?} | null (nothing known explains it)
+// -> {code: nolink | paused | off | closed | other, last?} | null (nothing known explains it)
 export function causeOf(f, now) {
   if (!f) return null;
   if (f.guid === null) return { code: "nolink" };
@@ -42,7 +42,16 @@ export function causeOf(f, now) {
   if (!on.length) { const last = Math.max(0, ...f.devs.map((d) => t(d && d.at) || 0)); return { code: "off", last: last || null }; }
   const c = nm(f.company);
   const open = on.some((d) => (Array.isArray(d.open) ? d.open : []).some((x) => nm(x) === c) || (Array.isArray(d.cos) ? d.cos : []).some((x) => x && x.open !== false && nm(x.name) === c));
-  return open ? null : { code: "closed" };
+  if (!open) return { code: "closed" };
+  // (next-fix-tally-1228) open by name, but every one the beats give a GUID for is another company of that name: the
+  // bridge takes a posting by the linked GUID only (tally_post_linked_ok), so it never would. A beat without GUIDs: not known
+  const lg = (x) => String(x || "").trim().toLowerCase();
+  let unknown = false; const guids = [];
+  for (const d of on) {
+    if (Array.isArray(d.cos)) { for (const x of d.cos) if (x && x.open !== false && nm(x.name) === c) { if (x.guid) guids.push(lg(x.guid)); else unknown = true; } }
+    else if ((Array.isArray(d.open) ? d.open : []).some((x) => nm(x) === c)) unknown = true;
+  }
+  return typeof f.guid === "string" && f.guid && !unknown && guids.length && !guids.includes(lg(f.guid)) ? { code: "other" } : null;
 }
 // the reason in plain words (never a computer's name)
 export function whyWords(c, co) {
@@ -50,6 +59,7 @@ export function whyWords(c, co) {
   if (c.code === "nolink") return "the company isn't linked to a Tally company yet: an owner must choose it on the Tally page";
   if (c.code === "paused") return "posting into " + co + " is paused on the Tally page: an owner resumes it there";
   if (c.code === "closed") return "the company " + co + " was not open in Tally";
+  if (c.code === "other") return "the company " + co + " open in Tally was not the one linked to this client (another Tally company of the same name): an owner checks the link on the Tally page";
   return "the Tally computer was off (FinCom Bridge off" + (c.last ? ", last heard " + istWhen(c.last) : "") + ")";
 }
 // the posting's words (the first part is what the Post page and the shared reasons read: postreasons.js posting_blocked,
@@ -58,6 +68,7 @@ export function jobWords(c, co) {
   if (!c) return JOB_WORDS;
   if (c.code === "nolink" || c.code === "paused") return ("Posting into Tally is not allowed for this posting now: " + whyWords(c, co) + ". Nothing was posted; send it again after that.").slice(0, 500);
   if (c.code === "closed") return ("Not posted: for over 6 hours the company " + co + " was not open in Tally on any computer with FinCom Bridge. Send it again once it is open.").slice(0, 500);
+  if (c.code === "other") return ("Not posted: for over 6 hours " + whyWords(c, co) + ". Send it again once the linked company is open.").slice(0, 500);
   return ("Not posted: for over 6 hours " + whyWords(c, co) + ". Send it again once it is on with " + co + " open in Tally.").slice(0, 500);
 }
 // the facts of one posting's company (read once a sweep per client, company and computer); null when the link cannot be read
@@ -96,6 +107,7 @@ export function isStale(j, now) {
   if (!j || j.status !== "waiting") return false;
   if (j.taken_by || j.taken_at || j.first_taken_at || (j.seq !== null && j.seq !== undefined) || j.stop_reason || j.checking === true) return false;
   if (/^Started on /.test(String(j.message || ""))) return false;   // a held posting's words (174): never over them
+  if (j.access_held_at) return false;   // held for an Admin (289): the Admin's Send or Cancel, never "Tally could not be reached"
   const w = waitStart(j);
   return !!w && now - w > SWEEP_MS;
 }
@@ -125,7 +137,15 @@ async function hex(s) {
   return Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join("");
 }
 const uuidOfHex = (h) => h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20, 32);
-const missingCol = (e) => /confirmed_at|42703|PGRST204|schema cache|does not exist/i.test(String((e && e.message) || e));
+// (289) only a posting not held for an Admin
+const HELD_ONLY = "&access_held_at=is.null";
+// the first of the reads this cloud answers (a column it lacks: the next one); found(i): which one
+async function readFirst(tries, read, found) {
+  for (let i = 0; ; i++) {
+    try { const r = await read(tries[i]); found(i); return r; } catch (e) { if (!missingCol(e) || i === tries.length - 1) throw e; }
+  }
+}
+const missingCol = (e) => /confirmed_at|access_held_at|42703|PGRST204|schema cache|does not exist/i.test(String((e && e.message) || e));
 
 // rest(path, init?): PostgREST as the service role (assistant-night's own), throwing on an error answer.
 // scope: {firm, client} for one client's night run; none: the whole cloud (at most `limit` postings a run, oldest first)
@@ -176,11 +196,13 @@ async function settleTaken({ rest, now, scope, cache, limit = 100 }) {
   const read = (c) => rest("/rest/v1/tally_post_jobs?select=id,firm_id,client_id,company,device_id,status,n,created_at,updated_at,taken_by,taken_at,first_taken_at,seq,stop_reason,checking,message,row_version,resend_only" + c +
       "&status=eq.waiting&first_taken_at=not.is.null&stop_reason=is.null&checking=not.is.true&created_at=lt." + enc(new Date(now - DONE_MS).toISOString()) +
       (scope ? "&firm_id=eq." + enc(scope.firm) + "&client_id=eq." + enc(scope.client) : "") + "&order=created_at.asc&limit=" + limit);
-  try { try { rows = await read(",confirmed_at"); } catch (e) { if (!missingCol(e)) throw e; rows = await read(""); } }
+  let held = true;   // migration 289's access_held_at (held for an Admin): never judged here; a cloud without it: as before
+  try { rows = await readFirst([[",confirmed_at", HELD_ONLY], [",confirmed_at", ""], ["", ""]], ([c, h]) => read(c + h), (i) => { held = i === 0; }); }
   catch (e) { console.log("post sweep: taken postings not read", String((e && e.message) || e).slice(0, 160)); return out; }
   for (const j of Array.isArray(rows) ? rows : []) {
     if (!j || j.status !== "waiting" || !j.first_taken_at || j.stop_reason || j.checking === true || typeof j.row_version !== "number") continue;
     if (/^Started on /.test(String(j.message || ""))) continue;   // a held posting's words (174): its own way forward
+    if (j.access_held_at) continue;   // held for an Admin (289): the Admin's Send or Cancel
     const q = "?job_id=eq." + enc(j.id);
     let ids, reg, chk;
     try {
@@ -193,7 +215,7 @@ async function settleTaken({ rest, now, scope, cache, limit = 100 }) {
     const st = new Map(reg.map((r) => [r.fincom_id, r.state]));
     const inT = ids.filter((i) => !i.released_at && st.get(i.fincom_id) === "in_tally").length;
     const owed = (Array.isArray(j.resend_only) && j.resend_only.length > 0) || ids.some((i) => i.released_at);
-    const guard = "/rest/v1/tally_post_jobs?id=eq." + enc(j.id) + "&status=eq.waiting&stop_reason=is.null&checking=not.is.true&row_version=eq." + j.row_version + "&select=id";
+    const guard = "/rest/v1/tally_post_jobs?id=eq." + enc(j.id) + "&status=eq.waiting&stop_reason=is.null&checking=not.is.true&row_version=eq." + j.row_version + (held ? HELD_ONLY : "") + "&select=id";
     const write = async (body) => {
       let done = false;
       try { const got = await rest(guard, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify(Object.assign(body, { updated_at: new Date(now).toISOString() })) }); done = Array.isArray(got) && got.length > 0; } catch { return false; }
@@ -223,16 +245,16 @@ export async function sweep({ rest, now = Date.now(), scope = null, limit = 500 
   const cut = new Date(now - SWEEP_MS).toISOString();
   const where = "status=eq.waiting&taken_by=is.null&taken_at=is.null&first_taken_at=is.null&seq=is.null&stop_reason=is.null&created_at=lt." + enc(cut) +
     (scope ? "&firm_id=eq." + enc(scope.firm) + "&client_id=eq." + enc(scope.client) : "");
-  // confirmed_at (migration 228) when this cloud has it
-  let conf = true, rows;
-  try { rows = await rest("/rest/v1/tally_post_jobs?select=" + COLS + ",confirmed_at&" + where + "&order=created_at.asc&limit=" + limit); }
-  catch (e) { if (!missingCol(e)) throw e; conf = false; rows = await rest("/rest/v1/tally_post_jobs?select=" + COLS + "&" + where + "&order=created_at.asc&limit=" + limit); }
+  // confirmed_at (migration 228) and access_held_at (289: held for an Admin, never failed here) when this cloud has them
+  let conf = true, held = true;
+  const rows = await readFirst([[",confirmed_at", HELD_ONLY], [",confirmed_at", ""], ["", ""]],
+    ([c, h]) => rest("/rest/v1/tally_post_jobs?select=" + COLS + c + "&" + where + h + "&order=created_at.asc&limit=" + limit), (i) => { held = i === 0; conf = i < 2; });
   const stale = (Array.isArray(rows) ? rows : []).filter((j) => isStale(j, now));
   const failed = [], cache = new Map();
   // each posting's reason (TALLY-01), then one update per reason and 100 postings
   for (const j of stale) j.cause = causeOf(await factsOf(rest, j, cache, false), now);
   // the same conditions in the update itself (and the wait read again: a Retry or Post now since the read moves it)
-  const guard = "status=eq.waiting&taken_by=is.null&taken_at=is.null&first_taken_at=is.null&seq=is.null&stop_reason=is.null&checking=not.is.true&created_at=lt." + enc(cut) +
+  const guard = "status=eq.waiting&taken_by=is.null&taken_at=is.null&first_taken_at=is.null&seq=is.null&stop_reason=is.null&checking=not.is.true&created_at=lt." + enc(cut) + (held ? HELD_ONLY : "") +
     "&and=" + enc("(or(updated_at.is.null,updated_at.lt.\"" + cut + "\")" + (conf ? ",or(confirmed_at.is.null,confirmed_at.lt.\"" + cut + "\")" : "") + ")");
   const byWords = new Map();
   for (const j of stale) { const w = jobWords(j.cause, j.company); if (!byWords.has(w)) byWords.set(w, []); byWords.get(w).push(j); }
