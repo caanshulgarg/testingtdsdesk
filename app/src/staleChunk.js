@@ -16,7 +16,7 @@
 // Vite's vite:preloadError is only told to Sentry here: the error goes on to its loader, which tries once more in the page
 // (screens/lazy.js) before any reload.
 // Safari 14 safe: plain string tests, no regex lookbehind, no optional chaining in what the build keeps.
-const KEY = "fincom:stale-reload", LAST = "fincom:chunk-failed";
+const KEY = "fincom:stale-reload", LAST = "fincom:chunk-failed", AGAIN = 5 * 60 * 1000;
 const WORDS = ["importing a module script failed", "failed to fetch dynamically imported module", "error loading dynamically imported module", "chunkloaderror", "loading chunk", "unable to preload css", "failed to load module script"];
 const build = () => (typeof __BUILD_ID__ !== "undefined" ? __BUILD_ID__ : "dev");
 
@@ -115,7 +115,14 @@ export function staleReload(e, any, hint) {
   if (!any && !isStaleChunk(e)) return false;
   const file = failedFile(e, hint);
   let done = true;
-  try { done = sessionStorage.getItem(KEY) === build(); if (!done) sessionStorage.setItem(KEY, build()); } catch (x) { done = true; }
+  // 28-Dec-2026 (the owner's Bank page on Safari, a build out since the day before): once per few minutes of a build in a
+  // tab, not once for its whole life there (one refresh the day before had used it up, and the page just said it could
+  // not load). Stored "build@time"; a refresh within AGAIN of the last one is never repeated, so it can never loop
+  try {
+    const was = String(sessionStorage.getItem(KEY) || ""), at = was.indexOf("@");
+    done = at > 0 && was.slice(0, at) === build() && Date.now() - Number(was.slice(at + 1)) < AGAIN;
+    if (!done) sessionStorage.setItem(KEY, build() + "@" + Date.now());
+  } catch (x) { done = true; }
   // (next-zero-exceptions, third review M1b) the file still not there after the one refresh: an error in Sentry, not only a
   // breadcrumb (window.__fincomReport, src/sentry.js; kept with the early errors until Sentry starts); its caller says so
   if (done) { if (saidFailed !== file) { saidFailed = file; tellChunk("failed", file); report(e, file); } return false; }

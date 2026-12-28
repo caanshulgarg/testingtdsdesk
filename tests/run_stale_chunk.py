@@ -111,7 +111,7 @@ with sync_playwright() as p:
         pg.wait_for_timeout(250)
     pg.wait_for_timeout(3000)                              # nothing more comes
     ok(len(loads) - n0 == 1, "exactly one reload (%d)" % (len(loads) - n0))
-    ok(pg.evaluate("sessionStorage.getItem('fincom:stale-reload')") == old_build, "the guard holds the build that reloaded (%s)" % pg.evaluate("sessionStorage.getItem('fincom:stale-reload')"))
+    ok(str(pg.evaluate("sessionStorage.getItem('fincom:stale-reload')")).startswith(old_build + "@"), "the guard holds the build that reloaded (%s)" % pg.evaluate("sessionStorage.getItem('fincom:stale-reload')"))
     ok(any(n.startswith("Settings-") and n.endswith("-p2.js") and c == 200 for n, c in ST["served"]), "the new build's Settings file was fetched")
     ok(pg.evaluate("S.view === 'home' && S.homeTab === 'rules'") and not pg.locator("#app [data-lazy-failed]").count() and not pg.locator("[data-stale-reload]").count(),
        "the Settings screen opens on the new build: no 'could not be loaded', no reloading note")
