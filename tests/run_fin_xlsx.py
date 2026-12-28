@@ -149,6 +149,9 @@ with sync_playwright() as p:
     sha = hashlib.sha256(open(os.path.join(SITE, "assets", "exceljs.min.js"), "rb").read()).hexdigest()
     ok(os.path.exists(os.path.join(SITE, "assets", "exceljs-LICENSE.txt")), "ExcelJS's licence is served beside it")
 
+    # FinSt (lib/finGlobals.js) is in a screen's file, fetched once the first page is drawn (preloadScreens): waited for,
+    # not assumed to be in within the 1.2 s above (FinSt is not defined on a busy machine, 28-Dec-2026)
+    pg.wait_for_function("() => typeof FinSt === 'object'", timeout=30000)
     err = pg.evaluate(SETUP, {"fix": C, "co": CO, "auditor": AUDITOR, "kind": "co", "fs": CO_FS, "extra": CO_EXTRA})
     ok(not err, "the company's statements are worked out" + (": " + err if err else ""))
     dc = pg.evaluate("(() => { const d = FinSt.build('2025', {unit: 1, dec: 2}); const r = c => d.ppe.cy.rows.find(z => z.cls === c) || {}; return [r('oe').dc, r('furn').dc, d.pl.dep.cy, d.checks.filter(c => c.value).map(c => c.key)]; })()")
