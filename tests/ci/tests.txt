@@ -791,6 +791,7 @@ run_masters_bar.py                    600  TDSDESK_SITE=../app/dist-test
 run_open_own_login.py                 240  TDSDESK_SITE=../app/dist-test
 run_no_names.py                       900  TDSDESK_SITE=../app/dist-test
 run_pc_name.mjs                       120
+run_notafter.mjs                      60
 run_no_names_r7.mjs                   120
 run_no_names_r8.mjs                   120
 run_no_names_r9.mjs                   120
