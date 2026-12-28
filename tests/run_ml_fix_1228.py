@@ -22,11 +22,12 @@ def night(prev, rows, streak=0):
     m, learned, preds = train.learn(prev, rows, [], "v-test")
     return train.finish(prev, streak, 0, m, learned, preds)
 
-# 1. a backlog: an easy client (each payee always one ledger), then 135 corrections of lines a person had parked, each a
-#    payee never seen before, dated among the latest lines (most land in the holdout)
+# 1. a backlog: an easy client (each payee always one ledger), then 135 corrections of lines a person had parked: 14 payees
+#    never seen before, a third of their lines booked elsewhere, dated among the latest lines (most land in the holdout)
 L = ["Rent", "Salary Payable", "Electricity", "Courier Charges", "Printing & Stationery", "Travel Expenses"]
 old = [row(i, "UPI/%d/DEMOPAYEE%s/okdemo" % (10**8 + i, "ABCDEFGHIJKL"[i % 12]), L[i % 12 % len(L)], i) for i in range(130)]
-back = [row(1000 + j, "NEFT/DEMOREF%d/DEMONEWPARTY%d" % (j, j), L[(j * 7) % len(L)], 100 + j % 60, new=True, event="correct_after_post") for j in range(135)]
+back = [row(1000 + j, "NEFT/DEMOREF%d/DEMONEWPARTY%s" % (j, "MNOPQRSTUVWXYZ"[j % 14]), L[j % 14 % len(L)] if j % 3 else L[j * 5 % len(L)],
+            60 + j * 70 // 135, new=True, event="correct_after_post") for j in range(135)]
 m0, _, _ = night(None, old)
 prev = m0["model"]
 ok(m0["status"] == "ok" and prev["all_top1"] >= 0.9, "backlog: the last good model, on the easy lines alone: top-1 %.1f%%" % (prev["all_top1"] * 100))
@@ -38,8 +39,8 @@ ok(sh.get("new") == 135 and sh.get("all_top1") is not None and sh.get("all_top1"
    "   compared on the same holdout: the last good model's data %s vs tonight's %.1f%% (model->'same_holdout' %s)"
    % ("%.1f%%" % (sh["all_top1"] * 100) if sh.get("all_top1") is not None else "-", m1["all_top1"] * 100, sh))
 ok(not m1.get("drift"), "   and no drift is flagged for it (%s)" % m1.get("drift_why"))
-# new examples that really are worse: the same payees booked to a wrong ledger, all before the holdout
-bad = [row(2000 + j, "UPI/%d/DEMOPAYEE%s/okdemo" % (10**8 + 2000 + j, "ABCDEFGHIJKL"[j % 12]), "Wrong Ledger X", j % 90, new=True, event="correct_after_post") for j in range(120)]
+# new examples that really are worse: the same payees booked to another ledger, all before the holdout
+bad = [row(2000 + j, "UPI/%d/DEMOPAYEE%s/okdemo" % (10**8 + 2000 + j, "ABCDEFGHIJKL"[j % 12]), L[(j % 12 + 1) % len(L)], 40 + j % 60, new=True, event="correct_after_post") for j in range(120)]
 m2, _, p2 = night(prev, old + bad)
 ok(m2["status"] == "rolled_back" and "top-1 fell" in (m2.get("error") or "") and p2 == [],
    "   new examples that make it worse on the same holdout still roll it back (%s)" % m2.get("error"))

@@ -439,8 +439,10 @@ NIGHTS = "count(distinct (r.started_at at time zone 'Asia/Kolkata')::date)"   # 
 
 def read_client(cur, firm, client):
     """Everything one client needs from the database, read before training (so no transaction stays open while it trains)."""
-    cur.execute("select model, threshold98, run_id from ml_client_metrics where firm_id = %s and client_id = %s and status = 'ok' order by run_id desc limit 1", (firm, client))
+    cur.execute("select m.model, m.threshold98, m.run_id, r.started_at from ml_client_metrics m join ml_runs r on r.id = m.run_id"
+                " where m.firm_id = %s and m.client_id = %s and m.status = 'ok' order by m.run_id desc limit 1", (firm, client))
     r = cur.fetchone()
+    since = r and r[3]
     prev, thr = (r[0], r[1]) if r else (None, None)   # the last good model (a night rolled back is never it)
     # nights, not rows: a run retried the same night (or run again by hand) counts once
     cur.execute("select %s from ml_client_metrics m join ml_runs r on r.id = m.run_id where m.firm_id = %%s and m.client_id = %%s and m.status = 'rolled_back' and m.run_id > %%s" % NIGHTS,
@@ -456,8 +458,10 @@ def read_client(cur, firm, client):
                       and t.task = 'bank_ledger' and t.item_ref = p.item_ref and t.decided_at > p.created_at
                     where p.firm_id = %s and p.client_id = %s""", (thr, TARGET, thr, TARGET, firm, client))
     used = dict(zip(["used_lines", "used_accepted", "used_changed", "used_autofill", "used_autofill_right"], cur.fetchone()))
-    cur.execute("select features, label, event, decided_at, item_ref from ml_training_rows where firm_id = %s and client_id = %s and task = 'bank_ledger'", (firm, client))
-    rows = cur.fetchall()
+    cur.execute("select features, label, event, decided_at, item_ref, created_at from ml_training_rows where firm_id = %s and client_id = %s and task = 'bank_ledger'", (firm, client))
+    # added since the last good model's run (_new): _learn scores that model's data on tonight's holdout (shortcut: Tally
+    # history rows carry no insert time, so they never count as new; a night of new history is compared as before)
+    rows = [((dict(r[0] or {}, _new=1) if since and r[5] and r[5] > since else r[0]),) + tuple(r[1:5]) for r in cur.fetchall()]
     if HISTORY:   # the client's own past Tally bank entries (migration 252), the same shape
         cur.execute("select features, label, event, decided_at, item_ref from ml_tally_history_rows(%s, %s)", (firm, client))
         rows += cur.fetchall()
@@ -567,6 +571,12 @@ def _learn(prev, rows, lines, version):
             finally: WEIGHT = True
             m["ab_weight"] = {"off": {"all_top1": o["all_top1"], "at98": o["at98"]}, "on": {"all_top1": m["all_top1"], "at98": m["at98"]}}
             del o
+        new = sum(1 for f in F if f.get("_new"))
+        if prev and new and not big:   # the last good model's data on tonight's holdout: what rollback and drift compare with
+            keep = [i for i in range(cut) if not F[i].get("_new")]   # (all new lines in the holdout: the same training lines)
+            o = m if len(keep) == cut else evaluate([F[i] for i in keep] + F[cut:], [y[i] for i in keep] + y[cut:], len(keep)) if len({y[i] for i in keep}) >= 2 else None
+            if o: m["same_holdout"] = {"new": new, "all_top1": o["all_top1"], "all_top3": o["all_top3"], "at98": o["at98"]}
+            del o
     else:
         m["error"] = "not evaluated: one ledger only in the first 80% by date"
     m["status"] = "ok"
@@ -585,9 +595,9 @@ def _learn(prev, rows, lines, version):
     old = (prev or {}).get("patterns") or {}
     learned = list(diff(old, pats)) if prev else [("new", k, l, None, s, n) for k, (l, n, s) in pats.items()]
     # drift: accuracy fell, many more new parties, or many patterns corrected at once ("practice changed?")
-    why, unseen = [], (1 - m["repeat_n"] / m["holdout"]) if m.get("holdout") else None
-    if prev and prev.get("all_top1") is not None and m.get("all_top1") is not None and m["all_top1"] < prev["all_top1"] - 0.05:
-        why.append("accuracy fell from %.0f%% to %.0f%%" % (prev["all_top1"] * 100, m["all_top1"] * 100))
+    why, unseen, ref = [], (1 - m["repeat_n"] / m["holdout"]) if m.get("holdout") else None, m.get("same_holdout") or prev
+    if prev and ref.get("all_top1") is not None and m.get("all_top1") is not None and m["all_top1"] < ref["all_top1"] - 0.05:
+        why.append("accuracy fell from %.0f%% to %.0f%%" % (ref["all_top1"] * 100, m["all_top1"] * 100))
     if prev and prev.get("unseen") is not None and unseen is not None and unseen > prev["unseen"] + 0.15:
         why.append("new parties rose from %.0f%% to %.0f%% of lines" % (prev["unseen"] * 100, unseen * 100))
     if old and sum(1 for x in learned if x[0] == "corrected") > 0.1 * len(old):
@@ -611,7 +621,8 @@ def _learn(prev, rows, lines, version):
             tpreds += [(ref,) + x + (open_line,) for (ref, _), x in zip(lines[i:i + CHUNK], tr.predict(G, cls[o], np.take_along_axis(P, o, axis=1), H))]
     m.update(predictions=len(preds), model={"version": version, "patterns": pats, "ledgers": len(mdl.classes), "unseen": unseen,
                                             "all_top1": m.get("all_top1"), "open_lines": open_line,
-                                            "at98": m.get("at98"), "ab": m.get("ab"), "ab_weight": m.get("ab_weight"), "shadow": m.get("shadow")})
+                                            "at98": m.get("at98"), "ab": m.get("ab"), "ab_weight": m.get("ab_weight"), "shadow": m.get("shadow"),
+                                            "same_holdout": m.get("same_holdout")})
     m["models"], m["_tpreds"] = models, tpreds
     return m, learned, preds
 
@@ -938,6 +949,7 @@ def finish(prev, streak, nights, m, learned, preds, tpreds=(), mm=None, mpreds=(
     m.setdefault("model", {}).update(models=models, served_model=served, served={"name": served, "all_top1": sm.get("all_top1"), "at98": sm.get("at98")}, nights=nights + 1)
     m["predictions"] = len(preds)
     last = (prev or {}).get("served") or prev
+    if served == "linear" and m["model"].get("same_holdout"): last = m["model"]["same_holdout"]   # compared on tonight's holdout
     why = rollback_why(last, {"all_top1": sm.get("all_top1"), "at98": sm.get("at98")}, streak) if ROLLBACK_ON else None
     if why:   # the last good model's suggestions stay (nothing is written over them); this night's numbers are recorded
         m["model"]["rolled_back"] = why
