@@ -39,7 +39,9 @@ with sync_playwright() as p:
     e = pg.evaluate(bill, [cid, "Partner A", PAN_P, "partner", 25000])
     ok(C(e, "tds") == 2500 and "partnership firm or LLP" in F(e), "194T: ₹25,000: 10% = ₹2,500, and it says it applies to a firm or LLP")
     e = pg.evaluate(bill, [cid, "Seller", "", "property", 6000000])
-    ok(C(e, "rate") == 20 and C(e, "tds") == 1200000 and "26QB" in F(e), "194-IA: ₹60 lakh, no PAN: 20% (higher rate), reported in 26QB")
+    # no PAN, or one marked inoperative: the section's own rate, never the higher 206AA rate, and the bill says the return will
+    # show a short deduction (the owner, 20-Dec-2026, "Dont use higher rate of pan check": f3fa95035; was 20% / 5%)
+    ok(C(e, "rate") == 1 and C(e, "tds") == 60000 and "26QB" in F(e) and "206AA" in F(e), "194-IA: ₹60 lakh, no PAN: the section's 1%, reported in 26QB, the 206AA short deduction said")
     e = pg.evaluate(bill, [cid, "Seller", PAN_P, "property", 4900000])
     ok(C(e, "tds") == 0, "194-IA: below ₹50 lakh: no TDS")
     e = pg.evaluate(bill, [cid, "Seller", PAN_P, "property", 5000000])
@@ -49,9 +51,9 @@ with sync_playwright() as p:
     e = pg.evaluate(bill, [cid, "Dealer", PAN_C, "perquisite", 30000])
     ok(C(e, "tds") == 3000, "194R: ₹30,000 benefit: 10%")
     e = pg.evaluate(bill, [cid, "Marketplace seller", "", "ecommerce", 800000])
-    ok(C(e, "rate") == 5, "194-O, no PAN: 5% (not 20%)")
+    ok(C(e, "rate") == 0.1 and "206AA" in F(e), "194-O, no PAN: the section's 0.1%")
     e = pg.evaluate(bill, [cid, "Goods seller", "", "goods", 100])
-    ok(C(e, "rate") == 5, "194Q, no PAN: 5%")
+    ok(C(e, "rate") == 0.1 and "206AA" in F(e), "194Q, no PAN: the section's 0.1%")
     # non-resident: 20.8%, a treaty rate with a tax residency certificate
     pg.evaluate(party, [cid, "Foreign Co", {"pan": PAN_C, "trc": True, "dtaaRate": 10}])
     e = pg.evaluate(bill, [cid, "Foreign Co", PAN_C, "nonresident", 100000])
@@ -59,10 +61,10 @@ with sync_playwright() as p:
     pg.evaluate(party, [cid, "Other Foreign Co", {"pan": "AABCZ9999K"}])
     e = pg.evaluate(bill, [cid, "Other Foreign Co", "AABCZ9999K", "nonresident", 100000])
     ok(C(e, "rate") == 20.8, "195 without a certificate: 20% + 4% cess = 20.8%")
-    # inoperative PAN: the higher rate
+    # inoperative PAN: the section's rate too (f3fa95035), and the bill says why
     pg.evaluate(party, [cid, "Inop Contractor", {"pan": "AABCI7777K", "panInoperative": True}])
     e = pg.evaluate(bill, [cid, "Inop Contractor", "AABCI7777K", "contractor", 50000])
-    ok(C(e, "rate") == 20 and "inoperative" in F(e), "PAN inoperative: 194C at 20%, and the bill says why")
+    ok(C(e, "rate") == 2 and C(e, "tds") == 1000 and "inoperative" in F(e) and "206AA" in F(e), "PAN inoperative: 194C at its 2%, and the bill says why")
     # lower deduction certificate per deductee: its section, dates and amount
     pg.evaluate(party, [cid, "Cert Prof", {"pan": "ABCPC5555K", "ldc": [{"no": "LDC1234567", "rule": "professional", "rate": 2, "from": "2026-04-01", "to": "2027-03-31", "limit": 100000}]}])
     e1 = pg.evaluate(bill, [cid, "Cert Prof", "ABCPC5555K", "professional", 80000])
