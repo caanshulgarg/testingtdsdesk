@@ -2,7 +2,7 @@
 
 Every formula cell's cached value is removed first, so the calculator has to work each formula out itself. The calculator
 is LibreOffice (headless) when it is installed; otherwise a small evaluator for the formulas the reports write (+ - * / ^,
-names, cell and range references, SUM, SUMIFS, ROUND, MAX, MIN, ABS, IF, OR, ISTEXT), written here in Python, apart
+names, cell and range references, a range compared or multiplied element by element, SUM, SUMIFS, SUMPRODUCT, ROUND, MAX, MIN, ABS, IF, OR, ISTEXT), written here in Python, apart
 from FinCom's own JavaScript.
 
     python3 reports_recalc.py file.xlsx      # prints the cells whose value differs from FinCom's
@@ -118,25 +118,47 @@ def recalc_python(path):
                 return 1 if v else 0
             return v
 
+        def each(a, b, f):
+            # a range against a scalar or a range of the same size, element by element (as Excel in an array formula)
+            if isinstance(a, list) or isinstance(b, list):
+                la = a if isinstance(a, list) else [a] * len(b)
+                lb = b if isinstance(b, list) else [b] * len(a)
+                return [f(x, y) for x, y in zip(la, lb)]
+            return f(a, b)
+
+        def key(v, other):
+            # Excel's order: a blank is "" beside text, else 0; numbers < text (case ignored) < TRUE/FALSE
+            if v is None:
+                v = "" if isinstance(other, str) else 0
+            if isinstance(v, bool):
+                return (2, v)
+            if isinstance(v, str):
+                return (1, v.lower())
+            return (0, v)
+
+        def compare(o, x, y):
+            a, b = key(x, y), key(y, x)
+            return {"=": a == b, "<": a < b, ">": a > b, "<=": a <= b, ">=": a >= b, "<>": a != b}[o]
+
         def cmp_():
             a = expr()
             while peek() in ("=", "<", ">", "<=", ">=", "<>"):
                 o = take(); b = expr()
-                a = {"=": a == b, "<": a < b, ">": a > b, "<=": a <= b, ">=": a >= b, "<>": a != b}[o]
+                a = each(a, b, lambda x, y: compare(o, x, y))
             return a
 
         def expr():
             a = term()
             while peek() in ("+", "-"):
                 o = take(); b = term()
-                a = num(a) + num(b) if o == "+" else num(a) - num(b)
+                a = each(a, b, (lambda x, y: num(x) + num(y)) if o == "+" else (lambda x, y: num(x) - num(y)))
             return a
 
         def term():
             a = unary()
             while peek() in ("*", "/"):
                 o = take(); b = unary()
-                a = num(a) * num(b) if o == "*" else num(a) / num(b)
+                a = each(a, b, (lambda x, y: num(x) * num(y)) if o == "*" else (lambda x, y: num(x) / num(y)))
             return a
 
         def unary():
@@ -194,6 +216,14 @@ def recalc_python(path):
                     for i, v in enumerate(vals):
                         if all((crit[j][i] or "") == crit[j + 1] for j in range(0, len(crit), 2)):
                             s += num(v)
+                    return s
+                if fn == "SUMPRODUCT":
+                    s = 0
+                    for row in zip(*a):  # text in a range is 0 here, as in Excel
+                        p = 1
+                        for y in row:
+                            p *= 0 if isinstance(y, str) else num(y)
+                        s += p
                     return s
                 if fn == "ROUND":
                     return xround(num(a[0]), num(a[1]))
