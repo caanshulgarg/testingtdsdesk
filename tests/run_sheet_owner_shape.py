@@ -99,6 +99,8 @@ QUEUE = """() => { const G = "GARG SHEKHAR & COMPANY"; const rpc0 = TCloud.rpc; 
 
 # review of 44e4c1e97 (item 6): the posting XML of a client of one registration is byte for byte as at 5d3611f5c; that
 # commit's salesVoucherXml, salesLines, salesTotals and isInterState are loaded beside today's, under names of their own
+# (but for the REMOTEID and ISCANCELLED No every voucher carries since d12e26621, 08-Dec-2026: "a resend alters, never
+# doubles")
 def old_xml_fns():
     src = subprocess.run(["git", "show", "5d3611f5c:src/js/25-sales.js"], cwd=HERE, capture_output=True, text=True).stdout
     names = ["salesVoucherXml", "salesLines", "salesTotals", "isInterState"]
@@ -111,7 +113,7 @@ def old_xml_fns():
     return code if len(out) == 4 else ""
 OLD_XML = old_xml_fns()
 SAME_XML = """(code) => { if (!code) return "the old functions were not found"; (0, eval)(code); const co = CO();
-  const bad = SL().list.filter(v => !(v.x.items || []).some(it => it.tax != null)).filter(v => salesVoucherXml(v, co) !== salesVoucherXml_5d36(v, co)).map(v => v.x.number);
+  const bad = SL().list.filter(v => !(v.x.items || []).some(it => it.tax != null)).filter(v => salesVoucherXml(v, co).replace(/ REMOTEID="[^"]*"/, "").replace("<ISCANCELLED>No</ISCANCELLED>\\n", "") !== salesVoucherXml_5d36(v, co)).map(v => v.x.number);
   return bad.length ? "differs: " + bad.join(", ") : "same:" + SL().list.length; }"""
 with sync_playwright() as p:
     br = p.chromium.launch(); pg = br.new_page(viewport={"width": 1440, "height": 950}); pg.on("pageerror", lambda e: errors.append(str(e)))
