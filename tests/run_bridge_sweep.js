@@ -44,6 +44,8 @@ const CENSUS = {
   "app/src/lib/tallyConnect.js": [3, "/cloudlink x2, /ports/use: msg() is Bridge.say"],
   "app/src/lib/bridgeFollow.js": [1, "/cloudlink follow: quiet (background)"],
   "app/src/screens/Tally.jsx": [1, "For support's log tail: msg"],
+  // (a3f6ed2e0, 08-Dec-2026: the client's ledger list asked of the bridge again by itself)
+  "app/src/lib/autoMasters.js": [1, "/ledgers/refresh (autoMasters): say (fail(..., Bridge.say(e)))"],
 };
 const seen = {};
 for (const f of files) { const n = (fs.readFileSync(f, "utf8").match(/\bBridge\.call\(/g) || []).length; if (n) seen[rel(f)] = n; }
@@ -77,6 +79,10 @@ const EXCEPT = [
   ["app/src/screens/Tally.jsx", "FinCom cannot reach FinCom Bridge on this computer", "DownHelp: not drawn while the browser's leave is the cause (BridgeSettings leave)", /leave \? <LeaveLine \/> :/],
   ["app/src/screens/Tally.jsx", "kind: \"install\", text: \"Install FinCom Bridge\" + (latest", "a bridge older than FinCom needs, heard by the cloud: its version, not this browser's reach"],
   ["src/js/62-post-reasons.js", "FinCom Bridge (?:on .* )?is not", "reads a posting's stored reason (a regular expression)"],
+  // (4180664ba, 11-Dec-2026: bridgeSay's last words) bridgeSay is itself the one decision for this browser's bridge: the
+  // browser's leave refused says BLOCKED and "prompt" says ASK in the lines above; "not running" only after both
+  ["app/src/lib/ownBridge.js", "words: \"FinCom Bridge is not running on this computer: start it, or install it.\"", "bridgeSay: the leave's own words (BLOCKED, ASK) decided first, in the lines above",
+    /if \(LOCALB\.perm === "denied"\) return \{ kind: "blocked", words: BLOCKED \};[\s\S]*if \(!list\.length && askable\(\) && ownFact\(\)\) return \{ kind: "ask", words: ASK \};\s*return \{ kind: list\.length \? "notrunning"/],
 ];
 for (const f of files) {
   const r = rel(f);
