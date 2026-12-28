@@ -68,6 +68,9 @@ try:
             except RuntimeError as e: raise RuntimeError(re.sub(r"^.*?ERROR:\s*", "", str(e).split("\n")[0])[:300])
         return real(name, a)
     FS.rpc = rpc
+    # the firm's people as the function's own reads see them (clientGate, server/_shared/firmgate.ts: sub-users, d50001f11)
+    FS.T["members"] += [{"user_id": u, "firm_id": f, "role": r, "active": True} for u, f, r in ((OWNER, FIRM, "owner"), (STAFF, FIRM, "staff"), (OWNER2, FIRM2, "owner"))]
+    FS.T["member_clients"] = [{"firm_id": FIRM, "user_id": STAFF, "client_id": CID, "taken_at": None}]   # the staff member has the client
     FS.USERS.update({"tok-owner": {"id": OWNER, "email": "o@test.invalid"}, "tok-staff": {"id": STAFF, "email": "s@test.invalid"}, "tok-other": {"id": OWNER2, "email": "x@test.invalid"}})
     FS.start(); FZ.start(FZ_PORT)
     URL = "http://127.0.0.1:%d/" % FN_PORT
