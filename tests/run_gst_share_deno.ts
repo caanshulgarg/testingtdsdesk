@@ -129,7 +129,14 @@ const fake = async (input: any, init?: any) => {
   const u = new URL(String(input)), p = u.pathname + u.search;
   T.calls.push(u.pathname.replace("/rest/v1/", "")); T.lastUrl = p;
   const json = (x: any) => new Response(JSON.stringify(x), { status: 200, headers: { "Content-Type": "application/json" } });
-  if (u.pathname.startsWith("/rest/v1/rpc/")) { const fn = u.pathname.slice(13), f = RPC[fn]; if (!f) return new Response(JSON.stringify({ message: "no " + fn }), { status: 404 }); return json(f(JSON.parse(init?.body || "{}"))); }
+  if (u.pathname.startsWith("/rest/v1/rpc/")) { const fn = u.pathname.slice(13), f = RPC[fn]; if (!f) return new Response(JSON.stringify({ message: "no " + fn }), { status: 404 });
+    // next-fix-parity-time-1229: T.wait[fn] ms before the answer begins (the database working), T.slow[fn] ms to read it
+    // (counted as the run's own time, as a large answer's reading is)
+    const x = f(JSON.parse(init?.body || "{}")), w = (T.wait || {})[fn], sl = (T.slow || {})[fn];
+    if (w) await new Promise((ok) => setTimeout(ok, w));
+    if (!sl) return json(x);
+    const body = new ReadableStream({ async start(c) { await new Promise((ok) => setTimeout(ok, sl)); c.enqueue(new TextEncoder().encode(JSON.stringify(x))); c.close(); } });
+    return new Response(body, { status: 200, headers: { "Content-Type": "application/json" } }); }
   if (/offset=(?!0\b)\d+/.test(u.search)) return json([]);
   const hit = REST.find(([re]) => re.test(p));
   return hit ? json(hit[1]()) : new Response(JSON.stringify({ message: "not here: " + u.pathname }), { status: 404 });
@@ -301,16 +308,47 @@ console.log("== part B: the input tax credit side (migration 171)");
   ok(p2.j.itc && p2.j.itc.same && last.p_notes.carryKept === 0, "on a new version nothing kept is read (the months before December worked out from the sums): the same");
   // the nightly runs, from nothing kept checked tonight: part A for every month at once, part B a month a run, in order,
   // each from what the run before kept (today's engine's 3B and the carried credit of the month before), then nothing
+  const hb = (o: any) => handler({ env: (k) => ({ SUPABASE_URL: "http://fake.local", SUPABASE_SERVICE_ROLE_KEY: SERVICE, SUPABASE_ANON_KEY: "anon" } as any)[k], fetch: fake as any, ...o });
+  const callH = async (hh: any, body: any) => { const x = await hh(new Request("http://fn.local/gst-run", { method: "POST", headers: { Authorization: "Bearer " + SERVICE, "Content-Type": "application/json" }, body: JSON.stringify(body) })); return await x.json(); };
   T.itcParity = []; T.itcMonth = new Map(); T.done = [];
-  const nA = T.parity.length, nightly: any[] = [];
-  for (let k = 0; k < W.months.length + 3; k++) { r = await call({ action: "share_parity", book_id: BK }); nightly.push(r.j); if (!r.j.itc || !r.j.itc.checked) break; T.done = W.months.flatMap((m: string) => [{ ym: m, reg: "" }, { ym: m, reg: "07" }]); }
+  const nA = T.parity.length, nightly: any[] = [], h1m = hb({ itcMax: 1 });
+  for (let k = 0; k < W.months.length + 3; k++) { r = { j: await callH(h1m, { action: "share_parity", book_id: BK }) }; nightly.push(r.j); if (!r.j.itc || !r.j.itc.checked) break; T.done = W.months.flatMap((m: string) => [{ ym: m, reg: "" }, { ym: m, reg: "07" }]); }
   const ck = T.itcParity.filter((x: any) => x.p_ok !== null);
   ok(nightly[0].same && T.parity.length - nA === W.months.length * 2 && nightly.slice(0, -1).every((x) => x.itc.checked === 1 && x.itc.same) && ck.length === W.months.length
      && ck.map((x: any) => x.p_ym).join() === W.months.join() && ck.slice(1).every((x: any) => x.p_notes.refsKept > 0) && !(nightly.at(-1).itc || {}).checked,
-    "the nightly share_parity: part A every month (07 and all); part B one month a run, in order, each from the month before kept (" + ck.length + " runs), then nothing left");
+    "the nightly share_parity (itcMax 1): part A every month (07 and all); part B one month a run, in order, each from the month before kept (" + ck.length + " runs), then nothing left");
+  // next-fix-parity-time-1229 (staging 28-Dec-2026: 39 of 358 nightly runs stopped "over the run's time"; part B one
+  // month a run, and its clock counting the database's waits, left books of 12-21 months unchecked by morning): a book
+  // whose night does not fit in one run finishes over several, each going on from what the runs before kept, and every
+  // figure kept is the same as one run with all the time it needs
+  {
+    const snap = () => ({
+      a: T.parity.filter((x: any) => x.p_ok !== null).map((x: any) => [x.p_ym, x.p_reg, x.p_ok, x.p_max, x.p_diffs]).sort((p: any, q: any) => (p[0] + p[1]).localeCompare(q[0] + q[1])),
+      b: T.itcParity.filter((x: any) => x.p_ok !== null).map((x: any) => [x.p_ym, x.p_reg, x.p_ok, x.p_max, x.p_diffs, x.p_notes.tables, x.p_notes.stale, x.p_notes.kept, x.p_notes.carryKept, x.p_notes.refsKept]),
+      m: [...T.itcMonth.entries()].sort() });
+    const night = async (hh: any) => { T.parity = []; T.itcParity = []; T.itcMonth = new Map(); T.done = []; const runs: any[] = [];
+      for (let k = 0; k < 60; k++) { T.lease = null; const j = await callH(hh, { action: "share_parity", book_id: BK }); runs.push(j);
+        T.done = T.parity.filter((x: any) => x.p_ok !== null).map((x: any) => ({ ym: x.p_ym, reg: x.p_reg }));
+        if (!j.ok || (!j.skipped && !j.checked && !(j.itc && j.itc.checked))) break; }
+      return runs; };
+    const one = await night(hb({ total: 1e9 })), whole = snap();
+    ok(one.length === 2 && one[0].checked === W.months.length * 2 && one[0].itc.checked === W.months.length && whole.b.length === W.months.length && whole.m.length === W.months.length,
+      "one run with all the time it needs: part A every month, part B every month (" + one[0].itc.checked + "), then nothing left");
+    // each read of part B's inputs 120 ms of the run's own time, each month's sums 25 ms; 500 ms a run
+    T.slow = { gst_itc_inputs: 120, gst_month_get: 25 };
+    const many = await night(hb({ total: 500 })), split = snap();
+    T.slow = {};
+    const itcN = many.map((x) => (x.itc && x.itc.checked) || 0);
+    ok(many.length > 3 && many.every((x) => x.ok) && itcN.some((n) => n >= 2) && itcN.reduce((p, q) => p + q, 0) === W.months.length && !many.at(-1).checked && !itcN.at(-1),
+      "the same book in runs of 500 ms: finished over " + (many.length - 1) + " runs (part B months a run: " + itcN.join(" ") + "), each going on from what the runs before kept");
+    ok(JSON.stringify(split) === JSON.stringify(whole), "and every figure kept (part A's parity, part B's tables 4, 5 and 6, the credit carried) is the same as the one uninterrupted run");
+    // the database's wait is not the run's time: a 700 ms wait for part B's inputs in a 500 ms run still checks the month
+    T.wait = { gst_itc_inputs: 700 }; T.itcParity = []; T.lease = null;
+    const wj = await callH(hb({ total: 500 }), { action: "share_parity", book_id: BK, ym: "202512", reg: "07" });
+    T.wait = {};
+    ok(wj.ok && wj.itc && wj.itc.checked === 1 && T.itcParity.every((x: any) => x.p_ok !== null), "a 700 ms wait for the database in a 500 ms run: not counted as the run's time, the month checked");
+  }
   // a run over its time, or a book with more documents than a run reads: part B kept as not checked, nothing worked out
-  const hb = (o: any) => handler({ env: (k) => ({ SUPABASE_URL: "http://fake.local", SUPABASE_SERVICE_ROLE_KEY: SERVICE, SUPABASE_ANON_KEY: "anon" } as any)[k], fetch: fake as any, ...o });
-  const callH = async (hh: any, body: any) => { const x = await hh(new Request("http://fn.local/gst-run", { method: "POST", headers: { Authorization: "Bearer " + SERVICE, "Content-Type": "application/json" }, body: JSON.stringify(body) })); return await x.json(); };
   const mBefore = T.itcMonth.size, pBefore = T.itcParity.length;
   const s1 = await callH(hb({ total: 1 }), { action: "share_parity", book_id: BK, ym: "202512", reg: "07" });
   const s2 = await callH(hb({ itcDocs: 5 }), { action: "share_parity", book_id: BK, ym: "202512", reg: "07" });
