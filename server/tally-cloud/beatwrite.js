@@ -18,3 +18,15 @@ export function beatWrite(prev, info, id, now, every, ctl = {}) {
   const g = (x) => JSON.stringify([x?.updGate?.starts, x?.updGate?.startHow]);
   return g(prev) !== g(info) || JSON.stringify(prev?.lastStop ?? null) !== JSON.stringify(info?.lastStop ?? null) || (prev?.typingAt ?? null) !== (info?.typingAt ?? null);
 }
+
+// 02-Oct-2026 (tally-ingest): what of a beat the pages show at once (the firm's broadcast "beat" goes when it changes).
+// next-fix-conn-guarantee-1229 (the owner: "connect it instantly"): the companies open in Tally (beat.open, and each
+// company's open) are part of it, so a company opened or closed in a Tally that stays open turns the person's sign green
+// or red at once, not at the page's next read of the computers (up to 30 s)
+export function beatSaid(x, stop) {
+  const cos = Array.isArray(x.companies) ? x.companies : [];
+  return JSON.stringify([x.lastRead || "", !!x.updating, x.tallyState || "", !!x.paused, x.notAnsweringSince || "",
+    cos.map((c) => [c.name, c.lastRead || "", c.at || ""]), x.reqs ?? null, x.readStopped ?? null, stop ?? null, x.postOnly ?? null, x.postBatchBills ?? null, x.postBatchBank ?? null, x.settingsAt ?? null, x.tallyRetry?.words ?? null, x.recorderStuck ?? null, x.keepWait ?? null, x.lastStop ?? null,
+    (Array.isArray(x.pickups) ? x.pickups : []).map((p) => [p.bridge, p.company, p.kind, p.takenAt, p.state, p.code || ""]),
+    (Array.isArray(x.open) ? x.open : []).map(String).sort(), cos.map((c) => !!c.open)]);
+}

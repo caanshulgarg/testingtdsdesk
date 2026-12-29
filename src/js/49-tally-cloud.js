@@ -1601,7 +1601,10 @@ const TStale = {
     if (this.t) return;
     this.t = setTimeout(() => { this.t = 0; if (this.retry()) this.soon(); }, 10000);
   },
-  clock(now){ const x = this.by.light; return this.live(x) && x.okAt ? Math.min(now, x.okAt) : now; },
+  // next-fix-conn-guarantee-1229 (the owner: no false red): also while the computers were not read for over 45 s (the tab
+  // hidden, the computer asleep: reads pause), the state is judged as of the last good read until the next read comes,
+  // so a page shown again never flashes "offline" for a bridge that beat all along
+  clock(now){ const x = this.by.light; return x && x.okAt && (this.live(x) || now - x.okAt > 45000) ? Math.min(now, x.okAt) : now; },
   now(keys){
     const bad = (keys ? keys.map(k => this.by[k]) : Object.values(this.by)).filter(x => this.live(x));
     if (!bad.length) return null;

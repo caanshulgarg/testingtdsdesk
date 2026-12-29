@@ -543,6 +543,10 @@ func postingNow() string {
 	for _, j := range activeJobs() {
 		o := obj(j)
 		if st := str(o["status"]); st == "waiting" || st == "running" || st == "queued" {
+			// 2.5.43 (the owner, 29-Dec-2026: a posting stopped at 96 of 100 when its company was closed in Tally mid-way)
+			if co := str(o["company"]); st == "running" && co != "" {
+				return keepOpenWords(str(o["message"]), co)
+			}
 			return str(o["message"])
 		}
 	}

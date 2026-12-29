@@ -1,0 +1,36 @@
+FinCom Bridge 2.5.44 - test sheet (next-fix-conn-guarantee-1229): the Tally connection checklist (docs/TALLY-ACCEPTANCE.md).
+Pre-approved by the owner after one independent review. No new request to Tally; tally.ini never written.
+
+Fingerprint: (filled in when the setup is built)
+
+A1. Close TallyPrime. Open FinCom on this computer (Tally page). Start TallyPrime with its company loading at start:
+    FinCom shows Connected (green) within about 10 s of the company appearing in Tally (was up to 35 s).
+A2. With Tally open on one company, open a second company in Tally: the green for it comes at the next light look
+    (up to 10 minutes; Check again on the Tally page asks at once). Close a company: it turns grey/red the same way.
+A3. Leave the FinCom tab in the background 10 minutes, come back: no red flash; the sign stays green.
+A4. Pull the network cable for 2 minutes: FinCom shows the computer offline after about 2 minutes; plug it back:
+    green again within about 30 s, with nobody touching the computer.
+A5. Queue a posting of 30 bills; while it goes the tray tooltip says "keep Tally and <company> open until it finishes",
+    and FinCom shows the same at the foot of the page. Close the company in Tally mid-way: FinCom says how many are left
+    and that they go by themselves once the company is open again; open it: the rest goes, nothing twice.
+
+The 2.5.42 sheet, as before:
+FinCom Bridge 2.5.42 - test sheet (next-fvu12): Protean's FVU 1.2 for Forms 138, 140, 143, 144. Standing approval of
+19-Dec-2026: "Approve migration and bridge also..dont ask it for approval". No new request to Tally.
+
+Fingerprint: (filled in when the setup is built)
+
+1. Unzip Protean's TDS_STANDALONE_FVU_1.2.zip (sha256 21f7a5a45b42cdd2c952aa633a0049d6c81612e87d43d1d02720bd781943c06d)
+   whole into %USERPROFILE%\TDS-Desk\. Tray > Confirm the FVU...: FVU 1.2 is asked (fingerprint of the unmodified
+   folder 25fdbc0b12148a7228f1f8788ffd2ea1bc0b3d2765c098cd368c6c1149c4db7e); say Yes. The older FVU is asked on its own.
+2. A Form 140 Q1 2026-27 draft: Validate with FVU only, with no CSI set: "Line 1: Challan Input File (CSI File) is
+   Mandatory ... (T-FV-1041)" within a few seconds. Task Manager shows no java.exe left afterwards.
+3. With the client's real .csi set under Validate: FVU 1.2's answer (no errors, or the errors in words). For a draft the
+   run's folder under TDS-Desk\FVU\out has no .fvu, no PDF and no .html other than <stem>err.html; FinCom says "do not
+   upload it".
+4. Network off: the run still answers, with the note that Protean's site could not be reached.
+5. A 26Q of 2025-26: Check with FVU uses the older FVU as before.
+6. Quit the bridge from the tray while a run is going: java.exe ends with it.
+7. While a run is going, FinCom's Tally page still answers at once (Check again).
+8. (next-fix-tally-1228) Post a bank statement of 200+ lines to a company that posts fast: the bridge log's parts are
+   never over 50 lines (Vouchers parts: 2, 4, 8, 16, 32, 50, 50 ...).
