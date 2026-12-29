@@ -76,10 +76,58 @@ ok(train.choose({"linear": dict(L, at98={"n": 0}), "blend": B, "meaning": {"stat
 
 # 6. finish: the blend served keeps the linear model's >= 98% lines (their certainty), every other line capped at 97.9%
 base = {"status": "ok", "all_top1": 0.60, "holdout": 100, "threshold98": 0.99, "at98": L["at98"], "model": {"at98": L["at98"]}, "models": {"linear": dict(L)}}
-bp = [("r1", "A", 0.995, [{"ledger": "A", "p": 0.995}], True), ("r2", "B", 0.979, [{"ledger": "B", "p": 0.979}], True)]
+bp = [None, ("r2", "B", 0.995, [{"ledger": "B", "p": 0.995}], True)]   # a blended line over 97.9% (never so from blend_eval): capped all the same
 m, _, p = train.finish(None, 0, 7, dict(base), [], [("r1", "A", 0.995, [], True), ("r2", "C", 0.6, [], True)], mm={"status": "ok", "all_top1": 0.5, "holdout": 100, "at98": {"n": 0}, "blend": dict(B), "_bpreds": bp})
-ok(m["model"]["served_model"] == "blend" and p[0][2] == 0.995 and p[1][1] == "B" and p[1][2] <= 0.979 and "_bpreds" not in m["model"]["models"]["meaning"] and m["model"]["models"]["blend"]["weight"] == 0.5,
+ok(m["model"]["served_model"] == "blend" and p[0][2] == 0.995 and p[1][1] == "B" and p[1][2] <= 0.979 and p[1][3][0]["p"] <= 0.979 and "_bpreds" not in m["model"]["models"]["meaning"] and m["model"]["models"]["blend"]["weight"] == 0.5,
    "finish: blend served: the linear model's 99.5%% line kept, the blended one capped (%s)" % ([x[:3] for x in p],))
 ok(m["all_top1"] == 0.63 and m["model"]["served"]["at98"] == L["at98"], "   the app's bar reads the blend's top-1; its >= 98% bucket is the linear one's")
+
+
+# 7. rollback with the blend served: judged as the linear one is, on tonight's holdout (same_holdout), so a data shift or
+# +-3 points of holdout noise never freezes a client on stale suggestions (review of ed3fb3663, cases B and E)
+train.ROLLBACK_ON = True
+B98 = {"n": 30, "coverage": 0.3, "accuracy": 0.99}
+def night(prev, streak, n, lin, bl, sh):
+    m = {"status": "ok", "all_top1": lin, "all_top3": lin + .05, "holdout": 100, "threshold98": 0.99, "at98": dict(B98),
+         "model": {"at98": dict(B98), "same_holdout": {"all_top1": sh, "at98": dict(B98)}}, "models": {"linear": {"all_top1": lin, "at98": dict(B98)}}}
+    mm = {"status": "ok", "all_top1": 0.4, "holdout": 100, "at98": {"n": 3, "coverage": .03, "accuracy": .66},
+          "blend": {"status": "ok", "all_top1": bl, "holdout": 100, "at98": dict(B98), "weight": .5}, "_bpreds": [None, ("r2", "B", 0.7, [{"ledger": "B", "p": 0.7}], True)]}
+    return train.finish(prev, streak, n, m, [], [("r1", "A", 0.995, [], True), ("r2", "C", 0.6, [], True)], mm=mm)[0]
+def nights(seq):
+    prev, streak, out = None, 0, []
+    for i, (lin, bl, sh) in enumerate(seq):
+        m = night(prev, streak, 7 + i, lin, bl, sh)
+        out.append((m["status"], m["model"]["served_model"]))
+        if m["status"] == "ok": prev, streak = m["model"], 0
+        else: streak += 1
+    return out
+e = nights([(0.63, 0.66, 0.63)] + [(0.58, 0.60, 0.58)] * 8)
+ok(all(s == "ok" for s, _ in e) and all(v == "blend" for _, v in e), "rollback, blend served: the data shifts (linear 63 -> 58 on both holdouts, blend 66 -> 60): no night rolled back (%s)" % e)
+b = nights([(0.60, 0.63, .60), (0.56, 0.585, .56), (0.58, 0.60, .58), (0.555, 0.575, .555), (0.56, 0.58, .56), (0.56, 0.58, .56), (0.56, 0.58, .56), (0.56, 0.58, .56)])
+ok(all(s == "ok" for s, _ in b), "   +-3 points of holdout noise on both: never rolled back (%s)" % b)
+w = nights([(0.63, 0.66, 0.63), (0.58, 0.60, 0.63)])
+ok(w[1][0] == "rolled_back", "   the linear model itself worse on tonight's holdout (58 against the old data's 63): still rolled back (%s)" % w)
+train.ROLLBACK_ON = False
+
+# 8. no look-ahead: a books match never names a ledger first booked after the line (its date) in the client's own data
+F2 = [line(i, "UPI/%d/PAYEE%s SHOP/x%d@ybl" % (i, "AB"[i % 2], i % 2), "upi:x%d" % (i % 2)) for i in range(60)]
+y2 = ["Rent" if i % 2 == 0 else "Conveyance" for i in range(60)]
+early = line(10, "MMT/IMPS/1/ARYANKHANN/HDFC0001717", "name:a1")   # 11-Apr, before Aryan Khanna's first booking (20-Apr)
+late = line(30, "MMT/IMPS/2/ARYANKHANN/HDFC0001717", "name:a2")
+train.BOOKS = train.books_index(["Rent", "Conveyance", "Aryan Khanna"])
+train.BORN = {"Aryan Khanna": (d0 + datetime.timedelta(days=19)).isoformat()}
+m3 = train.Model().fit(F2, y2); c3 = np.array(m3.classes); P3 = m3.proba([early, late, dict(late, date=None)])
+ok(c3[P3[0].argmax()] != "Aryan Khanna" and c3[P3[1].argmax()] == "Aryan Khanna" and c3[P3[2].argmax()] == "Aryan Khanna",
+   "no look-ahead: before the ledger's first booking no books match; after it (or no date: an open line) the match")
+train.BOOKS, train.BORN = None, {}
+
+# 9. learn: only ledgers a line can be matched to become extra classes; bank accounts are never books; None books: off
+lines9 = [("o1", new[0])]
+m9, _, _ = train.learn(None, rows, lines9, "v", books + ["Zebra Unmatched Ledger", "Quokka Other Ledger"])
+got = sorted({l for v in (train.BOOKS or {}).values() for _, l in v})
+ok(got == ["Aryan Khanna"], "learn: the extra classes are only the ledgers some line names (%s)" % got)
+ok(train.book_ledgers(["HDFC Bank", "ICICI Bank A/c 1234", "Kotak OD", "Bank Charges", "Interest on FD", "Aryan Khanna", "Axis Bank Current Account"], ["Suspense"]) == ["Bank Charges", "Interest on FD", "Aryan Khanna"],
+   "book_ledgers: bank accounts and ODs out (by name), bank charges and interest stay")
+ok(train.books_index(None) == {}, "books_index(None): off")
 
 print("\nall passed" if not fails else "\nFAILED: %d" % len(fails)); raise SystemExit(1 if fails else 0)

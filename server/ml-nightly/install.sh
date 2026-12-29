@@ -224,6 +224,7 @@ class TooLarge(Exception):
 # opened for a new payee; a third of those the narration spells out. BOOKS (set in learn: the client's own live Tally
 # ledgers, never another client's) lets the linear model answer them (Model.score); None: off
 BOOKS = None
+BORN = {}                  # set in learn: each ledger's first booking date in the client's own data (no look-ahead: Model.score)
 NAME_W = 0.7               # the share a books match takes for a line none of whose keys the model has seen
 LEGAL = set("private limited pvt ltd llp the co company india and ms".split())
 
@@ -232,11 +233,23 @@ def books_index(books):
     """the client's own ledger names for book_match: lower-case letters and digits run together, legal words dropped, kept
     at 5+ characters and not digits only (AC, K9, Car never match), by their first 5; two ledgers the same that way: neither"""
     seen, ix = Counter(), {}
-    ks = [("".join(w for w in re.findall(r"[a-z0-9]+", str(l).lower()) if w not in LEGAL), l) for l in books]
+    ks = [("".join(w for w in re.findall(r"[a-z0-9]+", str(l).lower()) if w not in LEGAL), l) for l in books or ()]
     seen.update(k for k, _ in ks)
     for k, l in ks:
         if len(k) >= 5 and not k.isdigit() and seen[k] == 1: ix.setdefault(k[:5], []).append((k, l))
     return ix
+
+
+# a bank account or OD ledger by its name (ml_client_heads gives no group; shortcut: by name, read the Tally group once
+# ml_client_heads returns it): a bank's name in every narration would name it on every line; charges and interest stay
+BANK_ACC = re.compile(r"\b(bank|hdfc|icici|axis|kotak|sbi|idfc|indusind|federal|canara|pnb|baroda|yes bank|rbl|au small)\b|\b(o/?d|cc|current a/?c|current account|savings? a/?c|savings? account)\b", re.I)
+BANK_KEEP = re.compile(r"charge|interest|commission|\bfees?\b|deposit|\bfd\b|loan", re.I)
+
+
+def book_ledgers(ledgers, parking=()):
+    """the client's live ledgers a books match may name: never a parking ledger (under Suspense A/c) or a bank account / OD"""
+    pk = set(parking)
+    return [l for l in ledgers if l not in pk and not (BANK_ACC.search(l) and not BANK_KEEP.search(l))]
 
 
 def book_match(f, ix):
@@ -304,8 +317,7 @@ class Model:
         self.lr = SGDClassifier(loss="modified_huber", alpha=1e-5, max_iter=60, tol=1e-3, learning_rate="adaptive", eta0=0.005, n_iter_no_change=2,
                                 random_state=0).fit(X, y, sample_weight=w)
         del X
-        self.k = len(self.lr.classes_)
-        self.bix = BOOKS   # the books' ledgers it never trained on: extra classes, only ever a books match's answer
+        self.bix, self.born = BOOKS, BORN   # the books' ledgers it never trained on: extra classes, only ever a books match's answer
         self.classes = list(self.lr.classes_) + (sorted({l for v in BOOKS.values() for _, l in v} - set(self.lr.classes_)) if BOOKS else [])
         self.hist, self.mem = {}, {}
         for f, pr, l in zip(F, prs, y):   # in date order: [last ledger, times in a row, {ledger: times}] per exact key
@@ -348,8 +360,9 @@ class Model:
                     w = 0.95 if run == sum(cnt.values()) else 0.7
                     P[i] *= 1 - w; P[i, idx[last]] += w
             if self.bix and not any(k in self.mem for k in ks[i].values()):   # a payee never seen: the ledger its narration names
-                b = book_match(f, self.bix)
-                if b in idx: P[i] *= 1 - NAME_W; P[i, idx[b]] += NAME_W; named[i] = 1
+                b, d = book_match(f, self.bix), str(f.get("date") or "")[:10]
+                if b in idx and not (d and b in self.born and self.born[b] >= d):   # never a ledger first booked on or after the line's day
+                    P[i] *= 1 - NAME_W; P[i, idx[b]] += NAME_W; named[i] = 1
         if OTHER in idx:   # OTHER is never an answer: its share goes to the real ledgers
             P[:, idx[OTHER]] = 0
             s = P.sum(axis=1, keepdims=True); P = np.divide(P, s, out=P, where=s > 0)
@@ -531,8 +544,16 @@ def read_client(cur, firm, client):
 def learn(prev, rows, lines, version, books=()):
     """One client, from what read_client gave (books: its own live Tally ledgers, for book_match): (metrics, learned items,
     predictions). Touches no database."""
-    global BOOKS
-    BOOKS = books_index(books) or None
+    global BOOKS, BORN
+    ix = books_index(books)
+    if ix:   # only ledgers some line (examples, open lines) names become extra classes: memory is lines x classes
+        used = {book_match(f, ix) for f in [r[0] or {} for r in rows] + [(l[1] or {}) for l in lines]} - {None}
+        ix = {k: [x for x in v if x[1] in used] for k, v in ix.items()}
+        ix = {k: v for k, v in ix.items() if v}
+    BOOKS, BORN = ix or None, {}
+    for r in rows:
+        d = str((r[0] or {}).get("date") or "")[:10]
+        if d and (r[1] not in BORN or d < BORN[r[1]]): BORN[r[1]] = d
     try:
         return _learn(prev, rows, lines, version)
     except TooLarge as e:
@@ -1093,7 +1114,8 @@ def finish(prev, streak, nights, m, learned, preds, tpreds=(), mm=None, mpreds=(
     models["linear"].setdefault("holdout", m.get("holdout"))   # on_top1: the meaning one's must be the same lines
     served = choose(models, nights, prev) if MODELS_ON else "linear"
     cand = {"linear": preds, "trees": list(tpreds), "meaning": list(mpreds),
-            "blend": [lp if b is None else b for b, lp in zip(bpreds, preds)] if len(bpreds) == len(preds) else []}   # None: the linear one's, kept
+            "blend": [lp if b is None else (b[0], b[1], min(b[2], TASK_CAP), [dict(x, p=min(x["p"], TASK_CAP)) for x in b[3]], b[4])
+                      for b, lp in zip(bpreds, preds)] if len(bpreds) == len(preds) else []}   # None: the linear one's, kept
     if not cand[served]: served = "linear"   # a challenger with nothing to say tonight is never served empty
     preds = cand[served]
     if served not in ("linear", "blend"):   # (the blend capped its own, but for the linear model's >= 98% lines) never auto-filled from a challenger until its threshold is recalibrated on the refit model it serves
@@ -1103,10 +1125,12 @@ def finish(prev, streak, nights, m, learned, preds, tpreds=(), mm=None, mpreds=(
         m.update(all_top1=sm.get("all_top1"), all_top3=sm.get("all_top3", m.get("all_top3")))
     m.setdefault("model", {}).update(models=models, served_model=served, served={"name": served, "all_top1": sm.get("all_top1"), "at98": sm.get("at98")}, nights=nights + 1)
     m["predictions"] = len(preds)
-    last = (prev or {}).get("served") or prev
-    if served == "linear" and m["model"].get("same_holdout"): last = m["model"]["same_holdout"]   # compared on tonight's holdout
-    why = rollback_why(last, {"all_top1": sm.get("all_top1"), "at98": sm.get("at98")}, streak) if ROLLBACK_ON else None
-    late = ROLLBACK_ON and not why and streak >= ROLLBACK_MAX and rollback_why(last, {"all_top1": sm.get("all_top1"), "at98": sm.get("at98")})
+    last, judge = (prev or {}).get("served") or prev, sm
+    # compared on tonight's holdout: the linear model against the last good data's; the blend is judged so too (its >= 98%
+    # bucket is the linear one's, and last night's blend top-1 was on another holdout: review of ed3fb3663)
+    if served in ("linear", "blend") and m["model"].get("same_holdout"): last, judge = m["model"]["same_holdout"], models["linear"]
+    why = rollback_why(last, {"all_top1": judge.get("all_top1"), "at98": judge.get("at98")}, streak) if ROLLBACK_ON else None
+    late = ROLLBACK_ON and not why and streak >= ROLLBACK_MAX and rollback_why(last, {"all_top1": judge.get("all_top1"), "at98": judge.get("at98")})
     if late:   # kept past the limit although worse: flagged as drift
         m.update(drift=True, drift_why="; ".join(x for x in (m.get("drift_why"), "kept past the %d-night rollback limit: %s" % (ROLLBACK_MAX, late)) if x))
     if why:   # the last good model's suggestions stay (nothing is written over them); this night's numbers are recorded
@@ -1790,8 +1814,8 @@ def main(argv=None):
                         skept[(firm, client)] = ({l: h for l, h in heads.items() if h}, Counter(r[1] for r in rows if heads.get(r[1])), [(r, f) for r, f in lines], err_ if st_ == "skipped" else None)
                     log.info("client %s: already learnt tonight (%s)", client, st_)
                     continue
-                pk = set(parking)   # its own live books only (book_match): never another client's ledgers
-                m, learned, preds = run_child(learn, (prev, rows, lines, version, [l for l in ledgers if l not in pk]), a.client_mb, a.client_seconds)
+                # its own live books only (book_match): never another client's ledgers, a parking one or a bank account
+                m, learned, preds = run_child(learn, (prev, rows, lines, version, book_ledgers(ledgers, parking)), a.client_mb, a.client_seconds)
                 mm, mpreds, lin = None, [], m.pop("_lin", None)
                 if (m.get("model") or {}).get("shadow"): log.info("client %s: %s", client, m["model"]["shadow"])
                 if MODELS_ON and m.get("status") == "ok" and not (m.get("model") or {}).get("shadow"):   # the meaning model, shadow, in its own child (its memory apart)
