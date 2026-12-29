@@ -1560,3 +1560,24 @@ answer to Needs you; a guess or earlier choice a person picks there becomes the 
 assistant-night; 4. after its first night: `select public.ask_regroup('<firm>', '<client>', 'regroup-<date>');` (undo:
 `select public.ask_regroup_undo('regroup-<date>');`). Tested: `tests/run_migration298.py`, `tests/run_asks_norepeat.mjs`,
 `tests/run_asks_group_ui.py`.
+
+## 299: removals kept on the server, client_trash scoped to the client (branch next-fix-trash-1229, 29-Dec-2026)
+
+**299** (`server/books-sync/migration-299-client-trash.sql`, md5 `3e631523b353bd70bf3002dd0a750fdd`; **run on staging 29-Dec-2026 08:01 UTC**,
+without its begin/commit lines, as migration `299_client_trash`). **Replaces 17** (`books-sync/migration-17-trash.sql`), which
+was written "staging, not applied yet" on 01-Oct-2026 and never run: staging had no client_trash, trash_put or trash_restore,
+so "Delete statement", "Remove the books" and "Remove Tally data and all GST work" were kept in the deleting browser only (the
+app falls back quietly on PGRST202). 17 is firm-wide; since the sub-users (286-289) that would let any member read and restore
+every client's removals. 299 = 17's table and functions with the records rule: read by the firm's members who may see the
+client (owner, or a member the client is given to) or a superadmin; `trash_put` only by a member who may work on the client
+(can_work_client) and only for a client of the caller's firm; `trash_restore` the same on the row's own client (another
+firm's or an unseen client's row reads as not there). Guards: trash_put / trash_restore must be 17's or 299's (md5), a
+client_trash already there must have 17's columns. Add-only, one transaction, lock_timeout 3 s, safe twice (17 run after it
+is undone by running 299 again). SECURITY DEFINER, search_path public, pg_temp; table: select for authenticated, select /
+insert / update for service_role, nothing for anon, no delete for anyone; functions: execute for authenticated only. Read
+back on staging: prosrc md5 trash_put `873d899be92a5bcb5b6c31958b9cdc6b`, trash_restore `6636b2c098f51ba361d24deaa6f0d5c3`,
+RLS on with the one read policy. Do not run 17 anywhere (GO-LIVE step 14: run 299 instead, after 286). Tested:
+`tests/run_migration299.py`, `tests/run_trash_server.py` (the app now restores the removal shown, by id).
+One-off after it (29-Dec-2026 08:0x UTC, migration `299b_leads_dup_statement_trash`): one client_trash row for Leads Brand
+Connect's duplicate statement stmw0bkq0by02qk (soft-deleted 07:39 UTC before the table existed), built from the records as
+they were (616 rows, no keys), so More → Restore a deleted statement can put it back; the records unchanged.
