@@ -327,7 +327,9 @@ try:
         r14 = E("() => [...document.querySelectorAll('#r1p-eco14a tbody tr[data-r1p-row]')].map(tr => [...tr.children].map(c => c.innerText.trim()))")
         ok(len(r14) == 1 and r14[0][1:4] == [AMZ, "Amazon", "₹8,000.00"], "14(a) on the screen: one row by the operator's GSTIN (%s)" % r14)
         miss = pg.inner_text("[data-r1p=eco14a] [data-eco-missing]") if pg.locator("[data-r1p=eco14a] [data-eco-missing]").count() else ""
-        ok("Flipkart" in miss and "₹5,000.00" in miss and "Shopify" in miss and "no TCS" in miss, "the operators with no GSTIN known are named with their net value, not in the file (%s)" % miss.replace("\n", " "))
+        # (7562b327b, the owner 23-Nov-2026) a client's own Shopify store is no e-commerce operator (s.2(45)): not in table 14
+        # and not named among the operators whose GSTIN is missing
+        ok("Flipkart" in miss and "₹5,000.00" in miss and "Shopify" not in miss, "the operators with no GSTIN known are named with their net value, not in the file; the own store is not one (%s)" % miss.replace("\n", " "))
         ok(pg.locator("[data-r1p=eco14b]").count() == 1 and "9(5)" in pg.inner_text("[data-r1p=eco14b]") and "FinCom" in pg.inner_text("[data-r1p=eco14b]") and pg.locator("#r1p-eco14b tbody tr[data-r1p-row]").count() == 0,
            "14(b) (u/s 9(5)): shown empty, with a plain note")
         shot(pg, "r1-table14-desktop")
