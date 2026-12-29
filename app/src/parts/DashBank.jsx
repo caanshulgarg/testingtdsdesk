@@ -23,7 +23,7 @@ export function bankWords(st, rows) {
     st.gapRows ? "This file holds only some of the bank’s lines." : "",
     fit && noBal ? lines(noBal, "has", "have") + " no balance to check." : "",
   ].filter(Boolean);
-  if (!fit && live.length && !off) w.push("This statement has no running balance, so its lines were not checked.");
+  if (!fit && live.length && !off) w.push(st.noBal && st.summaryOk === true ? "This statement has no running balance; its lines agree with its opening and closing." : st.noBal && st.summaryOk === false ? "This statement has no running balance." : "This statement has no running balance, so its lines were not checked.");
   return w.length ? w.join(" ") : live.length ? "Every line fits the running balance." : "No lines read yet.";
 }
 

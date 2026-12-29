@@ -59,7 +59,9 @@ export function stmtRows(b, co) {
       // (next-dash-words-tests) pages not read when why says something else, and a filtered sheet holding only some of the
       // bank's lines (FixBanner's words), too
       const also = [st.cut && !/pages were not read/.test(why) ? "some pages were not read" : "", st.okRows ? st.okRows + (st.okRows === 1 ? " entry was" : " entries were") + " checked by a person" : "",
-        st.summaryOk === false ? "its opening and closing do not agree with its lines" : "", st.gapRows ? "the file holds only some of the bank’s lines" : ""].filter(Boolean).join("; ");
+        st.summaryOk === false ? "its opening and closing do not agree with its lines" : "", st.gapRows ? "the file holds only some of the bank’s lines" : "",
+        // (next-fix-nobal-1229) no running balance printed and no opening and closing to check its lines by
+        st.noBal && !(known(st.opening) && known(st.closing)) ? "not balance-checked: no running balance is printed; open it to enter its opening and closing" : ""].filter(Boolean).join("; ");
       out.push({ id: st.id, st, acct: acctName(co, st), from: d10(st.from), to: d10(st.to), file: st.fileName || "", up: d10(st.uploadedAt), n, done, word, why: [why, also].filter(Boolean).join("; "), chain, open: b.cur === st.id });
     });
   });

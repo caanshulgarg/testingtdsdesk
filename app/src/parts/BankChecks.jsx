@@ -5,7 +5,7 @@
 // postReportHtml (src/js/26). The work is in src/js; buttons go through bankAct, bankFocusGo, reconPick, reconExcelGo.
 
 import "../../../src/js/99-screen-parts.js";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import "../lib/vendorRecon.js";
 import Button from "./Button.jsx";
 import { sumCheck, gapLines, sumHeal, sumDismissed } from "../lib/bankSum.js";
@@ -185,10 +185,40 @@ function SumWhy({ s, rows }) {
   if (g.half.length) return <>{" " + (g.half.length === 1 ? "One line" : g.half.length + " lines") + " of " + abs(s.gap / 2) + ": read on the wrong side (a withdrawal as a deposit, or the other way)? "}<FocusBtn title={"of " + abs(s.gap / 2) + ", half the gap"} ids={g.half} /></>;
   return " No single line explains it: a line may be missing from the file, or the opening or closing misread.";
 }
+// next-fix-nobal-1229: a statement printed with no running balance on its lines (st.noBal, BankOverlap.take) can be proved
+// complete only by its opening and closing: printed (taken when read), else asked here once, on the statement, and kept
+// with it (st.opening, st.closing, st.balBy "you"); opening + deposits - withdrawals = closing is then checked as for any
+// statement (sumCheck: a gap is said with the lines that would explain it). Until then it is "Not balance-checked", here
+// and in the list of statements. Nothing about the lines or how they reach Tally changes.
+const known = (x) => x !== undefined && x !== null && x !== "" && isFinite(Number(x));
+export function noBalSet(b, st, o, c) {
+  if (o === null || c === null) { toast("Enter the opening and the closing balance as the bank’s statement prints them (for example 1,25,000.00)."); return false; }
+  st.opening = o; st.closing = c; st.balBy = "you"; delete st.sumOff;
+  const s = (b.rowsOf === undefined || b.rowsOf === st.id) && b.rows.length ? sumCheck(st, b.rows, typeof bankAside === "function" ? bankAside : null) : null;
+  st.summaryOk = s ? s.ok : null; if (s) { st.totDr = s.dr; st.totCr = s.cr; }
+  b.nbEdit = ""; saveBank({ stmts: true }); render();
+  toast(s && s.ok ? "Checked: opening + deposits − withdrawals = closing. No line is missing." : "The lines do not agree with this opening and closing: see the statement’s note.");
+  return true;
+}
+function NoBalAsk({ b, st }) {
+  const o = useRef(null), c = useRef(null), edit = b.nbEdit === st.id;
+  const go = (ev) => { ev.preventDefault(); noBalSet(b, st, bankAmount(o.current.value), bankAmount(c.current.value)); };
+  return <form className="bk-alert" data-bank-nobal="ask" key={st.id} onSubmit={go}>
+    <b>{edit ? "The opening and closing balance of this statement:" : "Not balance-checked: this statement prints no running balance, so FinCom cannot tell whether a line is missing."}</b>
+    {" Enter its opening and closing balance as printed on the bank’s statement; FinCom checks that opening + deposits − withdrawals = closing."}
+    <div className="row bk-nobal-row">
+      <label>{"Opening balance "}<input ref={o} className="bk-nobal-in" inputMode="decimal" data-bank-nobal-open="" defaultValue={known(st.opening) ? String(st.opening) : ""} /></label>
+      <label>{"Closing balance "}<input ref={c} className="bk-nobal-in" inputMode="decimal" data-bank-nobal-close="" defaultValue={known(st.closing) ? String(st.closing) : ""} /></label>
+      <button type="submit" className="btn small primary" data-bank-nobal-check="">Check</button>
+      {edit && <button type="button" className="linkbtn" onClick={() => { b.nbEdit = ""; render(); }}>Cancel</button>}
+    </div></form>;
+}
+const noBalChange = (b, st) => <button type="button" className="linkbtn" data-bank-nobal-change="" onClick={() => { b.nbEdit = st.id; render(); }}>Change the opening and closing</button>;
 export function sumDismiss(st, s) { st.sumOff = s.gap; saveBank({ stmts: true }); render(); }
 export function FixBanner() {
   const b = B(), st = curStmt();
   if (!b || !st) return null;
+  if (st.noBal && (b.nbEdit === st.id || !(known(st.opening) && known(st.closing)))) return <NoBalAsk b={b} st={st} />;
   const bad = breakRows().filter((r) => r.state !== "ignored");
   const okN = b.rows.filter((r) => r.amtOk && r.state !== "ignored" && typeof bankAmtOkValid === "function" && bankAmtOkValid(r)).length;
   // the lines are this statement's own (b.rowsOf), all of them read in
@@ -207,7 +237,8 @@ export function FixBanner() {
     return <div className="bk-alert bad" data-bank-held=""><b>{bad.length + (bad.length === 1 ? " entry does" : " entries do") + " not follow the running balance \u2014 " + (bad.length === 1 ? "it is" : "they are") + " held until checked."}</b>{" " + (pages.length ? "Something printed on page" + (pages.length === 1 ? " " : "s ") + pages.join(", ") + " was missed or misread. " : "") + [okWords, sum].filter(Boolean).join(" ")}{why}{x && <>{" "}{x}</>}
       <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: "wrap" }}><span className="note">Read those pages again:</span><Btn act="fixFree">Free</Btn><Btn act="fixGoogle" disabled={!googleReady()}>Google OCR</Btn><Btn act="fixClaude" className="btn small primary" disabled={!claudeReady()}>Claude</Btn></div></div>;
   }
-  if (okN || sum) return <div className="bk-alert" data-bank-checked-banner="" data-bank-sum={sum ? String(s ? s.gap : "") : undefined}><b>{[okWords, sum].filter(Boolean).join(" ")}</b>{why}{x && <>{" "}{x}</>}</div>;
+  if (okN || sum) return <div className="bk-alert" data-bank-checked-banner="" data-bank-sum={sum ? String(s ? s.gap : "") : undefined}><b>{[okWords, sum].filter(Boolean).join(" ")}</b>{why}{x && <>{" "}{x}</>}{st.noBal && sum && <>{" "}{noBalChange(b, st)}</>}</div>;
+  if (st.noBal) return <div className="note" data-bank-nobal="checked">{"No running balance is printed on this statement; its lines agree with the opening " + inr(st.opening) + " and closing " + inr(st.closing) + (st.balBy === "you" ? " you entered. " : " it prints. ")}{st.balBy === "you" && noBalChange(b, st)}</div>;
   if (st.gapRows) return <div className="note" data-bank-gaps="">This file holds only some of the bank’s lines; each is read from its own columns.</div>;
   return null;
 }

@@ -313,12 +313,12 @@ function bankSayOk(b, file, st, x, newAcc, parsed){
   // it may not be a bank statement (a Tally ledger's columns, an FD advice's title): added all the same, as before the
   // branch, and said once with the one way back (the lead's design, sixth review: never asked, never refused)
   const maybe = L && L.maybe && upSayKindWords(L.kind) && !b.upForce ? upSayKindWords(L.kind) : "";
-  const more = [x && x.say && !/^\d+ transactions\.$/.test(x.say) ? x.say : "",
+  const more = [x && x.say && !/^\d+ transactions\.$/.test(x.say) ? x.say.replace(/^\d+ transactions\. /, "") : "",
     parsed && parsed.claudeLast ? "No other reader could read it, so Claude read it." : b.upForce === "claude" ? "Claude read it (charged per page from the firm’s credit)." : b.upForce === "google" ? "Google OCR read it." : "",
     newAcc ? (acc.ledger ? "A new account of " + (b.upWho || "this client") + ": confirm its Tally ledger." : "A new account of " + (b.upWho || "this client") + ": choose its Tally ledger.") : "",
     maybe ? "If this is not a bank statement (it looks like " + maybe + "), remove it." : ""].filter(Boolean).join(" ");
   let me = "";
-  me = upSayAdd(b, file, {kind: "ok", tone: "ok", title: head + " · " + upSayDate(st.from) + " to " + upSayDate(st.to) + " · " + n + (n === 1 ? " line" : " lines") + " read.", text: more,
+  me = upSayAdd(b, file, {kind: "ok", tone: st.noBal && st.summaryOk !== true ? "warn" : "ok", title: head + " · " + upSayDate(st.from) + " to " + upSayDate(st.to) + " · " + n + (n === 1 ? " line" : " lines") + " read.", text: more,
     acts: [{label: "Open", primary: true, run: upSayOpen(b, st.id)}].concat(maybe ? [{label: "Remove this upload", run: () => upSayRemove(b, file, st.id, me)}] : []), sid: st.id});
   return me;
 }

@@ -151,6 +151,10 @@ const BankOverlap = (() => {
     Object.assign(st, cut ? {opening: rows.length ? f.opening : undefined, closing: rows.length ? f.closing : undefined, totDr: rows.length ? f.totDr : 0, totCr: rows.length ? f.totCr : 0, summaryOk: rows.length ? f.summaryOk : null}
       : {opening: meta.opening, closing: meta.closing, totDr: chk.totDr, totCr: chk.totCr, summaryOk: chk.summaryOk});
     if (dupIds.length) st.dupIds = dupIds;
+    // (next-fix-nobal-1229) no running balance printed on any line: completeness is proved only by an opening and a closing
+    // (printed, or entered by a person on the statement: FixBanner's ask, app/src/parts/BankChecks.jsx); until then the
+    // statement is said to be not balance-checked
+    if (all.length && !all.some(r => hasBal(r) || r.needBal)) st.noBal = true;
     // a PDF with more pages than are read (readStatement: parsed.cut): said here and on the statement (Bank.jsx)
     if (parsed.cut) st.cut = parsed.cut;
     // a sheet read by the columns FinCom's AI (or a person) gave for its layout: said on the statement (parts/bank/ColsRead.jsx)
@@ -165,9 +169,16 @@ const BankOverlap = (() => {
     if (weak) say += " " + (weak === 1 ? "1 entry is" : weak + " entries are") + " marked Possible repeat — check: not posted until you confirm.";
     if (x.dupRows && chk.bad) say += " " + chk.bad + " failing the balance check.";
     if (st.cut) say += " " + cutWords(st.cut);
+    if (st.noBal) say += " " + noBalWords(st);
     if (chk.odMaybe) say += " " + odWords(chk.odMaybe);
     // rows: every line of the statement, held ones too (in the file's order); held: how many are held
     return {rows: x.rows, held: held.length, nk: x.nk, top: x.top, st, say};
+  }
+  // a statement with no running balance: whether its lines were checked against an opening and a closing
+  function noBalWords(st){
+    return st.summaryOk === true ? "No running balance is printed on its lines; they agree with its opening and closing balance."
+      : st.summaryOk === false ? "No running balance is printed on its lines, and they do not agree with its opening and closing balance: check the statement."
+      : "Not balance-checked: no running balance is printed, so FinCom cannot tell whether a line is missing. Open the statement and enter its opening and closing balance.";
   }
   /* ---------- after the upload ---------- */
   // the line's own state is what counts (a statement record cannot bring a line back or lose one): bankAside, src/js/22

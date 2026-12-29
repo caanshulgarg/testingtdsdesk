@@ -844,6 +844,9 @@ run_bank_plus_amounts.js              120
 # statement whose one DEBIT/CREDIT column prints every amount with its sign (Kotak) is read with the signs as the sides,
 # the oldest row too, where the balances chain; every other statement is read as before (made-up statements)
 run_bank_kotak_signed.js              120
+# next-fix-nobal-1229: statements printed with no running balance: read by their headings, checked by an opening and closing
+run_bank_nobal.js                     120
+run_bank_nobal_ui.py                  300  TDSDESK_SITE=../app/dist-test
 # next-fix-payroll-clear (04-Dec-2026; the owner: "payroll is so confusing that I can not understand what to do"), cut down
 # 06-Dec-2026 to words only: the path of a month on the Payroll page (1 Salaries, 2 Check, 3 Save, 4 Post to Tally) and its one
 # line; what is saved, kept, said and shown in made-up flows is the same as before it (a record of the base build)

@@ -499,8 +499,11 @@ function headerBand(items){
   });
   lines.sort((a, b) => b.y - a.y);
   const dataLike = ln => ln.items.some(it => DATE_TOKEN.test(it.s) || MONEY_TOKEN.test(it.s.replace(/\s/g, "")) || /^[\d,]+\.\d{0,2}$/.test(it.s) || /\d{1,2}[\/\-][a-z]{3}[\/\-]\d{2}/i.test(it.s));
-  for (let li = 0; li < lines.length; li++){
-    if (!lines[li].items.some(it => /balance/i.test(it.s) && it.s.length < 30)) continue;
+  // pass 1 (next-fix-nobal-1229): a statement printed with no running balance (Date | Narration | Debit | Credit, or
+  // Amount | Dr/Cr): its heading line holds a date heading and no figure; taken only when no figure is printed right of its
+  // last amount column (a balance column with no heading is never left out)
+  for (const pass of [0, 1]) for (let li = 0; li < lines.length; li++){
+    if (!lines[li].items.some(it => pass ? classifyHeader(it.s) === "date" : /balance/i.test(it.s) && it.s.length < 30) || pass && dataLike(lines[li])) continue;
     // the heading may span a few lines above and below the "Balance" line
     let lo = li, hi = li;
     while (lo > 0 && lines[lo - 1].y - lines[lo].y <= 14 && !dataLike(lines[lo - 1])) lo--;
@@ -524,6 +527,7 @@ function headerBand(items){
       cols.forEach(c => { if (c.k && seen.has(c.k)) c.k = ""; else if (c.k) seen.add(c.k); });
       if (!has("date")) cols.forEach(c => { if (c.k === "valueDate") c.k = "date"; });
       const top = Math.max(...band.map(i => i.y + i.h)), bottom = Math.min(...band.map(i => i.y));
+      if (pass){ const r = Math.max(...cols.filter(c => NUMERIC_COLS.includes(c.k)).map(c => c.r)); if (items.some(it => it.y < bottom && it.x + it.w > r + 40 && MONEY_TOKEN.test(it.s.replace(/\s/g, "")))) continue; }
       return {cols, top, bottom};
     }
   }
@@ -601,7 +605,7 @@ async function parsePdfStatement(file){
   try { pdf = await openPdfDoc(new Uint8Array(await file.arrayBuffer())); }
   catch (e){ throw {code: /password/i.test(String(e && (e.name || e.message))) ? "pdf_password" : "pdf_broken"}; }
   let cols = null, textChars = 0, lastRow = null;
-  const allRows = [], metaLines = [];
+  const allRows = [], metaLines = [], balLines = [];
   for (let p = 1; p <= Math.min(pdf.numPages, 400); p++){
     if (typeof upStep == "function") await upStep("page", p, Math.min(pdf.numPages, 400), allRows.length);     // (said on the page: app/src/lib/upProgress.js)
     const page = await pdf.getPage(p);
@@ -613,12 +617,16 @@ async function parsePdfStatement(file){
     raw = raw.filter(it => !footY.some(y => Math.abs(y - it.y) <= 2) && !/^-{4,}.*-{4,}$/.test(it.s));
     const hb = headerBand(raw);
     let body = raw;
+    // a printed opening or closing balance anywhere on the page (above or below the table), its line's words in order
+    const balY = raw.filter(it => /(opening|closing)\s*bal/i.test(it.s)).map(t => { const l = raw.filter(it => Math.abs(it.y - t.y) <= 2); balLines.push(l.sort((a, c) => a.x - c.x).map(it => it.s).join(" ")); return l.some(it => bankDate(it.s)) ? null : t.y; }).filter(y => y !== null);
     if (hb){
       if (!cols) raw.filter(it => it.y > hb.top).sort((a, b) => b.y - a.y || a.x - b.x).forEach(it => metaLines.push(it.s));
       cols = hb.cols;
       body = raw.filter(it => it.y < hb.bottom - 1);
     } else if (!cols){ raw.forEach(it => metaLines.push(it.s)); continue; }
     if (typeof bankFootCut == "function") body = bankFootCut(body);          // (a page's footer: src/js/96-bank-foot.js)
+    // with no balance column, a printed opening or closing line is no line's narration (as read before for the others)
+    if (!cols.some(c => c.k === "balance")) body = body.filter(it => !balY.some(y => Math.abs(it.y - y) <= 2));
     const tokens = [];
     body.forEach(it => splitPiece(it).forEach(t => { t.k = assignColumn(t, cols); if (t.k) tokens.push(t); }));
     joinWrappedDates(tokens);          // "01-Sep-" above "2026" (some ICICI statements) is one date
@@ -662,6 +670,10 @@ async function parsePdfStatement(file){
   cols.forEach(c => { if (c.k) colIdx[c.k] = c.k; });
   const meta = statementMeta(metaLines);
   const rows = rowsFromCells(allRows, colIdx, (r, k) => r.cells[k] || "", r => r.text, {guess: true});
+  // no running balance on any line: the opening and closing printed above or below the table check the lines (the
+  // first opening, the last closing)
+  if (!rows.some(r => r.balance !== null)){ const o = statementMeta(balLines).opening, c = statementMeta(balLines.filter(l => /closing/i.test(l)).slice(-1)).closing;
+    if (meta.opening === undefined && o !== undefined) meta.opening = o; if (meta.closing === undefined && c !== undefined) meta.closing = c; }
   return {meta, rows, source: "pdf"};
 }
 /* ---------- reading any statement: headings first, then a heading-free reader, then OCR ---------- */
