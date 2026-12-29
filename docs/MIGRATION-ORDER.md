@@ -1584,7 +1584,7 @@ they were (616 rows, no keys), so More → Restore a deleted statement can put i
 
 ## 301: a posting is never pinned to a FinCom Bridge that has gone quiet (branch next-fix-stale-bridge-1229, 29-Dec-2026)
 
-**301** (`server/tally-cloud/migration-301-post-not-stale-bridge.sql`, md5 `8546ad9d713c7c68e7945aaeec52c037`; 300 left for the ML branch). After 185
+**301** (`server/tally-cloud/migration-301-post-not-stale-bridge.sql`, md5 `8546ad9d713c7c68e7945aaeec52c037`; **run on staging 29-Dec-2026 11:26 UTC**, without its begin/commit lines, as migration `301_post_not_stale_bridge`; 300 is the ML branch's). After 185
 and 288: replaces only the body `tally_post_enqueue_to__inner` (guard: md5 of prosrc `7094a7cc62d4d48783e9f27dc28a3b8d`, 185's text
 renamed by 288, or 301's `56c73f98b0d2b7ad4591369e675520a6`); 288's wrapper untouched. New `tally_bridge_heard(device, bridge, within)`
 (service_role only). Staging 29-Dec 15:25 IST: 100 bank lines were pinned (the `elsif lk` branch) to the poster's saved own
