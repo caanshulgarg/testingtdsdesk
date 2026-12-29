@@ -8,7 +8,7 @@
 // Everything happens in this card, in the chat (the owner, 22-Oct-2026: "post to Tally should happen in the chatbot only"):
 // the posting's progress and each voucher's result, live - Sent, then Posted with Tally's voucher id, or why not in plain
 // words with Retry - and the person is never sent to the Post page (the postings are kept there as a record).
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Send, Download, Trash2, Plus, X, AlertTriangle, Check, RotateCw, Loader2 } from "lucide-react";
 import Button from "./Button.jsx";
 import "./asst-entries.css";
@@ -40,6 +40,7 @@ export default function AnswerEntries({ r, t }) {
   return <EntriesCard co={co} d={d} />;
 }
 
+let DLISTS = 0;
 export function EntriesCard({ co, d, compact }) {
   const [, setN] = useState(0), draw = () => setN((x) => x + 1);
   const [list, setList] = useState(() => ledgersCached(co.id));
@@ -48,6 +49,10 @@ export function EntriesCard({ co, d, compact }) {
   useEffect(() => { let on = true; clientLedgers(co).then((l) => { if (on) setList(l); }); return () => { on = false; }; }, [co.id]);
   useEffect(() => () => { if (timer.current) { clearTimeout(timer.current); flush(); } }, []);
   const idx = list ? ledgerIndex(list) : null;
+  // (FINCOM-APP-STAGING-22) every ledger as an <option>: made once per list, not at each drawing of the card, and a new list
+  // in a new <datalist> (its key), filled before it is put in the page: an option added to a list in the page is told to
+  // every box using it, one by one (2.4 s at 4x for 12,000 ledgers and 160 boxes)
+  const dlist = useMemo(() => ({ n: ++DLISTS, options: (list || []).map((l) => <option key={l.name} value={l.name} />) }), [list]);
   const done = (v) => !!((d.results || {})[v.id] || {}).ok;
   const busy = Drafts.inflight.has(d.id);
   const locked = busy || !!d.removed;
@@ -121,7 +126,7 @@ export function EntriesCard({ co, d, compact }) {
         <Status r={(d.results || {})[v.id]} live={busy} />
       </div>;
     })}
-    <datalist id={dl}>{(list || []).map((l) => <option key={l.name} value={l.name} />)}</datalist>
+    <datalist key={dlist.n} id={dl}>{dlist.options}</datalist>
     <div className="asst-ent-acts">
       {failed.length > 0 && !busy ? <Button className="btn small primary" data-ent-retry="" disabled={!!postWhy || locked} aria-disabled={!!postWhy || locked} title={postWhy || "Post the vouchers not in Tally again (the ones in Tally are never sent twice)"} onClick={post}><RotateCw size={13} aria-hidden="true" /> Retry</Button>
         : <Button className="btn small primary" data-ent-post="" disabled={!!postWhy || locked} aria-disabled={!!postWhy || locked} title={postWhy || "Post these vouchers to " + (gate.company || "Tally")} onClick={post}><Send size={13} aria-hidden="true" /> {busy ? "Posting\u2026" : "Post to Tally"}</Button>}
