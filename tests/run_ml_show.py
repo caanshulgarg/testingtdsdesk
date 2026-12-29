@@ -165,6 +165,15 @@ with sync_playwright() as p:
     ok(sset is not None and sset["on"] is False and sset["dis"] is False and "right first time 85%" in (sset["note"] or ""), "Bank settings: the switch is off by default; the owner may turn it on (%s)" % sset)
     el = pg.query_selector("[data-ml-settings]")
     if el: el.scroll_into_view_if_needed(); pg.wait_for_timeout(200); pg.screenshot(path=os.path.join(SHOTS, "2-settings.png"))
+    # beside it, the GST bulk fix's own switch (co.gstAutofix; next-bulkfix-1229): off by default, the owner's, not the bank's
+    g0 = pg.evaluate("() => { const c = document.querySelector('[data-gst-autofix]'); return c ? {on: c.checked, dis: c.disabled, text: c.closest('label').textContent} : null; }")
+    ok(g0 is not None and g0["on"] is False and g0["dis"] is False and "Let FinCom fix GST mistakes it is 98% sure of" in g0["text"] and "you can undo" in g0["text"], "Bank settings: the GST switch beside it, off by default, worded plainly (%s)" % g0)
+    pg.click("[data-gst-autofix]"); pg.wait_for_timeout(300)
+    g1 = pg.evaluate("() => { const co = CO(S.bank.cid); return [!!co.gstAutofix, !!co.mlAutofill]; }")
+    ok(g1 == [True, False], "the owner turns the GST switch on: co.gstAutofix only, the bank's switch untouched (%s)" % g1)
+    # (put back as it was, so the section has nothing unsaved: Bank settings keeps a draft until Save)
+    g2 = pg.evaluate("() => { delete CO(S.bank.cid).gstAutofix; S.account.me.role = 'staff'; bankOptSet('gstAutofix', true); const v = !!CO(S.bank.cid).gstAutofix; S.account.me.role = 'owner'; render(); return v; }")
+    ok(g2 is False, "a staff member cannot turn the GST switch on (bankOptSet refuses)")
     pg.evaluate("() => { bankSettingsShow(false); }"); pg.wait_for_timeout(200)
 
     # 3. below the bar: none shown, its suggestions not read

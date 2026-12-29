@@ -61,6 +61,7 @@ import "./lib/payLoad.js";
 import "./lib/bridgeOff.js";
 // next-fix-bankswitch: a receipt's sales invoice (matchSalesInvoice, src/js/21) found without trying every two invoices
 import "./lib/salesMatch.js";
+import { learntPos } from "./lib/gstFixLearn.js";
 // next-fix-audit-bank: the bank lines' checks (balances, links to bills and invoices, accounts): src/js/22-bank-guards.js
 import "./lib/bankGuards.js";
 // Post automatically: who approved and how, the run, the bell (lib/autopostBoot.js; the rules load when needed)
@@ -122,6 +123,16 @@ window.loadReader = () => import("../../src/js/01-reading-bills.js");
 // a read bill's fields a person changed or confirmed, as labelled examples (billMemLearn, src/js/01): sent by the bank's
 // sender (lib/learnLoop.js: one write, waits and retries), in lib/bankCard.js's chunk, fetched only then
 window.mlRecord = (list) => import("./lib/bankCard.js").then((m) => m.record(list)).catch(() => {});
+// next-bulkfix-1229 (prevention at the source): the place of supply people set for a party with no GSTIN on GST › What to
+// fix, for FinCom's own new sales of that party (src/js/25 isInterState: IGST or CGST + SGST), only when FinCom is 98%
+// sure and the owner's switch is on (lib/gstFixLearn.js learntPos); worked out once per change of the corrections
+let LPOS = { f: null, by: null };
+window.gstLearntPos = (party, co) => {
+  const b = typeof S === "object" && S ? S.books : null; // eslint-disable-line no-undef
+  if (!b || !b.gstPosFix || !party || !co || (b.cid && co.id && b.cid !== co.id)) return "";
+  if (LPOS.f !== b.gstPosFix) LPOS = { f: b.gstPosFix, by: new Map((b.vouchers || []).filter((v) => b.gstPosFix[v.id]).map((v) => [v.id, v])) };
+  return learntPos(b.gstPosFix, LPOS.by, party, co);
+};
 // ROUND 99: the financial statements' Excel and PDF (src/lib/finExport.js, FinSt with it), loaded the first time they
 // are asked for. Until then FinXlsx / FinPdf load it and pass the call on; the PDF's window is opened at once (a pop-up
 // opened after a wait is blocked) and filled when the module is in. A module that cannot be loaded rejects with

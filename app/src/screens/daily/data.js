@@ -23,7 +23,9 @@ export async function loadAll() {
   if (!cloudOn()) return null;
   const [fs, qs, es, runs, cs, mail, trust, stats] = await Promise.all([
     all("night_findings?select=id,client_id,kind,key,state,facts,evidence,candidates,last_seen,undone_at&state=in.(ask,you,resolved)&order=client_id,last_seen.desc"),
-    all("client_asks?select=id,client_id,finding_id,week,text,edited,state,answer,closed_by,history,created_at&order=created_at"),
+    // (migration 298) group_of: a line put under another question (its group); before 298 the column is not there: read as before
+    all("client_asks?select=id,client_id,finding_id,week,text,edited,state,answer,closed_by,history,created_at,group_of&order=created_at")
+      .catch(() => all("client_asks?select=id,client_id,finding_id,week,text,edited,state,answer,closed_by,history,created_at&order=created_at")),
     all("night_entries?select=id,client_id,finding_id,source,dedupe,work_ref,voucher,reason,why,evidence,checks,state,updated_at&state=in.(ready,approving)&order=created_at"),
     api("night_runs?select=client_id,night,status,finished_at&order=night.desc&limit=500").catch(() => []),
     all("client_contacts?select=id,client_id,name,email,whatsapp,by_email,by_whatsapp&removed_at=is.null&order=created_at").catch(() => []),
@@ -38,7 +40,7 @@ export async function loadAll() {
     const q = byFinding.get(f.id), x = f.facts || {};
     return { id: f.id, cid: f.client_id, kind: f.kind, state: f.state, facts: x, evidence: f.evidence || [], candidates: f.candidates || [],
       amt: x.amt || 0, party: x.party || "", date: x.date || x.ym || "", short: x.short || "", title: x.title || "",
-      ask: q ? { id: q.id, text: q.edited || q.text, orig: q.text, state: q.state, history: q.history || [], answer: q.answer || "" } : null };
+      ask: q ? { id: q.id, text: q.edited || q.text, orig: q.text, state: q.state, history: q.history || [], answer: q.answer || "", group_of: q.group_of || null } : null };
   });
   // a question's finding is "ask"; an answered or closed one stays on its client's list until the week is over
   const last = (runs || [])[0];
@@ -72,6 +74,16 @@ export const JOURNAL = new Set(["gst_setoff", "payroll", "recurring"]);
 export const beingApproved = (e) => e.state === "approving" && Date.now() - Date.parse(e.updated_at || 0) < 30 * 60000;
 
 export const askable = (findings, cid) => sendable(findings.filter((f) => f.cid === cid && f.state === "ask"), null);
+// (migration 298) one row a question: a group's head with the lines put under it (each line still its own finding); a
+// line whose head is not on the list (its head went to Needs you) is a row of its own, never hidden
+export function askRows(list) {
+  const ids = new Set(list.map((f) => f.ask.id)), under = new Map();
+  list.forEach((f) => { const h = f.ask.group_of; if (h && ids.has(h)) { if (!under.has(h)) under.set(h, []); under.get(h).push(f); } });
+  return list.filter((f) => !(f.ask.group_of && ids.has(f.ask.group_of))).map((f) => {
+    const lines = under.get(f.ask.id);
+    return lines ? Object.assign({}, f, { lines: [f].concat(lines).sort((a, c) => String(a.date).localeCompare(String(c.date))), amt: [f].concat(lines).reduce((s, x) => s + (Number(x.amt) || 0), 0) }) : f;
+  });
+}
 
 // ---------------------------------------------------------------- what the buttons do
 export const undo = (id) => rpc("finding_undo", { p_id: id });

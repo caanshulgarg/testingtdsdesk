@@ -153,3 +153,17 @@
   .dc-suggest li { padding: 10px; }
 }
 .dc-claimed { font-size: 12.5px; white-space: nowrap; }
+/* (migration 298) one question for a group of lines: how many on the row, the lines when opened */
+.dc-lines-n { flex: none; white-space: nowrap; }
+.dc-glines { margin: 10px 0 0; }
+.dc-gl-h { margin: 0 0 6px; }
+.dc-gl { list-style: none; margin: 0; padding: 0; font-size: 13px; max-height: 320px; overflow-y: auto; border: 1px solid var(--border-subtle); border-radius: 8px; }
+.dc-gl li { display: grid; grid-template-columns: 64px 110px minmax(0, 1fr); gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border-subtle); align-items: baseline; }
+.dc-gl li:last-child { border-bottom: 0; }
+.dc-gl time { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.dc-gl .dc-amt { text-align: right; font-variant-numeric: tabular-nums; }
+.dc-gl-n { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 640px) {
+  .dc-gl li { grid-template-columns: 56px 1fr; }
+  .dc-gl-n { grid-column: 1 / -1; }
+}

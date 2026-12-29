@@ -55,13 +55,16 @@ function PanelBody({ b, co, std, pendingNew, nh }) {
 }
 
 // the ML plan's phase 1 (lib/mlShow.js): how the client's learned suggestions stand, and the owner's switch to fill in the
-// lines FinCom is 98% sure of (off unless the owner turns it on; each still checked by a person, never posted by itself)
+// lines FinCom is 98% sure of (off unless the owner turns it on; each still checked by a person, never posted by itself);
+// beside it the owner's own switch for GST fixes FinCom is 98% sure of (co.gstAutofix, off unless turned on; Undo there)
 function Learned({ b, co }) {
   mlWant(b.cid);
   const c = mlClient(b.cid), m = c && c.m, st = mlStats(b), owner = !!(S.account && S.account.me && S.account.me.role === "owner");
   const set = (on) => { bankOptSet("mlAutofill", on); if (on) mlFillAll(B()); else mlUnfillAll(B()); render(); };
   return <div data-ml-settings="">
     <label className="chk"><input type="checkbox" data-ml-autofill="" disabled={!owner} checked={!!co.mlAutofill} onChange={(ev) => set(ev.target.checked)} /> Fill in lines FinCom has learned it is 98% sure of (shown amber, “Filled by FinCom, check”; never posted by itself){!owner && " — only the firm’s owner can change this"}</label>
+    {/* the GST bulk fix's own switch (co.gstAutofix, off by default): GST › What to fix › Tax type, BulkFix.jsx */}
+    <label className="chk"><input type="checkbox" data-gst-autofix="" disabled={!owner} checked={!!co.gstAutofix} onChange={(ev) => bankOptSet("gstAutofix", ev.target.checked)} /> Let FinCom fix GST mistakes it is 98% sure of — you can undo{!owner && " — only the firm’s owner can change this"}</label>
     <p className="note" data-ml-stats={JSON.stringify(st)}>{(!m ? "Learned suggestions: none for this client yet (they come from the nightly learning once it has enough of your choices)."
       : "Learned suggestions: right first time " + mlPct(m.all_top1) + " on past lines" + (m.threshold98 != null ? ", " + mlPct(m.coverage98) + " of lines 98% sure" : "") + ". On these lines: " + st.shown + " shown, " + st.filled + " filled in, "
         + st.bar + " held back (below the bar), " + st.rule + " had a rule or history first, " + st.none + " with no suggestion yet.")
