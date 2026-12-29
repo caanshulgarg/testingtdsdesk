@@ -25,7 +25,7 @@ let x = L.stuckOf(jobA, offDevs, NOW, label);
 ok(x && x.why === "off", "off: " + (x && x.why));
 ok(x.entries === 4, "4 entries left (items still waiting): " + x.entries);
 ok(L.whenWords(x.since) === "23-Nov 15:42", "waiting since the last entry sent, not the row's later touch: " + L.whenWords(x.since));
-ok(/^Computer K7R has been off since 16-Dec 13:33\. 4 entries are safe in FinCom's queue and go to Tally by themselves when it is back; nothing is sent twice\. To finish now: turn on Computer K7R, start FinCom Bridge there, open Tally and Demo Infra Pvt Ltd\.$/.test(x.line), "which computer, since when, what to do: " + x.line);
+ok(/^The Tally computer has been off since 16-Dec 13:33\. 4 entries are safe in FinCom's queue and go to Tally by themselves when it is back; nothing is sent twice\. To finish now: turn on the Tally computer, start FinCom Bridge there, open Tally and Demo Infra Pvt Ltd\.$/.test(x.line) && !/Computer K7R/.test(x.line), "no computer label (the owner: no computer names on pages), since when, what to do: " + x.line);
 ok(x.ask === true, "the card asks (once taken, over 12 hours)");
 ok(/^4 entries for Demo Infra Pvt Ltd waiting since 23-Nov 15:42 \(25 days\)\.$/.test(x.head), "head: " + x.head);
 // off for less than 2 hours: no "has been off since" yet
@@ -40,9 +40,9 @@ const onDevs = [dev("dev-b", "go-bbb222", { at: iso(NOW - 20000), tallyState: "o
 x = L.stuckOf(jobB, onDevs, NOW, label);
 ok(x.why === "notopen" && x.entries === 2, "notopen, 2 entries (the re-send list): " + x.why + " " + x.entries);
 ok(L.whenWords(x.since) === "30-Nov 16:32", "since the owner's release: " + L.whenWords(x.since));
-ok(/^Demo Traders is not open in Tally on Computer M2Q\. 2 entries are safe/.test(x.line), x.line);
+ok(/^Demo Traders is not open in Tally on the Tally computer\. 2 entries are safe/.test(x.line), x.line);
 x = L.stuckOf(jobB, [dev("dev-b", "go-bbb222", { at: iso(NOW - 20000), tallyState: "closed" })], NOW, label);
-ok(x.why === "closed" && /^Tally is closed on Computer M2Q/.test(x.line), "closed: " + x.line);
+ok(x.why === "closed" && /^Tally is closed on the Tally computer/.test(x.line), "closed: " + x.line);
 x = L.stuckOf(jobB, [dev("dev-b", "go-bbb222", { at: iso(NOW - 20000), tallyState: "open", open: [" demo  traders "] })], NOW, label);
 ok(x.why === "queued" && x.ask, "company open (any case and spaces): no blame, still asked after 12 hours: " + x.why);
 
@@ -60,7 +60,7 @@ ok(x && !x.ask && x.entries === 2 && /^2 entries are safe in FinCom's queue and 
 
 console.log("E. Send again when Tally is back");
 x = L.stuckOf(Object.assign({}, jobA, { confirmed_at: iso(NOW - H) }), offDevs, NOW, label);
-ok(!x.ask && x.confirmed && /^You said to send these when Tally is back \(18-Dec 10:30\)\. Computer K7R has been off/.test(L.confirmedLine(x)), "confirmed: calm line: " + L.confirmedLine(x));
+ok(!x.ask && x.confirmed && /^You said to send these when Tally is back \(18-Dec 10:30\)\. The Tally computer has been off/.test(L.confirmedLine(x)), "confirmed: calm line: " + L.confirmedLine(x));
 x = L.stuckOf(Object.assign({}, jobA, { confirmed_at: "2026-11-20T00:00:00Z" }), offDevs, NOW, label);
 ok(x.ask, "confirmed before the wait began: asked again");
 x = L.stuckOf(Object.assign({}, jobA, { confirmed_at: iso(NOW - 4 * 24 * H) }), offDevs, NOW, label);
@@ -79,5 +79,24 @@ ok(L.stuckCode(L.stuckOf(jobC, offDevs, NOW, label)).code === "claimed_no_answer
 ok(L.stuckCode(L.stuckOf(jobD, offDevs, NOW, label)).code === "never_claimed", "D: never_claimed");
 ok(L.stuckCode(L.stuckOf(jobB, [dev("dev-b", "go-bbb222", { at: iso(NOW - 20000), tallyState: "open", open: ["Demo Traders"] })], NOW, label)).code === "never_claimed", "once taken, nothing known: never_claimed (any computer of the firm posts it; no waiting_for_own_computer)");
 ok(L.stuckCode(L.stuckOf(jobA, offDevs, NOW, label)).main === "waiting" && L.stuckCode(L.stuckOf(jobC, offDevs, NOW, label)).main === "stuck", "bridge off: waiting (Ready to post); silent: stuck (the tab)");
+console.log("H. never taken, 15 minutes on (next-fix-stale-bridge-1229: staging's job 904939ad)");
+{
+  // queued 15:25 for a bridge silent since 17-Dec; another login's bridge heard now with the company open cannot take it
+  const T = Date.parse("2026-12-29T10:47:00Z"), jobH = { id: "jh", company: "Demo Insurance Pvt Ltd", status: "waiting", n: 100, done: 0, attempts: 0, device_id: "dev-a", target_bridge: "go-aaa111",
+    created_at: "2026-12-29T09:55:49Z", updated_at: "2026-12-29T09:55:49Z", items: items(0, 100) };
+  const dead = dev("dev-a", "go-aaa111", { at: "2026-12-17T18:16:00Z", tallyState: "open", open: [] }), liveB = dev("dev-b", "go-bbb222", { at: new Date(T - 20000).toISOString(), tallyState: "open", open: ["Demo Insurance Pvt Ltd"] });
+  x = L.stuckOf(jobH, [dead, liveB], T, label);
+  ok(x.why === "cannot_take" && x.heard === Date.parse("2026-12-17T18:16:00Z") && /^FinCom Bridge has Demo Insurance Pvt Ltd open on the Tally computer but has not taken these 100 entries in 51 minutes: FinCom cannot confirm/.test(x.line)
+     && /press Send again\.$/.test(x.line) && !/by itself|Computer K7R|Computer M2Q|PC-DEMO|asha/.test(x.line), "a live bridge with the company open, not taken in 51 minutes: said plainly, Send again, never 'by itself': " + x.line);
+  ok(L.stuckCode(x).main === "stuck" && L.stuckCode(x).actions.includes("resend"), "stuck (Didn't go through), with Send again");
+  x = L.stuckOf(Object.assign({}, jobH, { created_at: new Date(T - 10 * 60000).toISOString() }), [dead, liveB], T, label);
+  ok(x.why === "off", "10 minutes old: not yet (" + x.why + ")");
+  x = L.stuckOf(jobH, [dead], T, label);
+  ok(x.why === "gone" && /^FinCom Bridge on the Tally computer has been off since 17-Dec 23:46 and no other FinCom Bridge of the firm has Demo Insurance Pvt Ltd open, so nothing will post these 100 entries by itself\./.test(x.line), "its bridge silent 12 days, no other: gone, never 'posts by itself': " + x.line);
+  x = L.stuckOf(jobH, [dev("dev-a", "go-aaa111", { at: new Date(T - 3 * H).toISOString(), tallyState: "closed", open: [] })], T, label);
+  ok(x.why === "off", "its bridge off 3 hours (an evening): still a wait (" + x.why + ")");
+  x = L.stuckOf(Object.assign({}, jobH, { attempts: 1, first_taken_at: "2026-12-29T09:56:00Z" }), [dead, liveB], T, label);
+  ok(x.why !== "cannot_take" && x.why !== "gone", "once taken: 174's rules, not this (" + x.why + ")");
+}
 console.log(fails ? fails + " of " + n + " FAILED" : "all " + n + " passed");
 process.exit(fails ? 1 : 0);

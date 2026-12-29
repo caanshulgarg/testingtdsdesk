@@ -203,7 +203,7 @@ export function ntAgain(it) {
   const p = it.p, st = p.reg.state, cid = S.coId;
   if (st === "needs_review") return settle() ? { label: ACT_WORDS.retake, run: () => PostReg.release(cid, stub(it), p.main === "exception") } : null;
   // (bank audit BANK-03) queued for over a day with no word: the old posting taken back first, then sent once (never blind)
-  if (st === "queued" && p.sub === "not_sent_long") { const r0 = ntAgain(Object.assign({}, it, { p: Object.assign({}, p, { reg: Object.assign({}, p.reg, { state: "refused" }) }) }));
+  if (st === "queued" && (p.sub === "not_sent_long" || p.sub === "not_taken")) { const r0 = ntAgain(Object.assign({}, it, { p: Object.assign({}, p, { reg: Object.assign({}, p.reg, { state: "refused" }) }) }));
     return r0 ? { label: r0.label, run: () => sendAgainQueued(p.reg, cid, async () => { if (typeof CloudJobs === "object") { try { await CloudJobs.load(true); } catch (e) { /* the send's own checks */ } } return r0.run(); }) } : null; }
   if (st !== "refused") return null;   // queued or sent: FinCom puts it back by itself (said in the fix)
   if (it.kind === "bank" && fn("postBankToTally")) return { label: ACT_WORDS.resend, run: () => { sendNow([it.id]); return postBankToTally([it.id]); } };

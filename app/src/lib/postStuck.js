@@ -24,6 +24,12 @@ export const OFF_SAY_MS = 2 * 3600000;
 export const AGE_MS = 12 * 3600000;
 // a "Send again when Tally is back" holds this long; then the card asks again (nothing is ever dropped meanwhile)
 export const CONFIRM_HOLDS_MS = 3 * 24 * 3600000;
+// (next-fix-stale-bridge-1229; staging 29-Dec: 100 lines queued for a bridge silent since 17-Dec, while the one live bridge
+// with the company open could not take it) a posting never taken is stuck, with Send again, after TAKE_MS when a bridge
+// heard now has the company open (it would have taken it within a minute: it cannot), or when its own bridge has been
+// silent for GONE_MS and no other has the company open (nothing is expected to post it)
+export const TAKE_MS = 15 * 60000;
+export const GONE_MS = 12 * 3600000;
 
 const MON = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
 const norm = (x) => String(x || "").trim().replace(/\s+/g, " ").toLowerCase();
@@ -75,22 +81,42 @@ export function bridgeBeat(job, devs, now) {
   }
   return null;
 }
-// what a waiting posting says, or null when it is not waiting / being taken. label(deviceId) -> "Computer K7R"
+// a bridge of the firm heard now (as bridgeBeat) with the company open
+function liveWith(devs, co, now) {
+  return arr(devs).some((d) => Object.values(((d && d.info) || {}).bridges || {}).some((b) => {
+    const at = ms(b && b.at), every = Math.max(10, Math.min(600, Number((b && b.every) || ((d.info || {}).beat || {}).every) || 60));
+    return !!at && now - at <= (3 * every + 30) * 1000 && arr(b.open).some((o) => norm(o) === norm(co));
+  }));
+}
+// what a waiting posting says, or null when it is not waiting / being taken. Never a computer's name or label (the owner:
+// no computer names on pages): "the Tally computer". (label: kept for callers, unused)
 export function stuckOf(job, devs, now = Date.now(), label = () => "") {
   if (!job || !["waiting", "taken", "running"].includes(job.status) || job.dismissed_at || job.stop_reason) return null;
   const co = String(job.company || "the company").trim(), n = entriesLeft(job), since = waitingSince(job);
-  const b = bridgeBeat(job, devs, now), pc = (b && label(b.dev)) || (job.device_id && label(job.device_id)) || "the Tally computer";
+  const b = bridgeBeat(job, devs, now), pc = "the Tally computer", Pc = "The Tally computer";
   const safe = n + (n === 1 ? " entry is" : " entries are") + " safe in FinCom's queue and go to Tally by themselves";
-  const base = { id: job.id, company: co, entries: n, since, age: since ? now - since : 0, computer: pc, once: once(job) };
+  const base = { id: job.id, company: co, entries: n, since, age: since ? now - since : 0, computer: pc, once: once(job), heard: (b && b.at) || 0 };
   if (["taken", "running"].includes(job.status)) {
     const quiet = now - ms(job.updated_at || job.taken_at);
     if (quiet < SILENT_MS) return { ...base, why: "sending", line: "Being sent to Tally by " + pc + "." };
     return { ...base, why: "silent", line: "No word from FinCom Bridge on " + pc + " since " + whenWords(now - quiet) + ". FinCom puts this posting back by itself and the bridge looks in Tally before sending any of it again: nothing is sent twice." };
   }
   let why = "queued", line = safe + " once FinCom Bridge on " + pc + " has " + co + " open in Tally.";
-  if (b && !b.online && now - b.at > OFF_SAY_MS) {
+  const live = job.status === "waiting" && !base.once && base.age > TAKE_MS && job.company ? liveWith(devs, job.company, now) : false;
+  if (live) {
+    // a bridge heard now has it open and did not take it in 15 minutes: it cannot (142's checks: the linked company's GUID
+    // and data location); said plainly, never "by itself"
+    why = "cannot_take";
+    line = "FinCom Bridge has " + co + " open on " + pc + " but has not taken " + (n === 1 ? "this entry" : "these " + n + " entries") + " in " + ageWords(base.age)
+      + ": FinCom cannot confirm the company open there is the one linked to this client (a copy in another data folder, or its Tally does not show the data folder), so nothing is sent there."
+      + " Open " + co + " from its linked data folder in that Tally, or link the company again on the Tally page, then press Send again.";
+  } else if (job.status === "waiting" && !base.once && base.age > TAKE_MS && b && !b.online && now - b.at > GONE_MS) {
+    why = "gone";
+    line = "FinCom Bridge on " + pc + " has been off since " + whenWords(b.at) + " and no other FinCom Bridge of the firm has " + co + " open, so nothing will post "
+      + (n === 1 ? "this entry" : "these " + n + " entries") + " by itself. Open Tally and " + co + " with FinCom Bridge on a computer of the firm, then press Send again.";
+  } else if (b && !b.online && now - b.at > OFF_SAY_MS) {
     why = "off";
-    line = pc + " has been off since " + whenWords(b.at) + ". " + safe + " when it is back; nothing is sent twice. To finish now: turn on " + pc + ", start FinCom Bridge there, open Tally and " + co + ".";
+    line = Pc + " has been off since " + whenWords(b.at) + ". " + safe + " when it is back; nothing is sent twice. To finish now: turn on " + pc + ", start FinCom Bridge there, open Tally and " + co + ".";
   } else if (b && b.online && b.tally === "closed") {
     why = "closed";
     line = "Tally is closed on " + pc + ". " + safe + " once it is open. Open Tally and " + co + " on " + pc + ".";
@@ -99,7 +125,7 @@ export function stuckOf(job, devs, now = Date.now(), label = () => "") {
     line = co + " is not open in Tally on " + pc + ". " + safe + " once it is open. Open " + co + " in Tally on " + pc + ".";
   } else if (b && !b.online) {
     why = "off";
-    line = pc + " is not answering (last heard " + whenWords(b.at) + "). " + safe + " when it is back.";
+    line = Pc + " is not answering (last heard " + whenWords(b.at) + "). " + safe + " when it is back.";
   }
   const conf = ms(job.confirmed_at);
   const confirmed = conf && conf >= since && now - conf < CONFIRM_HOLDS_MS ? conf : 0;
@@ -117,6 +143,8 @@ export const STUCK_CODES = {
   off: { code: "bridge_offline", action: "open_bridge_help" },
   closed: { code: "tally_closed", action: "open_bridge_help" },
   notopen: { code: "company_not_open", action: "open_bridge_help" },
+  cannot_take: { code: "not_taken", action: "resend" },
+  gone: { code: "not_taken", action: "resend" },
   queued: { code: "never_claimed", action: "open_bridge_help" },
 };
 // main (next-problem-tabs; the owner: "If bridge switched off or tally not opened then it should be in ready to post only";
@@ -127,7 +155,7 @@ export function stuckCode(x) {
   if (!x) return null;
   const c = STUCK_CODES[x.why] || STUCK_CODES.queued;
   const actions = [c.action].concat(x.ask ? ["resend_when_back", "take_back"] : []).filter(Boolean);
-  return { code: c.code, main: x.why === "silent" ? "stuck" : "waiting", actions, confirmed: !!x.confirmed };
+  return { code: c.code, main: ["silent", "cannot_take", "gone"].includes(x.why) ? "stuck" : "waiting", actions, confirmed: !!x.confirmed };
 }
 // the card's two answers (both tally_post_confirm_old, migration 228)
 export const SEND_LATER = "Send again when Tally is back";

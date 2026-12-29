@@ -1581,3 +1581,19 @@ RLS on with the one read policy. Do not run 17 anywhere (GO-LIVE step 14: run 29
 One-off after it (29-Dec-2026 08:0x UTC, migration `299b_leads_dup_statement_trash`): one client_trash row for Leads Brand
 Connect's duplicate statement stmw0bkq0by02qk (soft-deleted 07:39 UTC before the table existed), built from the records as
 they were (616 rows, no keys), so More → Restore a deleted statement can put it back; the records unchanged.
+
+## 301: a posting is never pinned to a FinCom Bridge that has gone quiet (branch next-fix-stale-bridge-1229, 29-Dec-2026)
+
+**301** (`server/tally-cloud/migration-301-post-not-stale-bridge.sql`, md5 `f72ef07d18ee68f9fc35125c533f6028`; **not run anywhere yet**; 300 left for the
+ML branch). After 185 and 288: replaces only the body `tally_post_enqueue_to__inner` (guard: md5 of prosrc `7094a7cc62d4d48783e9f27dc28a3b8d`,
+185's text renamed by 288, or 301's `6ff445f6b38ccf2e7c891535515f6715`); 288's wrapper untouched. New `tally_bridge_heard(device, bridge, within)`
+(service_role only). Staging 29-Dec 15:25 IST: 100 bank lines were pinned (the `elsif lk` branch) to the poster's saved own
+bridge, last heard 17-Dec, and sat 'waiting' with 0 attempts. Now a posting that names no bridge goes to the poster's linked
+or own bridge only when heard within 10 minutes; else the firm's bridge serving the company (142, data location checked);
+else queued for no computer (185); only where 185 cannot, the silent linked bridge as before (never a refusal where it was
+queued before). Who may post, the data-location check and the pick-up rules are unchanged; no row is changed (a posting
+already pinned to a silent bridge is handed at pick-up by 142's tally_post_pickable_ok to a bridge that passes its checks).
+Add-only, one transaction, lock_timeout 3 s, safe twice, SECURITY DEFINER search_path public, pg_temp; grants explicit.
+Tested: `tests/run_migration301.py` (RED before 301 included). The pages (lib/postStuck.js, lib/notThrough.js): no computer
+label; "off since" is the bridge's last beat; a posting never taken for 15 minutes while a live bridge with the company open
+does not take it, or whose bridge has been silent 12 hours with no other, is stuck under Didn't go through with Send again.

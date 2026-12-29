@@ -54,12 +54,27 @@ const devs = [{ id: "dev-a", name: "PC-SECRET · SECRET\\asha", info: { beat: { 
 const jobs = [{ id: "j1", company: "Contour Demo Pvt Ltd", status: "waiting", n: 3, done: 0, taken_by: "go-a", device_id: "dev-a", created_at: "2026-12-16T05:00:00Z", updated_at: iso(NOW - 3 * H), items: [{ id: "x", state: "waiting" }], results: [] }];
 globalThis.PcName = { label: (id) => (id === "dev-a" ? "Computer K7R" : "") };
 let t = L.waitLine(reg("queued", "", { job_id: "j1", queued_at: iso(NOW - 3 * H) }), "c1", null, NOW, jobs, devs);
-ok(/^Waiting: FinCom Bridge on Computer K7R is off since \d+:\d\d [AP]M on 16-Dec — posts by itself when it is back with Tally and Contour Demo Pvt Ltd open\.$/.test(t), "off: " + t);
+// (next-fix-stale-bridge-1229) since the bridge's last beat (16-Dec 14:00 UTC = 7:30 PM IST), not the queue time; no computer label
+ok(/^Waiting: FinCom Bridge on the Tally computer is off since 7:30 PM on 16-Dec — it is sent once FinCom Bridge is back there with Tally and Contour Demo Pvt Ltd open\.$/.test(t) && !/K7R|by itself/.test(t), "off: " + t);
 t = L.waitLine(reg("queued", "", { job_id: "jx", queued_at: "2026-12-17T08:00:00Z" }), "c1", null, NOW, jobs, devs);
 ok(/^Waiting for Tally since \d+:\d\d [AP]M on 17-Dec — posts by itself when Tally and Contour Demo Pvt Ltd are open on a computer of the firm with FinCom Bridge\.$/.test(t), "no posting known: " + t);
 t = L.waitLine(reg("refused", "Not posted yet: Tally is closed on the computer", { job_id: "j1", queued_at: "2026-12-16T05:00:00Z" }), "c1", null, NOW, jobs, devs);
-ok(/^Not posted on 16-Dec: Tally was closed on Computer K7R\. It stays here; Post sends it when Tally and Contour Demo Pvt Ltd are open\.$/.test(t), "refused for a wait: " + t);
+ok(/^Not posted on 16-Dec: Tally was closed\. It stays here; Post sends it when Tally and Contour Demo Pvt Ltd are open\.$/.test(t), "refused for a wait: " + t);
 ok(!/SECRET|asha|PC-/.test(t) && L.waitLine(reg("refused", "Voucher No. is missing"), "c1", null, NOW, jobs, devs) === "", "never a Windows name; no line for a problem");
+
+console.log("4a. never taken, 15 minutes on, no bridge can take it (staging's job 904939ad): stuck, plainly, Send again");
+{
+  const T = Date.parse("2026-12-29T10:47:00Z"), M = 60000;
+  const jl = [{ id: "jh", company: "Contour Demo Pvt Ltd", status: "waiting", n: 1, done: 0, attempts: 0, device_id: "dev-a", target_bridge: "go-a", created_at: "2026-12-29T09:55:49Z", updated_at: "2026-12-29T09:55:49Z", items: [{ id: "x", state: "waiting" }] }];
+  const dl = [{ id: "dev-a", info: { beat: { every: 30 }, bridges: { "go-a": { at: "2026-12-17T18:16:00Z", open: [] } } } }, { id: "dev-b", info: { beat: { every: 30 }, bridges: { "go-b": { at: iso(T - 20000), open: ["Contour Demo Pvt Ltd"] } } } }];
+  globalThis.CloudJobs = { list: jl }; globalThis.TLight = { st: { devs: dl } };
+  const g = reg("queued", "", { sub_code: "not_sent_yet", job_id: "jh", queued_at: "2026-12-29T09:55:49Z", changed_at: "2026-12-29T09:55:49Z" }), q = L.problem(g, "c1", T);
+  ok(q.main === "stuck" && q.sub === "not_taken" && q.action === "resend" && L.tabOf(g, "c1") === "gone" && /cannot confirm the company open there/.test(q.words) && !/by itself|K7R/.test(q.words), "under Didn't go through with Send again: " + q.words);
+  ok(L.waitLine(g, "c1", null, T, jl, dl) === "", "no grey 'posts by itself' line for it");
+  const g2 = reg("queued", "", { sub_code: "not_sent_yet", job_id: "jh", queued_at: "2026-12-29T09:55:49Z" });
+  ok(L.problem(g2, "c1", Date.parse("2026-12-29T10:05:00Z")).main === "waiting", "9 minutes after it was queued: still a wait");
+  delete globalThis.CloudJobs; delete globalThis.TLight;
+}
 
 console.log("4b. Send again of a posting queued for over a day (BANK-03): the register first, never blind");
 {
@@ -114,7 +129,7 @@ console.log("6. when a held entry posts once fixed (next-held-eta): the next che
   ok(/about 1:30 PM today/.test(E(rv, open(NOW - 5 * 3600000))), "a recheck due already: 2 hours from now");
   ok(/about 3:00 PM on 21-Dec/.test(E(rv, open(NOW + 3 * 24 * 3600000 + 90 * M))), "a later day: by its date");
   t = E(rv, open(NOW + 90 * M), null, devs);
-  ok(t === "Next check: when FinCom Bridge on Computer K7R is back online." && !/SECRET|asha|PC-/.test(t), "the bridge off: by its FinCom label, never a Windows name: " + t);
+  ok(t === "Next check: when FinCom Bridge on the Tally computer is back online." && !/SECRET|asha|PC-|K7R/.test(t), "the bridge off: no computer name or label: " + t);
   t = E(rv, { state: "person", words: "Found 2 vouchers like it in Contour Demo Pvt Ltd (12, 14): a person picks the one it is (Mark posted). It is never sent again by itself" });
   ok(t === "Found 2 vouchers like it in Contour Demo Pvt Ltd (12, 14): a person picks the one it is (Mark posted). It is never sent again by itself.", "left to a person, words say Mark posted: no time, nothing appended: " + t);
   t = E(rv, { state: "person", words: "Its date or amount could not be read from the posting, so FinCom cannot prove it is not in Contour Demo Pvt Ltd: a person must look in Tally" });
