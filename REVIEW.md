@@ -65,3 +65,27 @@ whole `tally_post_jobs` row, so `created_at` reaches `queuedAt`; a missing or un
    including the 2 s stop). Not covered: the party-by-party fallback, a party-less entry on a day that fails to answer
    (finding 1), optional or cancelled rows, a second date answering for the wrong date, the 30-min re-read seeing the
    run's own posted entries (the tag rule), and the clock-skew case (finding 2).
+
+## Re-check of 07a196a34..bacd2ffce
+
+Verdict: SHIP
+
+Ran: `go test -count=1 -run 'TestLate|TestR2519Resent|TestDup' .` ok (38.7 s); `GOOS=windows go vet .` clean.
+
+B1 is fixed. `lateState.fails` counts the failed looks of each date in a row, and a good look sets it back to 0. After 5 failed looks (`lateTries`, waits of 15/15/30/45 s), that date's entries in the part become `resentHeld` results with `lateHeldWords`. They are dropped from the queue, never sent, and FinCom shows them with words. Later parts of that date are held at once, with no new request (latecheck.go:151). Nothing goes silent and nothing is posted blind.
+
+B2 is fixed. FinCom now sends `ageSec`, its own age of the posting (index.ts:6679), and the bridge puts it on this computer's clock (cloud.go:1641-1645). A wrong PC clock no longer changes the age. A posting from the queue with no age still counts as older (latecheck.go:35).
+
+Non-blockers 3 and 4 are fixed: the look now runs on `handoverNextPart(pq)` right before each part, and every date is asked afresh. Non-blocker 6 is now documented as a `shortcut:` (latecheck.go:98).
+
+New double-post paths checked, none found:
+- `pq.next()` does not take the part off (postpace.go:346). The `continue` at jobs.go:1118 only loops back to a new look, so a part that changed since its look is never sent without one. If the part shrinks, it is a subset of what was looked at, so it is covered.
+- Held entries are taken off by id in `pq.drop` (jobs.go:1077-1081), and a held date is not asked again, so they are never sent later.
+- The request still comes from `dupCheckRequest`. The party name is now `html.UnescapeString`'d before `esc`, so there is no double escaping. `lateAsking` compares with `pinQuoted`, which also unescapes, under `limitMs <= 2000`.
+- One Tally entry still answers for one entry to send, across looks, because entries are keyed by GUID (`lateKey`).
+
+Findings:
+1. Non-blocker, latecheck.go:211 (`lateKey`). A Tally entry with no GUID and no MasterID is keyed by its place in that date's answer. If a later look returns the date in another order, an entry that already answered for one entry could answer for a second, which would be a false "already in Tally". Tally entries always carry a GUID, so this is close to impossible in practice.
+2. Non-blocker, jobs.go:1118 with postpace.go:369. For the bank queue, the part size depends on `postQuietFn()` (someone at the computer). If that flips between the look and `pq.next()` and the part grows, the loop looks again. It is not a fast spin, because each turn is a Tally look under the 2 s stop. It cannot loop forever unless the quiet state keeps flipping on every turn.
+3. Non-blocker, latecheck.go:107-118. When the whole date does not answer, the look asks party by party, one 2 s request per party, with no cap on the number of parties. A part's dates and parties are small (`dateCut`, part size), so the look is bounded but can take a while.
+4. Non-blocker, cloud.go:1644. `queuedAt` is fixed when the bridge takes the posting. If the PC clock is moved back after the take, a posting kept on this computer looks younger. That is rare and only delays the look until the 30 minutes pass on the new clock.
