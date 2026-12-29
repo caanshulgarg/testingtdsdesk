@@ -41,9 +41,24 @@ computer one person uses, Open Tally (FinCom) just starts Tally.
 ## How to undo
 
 - The port: tally.ini's ServerPort line is the only thing changed (each change is logged with the port before and
-  after); tally.ini.fincom-bak holds the file as it was before FinCom's first change.
+  after, "Open Tally (FinCom): ... ServerPort 9000 -> 9029"). To undo, set that line back to the old number in
+  Notepad, or copy tally.ini.fincom-bak (the file as it was before FinCom's first change, kept when the folder lets
+  the login make it) over tally.ini. The bridge itself never restores it.
 - The shortcut: the tray's "Remove the Tally (FinCom) shortcut from the desktop" (or delete it); it is not put back by
   itself.
+
+## The independent review (HOLD, fixed)
+
+H1 the program is never taken from another login's running Tally (only this login's own, the Program Files TallyPrime
+folders, or this login's own shortcut); M1 a tally.ini that cannot be shown to be as it was is never started on (put
+back from memory, read back; else "TallyPrime was not opened"); M2 nothing is started when the lock is not had, and the
+lock is let go once Tally listens or after 20 s (Tally reads tally.ini when it starts); M3 the Windows test build; Lows:
+a port line with more on it refused, lines before [Tally] untouched, an empty file refused, at most 4 ports from one
+peer, PowerShell by its full path, the shortcut not put back after the person removed it, leftovers of a half-done swap
+removed, Windows not listing programs: nothing started, the backup best-effort (the file is put back from memory).
+Known: whoever swaps tally.ini in becomes its owner (ReplaceFileW keeps the permissions, not the owner); another
+login can hold or pre-create the lock (then "try again in a minute"); the bridge's other tally.ini writes do not take
+the lock, but on a computer several logins share they write nothing (2.5.4, 2.5.16).
 
 ## Not done
 

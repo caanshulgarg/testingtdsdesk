@@ -43,7 +43,10 @@ const (
 	launchWordsReopen = "Close Tally and open it again with 'Tally (FinCom)' — it will connect on its own."
 )
 
-var reIniPortLine = regexp.MustCompile(`(?i)^(\s*server\s*port\s*=\s*)(\d*)(\s*)$`)
+var (
+	reIniPortLine = regexp.MustCompile(`(?i)^(\s*server\s*port\s*=\s*)(\d*)(\s*)$`)
+	reIniPortKey  = regexp.MustCompile(`(?i)^\s*server\s*port\s*=`)
+)
 
 // hooks for the tests
 var (
@@ -55,7 +58,11 @@ var (
 	launchWriteFn    = iniSwapWrite
 	launchListenPoll = time.Second
 	launchListenWait = 90 * time.Second
-	launchBusy       atomic.Bool
+	// review M2: Tally reads tally.ini when it starts, so the lock is let go once it listens or after this long
+	launchHold = 20 * time.Second
+	// off Windows (the tests): the lock's file (opentally_other.go)
+	launchLockPath = filepath.Join(os.TempDir(), "fincom-tally-launch.lock")
+	launchBusy     atomic.Bool
 )
 
 // tally.ini's text with only its [Tally] section's ServerPort line(s) set to port (a "ServerPort = <port>" line added
@@ -78,6 +85,14 @@ func iniSetPort(raw []byte, port int) ([]byte, int, error) {
 	if pieces[len(pieces)-1] == "" {
 		pieces = pieces[:len(pieces)-1]
 	}
+	if strings.TrimSpace(text) == "" {
+		return nil, 0, errors.New("tally.ini is empty: not changed")
+	}
+	// (review L2: lines before the first section count only in a file with no section at all)
+	sections := false
+	for _, pc := range pieces {
+		sections = sections || reIniSection.MatchString(strings.TrimRight(pc, "\r\n"))
+	}
 	old, found, inTally, anySection, hasTally, secEnd := 0, false, false, false, false, -1
 	val := fmt.Sprint(port)
 	for i, pc := range pieces {
@@ -92,8 +107,12 @@ func iniSetPort(raw []byte, port int) ([]byte, int, error) {
 			hasTally = hasTally || inTally
 			continue
 		}
-		if anySection && !inTally {
-			continue // another section's line
+		if (sections || anySection) && !inTally {
+			continue // another section's line, or one before [Tally]
+		}
+		if reIniPortKey.MatchString(body) && !reIniPortLine.MatchString(body) {
+			// (review L1: a port line with more on it: which one Tally takes is not known, so nothing is changed)
+			return nil, 0, errors.New("tally.ini's port line is not a plain number: not changed")
 		}
 		if m := reIniPortLine.FindStringSubmatch(body); m != nil {
 			if !found {
@@ -148,11 +167,12 @@ func launchPort(user string, saved int, used func(int) bool) int {
 	return loginOwnPortFree(user, used)
 }
 
-// this login's Tally running now: whether, and whether it listens on a port (Windows' lists; Tally is asked nothing)
-func ownTallyRunning() (running, listening bool) {
+// this login's Tally running now: whether Windows listed the programs, whether it runs, whether it listens on a port
+// (Windows' lists; Tally is asked nothing)
+func ownTallyRunning() (known, running, listening bool) {
 	ok, procs, lis := launchNetFn()
 	if !ok {
-		return false, false
+		return false, false, false
 	}
 	pids := map[int]bool{}
 	for _, l := range lis {
@@ -164,11 +184,12 @@ func ownTallyRunning() (running, listening bool) {
 			listening = listening || pids[p.ID]
 		}
 	}
-	return running, listening
+	return true, running, listening
 }
 
-// the tally.exe to start: the one given (the shortcut's), else this login's or another login's running Tally, else the
-// usual TallyPrime folders; "" when none is found
+// the tally.exe to start: the one given (this login's own desktop shortcut's), else this login's own running Tally, else
+// the usual TallyPrime folders under Program Files; "" when none is found. Review H1: never a path another login's
+// program gives (that login could run any program named tally.exe as this one)
 func launchExe(given string) string {
 	ok := func(p string) bool {
 		fi, err := os.Stat(p)
@@ -181,11 +202,9 @@ func launchExe(given string) string {
 		return ""
 	}
 	if has, procs, _ := launchNetFn(); has {
-		for _, mine := range []bool{true, false} {
-			for _, p := range procs {
-				if reTally.MatchString(p.Name) && (sessionOwner(p) == "mine") == mine && p.Path != "" && ok(p.Path) {
-					return p.Path
-				}
+		for _, p := range procs {
+			if reTally.MatchString(p.Name) && sessionOwner(p) == "mine" && p.Path != "" && ok(p.Path) {
+				return p.Path
 			}
 		}
 	}
@@ -204,7 +223,11 @@ func openTallyFinCom(exe string) (bool, string) {
 		return false, "FinCom is already opening your Tally; it takes up to a minute."
 	}
 	defer launchBusy.Store(false)
-	if running, listening := ownTallyRunning(); running {
+	known, running, listening := ownTallyRunning()
+	if !known {
+		return false, "Windows did not list the programs running now, so FinCom cannot tell whether your Tally is already open: open TallyPrime the usual way."
+	}
+	if running {
 		if listening {
 			return false, "Your Tally is already open."
 		}
@@ -231,19 +254,35 @@ func openTallyFinCom(exe string) (bool, string) {
 	}
 	release, err := launchLockFn(launchLockWait)
 	if err != nil {
-		return start(err.Error())
+		// review M2: never started outside the lock (it would take the port another login's Tally is about to take)
+		writeLog("Open Tally (FinCom): not started: " + err.Error())
+		return false, "Another Windows login is opening Tally right now. Try again in a minute."
 	}
-	defer release()
+	held := true
+	letGo := func() {
+		if held {
+			held = false
+			release()
+		}
+	}
+	defer letGo()
 	// (looked at again inside the lock: another start of this login may have opened it meanwhile)
-	if running, _ := ownTallyRunning(); running {
+	if _, running, _ := ownTallyRunning(); running {
 		return false, "Your Tally is already open."
 	}
+	cleanSwapLeftovers(filepath.Dir(ini))
 	ownSaved, others := launchPeersFn()
 	port := launchPort(launchUserFn(), ownSaved, launchUsed(others))
 	if port <= 0 {
 		return start("no free port was found")
 	}
 	old, err := iniSetPortFile(ini, port)
+	var lost *iniLostError
+	if errors.As(err, &lost) {
+		// review M1: tally.ini is not known to be as it was: Tally is not started on it
+		writeLog("Open Tally (FinCom): not started: " + err.Error())
+		return false, "TallyPrime was not opened: " + err.Error() + ". Ask the computer's administrator to put tally.ini back from tally.ini.fincom-bak."
+	}
 	if err != nil {
 		return start(err.Error())
 	}
@@ -255,6 +294,9 @@ func openTallyFinCom(exe string) (bool, string) {
 		return false, "TallyPrime could not be started (" + err.Error() + ")."
 	}
 	for t0 := time.Now(); time.Since(t0) < launchListenWait; time.Sleep(launchListenPoll) {
+		if time.Since(t0) >= launchHold {
+			letGo()
+		}
 		if _, _, lis := launchNetFn(); listensOn(lis, pid, port) {
 			writeLog(fmt.Sprintf("Open Tally (FinCom): Tally (process %d) listens on port %d", pid, port))
 			return true, ""
@@ -304,22 +346,66 @@ func iniSetPortFile(path string, port int) (int, error) {
 		}
 		return 0, fmt.Errorf("tally.ini could not be opened for writing (%v)", err)
 	}
+	// (review L7: the backup is a help, not a condition: a login that may change tally.ini but not make files in its
+	// folder still gets its port; the file as it was is in memory and put back below on any failure)
 	if err := iniBackupOnce(path, raw); err != nil {
-		return 0, err
+		writeLog("Open Tally (FinCom): " + err.Error() + " (going on: tally.ini is put back from memory on any failure)")
 	}
 	if err := launchWriteFn(path, nb); err != nil {
-		if cur, rerr := os.ReadFile(path); rerr == nil && string(cur) != string(raw) {
-			if perr := iniWriteFn(path, raw); perr != nil {
-				return 0, fmt.Errorf("tally.ini could not be written (%v) nor put back (%v): %s.fincom-bak holds it as it was", err, perr, path)
-			}
+		if perr := iniPutBack(path, raw); perr != nil {
+			return 0, &iniLostError{fmt.Sprintf("tally.ini could not be written (%v) nor put back (%v)", err, perr)}
 		}
-		return 0, fmt.Errorf("tally.ini could not be written (%v): not changed", err)
+		return 0, fmt.Errorf("tally.ini could not be written (%v): put back as it was", err)
 	}
 	if back, err := os.ReadFile(path); err != nil || string(back) != string(nb) {
-		_ = iniWriteFn(path, raw)
+		if perr := iniPutBack(path, raw); perr != nil {
+			return 0, &iniLostError{fmt.Sprintf("tally.ini did not read back as written, nor could it be put back (%v)", perr)}
+		}
 		return 0, errors.New("tally.ini did not read back as written: put back as it was")
 	}
 	return old, nil
+}
+
+// tally.ini not known to be as it was nor as intended (Tally is then not started on it)
+type iniLostError struct{ s string }
+
+func (e *iniLostError) Error() string { return e.s }
+
+// the file as it was (raw), checked by reading it back: in place when it is there, else made new (never over a file
+// or a link that appeared meanwhile)
+func iniPutBack(path string, raw []byte) error {
+	if cur, err := os.ReadFile(path); err == nil && string(cur) == string(raw) {
+		return nil
+	}
+	var err error
+	if _, serr := os.Lstat(path); errors.Is(serr, os.ErrNotExist) {
+		var f *os.File
+		if f, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644); err == nil {
+			_, err = f.Write(raw)
+			if cerr := f.Close(); err == nil {
+				err = cerr
+			}
+		}
+	} else {
+		err = iniWriteFn(path, raw)
+	}
+	if err != nil {
+		return err
+	}
+	if cur, rerr := os.ReadFile(path); rerr != nil || string(cur) != string(raw) {
+		return errors.New("it did not read back as it was")
+	}
+	return nil
+}
+
+// review L6: a swap's new file left by a run that ended half way (an hour old or more), removed under the lock
+func cleanSwapLeftovers(dir string) {
+	ms, _ := filepath.Glob(filepath.Join(dir, "tally.ini.fincom-*.tmp"))
+	for _, m := range ms {
+		if fi, err := os.Lstat(m); err == nil && fi.Mode().IsRegular() && time.Since(fi.ModTime()) > time.Hour {
+			_ = os.Remove(m)
+		}
+	}
 }
 
 // tally.ini.fincom-bak, the file as it was before FinCom's first change: made new only, never over a file or a link
@@ -414,7 +500,10 @@ func bridgePeerPorts() (int, map[int]bool) {
 		if s := toInt(p["savedTallyPort"]); s > 0 {
 			others[s] = true
 		}
-		for _, x := range arr(p["tallyPorts"]) {
+		for i, x := range arr(p["tallyPorts"]) {
+			if i >= 4 {
+				break // review L5: a login's bridge uses a port or two; more is not taken from one answer
+			}
 			others[toInt(x)] = true
 		}
 	}

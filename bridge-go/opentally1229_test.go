@@ -91,6 +91,8 @@ func TestIniSetPortShapes(t *testing.T) {
 		{"[Tally]\r\nClient Server = Both\r\n\r\n[Other]\r\nServerPort = 1\r\n", "[Tally]\r\nClient Server = Both\r\n\r\nServerPort = 9123\r\n[Other]\r\nServerPort = 1\r\n"},
 		// no port line, the last line without an ending
 		{"[Tally]\nClient Server = Both", "[Tally]\nClient Server = Both\nServerPort = 9123\n"},
+		// lines before [Tally] are not its settings when the file has sections (review L2)
+		{"ServerPort = 9000\n[Tally]\nServerPort = 9001\n", "ServerPort = 9000\n[Tally]\nServerPort = 9123\n"},
 		// two port lines in [Tally]: both
 		{"[Tally]\nServerPort = 9000\nServerPort = 9001\n", "[Tally]\nServerPort = 9123\nServerPort = 9123\n"},
 		// no section at all: the file is Tally's settings
@@ -102,7 +104,8 @@ func TestIniSetPortShapes(t *testing.T) {
 			t.Fatalf("%d: %v\n%q\nwant %q", i, err, got, c.want)
 		}
 	}
-	for _, bad := range []string{"[Other]\nServerPort = 1\n", "\xff\xfe\x41"} {
+	// no [Tally]; not text; empty; a port line with more on it (review L1: which value Tally takes is not known)
+	for _, bad := range []string{"[Other]\nServerPort = 1\n", "\xff\xfe\x41", "", "\r\n", "[Tally]\nServerPort = 9000 ; mine\n"} {
 		if _, _, err := iniSetPort([]byte(bad), 9123); err == nil {
 			t.Fatalf("%q: not refused", bad)
 		}
@@ -263,9 +266,9 @@ func TestOpenTallyTwoLoginsLock(t *testing.T) {
 	if _, err := takeLaunchLock(150 * time.Millisecond); err == nil {
 		t.Fatal("the lock was taken twice")
 	}
-	// held by another login: this one waits, then (the lock never let go) Tally opens without its port set
+	// held by another login: this one waits, then (the lock never let go) nothing is started (review M2)
 	ok, words := openTallyFinComWait(t, 150*time.Millisecond, exe)
-	if !ok || !strings.Contains(words, "could not set your own port") || iniPortOf(t, exe) != 9000 || len(f.started) != 1 {
+	if ok || words != "Another Windows login is opening Tally right now. Try again in a minute." || iniPortOf(t, exe) != 9000 || len(f.started) != 0 {
 		t.Fatalf("lock held: %v %q port %d", ok, words, iniPortOf(t, exe))
 	}
 	rel()
@@ -327,16 +330,59 @@ func TestOpenTallyFailures(t *testing.T) {
 	if b, _ := os.ReadFile(ini); string(b) != string(before) || !ok || !strings.Contains(words, "disk full") {
 		t.Fatalf("a failed write: %v %q; file as it was: %v", ok, words, string(b) == string(before))
 	}
+	// review M1: tally.ini gone and not put back (a folder in its place): Tally is not started on it
+	f.mu.Lock()
+	f.procs, f.lis = nil, nil
+	f.mu.Unlock()
+	n := len(f.started)
+	launchWriteFn = func(path string, b []byte) error {
+		_ = os.Remove(path)
+		_ = os.Mkdir(path, 0o755)
+		return errors.New("swap failed half way")
+	}
+	if ok, words := openTallyFinCom(exe); ok || !strings.Contains(words, "TallyPrime was not opened") || len(f.started) != n {
+		t.Fatalf("tally.ini lost: %v %q started %d", ok, words, len(f.started)-n)
+	}
+	_ = os.Remove(ini)
+	_ = os.WriteFile(ini, before, 0o644)
+	// the file gone after a failed swap: made again as it was, and only then Tally started
+	launchWriteFn = func(path string, b []byte) error { _ = os.Remove(path); return errors.New("swap failed") }
+	if ok, words := openTallyFinCom(exe); !ok || !strings.Contains(words, "put back as it was") {
+		t.Fatalf("put back: %v %q", ok, words)
+	}
+	if b, _ := os.ReadFile(ini); string(b) != string(before) {
+		t.Fatal("tally.ini not put back as it was")
+	}
 	launchWriteFn = iniSwapWrite
 	f.mu.Lock()
 	f.procs, f.lis, f.listen = nil, nil, false
 	f.mu.Unlock()
-	old := launchListenWait
-	launchListenWait = 20 * time.Millisecond
-	defer func() { launchListenWait = old }()
+	old, oldH := launchListenWait, launchHold
+	launchListenWait, launchHold = 400*time.Millisecond, 20*time.Millisecond
+	defer func() { launchListenWait, launchHold = old, oldH }()
+	// review M2: the lock is let go after launchHold even while this Tally has not listened yet
+	freed := make(chan bool)
+	go func() {
+		time.Sleep(150 * time.Millisecond)
+		rel, err := takeLaunchLock(100 * time.Millisecond)
+		if err == nil {
+			rel()
+		}
+		freed <- err == nil
+	}()
 	if ok, words := openTallyFinCom(exe); !ok || !strings.Contains(words, "has not taken FinCom's connection") {
 		t.Fatalf("never listens: %v %q", ok, words)
 	}
+	if !<-freed {
+		t.Fatal("the lock was held past launchHold")
+	}
+	// review L8: Windows did not list the programs: nothing started
+	launchNetFn = func() (bool, []proc, []listener) { return false, nil, nil }
+	n = len(f.started)
+	if ok, words := openTallyFinCom(exe); ok || !strings.Contains(words, "cannot tell whether your Tally is already open") || len(f.started) != n {
+		t.Fatalf("no lists: %v %q", ok, words)
+	}
+	launchNetFn = func() (bool, []proc, []listener) { return true, nil, nil }
 	// a computer one person uses: Tally started, tally.ini not touched
 	iniSharedFn = func() bool { return false }
 	f.mu.Lock()
@@ -367,7 +413,18 @@ func TestIniSwapWrite(t *testing.T) {
 // the desktop shortcut: placed, removed by the person (not placed again by itself), placed again when asked
 func TestTallyFinComShortcut(t *testing.T) {
 	f, exe := newLaunchFake(t)
-	f.procs = []proc{{ID: 7, Name: "tally", Session: 2, Path: exe}} // another login's Tally gives the folder
+	// review H1: another login's running Tally never gives the program (it could be any program named tally.exe)
+	evil := filepath.Join(t.TempDir(), "Public", "x", "tally.exe")
+	_ = os.MkdirAll(filepath.Dir(evil), 0o755)
+	_ = os.WriteFile(evil, []byte("MZ"), 0o755)
+	oldDirs := tallyIniDirsFn
+	t.Cleanup(func() { tallyIniDirsFn = oldDirs })
+	tallyIniDirsFn = func() []string { return nil }
+	f.procs = []proc{{ID: 8, Name: "tally", Session: 2, Path: evil}}
+	if p := launchExe(""); p != "" {
+		t.Fatalf("another login's program taken: %s", p)
+	}
+	f.procs = []proc{{ID: 8, Name: "tally", Session: 2, Path: evil}, {ID: 7, Name: "tally", Session: 0, Path: exe}} // this login's own Tally gives it
 	desk, notes := t.TempDir(), t.TempDir()
 	oldD, oldM, oldN := desktopDirFn, makeShortcutFn, noteDirFn
 	t.Cleanup(func() { desktopDirFn, makeShortcutFn, noteDirFn = oldD, oldM, oldN })

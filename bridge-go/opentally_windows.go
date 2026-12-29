@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"time"
 	"unsafe"
@@ -87,7 +88,8 @@ func platDesktopDir() string {
 func platMakeShortcut(lnk, target, args, dir, icon string) error {
 	ps := `$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:FC_LNK);$s.TargetPath=$env:FC_TARGET;$s.Arguments=$env:FC_ARGS;` +
 		`$s.WorkingDirectory=$env:FC_DIR;$s.IconLocation=$env:FC_ICON+',0';$s.Description='TallyPrime on your own port, for FinCom';$s.Save()`
-	c := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", ps)
+	ps1 := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`) // review L9: never through PATH
+	c := exec.Command(ps1, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", ps)
 	c.Env = append(os.Environ(), "FC_LNK="+lnk, "FC_TARGET="+target, "FC_ARGS="+args, "FC_DIR="+dir, "FC_ICON="+icon)
 	hideWindow(c)
 	if out, err := c.CombinedOutput(); err != nil {

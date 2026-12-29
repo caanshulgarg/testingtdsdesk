@@ -5,14 +5,11 @@ package main
 import (
 	"errors"
 	"os"
-	"path/filepath"
 	"syscall"
 	"time"
 )
 
-// not Windows (the tests): an exclusive flock on a file, tried every 50 ms until wait
-var launchLockPath = filepath.Join(os.TempDir(), "fincom-tally-launch.lock")
-
+// not Windows (the tests): an exclusive flock on launchLockPath, tried every 50 ms until wait
 func platLaunchLock(wait time.Duration) (func(), error) {
 	f, err := os.OpenFile(launchLockPath, os.O_RDWR|os.O_CREATE, 0o644)
 	if err != nil {

@@ -596,7 +596,7 @@ func (t *tray) command(id int, st M) {
 	case 10:
 		msgBox("FinCom Bridge", t.statusText(), mbIconInfo)
 	case 31:
-		_ = placeShortcut(true)
+		_ = placeShortcut(false) // (review L10: not again once the person removed it)
 		t.reply("Tally (FinCom)", "Opening your Tally on your own port; it connects to FinCom on its own.", false)
 		if ok, words := openTallyFinCom(""); words != "" {
 			msgBox("Tally (FinCom)", words, map[bool]uintptr{true: mbIconInfo, false: mbIconWarning}[ok])
