@@ -145,7 +145,8 @@ function curStmt(){ const b = B(); return b && b.stmts.find(s => s.id === b.cur)
 // (a sync mark, or a row fingerprint pointing at it) is missing here, or its rows are (force), this client's bank records
 // are read in one query, sync marks aside, and what is missing is written here. Nothing is deleted; a deleted statement
 // stays deleted. Once per client per page load (a failed read is tried again).
-async function bankHeal(cid, stmts, keys, force){
+// only: the statements to bring (bankCloudFresh), none of the others' lines written over
+async function bankHeal(cid, stmts, keys, force, only){
   const done = bankHeal.done = bankHeal.done || {};
   if (done[cid] || typeof Cloud !== "object" || !Cloud.on() || !Cloud.st.firm) return false;
   const have = new Set((stmts || []).map(s => s.id)), m = Cloud.marks();
@@ -163,6 +164,7 @@ async function bankHeal(cid, stmts, keys, force){
     // (next-fix-dup-stmt-1229) a statement deleted here, the delete not sent yet, stays deleted
     if (r.kind === "bank_stmt" && ("bank_stmt|" + cid + "|" + r.id) in dels) continue;
     const sid = String(r.id).split(":")[1];
+    if (only && r.kind !== "bank_meta" && !only.has(sid)) continue;
     if (r.kind === "bank_meta") meta = r.data;
     else if (r.kind === "bank_stmt"){ if (!list.some(s => s.id === sid)) list.push(r.data); }
     else (parts[sid] = parts[sid] || [])[+String(r.id).split(":")[2] || 0] = r.data.rows || [];
@@ -191,9 +193,11 @@ async function bankCloudFresh(cid, stmts){
   let recs;
   try { recs = await Cloud.api("records?select=id,deleted&client_id=eq." + encodeURIComponent(cid) + "&kind=eq.bank_stmt", {timeout: 20000}); } catch (e){ return false; }
   const have = new Set((stmts || []).map(s => s.id)), dels = Cloud.dels();
-  if (!(recs || []).some(r => !r.deleted && !have.has(String(r.id).split(":")[1]) && !(("bank_stmt|" + cid + "|" + r.id) in dels))) return false;
-  if (bankHeal.done) delete bankHeal.done[cid];
-  return bankHeal(cid, stmts, null, 1);
+  const miss = new Set((recs || []).filter(r => !r.deleted && !have.has(String(r.id).split(":")[1]) && !(("bank_stmt|" + cid + "|" + r.id) in dels)).map(r => String(r.id).split(":")[1]));
+  if (!miss.size) return false;
+  // (bankHeal's once a page load is for its own look: kept as it was)
+  const d = bankHeal.done = bankHeal.done || {}, was = d[cid]; delete d[cid];
+  try { return await bankHeal(cid, stmts, null, 1, miss); } finally { if (was) d[cid] = was; else delete d[cid]; }
 }
 // a statement of this client already here, opened (on another client's page: that client is opened)
 async function bankOpenHeld(cid, sid, name){

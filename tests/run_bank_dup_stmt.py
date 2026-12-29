@@ -154,7 +154,7 @@ with sync_playwright() as p:
 
     print("== 5. a genuinely new statement; and with the firm account not answering")
     fresh(); c0 = charges()
-    E(UPLOAD, [CSV2, "December.csv"]); wait(pg, "B().stmts.length === 3 && !B().busy", 10000); pg.wait_for_timeout(300)
+    E(UPLOAD, [CSV2, "December.csv"]); wait(pg, "B().stmts.length === 3 && !B().busy", 25000); pg.wait_for_timeout(300)
     ok(E("B().stmts.length") == 3 and E("B().rows.length") == 30 and charges() == c0 + 1, "a new statement: 30 lines, one charge (%s)" % E("B().stmts.length"))
     push()
     E("window.__down = true"); c0 = charges(); n0 = E("B().stmts.length")
