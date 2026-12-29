@@ -54,14 +54,14 @@ console.log("5. the bell's forced read: at most once in 30 s");
   NI.load(true); await new Promise((r) => setTimeout(r, 10)); NI.load(true); await new Promise((r) => setTimeout(r, 10)); NI.load(true); await new Promise((r) => setTimeout(r, 10));
   ok(n === 1, "three bell openings in a row: one read (" + n + ")");
 }
-console.log("6. the waiting line names the computer by its FinCom label only");
+console.log("6. the waiting line never names the computer (no Windows name, no FinCom label)");
 {
   globalThis.PcName = { label: (id) => (id === "dev-a" ? "Computer K7R" : "a computer") };
   const job = { id: "jw", status: "waiting", taken_by: "go-a", device_id: "dev-a", created_at: iso(NOW - 3 * H), updated_at: iso(NOW - 3 * H), first_taken_at: iso(NOW - 3 * H), items: [], entry_ids: ["x"] };
   const dev = { id: "dev-a", name: "PC-SECRETNAME · SECRET\\asha", last_seen: iso(NOW - 3 * H), info: { computer: "PC-SECRETNAME", beat: { at: iso(NOW - 3 * H), every: 30, tally: false }, bridges: { "go-a": { computer: "PC-SECRETNAME", user: "SECRET\\asha", at: iso(NOW - 3 * H), every: 30 } } } };
   const g = reg("queued", null, "", 3 * H, { job_id: "jw" });
   const t = NT.waitLine(g, "c1", { postTo: "Demo Co" }, NOW, [job], [dev]);
-  ok(/Computer K7R/.test(t) && !/SECRET|asha|PC-/.test(t), "the line: " + t);
+  ok(/the Tally computer/.test(t) && !/SECRET|asha|PC-|K7R/.test(t), "the line: " + t);
 }
 console.log(fails ? fails + " FAILED" : "all ok");
 process.exit(fails ? 1 : 0);

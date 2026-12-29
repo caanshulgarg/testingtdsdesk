@@ -66,7 +66,7 @@ console.log("4a. never taken, 15 minutes on, no bridge can take it (staging's jo
 {
   const T = Date.parse("2026-12-29T10:47:00Z"), M = 60000;
   const jl = [{ id: "jh", company: "Contour Demo Pvt Ltd", status: "waiting", n: 1, done: 0, attempts: 0, device_id: "dev-a", target_bridge: "go-a", created_at: "2026-12-29T09:55:49Z", updated_at: "2026-12-29T09:55:49Z", items: [{ id: "x", state: "waiting" }] }];
-  const dl = [{ id: "dev-a", info: { beat: { every: 30 }, bridges: { "go-a": { at: "2026-12-17T18:16:00Z", open: [] } } } }, { id: "dev-b", info: { beat: { every: 30 }, bridges: { "go-b": { at: iso(T - 20000), open: ["Contour Demo Pvt Ltd"] } } } }];
+  const dl = [{ id: "dev-a", info: { beat: { every: 30 }, bridges: { "go-a": { at: "2026-12-17T18:16:00Z", open: [] } } } }, { id: "dev-b", info: { beat: { every: 30 }, bridges: { "go-bbbbbb": { at: iso(T - 20000), open: ["Contour Demo Pvt Ltd"] } } } }];
   globalThis.CloudJobs = { list: jl }; globalThis.TLight = { st: { devs: dl } };
   const g = reg("queued", "", { sub_code: "not_sent_yet", job_id: "jh", queued_at: "2026-12-29T09:55:49Z", changed_at: "2026-12-29T09:55:49Z" }), q = L.problem(g, "c1", T);
   ok(q.main === "stuck" && q.sub === "not_taken" && q.action === "resend" && L.tabOf(g, "c1") === "gone" && /cannot confirm the company open there/.test(q.words) && !/by itself|K7R/.test(q.words), "under Didn't go through with Send again: " + q.words);

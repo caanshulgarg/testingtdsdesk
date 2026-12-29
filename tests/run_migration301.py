@@ -6,12 +6,11 @@ On a throwaway PostgreSQL (post_queue_stand: port 31301 unless PG301_PORT; never
 staging, then 288's shape (the body renamed tally_post_enqueue_to__inner behind a wrapper), then 301. Made-up firm,
 computers and companies only. A = the link's key and data folder (the staff member's saved bridge), B = another login.
   0. the file: one transaction, lock_timeout 3 s; add-only; guarded on staging's text (md5); grants explicit; no real database
-  1. RED (before 301): A silent for 2 days -> the posting is pinned to A (the staging shape)
-  2. with 301 (run twice): A silent -> not pinned to A: queued for no computer; B with "Data:" never takes it (the
-     data-location rule unchanged); B reading the link's folder takes it, once
-  3. unchanged: A heard with the company open -> A; A heard without it and B serving -> B; A heard, nobody has it -> A;
-     A silent and the link cannot queue for no computer (no data location) -> A as before, never refused
-  4. an owner's own bridge (pick) silent -> not chosen
+  1. RED (before 301): A silent for 2 days, its last beat with the company open -> pinned to A although B serves it now;
+     an owner's own silent bridge chosen by its old beat
+  2. with 301 (run twice): the same -> B; the owner's -> queued for no computer; A silent and nobody serving (B "Data:")
+     -> A as before (never refused), B "Data:" never takes it, A back takes it itself
+  3. unchanged: A heard with the company open -> A; A heard without it and B serving -> B; A heard, nobody has it -> A
   5. a posting already pinned to a silent bridge: handed at pick-up to a bridge that passes 142's checks only (B "Data:"
      no; B with the link's folder yes), and to one bridge only
   6. another body stops 301 with nothing changed"""
@@ -21,6 +20,7 @@ import post_queue_stand as PS
 from post_queue_stand import q, F, OWNER, STAFF, DA, DB, BA, BB, BK, CO, GUID, FOLDER
 S = lambda f: os.path.join(PS.SQLDIR, f)
 M301 = S("migration-301-post-not-stale-bridge.sql")
+NEW_MD5 = "85f29aa3485f68f550e74e9147724e3f"   # 301's body (md5 of prosrc), as its guard names it
 fails = []
 def ok(c, w):
     print(("  ok   " if c else "  FAIL ") + w, flush=True)
@@ -63,31 +63,40 @@ try:
     db.sql("insert into tally_member_bridges (firm_id, user_id, device_id, bridge_id) values (%s, %s, %s, %s) on conflict (firm_id, user_id) do update set device_id = excluded.device_id, bridge_id = excluded.bridge_id" % (q(F), q(STAFF), q(DA), q(BA)))
 
     print("== 1. RED: before 301")
-    A([], ago=SILENT); B([CO], folder="Data:")
+    A([CO], ago=SILENT); B([CO])
     r = enq(1, ["V1"]); x = row(1)
-    ok(r.get("ok") is True and x.get("dev") == DA and x.get("tb") == BA, "A silent 2 days: pinned to A, the staging shape (%s)" % x)
-    ok(take(DB, BB) is None, "B (\"Data:\") does not take it")
+    ok(r.get("ok") is True and x.get("tb") == BA, "A silent 2 days (its last beat had the company open), B serving it now: pinned to A (%s)" % x)
+    clear()
+    A([CO], ago=SILENT); B([])
+    r = enq(11, ["V11"], uid=OWNER); x = row(11)
+    ok(r.get("ok") is True and x.get("tb") == BA, "an owner's own bridge A, silent, chosen by its old beat (%s)" % x)
     clear()
 
     print("== 2. with 301")
     for n in (1, 2):
         rr = st.psql_text(text); ok(rr.returncode == 0, "run %d %s" % (n, (rr.stderr or "").strip()[-400:]))
-    ok(db.one("select md5(prosrc) from pg_proc where proname = 'tally_post_enqueue_to__inner'") == "6ff445f6b38ccf2e7c891535515f6715", "the body 301's guard names (md5)")
+    ok(db.one("select md5(prosrc) from pg_proc where proname = 'tally_post_enqueue_to__inner'") == NEW_MD5, "the body 301's guard names (md5)")
     priv = lambda role, sig: db.one("select has_function_privilege(%s, %s, 'execute')::text" % (q(role), q(sig)))
     ok(priv("authenticated", "public.tally_bridge_heard(uuid, text, interval)") == "false" and priv("anon", "public.tally_bridge_heard(uuid, text, interval)") == "false"
        and priv("authenticated", "public.tally_post_enqueue_to__inner(uuid, text, jsonb, text, uuid)") == "false"
        and priv("authenticated", "public.tally_post_enqueue_to(uuid, text, jsonb, text, uuid)") == "true" and priv("anon", "public.tally_post_enqueue_to(uuid, text, jsonb, text, uuid)") == "false",
        "grants: the helper and the body not for anon or the signed-in; the wrapper as 288")
     st.grants()
-    A([], ago=SILENT); B([CO], folder="Data:")
+    A([CO], ago=SILENT); B([CO])
     r = enq(2, ["V2"]); x = row(2)
-    ok(r.get("ok") is True and x.get("dev") == "" and x.get("tb") == "" and x.get("status") == "waiting", "A silent: not pinned to A, queued for no computer (%s %s)" % (r.get("note") or r, x))
-    ok(take(DB, BB) is None and row(2)["status"] == "waiting", "B with \"Data:\": never handed it (the data-location rule unchanged)")
-    B([CO])
-    ok(take(DB, BB) == J(2) and row(2)["taken_by"] == BB and take(DA, BA) is None, "B reading the link's folder takes it, once")
-    A([CO], ago=SILENT); B([CO], folder="Data:")
+    ok(r.get("ok") is True and x.get("tb") == BB and x.get("dev") == DB, "A silent, B serving: B, not the silent A (%s)" % x)
+    ok(take(DB, BB) == J(2) and take(DA, BA) is None, "and B takes it, once")
+    clear()
+    A([CO], ago=SILENT); B([])
+    r = enq(12, ["V12"], uid=OWNER); x = row(12)
+    ok(r.get("ok") is True and x.get("tb") != BA and x.get("dev") == "", "the owner's own A silent: not chosen; queued for no computer (%s)" % x)
+    clear()
+    A([], ago=SILENT); B([CO], folder="Data:")
     r = enq(3, ["V3"]); x = row(3)
-    ok(x.get("tb") != BA and x.get("dev") == "", "A silent with the company still in its old beat: not pinned to A (%s)" % x)
+    ok(r.get("ok") is True and x.get("tb") == BA, "A silent and nobody serving (B's Tally shows \"Data:\"): the linked A as before, never refused (%s)" % x)
+    ok(take(DB, BB) is None and row(3)["status"] == "waiting", "B with \"Data:\": never handed it (the data-location rule unchanged)")
+    A([CO])
+    ok(take(DA, BA) == J(3), "A back with the company open: takes it itself, as before")
     clear()
 
     print("== 3. unchanged")
@@ -97,18 +106,8 @@ try:
     enq(5, ["V5"]); ok(row(5).get("tb") == BB, "A heard without it, B serving -> B (%s)" % row(5))
     clear(); A([]); B([])
     enq(6, ["V6"]); ok(row(6).get("tb") == BA, "A heard, nobody has it open -> A, as before (%s)" % row(6))
-    clear(); A([], ago=SILENT); B([])
-    db.sql("update tally_links set data_loc = null where firm_id = %s and book_id = %s" % (q(F), q(BK)))
-    r = enq(7, ["V7"]); ok(r.get("ok") is True and row(7).get("tb") == BA, "A silent, no data location on the link (no queue for no computer): A as before, not refused (%s)" % row(7))
-    db.sql("update tally_links set data_loc = %s where firm_id = %s and book_id = %s" % (q(st.loc), q(F), q(BK)))
-    clear()
-
-    print("== 4. an owner's own bridge (pick)")
-    A([CO], ago=SILENT); B([CO], folder="Data:")
-    r = enq(8, ["V8"], uid=OWNER); x = row(8)
-    ok(r.get("ok") is True and x.get("tb") != BA, "the owner's own A, silent with the company in its old beat: not chosen (%s)" % x)
     clear(); A([CO]); B([])
-    enq(9, ["V9"], uid=OWNER); ok(row(9).get("tb") == BA, "heard: chosen as before (%s)" % row(9))
+    enq(9, ["V9"], uid=OWNER); ok(row(9).get("tb") == BA, "the owner's own A heard with it open: chosen as before (%s)" % row(9))
     clear()
 
     print("== 5. a posting already pinned to a silent bridge (job 904939ad's shape): pick-up under 142's checks")

@@ -81,16 +81,18 @@ export function bridgeBeat(job, devs, now) {
   }
   return null;
 }
-// a bridge of the firm heard now (as bridgeBeat) with the company open
+// a FinCom Bridge 2.x ("go-" id: the only kind that takes another's posting) of the firm heard now (as bridgeBeat) with the company open
 function liveWith(devs, co, now) {
-  return arr(devs).some((d) => Object.values(((d && d.info) || {}).bridges || {}).some((b) => {
+  return arr(devs).some((d) => Object.entries(((d && d.info) || {}).bridges || {}).some(([id, b]) => {
+    if (!/^go-[0-9a-f]{6,32}$/.test(id)) return false;
     const at = ms(b && b.at), every = Math.max(10, Math.min(600, Number((b && b.every) || ((d.info || {}).beat || {}).every) || 60));
     return !!at && now - at <= (3 * every + 30) * 1000 && arr(b.open).some((o) => norm(o) === norm(co));
   }));
 }
 // what a waiting posting says, or null when it is not waiting / being taken. Never a computer's name or label (the owner:
-// no computer names on pages): "the Tally computer". (label: kept for callers, unused)
-export function stuckOf(job, devs, now = Date.now(), label = () => "") {
+// no computer names on pages): "the Tally computer". label: no longer used (the callers' argument is ignored). jobs: the
+// firm's postings when known (a posting of the company being sent now: the next waits its turn, never "cannot take")
+export function stuckOf(job, devs, now = Date.now(), label = null, jobs = null) {
   if (!job || !["waiting", "taken", "running"].includes(job.status) || job.dismissed_at || job.stop_reason) return null;
   const co = String(job.company || "the company").trim(), n = entriesLeft(job), since = waitingSince(job);
   const b = bridgeBeat(job, devs, now), pc = "the Tally computer", Pc = "The Tally computer";
@@ -103,18 +105,21 @@ export function stuckOf(job, devs, now = Date.now(), label = () => "") {
   }
   let why = "queued", line = safe + " once FinCom Bridge on " + pc + " has " + co + " open in Tally.";
   const fresh = job.status === "waiting" && !base.once && base.age > TAKE_MS && !job.access_held_at && !job.checking;
-  const live = fresh && job.company ? liveWith(devs, job.company, now) : false;
+  // (review HOLD 1) its own bridge serving it, or a posting of the company being sent now: its turn comes, not "cannot take"
+  const own = !!b && b.online && b.open.some((o) => norm(o) === norm(job.company));
+  const busy = arr(jobs).some((o) => o && o.id !== job.id && ["taken", "running"].includes(o.status) && norm(o.company) === norm(job.company) && now - ms(o.updated_at || o.taken_at) < SILENT_MS);
+  const live = fresh && job.company && !own && !busy ? liveWith(devs, job.company, now) : false;
   if (live) {
     // a bridge heard now has it open and did not take it in 15 minutes: it cannot (142's checks: the linked company's GUID
     // and data location); said plainly, never "by itself"
     why = "cannot_take";
     line = "FinCom Bridge has " + co + " open on " + pc + " but has not taken " + (n === 1 ? "this entry" : "these " + n + " entries") + " in " + ageWords(base.age)
-      + ": FinCom cannot confirm the company open there is the one linked to this client (a copy in another data folder, or its Tally does not show the data folder), so nothing is sent there."
+      + ": FinCom cannot confirm the company open there is the one linked to this client (most often a copy in another data folder, or its Tally does not show the data folder; or that FinCom Bridge only reads Tally), so nothing is sent there."
       + " Open " + co + " from its linked data folder in that Tally, or link the company again on the Tally page, then press Send again.";
   } else if (fresh && b && !b.online && now - b.at > GONE_MS) {
     why = "gone";
-    line = "FinCom Bridge on " + pc + " has been off since " + whenWords(b.at) + " and no other FinCom Bridge of the firm has " + co + " open, so nothing will post "
-      + (n === 1 ? "this entry" : "these " + n + " entries") + " by itself. Open Tally and " + co + " with FinCom Bridge on a computer of the firm, then press Send again.";
+    line = "FinCom Bridge on " + pc + " has been off since " + whenWords(b.at) + " and no other FinCom Bridge of the firm that can take it has " + co + " open, so nothing is sending "
+      + (n === 1 ? "this entry" : "these " + n + " entries") + ". It goes when a FinCom Bridge of the firm has Tally and " + co + " open; if it is still not taken then, press Send again.";
   } else if (b && !b.online && now - b.at > OFF_SAY_MS) {
     why = "off";
     line = Pc + " has been off since " + whenWords(b.at) + ". " + safe + " when it is back; nothing is sent twice. To finish now: turn on " + pc + ", start FinCom Bridge there, open Tally and " + co + ".";

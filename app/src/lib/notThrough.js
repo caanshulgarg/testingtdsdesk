@@ -90,7 +90,7 @@ export function waitingOn(g, now = Date.now(), jobs, devs) {
   let why = "", since = 0, heard = 0, line = "";
   if (job) {
     try {
-      const x = stuckOf(job, devs || tallyDevs(), now);
+      const x = stuckOf(job, devs || tallyDevs(), now, null, list);
       if (x) { why = x.why; since = x.since; heard = x.heard || 0; line = x.line || ""; }
       else since = waitingSince(job);
     } catch (e) { /* the record's own times */ }

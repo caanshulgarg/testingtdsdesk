@@ -1584,16 +1584,18 @@ they were (616 rows, no keys), so More → Restore a deleted statement can put i
 
 ## 301: a posting is never pinned to a FinCom Bridge that has gone quiet (branch next-fix-stale-bridge-1229, 29-Dec-2026)
 
-**301** (`server/tally-cloud/migration-301-post-not-stale-bridge.sql`, md5 `f72ef07d18ee68f9fc35125c533f6028`; **not run anywhere yet**; 300 left for the
-ML branch). After 185 and 288: replaces only the body `tally_post_enqueue_to__inner` (guard: md5 of prosrc `7094a7cc62d4d48783e9f27dc28a3b8d`,
-185's text renamed by 288, or 301's `6ff445f6b38ccf2e7c891535515f6715`); 288's wrapper untouched. New `tally_bridge_heard(device, bridge, within)`
+**301** (`server/tally-cloud/migration-301-post-not-stale-bridge.sql`, md5 `195e2643e2e3566c24aeb93fdda025ad`; 300 left for the ML branch). After 185
+and 288: replaces only the body `tally_post_enqueue_to__inner` (guard: md5 of prosrc `7094a7cc62d4d48783e9f27dc28a3b8d`, 185's text
+renamed by 288, or 301's `85f29aa3485f68f550e74e9147724e3f`); 288's wrapper untouched. New `tally_bridge_heard(device, bridge, within)`
 (service_role only). Staging 29-Dec 15:25 IST: 100 bank lines were pinned (the `elsif lk` branch) to the poster's saved own
-bridge, last heard 17-Dec, and sat 'waiting' with 0 attempts. Now a posting that names no bridge goes to the poster's linked
-or own bridge only when heard within 10 minutes; else the firm's bridge serving the company (142, data location checked);
-else queued for no computer (185); only where 185 cannot, the silent linked bridge as before (never a refusal where it was
-queued before). Who may post, the data-location check and the pick-up rules are unchanged; no row is changed (a posting
-already pinned to a silent bridge is handed at pick-up by 142's tally_post_pickable_ok to a bridge that passes its checks).
-Add-only, one transaction, lock_timeout 3 s, safe twice, SECURITY DEFINER search_path public, pg_temp; grants explicit.
-Tested: `tests/run_migration301.py` (RED before 301 included). The pages (lib/postStuck.js, lib/notThrough.js): no computer
-label; "off since" is the bridge's last beat; a posting never taken for 15 minutes while a live bridge with the company open
-does not take it, or whose bridge has been silent 12 hours with no other, is stuck under Didn't go through with Send again.
+bridge, last heard 17-Dec, and sat 'waiting' with 0 attempts. Now, when a posting names no bridge, the poster's linked bridge
+with the company open, or their newest own "go-" bridge with it open, comes first only when heard within 10 minutes; else, as
+before, the bridge serving the company now (142, data location checked); else the linked bridge (142's pick-up rule hands it to
+any bridge that may take it; when it comes back it takes it itself); else queued for no computer (185). Kept pinned rather than
+unrouted on purpose (review FIX 6): an unrouted posting is taken only by a bridge that proves the link's data location, so a
+poster's own bridge whose Tally shows "Data:" would no longer take its own postings when back. Who may post, the data-location
+check and the pick-up rules are unchanged; no row is changed. Add-only, one transaction, lock_timeout 3 s, safe twice,
+SECURITY DEFINER search_path public, pg_temp; grants explicit. Tested: `tests/run_migration301.py` (RED before 301). The
+pages (lib/postStuck.js, lib/notThrough.js): no computer label; "off since" is the bridge's last beat; a posting never taken
+for 15 minutes while a live 2.x bridge with the company open does not take it (not its own bridge, none of the company's
+postings being sent), or whose bridge has been silent 12 hours with no other, is stuck under Didn't go through with Send again.

@@ -92,7 +92,17 @@ console.log("H. never taken, 15 minutes on (next-fix-stale-bridge-1229: staging'
   x = L.stuckOf(Object.assign({}, jobH, { created_at: new Date(T - 10 * 60000).toISOString() }), [dead, liveB], T, label);
   ok(x.why === "off", "10 minutes old: not yet (" + x.why + ")");
   x = L.stuckOf(jobH, [dead], T, label);
-  ok(x.why === "gone" && /^FinCom Bridge on the Tally computer has been off since 17-Dec 23:46 and no other FinCom Bridge of the firm has Demo Insurance Pvt Ltd open, so nothing will post these 100 entries by itself\./.test(x.line), "its bridge silent 12 days, no other: gone, never 'posts by itself': " + x.line);
+  ok(x.why === "gone" && /^FinCom Bridge on the Tally computer has been off since 17-Dec 23:46 and no other FinCom Bridge of the firm that can take it has Demo Insurance Pvt Ltd open, so nothing is sending these 100 entries\. It goes when a FinCom Bridge of the firm has Tally and Demo Insurance Pvt Ltd open; if it is still not taken then, press Send again\.$/.test(x.line) && !/by itself/.test(x.line), "its bridge silent 12 days, no other: gone, never 'posts by itself': " + x.line);
+  // (review HOLD 1) its own bridge live with the company open: it waits its turn behind another posting, never "cannot take"
+  const ownLive = dev("dev-a", "go-aaa111", { at: new Date(T - 30000).toISOString(), tallyState: "open", open: ["Demo Insurance Pvt Ltd"] });
+  x = L.stuckOf(jobH, [ownLive], T, label);
+  ok(x.why !== "cannot_take" && L.stuckCode(x).main === "waiting", "its own bridge live with the company open, queued 51 minutes: a wait (" + x.why + ")");
+  const sending = { id: "js", company: "demo insurance pvt ltd", status: "running", updated_at: new Date(T - 60000).toISOString() };
+  x = L.stuckOf(jobH, [dead, liveB], T, label, [jobH, sending]);
+  ok(x.why !== "cannot_take", "another posting of the company being sent now: its turn comes (" + x.why + ")");
+  const legacy = { id: "dev-c", info: { beat: { every: 30 }, bridges: { v1: { at: new Date(T - 20000).toISOString(), open: ["Demo Insurance Pvt Ltd"] } } } };
+  x = L.stuckOf(jobH, [dead, legacy], T, label);
+  ok(x.why === "gone", "only a 1.x bridge (no go- id, never takes another's posting) has it open: not 'cannot take' (" + x.why + ")");
   x = L.stuckOf(jobH, [dev("dev-a", "go-aaa111", { at: new Date(T - 3 * H).toISOString(), tallyState: "closed", open: [] })], T, label);
   ok(x.why === "off", "its bridge off 3 hours (an evening): still a wait (" + x.why + ")");
   x = L.stuckOf(Object.assign({}, jobH, { attempts: 1, first_taken_at: "2026-12-29T09:56:00Z" }), [dead, liveB], T, label);
