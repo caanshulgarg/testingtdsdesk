@@ -1,0 +1,33 @@
+FinCom Bridge 2.5.46 - test sheet (combined: connection guarantee, late look, Windows service), after 2.5.42's.
+Fingerprint: (filled in when the setup is built)
+
+1. Unzip Protean's TDS_STANDALONE_FVU_1.2.zip (sha256 21f7a5a45b42cdd2c952aa633a0049d6c81612e87d43d1d02720bd781943c06d)
+   whole into %USERPROFILE%\TDS-Desk\. Tray > Confirm the FVU...: FVU 1.2 is asked (fingerprint of the unmodified
+   folder 25fdbc0b12148a7228f1f8788ffd2ea1bc0b3d2765c098cd368c6c1149c4db7e); say Yes. The older FVU is asked on its own.
+2. A Form 140 Q1 2026-27 draft: Validate with FVU only, with no CSI set: "Line 1: Challan Input File (CSI File) is
+   Mandatory ... (T-FV-1041)" within a few seconds. Task Manager shows no java.exe left afterwards.
+3. With the client's real .csi set under Validate: FVU 1.2's answer (no errors, or the errors in words). For a draft the
+   run's folder under TDS-Desk\FVU\out has no .fvu, no PDF and no .html other than <stem>err.html; FinCom says "do not
+   upload it".
+4. Network off: the run still answers, with the note that Protean's site could not be reached.
+5. A 26Q of 2025-26: Check with FVU uses the older FVU as before.
+6. Quit the bridge from the tray while a run is going: java.exe ends with it.
+7. While a run is going, FinCom's Tally page still answers at once (Check again).
+8. (next-fix-tally-1228) Post a bank statement of 200+ lines to a company that posts fast: the bridge log's parts are
+   never over 50 lines (Vouchers parts: 2, 4, 8, 16, 32, 50, 50 ...).
+9. (2.5.46) Queue a posting of two bills for a company while its bridge is off. Type one of the two bills into Tally
+   by hand (same party, date, amount, bill number). More than 30 minutes later, start the bridge: the typed bill says
+   "Already in Tally (voucher no. X, dd-mm-yyyy)" and is not posted again; the other is posted once. The bridge log
+   says "NOT SENT: the posting is older than 30 minutes and the entry is in Tally already".
+10. (2.5.46) Post a fresh bill (just queued): the log shows no TDSDeskDupCheck before the import.
+11. (2.5.46) An older posting while Tally is held by a report: "Waiting: this posting is older than 30 minutes ..."; free
+   Tally: it posts. Nothing posted while it waited.
+12. (2.5.46, connection) Start Tally, then open its company: FinCom's Tally sign for this login turns green within
+   about 20 s, without pressing Check again. Close the company in Tally: the sign turns red for this login only;
+   another login with its own Tally open stays green.
+13. (2.5.46, connection) Unplug the network for 2 minutes, plug it back: the sign is green again by itself within a
+   minute and a queued posting goes on.
+14. (2.5.46, connection) During a 100-entry posting the tray tooltip says "Keep Tally and <company> open until it
+   finishes - Sending N of 100 to Tally".
+15. (2.5.46, Windows service) Install the setup as a service on a fresh computer while signed in: the setup ends with
+   no error and http://127.0.0.1:9100/ping answers within 30 s.
