@@ -1,5 +1,5 @@
--- migration-294 (next-bulkfix-1229, 29-Dec-2026). Written, NOT run: the owner reads it and runs it after his own review
--- (staging first, after 246 and 253; with or without 288). Numbered 294: 293 is the highest on origin's branches.
+-- migration-297 (next-bulkfix-1229, 29-Dec-2026). Written, NOT run: the owner reads it and runs it after his own review
+-- (staging first, after 246 and 253; with or without 288). Numbered 297: 294-296 are taken on staging (294 gst-run-warm, 295 and 296 job alerts).
 -- Why (the owner, 29-Dec-2026, on the GST bulk fix: "our ml system should study this and don't show this type of mistake
 -- again"): each fix made under GST > What to fix > "Tax type does not match the place of supply" (app/src/screens/gst/
 -- BulkFix.jsx) is one labelled example sent by the page (window.mlRecord, through app/src/lib/learnLoop.js) with task
@@ -8,7 +8,7 @@
 -- Per client only: the nightly trainer (server/ml-nightly/train.py) and the shared generic model (257) read only their own
 -- tasks, so these rows never leave the client's own examples. Until this is run, 253's list skips them (the page's own
 -- learning from b.gstPosFix works without it).
--- What 294 does (nothing else changes):
+-- What 297 does (nothing else changes):
 --   1. ml_examples.task may also be 'gst_fix' (the check constraint on task made again with the one more value).
 --   2. the examples' function: 253's text with 'gst_fix' added to its tasks, nothing else. With 288 run (sub-users) the
 --      body is ml_examples_add__inner behind 288's wrapper: that body is replaced and the wrapper left as it is; without
@@ -24,9 +24,9 @@ declare bad text[] := '{}'; fn regprocedure := coalesce(to_regprocedure('public.
 begin
   if to_regclass('public.ml_examples') is null then bad := bad || 'table public.ml_examples is missing (run migration 246 first)'::text; end if;
   if fn is null or not exists (select 1 from pg_proc p where p.oid = fn
-                   and (md5(p.prosrc) = 'b29e5b29d765a211a1d821b5376eb799' or coalesce(obj_description(p.oid, 'pg_proc'), '') like '%(migration 294)')) then
-    bad := bad || 'the examples'' function is not migration 253''s (nor 294''s)'::text; end if;
-  if array_length(bad, 1) > 0 then raise exception 'migration 294: %. Nothing was changed.', array_to_string(bad, '; '); end if;
+                   and (md5(p.prosrc) = 'b29e5b29d765a211a1d821b5376eb799' or coalesce(obj_description(p.oid, 'pg_proc'), '') like '%(migration 297)')) then
+    bad := bad || 'the examples'' function is not migration 253''s (nor 297''s)'::text; end if;
+  if array_length(bad, 1) > 0 then raise exception 'migration 297: %. Nothing was changed.', array_to_string(bad, '; '); end if;
 end $guard$;
 
 -- 1. the task 'gst_fix' (every check on ml_examples.task made again as one, named)
@@ -115,7 +115,7 @@ begin
   end if;
   return n;
 end $function$$sql$, nm);
-  execute format('comment on function public.%I(jsonb) is %L', nm, 'labelled examples of decisions on suggestions, a read bill''s fields and GST bulk fixes (migration 294)');
+  execute format('comment on function public.%I(jsonb) is %L', nm, 'labelled examples of decisions on suggestions, a read bill''s fields and GST bulk fixes (migration 297)');
   execute format('revoke all on function public.%I(jsonb) from public, anon', nm);
   if inner_ then
     -- (288's rule for a body behind its wrapper: not for the signed-in directly)

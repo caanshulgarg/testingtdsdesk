@@ -14,7 +14,7 @@
 //     Tally's), the commonest and how sure it is (Laplace: (n + 1) / (all + 2); 48 alike and none other is 98%).
 //   gstLearntPos: the place of supply learnt for a party with no GSTIN, only at 98%+ and with the owner's switch on (co.
 //     mlAutofill), for FinCom's own new sales (src/js/25 isInterState).
-//   example(...): one labelled example for ml_examples (task gst_fix, migration 294): per client; the shared model never
+//   example(...): one labelled example for ml_examples (task gst_fix, migration 297): per client; the shared model never
 //     reads it (server/ml-nightly/train.py reads only its own tasks).
 export const SURE = 0.98;
 const n = (x) => Number(x) || 0;
@@ -91,7 +91,7 @@ export function learntPos(fixes, byId, party, co) {
   return co && co.mlAutofill && L && L.p >= SURE && L.key.startsWith("pos:") ? L.key.slice(4) : "";
 }
 
-// one labelled example (ml_examples, migration 294: task gst_fix). label: what was done; suggested: what FinCom offered
+// one labelled example (ml_examples, migration 297: task gst_fix). label: what was done; suggested: what FinCom offered
 export function example(o) {
   return {
     eid: o.eid, client_id: String(o.cid), task: "gst_fix", item_ref: "entry:" + o.id, event: o.event, label: o.label || null,
