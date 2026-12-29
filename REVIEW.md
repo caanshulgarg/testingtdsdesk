@@ -87,3 +87,32 @@
   - A second run is skipped by the `continue` line.
   - The test runs the file twice.
 - **Tally hang:** nothing changes on the bridge or Tally side. On the cloud side, `tally_post_place` is now evaluated for each waiting posting the take loops look at. That costs a little more per poll, not a lock.
+
+## Re-check
+
+**PASS.** I re-checked commit d7e22f29c (branch next-fix-post-always-1229) against 81596529e. `python3 tests/run_migration302.py` passes on the throwaway PostgreSQL (PASS, 0 failed, run twice inside the test). I changed no code and touched no database.
+
+| # | Fixed? | How |
+|---|---|---|
+| 1 | Yes | The new branch also needs `lower(btrim(info->'bridges'->p_bridge->>'dataFolder')) = 'data:'`. New tests: a blank folder and `%APPDATA%\Tally` are both refused, for pick-up and for routing. |
+| 2 | Accepted by owner | Stated plainly in the migration header and in MIGRATION-ORDER.md: the stale ini, VirtualStore and Program Files cases, and that a same-GUID copy on the same computer would be taken. |
+| 3 | Accepted by owner | Stated in both places. The pre-run backlog query is in the header (staging 29-Dec: none). The optional "only postings made after the migration" limit was not taken. |
+| 4 | Yes | The first sort key is now "reads the link's very location". New test: A with the proven folder beats B "Data:" even when B's beat is newer. |
+| 5 | Accepted by owner | Stated in both places (Windows name only, no machine id). |
+| 6 | Yes | `rollback-302-post-always.sql` holds all seven bodies, is guarded on 302's seven md5s, re-states the grants and runs in one transaction. I took each body out of the file: all seven md5s match the "old" md5s in 302's guard, so they really are the texts 302 replaces. |
+| 7 | Yes, offline | Running 302's double replace on the rollback file's take_for/count_for bodies gives exactly 302's new md5s (`3150c753…`, `2ae75076…`, `79f71f94…`). Staging's texts and 302's expected results now agree. |
+| 8 | Yes | 228's comment is replaced and the md5s are updated. The test checks that no "228: an old posting…" text is left. |
+| 9 | Yes | The null arm is gone. `loc_computer` now prefers the place row that read `data_loc` over `l.computer`. No `book_id` filter was added, which is harmless because `data_loc` hashes the computer name. |
+| 10 | Out of scope | Unchanged, as agreed. |
+
+**New code checked and fine**
+- **ORDER BY in `tally_post_serving_bridge`:** `is not distinct from` never gives null, so the sort is a plain true-before-false. The scalar subquery can return at most one row (primary keys, as before).
+- **"Data:" check:** it reads the same `bridges[p_bridge]` entry that `tally_link_loc` uses whenever that entry is an object. When there is no such entry (p_bridge null, or an old bridge that sends only `info.beat`), the check sees `''` and refuses. That errs on the safe side.
+- **Double replace in `$lift$`:** the 3-clause count check is still there and the md5 is checked after the change. A different comment text fails safely ("Nothing was changed"). The `228''s` quote ends up inside a `--` comment, which is fine.
+- **Rollback:** guarded and runs in one transaction. Grants are service_role only.
+
+**New findings (all NIT, none blocking)**
+1. **Routing sort when the link has no `data_loc` (or no link):** the first sort key turns into "loc is null". That puts "Data:" or no-folder bridges *ahead of* bridges with a real folder, the opposite of the intent. It is harmless for posting, because every candidate already passed `tally_post_place = 'ok'`. But a real-folder bridge would be the one that records the link's location via `tally_link_place_check`. Fix: `coalesce(loc = data_loc, false) desc`.
+2. **"Data:" match is exact:** the bridge treats `Data:\` as the same word (`bridge-go/datafolder2535.go:136`), and older bridges send the tally.ini value as written. A bridge that sends `Data:\` is refused, which is safe but would bring back the original "sits waiting" symptom. Staging NWS144 sends `Data:`, so this does not block. Consider `rtrim(..., '\') = 'data:'`.
+3. **Two bare `-- 228` tags left in count_for:** count_for has 3 age clauses but only one full 228 comment. The other two lines keep a bare `-- 228` after `true`. Cosmetic.
+4. **Rollback is not exercised by the test:** its bodies are proven by md5 as above. A run of it in `run_migration302.py` (302, then rollback, then check the old md5s) would close the loop.
