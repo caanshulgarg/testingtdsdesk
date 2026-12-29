@@ -5,8 +5,11 @@
 -- What this adds (nothing dropped, no row changed; the job made, or 153's own job replaced):
 --   gst_calc_warm_n(max)  how many warm calls to make now: the clients gst_calc_take would take (its own conditions, as on
 --                         staging: not too big, under 3 attempts, due, not waiting on the drain, not taken in the last 2
---                         minutes, not run in the last 20 seconds), at most max, never past 153's 3 runs at once, and
---                         never past 3 calls to gst-run in flight of any action (net_call_log with no pg_net answer yet).
+--                         minutes, not run in the last 20 seconds), at most max, and only what is spare of 3 gst-run runs
+--                         at once: 3B runs going (153's count) plus gst-run's other calls in flight (net_call_log, no
+--                         pg_net answer yet). Known limit: gst-share-sweep (209) does not count warm's calls, so a minute
+--                         where 3 books fall due while 2 warm runs are going can still make 5; on staging the sweep called in 27
+--                         minutes of the 24 h to 29-Dec 03:20 UTC. fn_health_report shows any 546 by function and action.
 --   job gst-run-warm      every minute 00:00-19:59 UTC (05:30-01:29 IST), 20 s in (after gst-share-sweep's calls of the
 --                         same tick are logged), at most 2 calls: through gst_run_post (292), so
 --                         each call is logged in net_call_log ('warm'), its 5xx/timeouts land in fn_http_errors with the
@@ -52,13 +55,14 @@ begin
   if array_length(bad, 1) > 0 then raise exception 'migration 294: %. Nothing was changed.', array_to_string(bad, '; '); end if;
 end $guard$;
 
--- the clients gst_calc_take would take now (its conditions as on staging), at most p_max (null: 1), never past 3 runs at once,
--- and never past 3 calls to gst-run in flight of any action (gst_run_post's calls logged in net_call_log with no answer
--- from pg_net yet: share_sweep's and share_parity's too), so warm only fills what the edge function has spare
+-- the clients gst_calc_take would take now (its conditions as on staging), at most p_max (null: 1), and only what is spare
+-- of 3 gst-run runs at once: the 3B runs going (taken in the last 2 minutes, by this job or a member's miss) plus gst-run's
+-- other calls in flight (gst_run_post's calls logged in net_call_log with no answer from pg_net yet: share_sweep, share_parity)
 create or replace function public.gst_calc_warm_n(p_max integer default 2)
 returns integer language sql stable security definer set search_path = public, pg_temp as $function$
-  select greatest(0, least(coalesce(p_max, 1), 3 - (select count(*)::int from public.gst_calc_queue g where g.taken_at >= now() - interval '2 minutes'),
-         3 - (select count(*)::int from public.net_call_log l where l.fn = 'gst-run' and l.at > now() - interval '150 seconds'
+  select greatest(0, least(coalesce(p_max, 1),
+         3 - (select count(*)::int from public.gst_calc_queue g where g.taken_at >= now() - interval '2 minutes')
+           - (select count(*)::int from public.net_call_log l where l.fn = 'gst-run' and l.what is distinct from 'warm' and l.at > now() - interval '150 seconds'
                 and not exists (select 1 from net._http_response r where r.id = l.id)),
          (select count(*)::int from public.gst_calc_queue q
            where not q.too_big and q.attempts < 3 and q.wanted_at <= now() and not public.gst_calc_held(q.after_msg)
