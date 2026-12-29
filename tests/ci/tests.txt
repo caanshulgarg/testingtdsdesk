@@ -925,3 +925,10 @@ run_live_screens.js                  120
 run_payroll_review.mjs               120
 # next-fix-stale-bridge-1229 (migration 301): a posting is never pinned to a silent FinCom Bridge
 run_migration301.py                  240
+# next-fix-posttests-1229: posting tests brought up to the app (payroll set-aside never resent in another shape; a bank
+# press holds back only its own bad line, in PostRun with the bank-decide part; the press settles company and ledger)
+run_payroll_checking_stuck.mjs       120
+run_bank_audit_fixes2.js             120
+run_payroll_flow.py                  180  TDSDESK_SITE=../app/dist-test
+run_payroll_one_press.py             240  TDSDESK_SITE=../app/dist-test
+run_freeze_speed.py                  300  TDSDESK_SITE=../app/dist-test

@@ -493,7 +493,7 @@ try:
         STALE2 = """(o) => { const F = window.__f, id = (n) => 'dc-tp-202611-c1-p' + n, ago = new Date(Date.now() - 10 * 60000).toISOString();
           const d = (n, extra) => Object.assign({id: id(n), from: 'daily', kind: 'tallyPayroll', dedupe: 'payroll:202611', night_entry: 'e1', part: 1, parts: 1, title: 'Tally Payroll Nov 2026',
             vouchers: [{id: id(n), kind: 'tallyPayroll', date: '2026-11-30', employees: 5, gross: 1, net: 1, xml: '<VOUCHER/>'}], removed: false}, extra);
-          F.items[id(1)] = d(1, {retiredBy: {at: ago, why: 'not in Tally'}, replacedBy: [id(2)], state: 'failed', sent: {xml: '<VOUCHER/>', at: ago, answered: 'gone', dayGone: '2026-11-30'}, results: {[id(1)]: {ok: false, state: 'failed', msg: 'Not in Tally (read from Tally)', at: ago}}});
+          F.items[id(1)] = d(1, {retiredBy: {at: ago, why: 'not in Tally'}, replacedBy: [id(2)], state: 'failed', sent: Object.assign({xml: '<VOUCHER/>', at: ago, answered: 'gone', dayGone: '2026-11-30'}, o.legacy ? {} : {asideFrom: 'none'}), results: {[id(1)]: {ok: false, state: 'failed', msg: 'Not in Tally (read from Tally)', at: ago}}});
           F.items[id(2)] = d(2, o.ok ? {state: 'posted', sent: {xml: '<VOUCHER/>', at: ago, via: 'bridge:go-abc123', answered: 'ok'}, results: {[id(2)]: {ok: true, state: 'posted', created: 1, tallyId: '120', at: ago}}}
             : {state: 'failed', sent: {xml: '<VOUCHER/>', at: ago, via: 'bridge:go-abc123'}, results: {[id(2)]: {ok: false, state: 'failed', msg: "Tally's reply: created 0 of 1, exceptions 1", outcomeUnknown: true, needsReview: true, at: ago}}});
           if (window.asstDrafts) { asstDrafts.by = {}; asstDrafts.at = {}; }
@@ -508,6 +508,12 @@ try:
         ps = F(pg, "posts"); ids = [v["id"] for x in ps for v in x.get("vouchers", [])]
         ok(len(ps) == 1 and sorted(emps_of(ps[0])) == sorted(NAMES) and ids and not ids[0].endswith(("-p1", "-p2")), "settled, remade from the sheet (6), posted under a fresh id, never p1 or p2 again (%s %s)" % (ids, txt(pg, "[data-step=post]")[:300]))
         ok(F(pg, "entry")["voucher"]["n"] == 6 and F(pg, "entry")["state"] == "approved" and "already in Tally, on its way" not in txt(pg, "[data-step=post]"), "the entry made again with 6, approved; never the dead-end words")
+        # 34126ae08: part 1 settled as not in Tally BEFORE FinCom kept what its settle rested on (no asideFrom), and the cloud
+        # holding no answer from Tally for it: FinCom cannot tell whether Tally set it aside, so nothing is sent (never twice)
+        open_month(pg, {}); pg.evaluate(STALE2, {"legacy": True}); settle(pg, 500)
+        press(pg); wait_run(pg, 60000)
+        ok(len(F(pg, "posts")) == 0 and "FinCom cannot tell what Tally said about it" in txt(pg, "[data-step=post]") and "never booked twice" in txt(pg, "[data-step=post]"),
+           "part 1 settled before its settle was kept, no answer from Tally for it: nothing sent, said plainly (34126ae08) (%s)" % txt(pg, "[data-step=post]")[:200])
         for what, o in (("found in Tally's day book", {"found": True}), ("answered created 1", {"ok": True})):
             open_month(pg, {}); pg.evaluate(STALE2, o); settle(pg, 500)
             press(pg); wait_run(pg, 60000)

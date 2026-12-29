@@ -44,7 +44,9 @@ const pay = { employees: [{ name: "Rohan Madeup" }, { name: "Asha Verma" }], hea
   allocs: [{ employee: "Rohan Madeup", head: "Basic Pay" }, { employee: "Asha Verma", head: "Basic Pay" }, { employee: "Asha Verma", head: "PF Employee 12%" }] };
 const emps = [{ name: "Rohan Madeup", heads: [{ head: "Basic Pay", amount: -25000 }, { head: "PF Employee 12%", amount: 3000 }] }];
 const out = {
-  missing: T.refusalWords(R("Zed Madeup"), null, { pay, employees: emps }),
+  missing: T.refusalWords(R("Zed Madeup"), null, { pay, employees: emps.concat([{ name: "Zed Madeup", heads: [{ head: "Basic Pay", amount: -20000 }] }]) }),
+  // 04202ce2c: a name Tally gave that was not in the voucher sent is about how Tally has it set up, never "create it"
+  outside: T.refusalWords(R("Zed Madeup"), null, { pay, employees: emps }),
   noctx: T.refusalWords(R("Zed Madeup")),
   gap: T.refusalWords(R("Rohan Madeup"), null, { pay, employees: emps }),
   other: T.refusalWords("Tally's reply: created 0 of 1, exceptions 1: Voucher Type 'Pay Slip' does not exist!"),
@@ -91,6 +93,8 @@ process.stdout.write(JSON.stringify(out));
 W = json.loads(subprocess.run(["node", "--input-type=module", "-e", WORDS], cwd=HERE, capture_output=True, text=True, check=True).stdout)
 ok(W["missing"].startswith("Tally refused it. Employee “Zed Madeup” is not in Tally's payroll. In Tally create the employee (Gateway of Tally › Create › Payroll Masters: Employee), then press Post again.") and "incomplete" not in W["missing"],
    "a cost centre Tally's payroll lacks: “Employee … is not in Tally's payroll”, never “reply incomplete” (%s)" % W["missing"][:90])
+ok(W["outside"].startswith("Tally refused it. Tally said: Cost Centre 'Zed Madeup' does not exist. “Zed Madeup” was not in the voucher FinCom sent") and "leaving them out again does not help" and "create the employee" not in W["outside"] and "incomplete" not in W["outside"],
+   "a name Tally gave that was not in the voucher sent: said so, never “create the employee” (04202ce2c) (%s)" % W["outside"][:90])
 ok(W["noctx"].startswith("Tally refused it.") and "incomplete" not in W["noctx"], "without FinCom's read of the employees: still Tally refused (%s)" % W["noctx"][:80])
 # (next-fix-payroll-xml) Tally's "Cost Centre 'X' does not exist!" for an employee Tally HAS names no pay head: Tally's words, never "PF"
 ok(W["gap"].startswith("Tally refused it. Tally said: Cost Centre 'Rohan Madeup' does not exist.") and "PF" not in W["gap"] and "not in Tally's payroll" not in W["gap"] and "as an employee in Tally’s payroll" in W["gap"], "an employee Tally HAS: Tally's own words, no pay head claimed (%s)" % W["gap"][:160])
@@ -278,7 +282,7 @@ try:
         print("== 5. the bridge message")
         pg.evaluate("() => { window.__f.bridge = null; TCloud.pane.devices = null; TCloud.refreshPane = async () => {}; return true; }"); remount(pg)
         bc = txt(pg, "[data-bridge-checking]")
-        ok(pg.locator("[data-install]").count() == 0 and bc.startswith("Checking which computer will post") and "Install" not in txt(pg, "[data-post=tally]") and "update" not in txt(pg, "[data-post=tally]").lower() and not pg.locator("[data-approve]").is_disabled(), "the computers not heard yet: “Checking which computer will post…”, never update; the press waits for it (next-payroll-easy) (%s)" % bc)
+        ok(pg.locator("[data-install]").count() == 0 and (bc.startswith("Checking which computer will post") or (bc.startswith("FinCom has not been able to read the firm’s computers yet") and "Check again" in bc)) and "Install" not in txt(pg, "[data-post=tally]") and "update" not in txt(pg, "[data-post=tally]").lower() and not pg.locator("[data-approve]").is_disabled(), "the computers not heard yet: “Checking which computer will post…”, or once settled the plain reason with Check again (04202ce2c), never update; the press waits for it (next-payroll-easy) (%s)" % bc)
         pg.evaluate("() => { TCloud.pane.devices = []; return true; }"); remount(pg)
         bc = txt(pg, "[data-bridge-checking]")
         ok(pg.locator("[data-install]").count() == 0 and pg.get_attribute("[data-bridge-checking]", "data-bridge-checking") == "none" and bc.startswith("Nobody can post into") and "update" not in bc.lower() and "2.5.18" not in bc, "heard, but no bridge to post: the cloud's own no-target words, never update (%s)" % bc[:90])
