@@ -39,7 +39,6 @@ import "../lib/postWait.js";
 import { pressPost, PostAsk } from "../parts/postPress.jsx";
 import AutoMastersWords from "../parts/AutoMastersWords.jsx";
 // next-fix-cloud3 (migration 228): a posting waiting 12 hours asks a person, "Post now" or "Cancel"
-import OldPostAsk from "../parts/OldPostAsk.jsx";
 // next-handover (review of 8880c3ee6): the owner's one word for a posting another computer of the firm could finish
 import HandoverAsk from "../parts/HandoverAsk.jsx";
 // next-stuck-queue: every waiting posting says why, since when, on which computer, and what to do; after 12 hours a posting
@@ -684,7 +683,6 @@ export function PostStep() {
       {/* under In Tally, what stops a posting is not said (it is said on Ready to post and Errors) */}
       <StatusLine co={co} noProblem={tab === "posted"} />
       <RunLine co={co} />
-      <OldPostAsk co={co} />
       <HandoverAsk co={co} />
       <StuckPostAsk co={co} />
       {ntOn("bills") && <NotThroughPanel page="bills" />}

@@ -135,7 +135,7 @@ export function stuckOf(job, devs, now = Date.now(), label = null, jobs = null) 
   }
   const conf = ms(job.confirmed_at);
   const confirmed = conf && conf >= since && now - conf < CONFIRM_HOLDS_MS ? conf : 0;
-  // the card: only a posting once taken (228's OldPostAsk asks for one never taken), waiting longer than AGE_MS
+  // the card: only a posting once taken (a posting never taken is never held for its age, migration 302), waiting longer than AGE_MS
   const ask = job.status === "waiting" && base.once && base.age > AGE_MS && !confirmed;
   const head = n + (n === 1 ? " entry" : " entries") + " for " + co + " waiting since " + whenWords(since) + " (" + ageWords(base.age) + ").";
   return { ...base, why, line, head, ask, confirmed };

@@ -1,6 +1,6 @@
 // next-stuck-queue: every posting of this client still waiting in FinCom's cloud says why, since when, on which computer
 // (its label only) and what to do; after 12 hours in the queue, a posting once taken asks "Send again when Tally is back"
-// or "Take these back" (migration 228's tally_post_confirm_old; 228's OldPostAsk asks for one never taken). The rules and
+// or "Take these back" (migration 228's tally_post_confirm_old; a posting never taken is never held for its age, migration 302). The rules and
 // words are lib/postStuck.js. Its own file (nothing of it in legacy.js).
 import { stuckOf, SEND_LATER, TAKE_BACK, TAKE_BACK_BODY, confirmedLine } from "../lib/postStuck.js";
 import { tallyDevs } from "../lib/tallyState.js";

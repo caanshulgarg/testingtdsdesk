@@ -4,7 +4,7 @@
 //      (its label), since its last beat, what to do; the entries left counted from its items; the card asks after 12 hours;
 //   B. an owner's re-send list on a computer that is on, the company not open: "notopen", counted from the re-send list;
 //   C. taken and silent for 20 minutes: "silent" (FinCom puts it back by itself; nothing twice), never a card;
-//   D. never taken: no card here (228's OldPostAsk asks for those);
+//   D. never taken: no card here (never held for its age, migration 302);
 //   E. "Send again when Tally is back" said after the wait began: no card, the calm line; said before it: asked again;
 //   F. no Windows name or login in any line; settled, stopped or dismissed postings say nothing.
 import path from "path"; import { fileURLToPath } from "url";
