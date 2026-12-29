@@ -27,7 +27,8 @@ Phase 2 (shadow): two challengers measured on the same holdout every night, in m
 boosted trees re-ranking the linear model's top 3 with tabular features (Trees), and a local multilingual sentence-embedding
 model's neighbours (learn_meaning, its own child process; files from install.sh, embeddings cached in STATE_DIR). From a
 client's 8th night a challenger is served only if it beats the linear model on both top-1 and accuracy at 98% (choose);
-the rollback applies to whichever is served (finish). --no-ab / --no-shadow turn the extra measuring off.
+the rollback applies to whichever is served (finish). 29-Dec-2026 (the owner's "ok"): or the meaning one on top-1 alone, 5+
+points better on the same 50+ holdout lines and never where a >= 98% bucket exists (on_top1); the app's bar reads the served one's top-1. --no-ab / --no-shadow turn the extra measuring off.
 Phase 3: before training (and the shared model), clean_labels drops parking labels (suspense, misc, unclassified, to be
 identified, a Suspense A/c ledger) and older decisions on an item, merges near-duplicate spellings into the Tally ledger,
 and weighs examples a bill / invoice / TDS link or Tally's read-back confirms (ml_bank_line_links, 257) KNOWN_W times;
@@ -696,6 +697,7 @@ CHANNELS = ("", "upi", "neft", "rtgs", "imps", "ach", "card", "cash", "cheque", 
 MODELS_ON = True           # measure the trees and the meaning model every night (shadow)
 SHADOW_MAX_LINES = 15000   # a client with more lines: no A/B, no challengers tonight (the linear model alone keeps it inside its time box)
 SERVE_AFTER = 7            # nights of shadow numbers a client needs before a challenger may be served (from night 8)
+SWITCH_TOP1, SWITCH_MIN = 0.05, 50   # on_top1: the meaning model served 5+ points better on 50+ holdout lines (below 50, 5 points is 2 lines: chance)
 
 
 def ckey(f):
@@ -919,10 +921,10 @@ def learn_meaning(rows, lines, key, emb_dir=None):
     return m, preds
 
 
-def choose(models, nights):
+def choose(models, nights, prev=None):
     """the model a client is served: the linear one for its first SERVE_AFTER nights of shadow numbers; then the one whose
     >= 98% bucket is >= 98% right and covers the most lines (a tie: top-1), and only if it beats the linear one on BOTH
-    top-1 and accuracy at 98%; else the linear one"""
+    top-1 and accuracy at 98%; else the meaning one where on_top1 allows it; else the linear one"""
     if nights < SERVE_AFTER: return "linear"
     lin = models.get("linear") or {}
     acc = lambda x: (x.get("at98") or {}).get("accuracy")
@@ -933,7 +935,20 @@ def choose(models, nights):
         if not (x["all_top1"] > (lin.get("all_top1") or 0) and acc(x) > (acc(lin) or 0)): continue
         k = ((x["at98"].get("coverage") or 0), x["all_top1"])
         if best is None or k > best[0]: best = (k, name)
-    return best[1] if best else "linear"
+    return best[1] if best else on_top1(models, prev)
+
+
+def on_top1(models, prev):
+    """the meaning model served on top-1 alone (the owner, 29-Dec-2026): SWITCH_TOP1 or more better than the linear one on
+    the same holdout of SWITCH_MIN+ lines (once served, kept while it still beats it: no flip-flop into a rollback), and
+    never where the linear one tonight or the last good served model has a line at >= 98% (a served challenger is capped
+    at 97.9%, so a client's >= 98% bucket and auto-fill are never touched); else the linear one"""
+    lin, x, last = models.get("linear") or {}, models.get("meaning") or {}, (prev or {}).get("served") or prev or {}
+    has98 = lambda a: ((a.get("at98") or {}).get("n") or 0) > 0 or ((a.get("at98") or {}).get("coverage") or 0) > 0
+    if x.get("status", "ok") != "ok" or x.get("all_top1") is None or lin.get("all_top1") is None: return "linear"
+    if (x.get("holdout") or 0) < SWITCH_MIN or x.get("holdout") != lin.get("holdout") or has98(lin) or has98(last): return "linear"
+    need = 1e-9 if last.get("name") == "meaning" else SWITCH_TOP1 - 1e-9
+    return "meaning" if x["all_top1"] - lin["all_top1"] >= need else "linear"
 
 
 def finish(prev, streak, nights, m, learned, preds, tpreds=(), mm=None, mpreds=()):
@@ -944,13 +959,16 @@ def finish(prev, streak, nights, m, learned, preds, tpreds=(), mm=None, mpreds=(
     models = m.pop("models", None) or {"linear": {"all_top1": m.get("all_top1"), "at98": m.get("at98")}}
     tpreds = m.pop("_tpreds", tpreds)
     if mm is not None: models["meaning"] = mm
-    served = choose(models, nights) if MODELS_ON else "linear"
+    models["linear"].setdefault("holdout", m.get("holdout"))   # on_top1: the meaning one's must be the same lines
+    served = choose(models, nights, prev) if MODELS_ON else "linear"
     cand = {"linear": preds, "trees": list(tpreds), "meaning": list(mpreds)}
     if not cand[served]: served = "linear"   # a challenger with nothing to say tonight is never served empty
     preds = cand[served]
     if served != "linear":   # never auto-filled from a challenger until its threshold is recalibrated on the refit model it serves
         preds = [(ref, l, min(p, TASK_CAP), [dict(x, p=min(x.get("p", 0), TASK_CAP)) for x in top], op) for ref, l, p, top, op in preds]
     sm = models.get(served) or {}
+    if served != "linear":   # the app's bar (all_top1) and shows judge the model whose suggestions are written; the linear one's stay in models
+        m.update(all_top1=sm.get("all_top1"), all_top3=sm.get("all_top3", m.get("all_top3")))
     m.setdefault("model", {}).update(models=models, served_model=served, served={"name": served, "all_top1": sm.get("all_top1"), "at98": sm.get("at98")}, nights=nights + 1)
     m["predictions"] = len(preds)
     last = (prev or {}).get("served") or prev
