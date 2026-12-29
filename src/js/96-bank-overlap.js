@@ -298,6 +298,9 @@ async function fileStatementFor(owner, file, hash, parsed, chk, meta, last4){
   const stmts = stmts0 || [], keys = keys0 || {};
   // already there (26-Oct-2026: it was read and charged, then refused, and this client's empty page stayed): opened there
   const held = stmts.find(x => x.hash === hash), sid = uid("st");
+  // (next-fix-small-1229) in the firm account but its lines still coming (bankCloudFresh): not saved again, as uploadStatements
+  const away = !held && ((bankCloudFresh.away || {})[cid] || []).find(x => x.hash === hash);
+  if (away){ toast("This statement is already in FinCom" + (away.at ? " (uploaded " + fmtDate(away.at.slice(0, 10)) + ")" : "") + ", under " + owner.name + ". Its lines are still coming from the firm account: open the Bank page again in a minute."); return false; }
   const x = await bankTake(parsed, acc, {cid, keys, stmts}, sid, owner.name, chk, file, hash), {rows, st} = x;
   if (held || (!rows.length && x.top)){ await bankOpenHeld(cid, held ? held.id : x.top, owner.name); return false; }
   const paid = x.rows.length - x.held;

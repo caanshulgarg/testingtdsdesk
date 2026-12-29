@@ -212,6 +212,17 @@ with sync_playwright() as p:
        "the statement is not written here from part of its lines")
     E("([k, r]) => { __db[k] = r; }", [k1, stash])
 
+    print("== 8b. the same, uploaded on another client's page (the account is this client's: filed under it)")
+    # (next-fix-small-1229: fileStatementFor did not look at the statements only partly in the firm account, by hash)
+    stash = E("(k) => { const r = __db[k]; delete __db[k]; return r; }", k1)
+    fresh(); E(OPEN, CID + "b"); wait(pg, "B() && B().cid === '%sb' && !B().loading" % CID); pg.wait_for_timeout(800)
+    E("window.__toasts = []"); c0 = charges(); n0 = E(STMTS)
+    E(UPLOAD, [CSV5, "February.csv"]); wait(pg, "!B().busy", 25000); pg.wait_for_timeout(1200); push()
+    ok(charges() == c0 and E(STMTS) == n0, "not saved again under the owner, nothing charged (%d, %d)" % (charges() - c0, E(STMTS) - n0))
+    ok(any("This statement is already in FinCom" in t and "under Leads Sample Co" in t and "still coming from the firm account" in t for t in toasts()), "said: already in FinCom, under Leads Sample Co, lines still coming (%s)" % toasts()[-1:])
+    ok(E("BankDB.get('stmts:%s').then(l => (l || []).every(x => x.n !== 650))" % CID), "nothing written under the owner from this file")
+    E("([k, r]) => { __db[k] = r; }", [k1, stash])
+
     print("== 9. another client opened while the file is read: the answer does not take the page back")
     # (as in 4: computer A's statement lands while the file is read here, and the user opens another client meanwhile)
     fresh(); n0 = E(STMTS)

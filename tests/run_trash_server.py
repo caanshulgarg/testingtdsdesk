@@ -164,6 +164,29 @@ with sync_playwright() as p:
     ok(a.evaluate("window.__other.vouchers.length") == 0 and a.evaluate("window.__bk.vouchers.some(v => v.id === 'q1')"), "4d. books restored during a client switch go to their own client, not the open one")
     a.evaluate("S.books = window.__bk; render()"); a.wait_for_timeout(300)
 
+    # 4e. Restore pressed while only the opening placeholder books are up: refused before the server gives it up (before
+    # next-fix-small-1229 it was taken off the server, then the save refused: the restored books lost)
+    a.evaluate("(cid) => Trash.put(cid, 'books', 'placeholder books', {vouchers: [{id: 'p1', date: '20250401', type: 'Sales', ent: []}]}, 'ph')", CID)
+    pid = TRASH[-1]["id"]
+    a.evaluate("(id) => { window.__toasts = []; const t0 = toast; window.toast = (m) => { window.__toasts.push(m); return t0(m); }; S.books = {cid: S.coId, loading: true}; doAct('trashRestore', {dataset: {id}}); }", pid)
+    a.wait_for_timeout(1500)
+    ok(not TRASH[-1]["restored_at"] and any("Books are still opening" in m for m in a.evaluate("window.__toasts")), "4e. Restore while the books are still opening: refused, still on the server, and it says so")
+    a.evaluate("S.books = window.__bk; render()"); a.wait_for_timeout(300)
+    a.evaluate("(id) => doAct('trashRestore', {dataset: {id}})", pid); a.wait_for_timeout(1500)
+    ok(TRASH[-1]["restored_at"] and a.evaluate("window.__bk.vouchers.some(v => v.id === 'p1')"), "4e. pressed again once open: restored")
+
+    # 4f. a statement restored while the user leaves the client and comes back (the bank read afresh, before the restore was
+    # written, with a statement s2 uploaded meanwhile): the reloaded page's next save keeps s1, and s2 is not dropped
+    b.evaluate("S.tab = 'bank'; render()"); b.wait_for_timeout(400)
+    b.evaluate("() => { deleteStatement('s1'); }"); b.wait_for_timeout(400); confirm(b, "leave and return")
+    b.evaluate("""(cid) => { Trash.list(cid, 'statement').then(l => { restoreStatement(0, l[0].id); setTimeout(() => {
+      S.bank = Object.assign({}, S.bank, {stmts: [{id: 's2', acctId: 'a1', bank: 'ICICI', acct: '0214', fileName: 'may.csv', n: 0}], keys: {fpz: 's2'}, cur: null, rows: [], rowsOf: null, sel: new Set(), sticky: new Set()});
+      BankDB.set('stmts:' + cid, S.bank.stmts); }, 300); }); }""", CID)
+    b.wait_for_timeout(2500)
+    b.evaluate("saveBank({stmts: true, keys: true})"); b.wait_for_timeout(500)
+    got = b.evaluate("(cid) => Promise.all([BankDB.get('stmts:' + cid), BankDB.get('keys:' + cid)]).then(([l, k]) => [(l || []).map(s => s.id).sort().join(), k.fp0, k.fpz])", CID)
+    ok(got == ["s1,s2", "s1", "s2"], "4f. left and came back during the restore: s1 and s2 both kept after the reloaded page saves, with their keys (%s)" % got)
+
     # 5. no server table yet: kept in this browser, and it says so
     STATE["missing"] = True
     a.evaluate("S.tab = 'books'; S.booksTab = 'import'; S.books = window.__bk = Object.assign(S.books, {vouchers: S.books.vouchers.length ? S.books.vouchers : [{id: 'x', date: '20250401', type: 'Sales', ent: []}]}); render()")

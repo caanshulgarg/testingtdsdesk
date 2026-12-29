@@ -1807,6 +1807,8 @@ function doAct(act, t){
       // bk: this client's books, kept: another client may be opened while the server answers
       const cid = S.coId, bk = S.books, i = num(t && t.dataset && t.dataset.i);
       if (!bk || bk.cid !== cid){ toast("The books are still opening: try again in a moment."); break; }
+      // (next-fix-small-1229) the opening placeholder refuses the save: refused here, before the server gives the removal up
+      if (booksPlaceholder(bk)){ toast("Books are still opening \u2014 try Restore again in a moment."); break; }
       Trash.list(cid).then(async all => {
         // the one shown (by id: since 299 the list is shared by the firm's computers, so its order can change before the press)
         const list = all.filter(x => x.kind === "books" || x.kind === "wipe"), want = t && t.dataset && t.dataset.id, x = want ? list.find(z => z.id === want) : (list[i] || list[0]);
