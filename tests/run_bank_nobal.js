@@ -163,6 +163,13 @@ const sumOf = (L, cr) => r2(L.filter(t => t.cr === cr).reduce((a, t) => a + t.a,
   { const L = lines(6, 12), grid = [["Date", "Narration", "Debit", "Credit"], ["01/10/2026", "BY OPENING BALANCE", "", "50000.00"]].concat(L.map(t => [t.shown.replace(/-/g, "/"), t.narr, t.cr ? "" : t.a.toFixed(2), t.cr ? t.a.toFixed(2) : ""]));
     const h = X.findHeader(grid), rows = X.rowsFromCells(grid.slice(h.at + 1), h.cols, (r, c) => r[c], r => r.join(" ")), m = X.rowsFromCells.bal(rows, {});
     ok(rows.length === 6 && m.opening === 50000, "a sheet's dated opening line: not a line, its opening (" + rows.length + " lines, opening " + m.opening + ")"); }
+  { const g = [["Date", "Narration", "Debit", "Credit"], ["01/10/2026", "NEFT-GLOBAL BFSI SOLUTIONS PVT LTD", "", "75000.00"], ["02/10/2026", "UPI/1/SHOP", "500.00", ""], ["03/10/2026", "UPI/412345/IQBAL BF/PAYTM", "300.00", ""],
+      ["04/10/2026", "OPENING BALANCE TRANSFER", "", "900.00"], ["05/10/2026", "UPI/1/TRIBAL BROUGHT FORWARD", "40.00", ""], ["06/10/2026", "TO CLOSING BALANCE", "10.00", ""], ["07/10/2026", "IMPS GLOBAL CFO ADVISORS", "20000.00", ""]];
+    const h = X.findHeader(g), rows = X.rowsFromCells(g.slice(h.at + 1), h.cols, (r, c) => r[c], r => r.join(" "));
+    ok(rows.length === 7 && rows.opening === undefined && rows.closing === undefined, "narrations that only contain such words (GLOBAL BFSI, IQBAL BF, OPENING BALANCE TRANSFER, BROUGHT FORWARD in a UPI line), and a closing line with lines after it: all kept as lines (" + rows.length + " lines, opening " + rows.opening + ", closing " + rows.closing + ")"); }
+  { const g = [["Date", "Narration", "Debit", "Credit"], ["02/10/2026", "UPI/1/SHOP", "500.00", ""], ["03/10/2026", "BY OPENING BALANCE", "", "9000.00"], ["04/10/2026", "UPI/2/SHOP", "100.00", ""]];
+    const h = X.findHeader(g), rows = X.rowsFromCells(g.slice(h.at + 1), h.cols, (r, c) => r[c], r => r.join(" "));
+    ok(rows.length === 3 && rows.opening === undefined, "an opening line after a transaction stays a line (" + rows.length + ")"); }
   { const L = lines(6, 13), grid = [["Date", "Narration", "Debit", "Credit", "Balance"], ["01/10/2026", "BY OPENING BALANCE", "", "", "100000.00"]].concat(L.map(t => [t.shown.replace(/-/g, "/"), t.narr, t.cr ? "" : t.a.toFixed(2), t.cr ? t.a.toFixed(2) : "", t.bal.toFixed(2)]));
     const h = X.findHeader(grid), rows = X.rowsFromCells(grid.slice(h.at + 1), h.cols, (r, c) => r[c], r => r.join(" "));
     ok(rows.length === 6 && rows.opening === undefined, "with a Balance column: read exactly as before (" + rows.length + " lines)"); }

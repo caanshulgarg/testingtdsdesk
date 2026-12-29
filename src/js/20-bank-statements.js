@@ -405,10 +405,11 @@ function rowsFromCells(list, cols, getCell, rowText, opts){
     const balRaw = g("balance");
     let balance = bankAmount(balRaw);
     const narr = cellText(g("narr")), ref = cellText(g("ref"));
-    // (next-fix-nobal-1229, review) with no balance column, a dated "Opening Balance" / "B/F" / "Closing Balance" line is no
-    // transaction (with one, its balance tells it): kept as the statement's opening (the first) or closing (the last)
-    if (date && cols.balance === undefined && /^(by |to )?(opening|closing) bal|bal(ance)? (b\/?f|c\/?f|brought|carried)|^[bc]\/f\b|(brought|carried) f(or)?w(ar)?d/i.test(narr)){
-      const v = credit ? Math.abs(credit) : -Math.abs(debit || 0); if (v){ if (/clos|c\/?f|carried/i.test(narr)) out.closing = v; else if (out.opening === undefined) out.opening = v; } lastWasTxn = false; continue; }
+    // (next-fix-nobal-1229, review) with no balance column, a dated line whose whole narration is "Opening Balance", "B/F",
+    // "Balance C/F", "Closing Balance" ... is no transaction (with one, its balance tells it): the statement's opening when
+    // it comes before every line, its closing when it comes after every line (bal, below); anywhere else it is a line
+    const ob = date && cols.balance === undefined && (debit || credit) && /^(by |to )?((opening|closing) bal(ance)?|bal(ance)? ([bc]\/?f|(brought|carried) f(or)?w(ar)?d)|[bc]\/f|(brought|carried) f(or)?w(ar)?d( bal(ance)?)?)[\s.:-]*$/i.test(narr) ? (credit ? Math.abs(credit) : -Math.abs(debit)) : null;
+    if (ob !== null && !out.length && out.opening === undefined && !/clos|c\/?f|carried/i.test(narr)){ out.opening = ob; lastWasTxn = false; continue; }
     if (!date){
       const hasMoney = (debit || credit || balance !== null);
       const whole = rowText ? rowText(raw) : narr;
@@ -423,9 +424,13 @@ function rowsFromCells(list, cols, getCell, rowText, opts){
     lastWasTxn = true;
     // dirSure: the file states the direction (checkBalances never turns such a line round)
     out.push({date, valueDate: bankDate(g("valueDate")), narr, ref, page: raw.page || null, debit: debit ? Math.abs(debit) : 0, credit: credit ? Math.abs(credit) : 0, balance, dirSure});
+    if (ob !== null && /clos|c\/?f|carried/i.test(narr)) out[out.length - 1].cl = ob;
     if (opts && opts.mark) opts.mark(out[out.length - 1], raw, cut);
     cut = false;
   }
+  // a closing line after every line is the statement's closing; one with lines after it stays a line
+  out.forEach(r => { if (r.cl !== undefined && r !== out[out.length - 1]) delete r.cl; });
+  if (out.length && out[out.length - 1].cl !== undefined) out.closing = out.pop().cl;
   return out;
 }
 // the opening and closing a no-balance reading kept from its dated lines (rowsFromCells), where none is printed elsewhere
