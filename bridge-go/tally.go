@@ -301,6 +301,9 @@ type TC struct {
 	// 2.5.19 (E, the owner's option a): the look for FinCom's mark before a re-sent entry's first part (resent2519.go):
 	// FinComTag as built, for the date being looked at now, under the 2 s stop, whatever ReadDays says
 	resentLook bool
+	// next-bridge-late-recheck (latecheck.go): an older posting's look for entries keyed into Tally meanwhile
+	// (TDSDeskDupCheck as built, for the date being looked at now), under the 2 s stop, whatever ReadDays says
+	lateLook bool
 	// 2.5.34 (vchno2534.go): a posting's own read of its voucher types' numbering (FinComVoucherTypes as built, in the
 	// posting's turn): stopped at 2 s too
 	vnTypesLook bool
@@ -449,6 +452,12 @@ func datedRefused(tc *TC, x string) error {
 		// FinComTag as built for the date being looked at now, under the 2 s stop, whatever ReadDays says (its rows are
 		// taken only for that date: resent2519.go); any other FinComTag as before
 		if resentAsking(tc, x) {
+			return nil
+		}
+	case dupCheckID:
+		// next-bridge-late-recheck (latecheck.go): exactly TDSDeskDupCheck as built for the date an older posting is
+		// looking at now, under the 2 s stop, whatever ReadDays says; any other as before
+		if lateAsking(tc, x) {
 			return nil
 		}
 	case groupClosingID:
@@ -1295,7 +1304,7 @@ func invokeTallyNow(tc *TC, port int, x string, timeoutSec int) (string, error) 
 	// 2.2.2: the recorder's hard stop, counted from the send itself (after any gentle wait: tallyRaw starts it)
 	stopAt := time.Duration(0)
 	// 2.5.19 (E): the look for FinCom's mark before a re-sent entry, a posting's read, is stopped at 2 s too
-	if tc.limitMs > 0 && !isImportRequest(x) && ((tc.copier && !tc.person && !isPostingRequest(x)) || tc.resentLook || tc.vnTypesLook) {
+	if tc.limitMs > 0 && !isImportRequest(x) && ((tc.copier && !tc.person && !isPostingRequest(x)) || tc.resentLook || tc.lateLook || tc.vnTypesLook) {
 		stopAt = time.Duration(tc.limitMs) * time.Millisecond
 		ctx = context.WithValue(ctx, stopKey{}, stopAt)
 	}

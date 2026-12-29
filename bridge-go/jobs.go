@@ -332,6 +332,9 @@ func newPostJob(pl M) (M, error) {
 	if truthy(pl["fromCloud"]) {
 		payload["fromCloud"] = true // 2.5.15 item 1: FinCom is asked before each part is sent
 	}
+	if q := str(pl["queuedAt"]); q != "" {
+		payload["queuedAt"] = q // next-bridge-late-recheck: when FinCom queued it (latecheck.go)
+	}
 	// 2.5.33: taken over from another computer: only the entries FinCom names go (handoverOnly), each looked for in Tally
 	// first (2.5.19's route, every date of them: resentDatesFor); the first computer's results kept as they are
 	var kept []any
@@ -994,6 +997,9 @@ func jobWorker(dir string) {
 	var again []func() bool // 2.5.40: parts whose read back was not answered, asked once more at the run's end
 	ctr := &runCounter{}    // 2.5.40: Tally's voucher counter through this run (post.go)
 	lost, lostRound := 0, 0 // 2.5.40 (independent review, item 4): entries sent alone in a row with no answer
+	// next-bridge-late-recheck (latecheck.go): this run's looks; the entries the look before this part covered
+	lateSt := newLateState()
+	var lateLooked map[string]bool
 	for i := 0; pq.left(); {
 		K = i + pq.parts()
 		if cancelled() || stopping() {
@@ -1051,6 +1057,37 @@ func jobWorker(dir string) {
 				continue
 			}
 		}
+		// next-bridge-late-recheck (latecheck.go): a posting older than 30 minutes looks in Tally for the part about to go
+		// (entries keyed in by hand while it waited); found: reported already in Tally, not sent; Tally not answering the
+		// look: nothing is sent, the posting waits and asks again (held for a person after lateTries failed looks)
+		lateLooked = nil
+		if lateJob(pl, p, fromCloud) {
+			part := handoverNextPart(pq)
+			rs, err := lateLook(port, company, part, lateSt)
+			if err != nil {
+				setStatus("waiting", lateWaitWords+" ("+err.Error()+"); asked again shortly")
+				if !pause(waitPause(round)) {
+					cancelled()
+					return
+				}
+				round++
+				continue
+			}
+			if len(rs) > 0 {
+				var gone []M
+				for _, x := range rs {
+					gone = append(gone, M{"id": str(x["id"])})
+				}
+				pq.drop(gone)
+				results = append(results, rs...)
+				save()
+				continue
+			}
+			lateLooked = map[string]bool{}
+			for _, it := range part {
+				lateLooked[str(it["id"])] = true
+			}
+		}
 		// 2.5.15 item 1 (the owner's approval of 13-Nov-2026): a posting taken from FinCom's queue asks FinCom, before each
 		// part goes to Tally, whether it is still this bridge's and not stopped, cancelled or settled (post_ok, read only,
 		// 3 s at most; never while Tally is asked anything). Told to stop: nothing more is sent, the job ends "stopped" and
@@ -1078,6 +1115,9 @@ func jobWorker(dir string) {
 			}
 		}
 		r := pq.next()
+		if lateLooked != nil && r.kind == "voucher" && !lateCovers(lateLooked, r.items) {
+			continue // the part changed since the look (its size): looked at again first, never sent unlooked
+		}
 		r.ctr = ctr
 		for _, it := range r.items {
 			sending[str(it["id"])] = true

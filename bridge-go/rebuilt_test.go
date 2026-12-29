@@ -828,6 +828,15 @@ func newStandCloud(t *testing.T) *standCloud {
 						j[k] = v
 					}
 				}
+				if _, named := j["ageSec"]; !named && j != nil {
+					// next-bridge-late-recheck: FinCom's queue says how old each posting is; a test job naming no age was
+					// queued just now
+					k := M{"ageSec": 0.0}
+					for f, v := range j {
+						k[f] = v
+					}
+					j = k
+				}
 				out["job"] = j
 				c.takeJobs = c.takeJobs[1:]
 			}

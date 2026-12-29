@@ -79,7 +79,7 @@
 //   {kind:"read_guard", company, guid, alter, count} -> {state: ok | needs_baseline, why}: the company's Tally GUID, highest
 //                                                       AlterID and the entries read, kept at each read (tally_sync_reads)
 //   companies:[{name, gstin, guid}]                  -> the company's Tally GUID kept with its book (tally_sync_cursor)
-//   {kind:"posts_take"}                              -> {job: {id, company, payload} | null}: the next posting queued in
+//   {kind:"posts_take"}                              -> {job: {id, company, payload, ageSec} | null}: the next posting queued in
 //                                                       FinCom for this computer (build 199); the beat says how many wait
 //   {kind:"post_ok", id}                             -> {post: true} | {post: false, stop: notMain|gone|cancelled|stopped|
 //                                                       settled|checking|notYours, error}: asked before each part of a posting is
@@ -6676,7 +6676,7 @@ Deno.serve(sentry.wrap(async (req) => {
           if (got && got.job) return reply(200, { ok: true, job: got.job, ...(checks.length ? { checks } : {}) });
           ask = got && got.ask ? got.ask : null;
         }
-        return reply(200, { ok: true, job: j ? { id: j.id, company: j.company, payload: j.payload, released, ...(/^[0-9a-z-]{1,100}$/.test(cg) ? { guid: cg } : {}), ...(resendOnly.length ? { resendOnly } : {}) } : null, ...(checks.length ? { checks } : {}), ...(ask ? { handover: ask } : {}) });
+        return reply(200, { ok: true, job: j ? { id: j.id, company: j.company, payload: j.payload, released, ...(Number.isFinite(Date.parse(String((j as any).created_at || ""))) ? { ageSec: Math.max(0, Math.floor((Date.now() - Date.parse(String((j as any).created_at))) / 1000)) } : {}), ...(/^[0-9a-z-]{1,100}$/.test(cg) ? { guid: cg } : {}), ...(resendOnly.length ? { resendOnly } : {}) } : null, ...(checks.length ? { checks } : {}), ...(ask ? { handover: ask } : {}) });
       }
       case "handover_take": {
         // next-handover: the bridge looked in its Tally for the proof's entries (FinComTag, one date at a time, the 2 s stop):
