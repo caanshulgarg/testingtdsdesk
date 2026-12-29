@@ -1494,3 +1494,15 @@ assistant-night-a/b keep their schedules and now run `select public.night_post(1
 293's). assistant-night-remind unchanged. Add-only, one transaction, lock_timeout 3 s, safe twice. Deploy assistant-night
 from the same branch (nightchecks reads the books once a run). **Apply:** `sbq.sh server/assistant-night/migration-293-night-post-log.sql`;
 next morning `select fn, what, status, code from public.fn_http_errors where fn = 'assistant-night';`.
+
+## 294: the GST 3B queue's timer, gst-run-warm (branch next-gst-warm-1229, 29-Dec-2026)
+
+**294** (`server/gst-run/migration-294-gst-warm-job.sql`, md5 `2198fb3e18ad73cd77ef6d50ee942fd9`; **run on staging 29-Dec-2026 03:29 UTC**). After 153 and 292.
+153 made job gst-run-warm only where the Vault secrets were already there; staging never had it, so gst_calc_queue moved only on a
+member's miss (31 clients waiting since 11-Nov). New `gst_calc_warm_n(max)` (gst_calc_take's own conditions; only what is
+spare of 3 gst-run runs at once: 3B runs going plus gst-run's other calls in flight in net_call_log); job gst-run-warm every
+minute 00:00-19:59 UTC (not beside the night's parity runs), 20 s into the minute, at most 2 calls, through gst_run_post (each
+logged as 'warm', 546s in fn_http_errors). Attempts cap unchanged (3 unfinished runs: too big, left to the app). Known limit:
+gst-share-sweep (209) does not count warm's calls. Guards: the job's command 153's (md5) or 294's; gst_run_post must be 292's.
+Add-only, one transaction, lock_timeout 3 s, safe twice. Staging, first 16 minutes: queue 31 -> 27, GST 3B months kept 3 ->
+72, 34 calls all 200, no errors. **Undo:** `select cron.unschedule('gst-run-warm');`. Tested: `tests/run_migration294.py`.
