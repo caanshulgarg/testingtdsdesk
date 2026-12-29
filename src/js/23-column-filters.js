@@ -531,10 +531,12 @@ async function restoreStatement(i, want){
   else {
     // (next-fix-small-1229) left and maybe come back: b's list is stale, so merged into the stored one read afresh, and onto
     // the same client's page read again meanwhile, or that page's next save writes the list without it
-    const [s0, k0] = await Promise.all([BankDB.get("stmts:" + b.cid), BankDB.get("keys:" + b.cid)]), on = [{cid: b.cid, stmts: s0 || [], keys: k0 || {}}], nb = B();
-    if (nb && nb.cid === b.cid) on.push(nb);
-    on.forEach(o => { if (!o.stmts.some(s => s.id === x.st.id)) o.stmts.push(x.st); (x.keys || []).forEach(k => { if (!o.keys[k]) o.keys[k] = x.st.id; }); });
-    saveBank({stmts: true, keys: true}, on[0]);
+    const [s0, k0] = await Promise.all([BankDB.get("stmts:" + b.cid), BankDB.get("keys:" + b.cid)]), to = {cid: b.cid, stmts: s0 || [], keys: k0 || {}};
+    const put = o => { if (!o.stmts.some(s => s.id === x.st.id)) o.stmts.push(x.st); (x.keys || []).forEach(k => { if (!o.keys[k]) o.keys[k] = x.st.id; }); };
+    put(to); saveBank({stmts: true, keys: true}, to);
+    // (a page still reading the records may have read them before this write: put on it once read)
+    let nb = B(), n = 0; while (nb && nb.cid === b.cid && nb.loading && n++ < 300){ await new Promise(r => setTimeout(r, 100)); if (B() !== nb) nb = null; }
+    if (nb && nb.cid === b.cid) put(nb);
   }
   toast("Statement restored."); if (B() === b) await openStatement(x.st.id);
 }

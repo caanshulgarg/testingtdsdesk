@@ -187,6 +187,17 @@ with sync_playwright() as p:
     got = b.evaluate("(cid) => Promise.all([BankDB.get('stmts:' + cid), BankDB.get('keys:' + cid)]).then(([l, k]) => [(l || []).map(s => s.id).sort().join(), k.fp0, k.fpz])", CID)
     ok(got == ["s1,s2", "s1", "s2"], "4f. left and came back during the restore: s1 and s2 both kept after the reloaded page saves, with their keys (%s)" % got)
 
+    # 4g. the same, the page still reading the records when the restore answers (it read them before the restore was written)
+    b.evaluate("(cid) => { S.bank = Object.assign({}, S.bank, {cur: null, rows: [], rowsOf: null}); return BankDB.set('stmts:' + cid, S.bank.stmts); }", CID)
+    b.evaluate("() => { deleteStatement('s1'); }"); b.wait_for_timeout(400); confirm(b, "still reading")
+    b.evaluate("""(cid) => { Trash.list(cid, 'statement').then(l => { restoreStatement(0, l[0].id); setTimeout(() => {
+      const old = S.bank.stmts.filter(s => s.id !== 's1'); S.bank = Object.assign({}, S.bank, {loading: true, stmts: [], keys: {}, cur: null, rows: [], rowsOf: null, sel: new Set(), sticky: new Set()});
+      const nb = S.bank; setTimeout(() => Object.assign(nb, {stmts: old, keys: {fpz: 's2'}, loading: false}), 1500); }, 300); }); }""", CID)
+    b.wait_for_timeout(3000)
+    b.evaluate("saveBank({stmts: true, keys: true})"); b.wait_for_timeout(500)
+    got = b.evaluate("(cid) => BankDB.get('stmts:' + cid).then(l => (l || []).map(s => s.id).sort().join())", CID)
+    ok(got == "s1,s2", "4g. the page still reading when the restore answered: s1 kept after its next save (%s)" % got)
+
     # 5. no server table yet: kept in this browser, and it says so
     STATE["missing"] = True
     a.evaluate("S.tab = 'books'; S.booksTab = 'import'; S.books = window.__bk = Object.assign(S.books, {vouchers: S.books.vouchers.length ? S.books.vouchers : [{id: 'x', date: '20250401', type: 'Sales', ent: []}]}); render()")
