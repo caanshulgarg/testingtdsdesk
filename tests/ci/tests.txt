@@ -874,7 +874,6 @@ run_remoteid.js                       300
 # checks without its copy decision); a reply created 0 + altered 1 with no error counts as in Tally (230)
 run_migration228.py                   300
 # the Post page's line for such a posting, "Waiting since 23-Nov 14:10 — post it now?" (made-up data, the cloud stubbed)
-run_old_post_ask.py                   120  TDSDESK_SITE=../app/dist-test
 # "Not in Tally? Post again" when FinCom's copy says there / none / unsure: 229 asked, "FinCom's copy of Tally still shows
 # this posted on 05-Dec. Posting it again." (made-up data, the cloud stubbed)
 run_post_again_always.py              120  TDSDESK_SITE=../app/dist-test
@@ -925,6 +924,8 @@ run_live_screens.js                  120
 run_payroll_review.mjs               120
 # next-fix-stale-bridge-1229 (migration 301): a posting is never pinned to a silent FinCom Bridge
 run_migration301.py                  240
+# next-fix-post-always-1229 (migration 302): a bridge whose Tally shows "Data:" takes the linked company's postings; no 12-hour hold
+run_migration302.py                  300
 # next-fix-posttests-1229: posting tests brought up to the app (payroll set-aside never resent in another shape; a bank
 # press holds back only its own bad line, in PostRun with the bank-decide part; the press settles company and ledger)
 run_payroll_checking_stuck.mjs       120
