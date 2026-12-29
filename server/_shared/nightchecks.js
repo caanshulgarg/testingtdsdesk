@@ -66,11 +66,13 @@ export const normNo = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g,
 // a party named in a bank line (review H2): "exact" only when the line's decoded name IS the party's (by ledgerKey);
 // the party's name somewhere in the narration ("RAMESHWAR ENTERPRISES" holds "Ramesh") is only "near": Needs you, never
 // resolved
-export function names(row, party) {
-  const k = ledgerKey(party);
+export function names(row, party) { return namesK(rowKeys(row), ledgerKey(party)); }
+// the same with the keys made once: the line's (rowKeys) and the party's (ledgerKey)
+const rowKeys = (row) => ({ dec: row.dec && row.dec.name ? ledgerKey(row.dec.name) : null, narr: ledgerKey(row.narr) });
+function namesK(rk, k) {
   if (!k) return "";
-  if (row.dec && row.dec.name && ledgerKey(row.dec.name) === k) return "exact";
-  return k.length >= 4 && ledgerKey(row.narr).includes(k) ? "near" : "";
+  if (rk.dec !== null && rk.dec === k) return "exact";
+  return k.length >= 4 && rk.narr.includes(k) ? "near" : "";
 }
 
 // ---------------------------------------------------------------- the group tests (src/js/06-audit.js Audit.is*)
@@ -428,6 +430,24 @@ const billParty = (b, party, gstin) => {
 };
 const billCand = (b) => ({ t: "doc", ref: "bill:" + b.id, label: "Bill " + (b.x.invoiceNo || "") + " · " + dmon(ymd(b.x.invoiceDate)) + " · " + inr(billTotal(b)), work: b.id });
 
+// (next-fix-night-mem-1229) what every bank line looks for in the books, read from the entries once a run (kept per list
+// of entries, as openLeft): each sale with its debtor's line, each purchase with its creditor's (and the party's key), and
+// every line paid to a loan. Before, each of a large client's 1,096 bank lines read all 11,606 entries twice (546 every night)
+const PRE = new WeakMap();
+function byBooks(A, V) {
+  if (PRE.has(V)) return PRE.get(V);
+  const sales = [], buys = [], loans = [];
+  V.forEach((v) => {
+    const one = (list, p) => { if (p) list.push({ v, p, k: ledgerKey(p.l) }); };
+    if (isSale(v)) one(sales, v.ent.find((e) => e.a < 0 && A.isDebtor(e.l)));
+    if (isPurchase(v)) one(buys, v.ent.find((e) => e.a > 0 && A.isCreditor(e.l)));
+    v.ent.forEach((e) => { if (e.a < 0 && A.isLoan(e.l)) loans.push({ v, e }); });
+  });
+  const pre = { sales, buys, loans };
+  PRE.set(V, pre);
+  return pre;
+}
+
 function candidates(f, inp, A, V) {
   const exact = [], nearL = [], x = f.facts, bills = (inp.bills || []).filter(billOpen), gstinOf = (l) => String(((inp.books || {}).gstin || {})[l] || "").toUpperCase();
   const add = (list, c) => { if (!list.some((y) => y.ref === c.ref)) list.push(c); };
@@ -469,11 +489,10 @@ function candidates(f, inp, A, V) {
     if (x.dir === "out") bills.forEach((b) => { const nm = names(row, b.x.vendorName); if (!nm) return; const d = ymd(b.x.invoiceDate), t = billTotal(b);
       const c = Object.assign(billCand(b), { ledger: b.partyLedger || b.x.vendorName });
       if (near(t, x.amt) && d && d <= x.date) add(nm === "exact" ? exact : nearL, c); else if (closeish(t, x.amt)) add(nearL, c); });
-    V.forEach((v) => {
-      const sale = isSale(v) && x.dir === "in", buy = isPurchase(v) && x.dir === "out";
-      if (!sale && !buy) return;
-      const p = v.ent.find((e) => (sale ? e.a < 0 && A.isDebtor(e.l) : e.a > 0 && A.isCreditor(e.l)));
-      const nm = p && names(row, p.l);
+    const rk = rowKeys(row), pre = byBooks(A, V);
+    (x.dir === "in" ? pre.sales : x.dir === "out" ? pre.buys : []).forEach(({ v, p, k }) => {
+      const sale = x.dir === "in";
+      const nm = namesK(rk, k);
       if (!nm) return;
       // review M1: an invoice or bill already settled by receipts or payments in the books is no candidate
       const left = openLeft(A, V, inp.open || {}).get(v.id);
@@ -516,8 +535,8 @@ function candidates(f, inp, A, V) {
       if (near(c.amt, x.amt) && Math.abs(daysBetween(d, x.date)) <= 1) add(exact, cc); else if (near(c.amt, x.amt) && Math.abs(daysBetween(d, x.date)) <= 5) add(nearL, cc); });
     // 6. a loan's EMI: the same amount to one loan ledger in 3 of the 4 months before, within 3 days of the same date
     const emi = {};
-    V.forEach((v) => { const back = daysBetween(v.date, x.date); if (back < 20 || back > 130) return;
-      v.ent.forEach((e) => { if (e.a < 0 && A.isLoan(e.l) && near(-e.a, x.amt) && Math.abs(+v.date.slice(6, 8) - +x.date.slice(6, 8)) <= 3) (emi[e.l] = emi[e.l] || new Set()).add(ymOf(v.date)); }); });
+    pre.loans.forEach(({ v, e }) => { const back = daysBetween(v.date, x.date); if (back < 20 || back > 130) return;
+      if (near(-e.a, x.amt) && Math.abs(+v.date.slice(6, 8) - +x.date.slice(6, 8)) <= 3) (emi[e.l] = emi[e.l] || new Set()).add(ymOf(v.date)); });
     if (x.dir === "out") Object.keys(emi).forEach((l) => { if (emi[l].size >= 3) add(exact, { t: "history", ref: "emi:" + ledgerKey(l) + ":" + x.row, label: "EMI: same amount to " + l + " in " + emi[l].size + " months", ledger: l }); });
     // 7. rules the bank learnt from a person's choices (bank_meta.rules: {key, dir, ledger}; src/js/96 newled): the line's
     // decoded key, the same direction or any
