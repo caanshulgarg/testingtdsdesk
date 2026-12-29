@@ -12,16 +12,16 @@
 //   1. 1,000 clients, 3,000 Tally companies (each client's company and two earlier years, plus companies that do link by
 //      GSTIN, two clients sharing a GSTIN, a removed client, a company linked only in the Tally page's list): the same
 //      links asked of the cloud (tally_company_link), in the same order, as the code before (word for word below);
-//   2. linkByGstin within LINK_MS (default 200) at a read after the first (the reads every 30 s the hang was; the code before:
-//      about 1 s each here). The first read of a page also fills the name keys (TN_KEPT) and the JIT: about 120 ms here,
-//      over 200 on a shared CI runner (29-Dec-2026), once a page, so it is not what is timed;
+//   2. linkByGstin within LINK_MS (default 100) at a read after the first (the reads every 30 s the hang was: about 25 ms
+//      here; the code before about 1 s), and the first read of a page within FIRST_MS (default 500: it also fills the name
+//      keys, TN_KEPT, and the JIT: about 120 ms here, 207-224 on a shared CI runner; without TN_KEPT about 650 ms);
 //   3. tallyAutoClient alone (no ctx, as Add client and TCloud.auto call it) gives what the code before gave, company by company.
 "use strict";
 const fs = require("fs"), path = require("path"), os = require("os"), vm = require("vm");
 process.env.TDSDESK_NO_FIXCACHE = process.env.TDSDESK_NO_FIXCACHE || "1";
 const {load} = require("./harness");
 const ROOT = path.join(__dirname, "..");
-const LINK_MS = Number(process.env.LINK_MS || 200);
+const LINK_MS = Number(process.env.LINK_MS || 100), FIRST_MS = Number(process.env.FIRST_MS || 500);
 const shared = fs.readFileSync(path.join(ROOT, "server", "_shared", "tallyname.js"), "utf8").replace(/^export \{[^}]*\};?\s*$/m, "");
 const SHARED_NAMES = [...("\n" + shared).matchAll(/\n(?:function|const) ([A-Za-z_$][\w$]*)/g)].map(m => m[1]);
 const html = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "link-gstin-")), "index.html");
@@ -96,7 +96,7 @@ const reads = (code) => { const r = run(c => vm.runInContext(code, c), f), first
 const was = reads("__old.oldLinkByGstin(TLight.st.cos)"), now = reads("linkByGstin(TLight.st.cos)");
 const same = JSON.stringify(was.calls) === JSON.stringify(now.calls);
 ok(same && now.calls.length > 50 && !now.again, "1. the same links asked of the cloud as the code before: " + same + " (" + now.calls.length + " links, before " + was.calls.length + "; asked again at later reads: " + now.again + ")");
-ok(now.ms < LINK_MS, "2. linkByGstin over " + f.cos.length + " companies, a later read: " + Math.round(now.ms) + " ms (at most " + LINK_MS + "; the first read " + Math.round(now.first) + " ms; the code before " + Math.round(was.ms) + " ms a later read, " + Math.round(was.first) + " the first)");
+ok(now.ms < LINK_MS && now.first < FIRST_MS, "2. linkByGstin over " + f.cos.length + " companies, a later read: " + Math.round(now.ms) + " ms (at most " + LINK_MS + "); the first read " + Math.round(now.first) + " ms (at most " + FIRST_MS + "; the code before " + Math.round(was.ms) + " ms a later read, " + Math.round(was.first) + " the first)");
 
 // 3. tallyAutoClient alone, as its other callers ask it, company by company
 const one = run(() => {}, f).c;
