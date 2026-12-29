@@ -122,7 +122,7 @@ Object.assign(GSTR, {
     if (!sure && typeof GSTLock === "object") return GSTLock.gate(S.gstReg || "", GSTLock.months([id]), ["r1", "r3b"], "B2C summary mark", () => this.b2cSumEntry(id, on, true));
     const fx = b.gstPosFix = Object.assign({}, b.gstPosFix || {}), cur = Object.assign({}, fx[id] || {});
     if (on == null) delete cur.b2cs; else cur.b2cs = {on: !!on, by: typeof whoAmI === "function" ? whoAmI() : "", at: new Date().toISOString()};
-    if (cur.pos || cur.b2cs || cur.hsn) fx[id] = cur; else delete fx[id];
+    if (cur.pos || cur.b2cs || cur.hsn || cur.tax) fx[id] = cur; else delete fx[id];
     saveBooks(); render();
   },
   // (b2cSumParties: app/src/screens/gst/FixList.jsx; b2cParties: app/src/screens/books/Ledgers.jsx, with the screens that

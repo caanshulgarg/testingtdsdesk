@@ -1,0 +1,48 @@
+/* GST bulk fix (BulkFix.jsx), as the owner approved it in design (29-Dec-2026): the sticky bar, tags, before -> after,
+   the sheets' summary cards and footer, and on a phone cards instead of the table */
+.bf-bar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;background:var(--brand-tint);border:1px solid #C7D2FE;border-radius:10px;padding:10px 14px;margin:10px 0}
+.bf-bar .sp,.bf-foot .sp,.bf-banner .sp{flex:1}
+.bf-bar label{display:inline-flex;align-items:center;gap:8px;font-weight:600;min-height:44px}
+.bf-bar input,.bf-t input[type=checkbox],.bf-opt input,.bf-foot input{width:18px;height:18px;accent-color:var(--brand)}
+.bf-t td,.bf-t th{vertical-align:middle}
+.bf-t td.bf-c,.bf-t th.bf-c{width:36px}
+.bf-t tr.sel td{background:#F5F7FF}
+.bf-t td.no,.bf-x td.no{white-space:nowrap}
+.bf-q{display:inline-flex;align-items:center;gap:6px;margin-left:8px;font-size:12.5px;color:var(--muted)}
+.bf-tag{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600;white-space:nowrap}
+.bf-tag.auto,.bf-tag.ok{background:var(--ok-soft);color:var(--ok)} .bf-tag.ask{background:var(--warn-soft);color:var(--warn)} .bf-tag.man{background:var(--sheet-2);color:var(--muted)}
+.bf-tag.bad{background:var(--bad-soft);color:var(--bad)} .bf-tag.wait{background:var(--info-soft);color:var(--info)}
+.bf-ch{font-size:12.5px;color:var(--muted)}
+.bf-arrow{color:var(--brand);font-weight:700;padding:0 6px}
+.bf-before{color:var(--bad);text-decoration:line-through;text-decoration-color:rgba(185,28,28,.45)}
+.bf-after{color:var(--ok);font-weight:600}
+.bf-sum{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+.bf-sum div{flex:1;min-width:150px;border:1px solid var(--rule);border-radius:10px;padding:10px 12px;background:var(--sheet)}
+.bf-sum b{display:block;font-size:22px}
+.bf-sum .g b{color:var(--ok)} .bf-sum .r b{color:var(--bad)} .bf-sum .y b{color:var(--warn)} .bf-sum .i b{color:var(--info)}
+.bf-box{border:1px solid var(--rule);border-radius:10px;background:var(--sheet);padding:12px 14px;margin:12px 0}
+.bf-box h4{margin:0 0 6px} .bf-box ul{margin:0;padding-left:18px}
+.bf-foot{position:sticky;bottom:0;background:var(--paper);box-shadow:0 16px 0 var(--paper);border-top:1px solid var(--rule);padding:12px 2px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px}
+.bf-opt{display:flex;gap:12px;align-items:flex-start;border:1.5px solid var(--rule);border-radius:10px;padding:12px 14px;margin:8px 0;background:var(--sheet);cursor:pointer}
+.bf-opt.on{border-color:var(--brand);background:var(--brand-tint)}
+.bf-opt small{display:block;color:var(--muted);margin-top:3px}
+.bf-st{display:flex;align-items:center;gap:8px;margin:8px 0}
+.bf-also{display:block;margin:10px 0}
+.bf-banner{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--ok-soft);border:1px solid #86EFAC;color:#14532D;border-radius:10px;padding:10px 14px;margin:10px 0}
+.bf-sel{font:inherit;font-size:12.5px;padding:3px 6px;border:1px solid var(--rule-strong);border-radius:6px;background:var(--sheet)}
+.bf-res{margin:8px 0 14px}
+.bf-cards{display:none} .bf-howline{display:none}
+@media (max-width:700px){
+  .bf-t{display:none} .bf-cards{display:block}
+  .bf-card{display:flex;gap:10px;border:1px solid var(--rule);border-radius:10px;padding:10px 12px;margin:8px 0;background:var(--sheet)}
+  .bf-card.sel{border-color:#A5B4FC;background:#F5F7FF}
+  .bf-card input{width:22px;height:22px;accent-color:var(--brand);flex-shrink:0;margin-top:2px}
+  .bf-card .m{flex:1;min-width:0;display:block} .bf-card .r1{display:flex;justify-content:space-between;gap:8px;font-weight:600}
+  .bf-card .r2,.bf-card .r3{display:block} .bf-card .r2{font-size:12.5px;color:var(--muted);margin-top:2px} .bf-card .r3{font-size:13px;margin-top:6px}
+  .bf-bar .btn.primary{width:100%;justify-content:center;padding:10px}
+  .bf-foot{padding:10px 2px 18px} .bf-foot .btn{flex:1;justify-content:center;padding:11px}
+  .bf-sum div{min-width:calc(50% - 8px);padding:8px;font-size:12.5px} .bf-sum b{font-size:19px}
+  .bf-q{margin-left:0}
+  .bf-x .bf-box.how{display:none} .bf-howline{display:block}
+}
+.bf small.nr,.bf-x small.nr{display:block;color:var(--muted)}
