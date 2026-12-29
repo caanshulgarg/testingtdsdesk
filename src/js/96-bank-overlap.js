@@ -292,7 +292,9 @@ async function fileStatementFor(owner, file, hash, parsed, chk, meta, last4){
   const acc = (owner.bankAccounts || []).find(a => bankAccIs(a, meta, last4));
   const get = () => Promise.all([BankDB.get("stmts:" + cid), BankDB.get("keys:" + cid)]);
   let [stmts0, keys0] = await get();
-  if (await bankHeal(cid, stmts0, keys0)) [stmts0, keys0] = await get();
+  // (next-fix-dup-stmt-1229) what the firm account holds of that client and this browser has not, brought here first
+  const got = await bankCloudFresh(cid, stmts0 || []);
+  if (await bankHeal(cid, stmts0, keys0) || got) [stmts0, keys0] = await get();
   const stmts = stmts0 || [], keys = keys0 || {};
   // already there (26-Oct-2026: it was read and charged, then refused, and this client's empty page stayed): opened there
   const held = stmts.find(x => x.hash === hash), sid = uid("st");

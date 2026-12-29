@@ -185,7 +185,7 @@ with sync_playwright() as p:
         n0 = len(pg.evaluate(STATE)["stmts"])
         w2 = upload(pg, ["icici-4321-oct.pdf"])
         cs = mine(w2, "icici-4321-oct.pdf")
-        ok(len(cs) == 1 and cs[0]["kind"] == "held" and "Already uploaded on" in cs[0]["text"] and "(10 lines)" in cs[0]["text"], tag + ": the same file again: one answer, 'Already uploaded on <date> (10 lines)' (%s)" % [c["text"][:90] for c in cs])
+        ok(len(cs) == 1 and cs[0]["kind"] == "held" and "This statement is already in FinCom (uploaded " in cs[0]["text"] and ": 10 lines." in cs[0]["text"], tag + ": the same file again: one answer, 'This statement is already in FinCom (uploaded <date>): 10 lines.' (%s)" % [c["text"][:90] for c in cs])
         ok(len(pg.evaluate(STATE)["stmts"]) == n0, tag + ": nothing added the second time")
         pg.click("[data-upsay-card] [data-upsay-act='0']"); pg.wait_for_timeout(800)
         ok(pg.evaluate("S.nlBankTab") == "lines" and pg.evaluate("curStmt().fileName") == "icici-4321-oct.pdf", tag + ": Open it opens that statement")

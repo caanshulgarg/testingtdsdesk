@@ -512,10 +512,17 @@ async function uploadStatements(files, force, opts){
     try { try {
       const pre = typeof bankSayPre === "function" && bankSayPre(b, file); if (pre) throw pre;
       const hash = await fileHash(file);
-      const held = b.stmts.find(s => s.hash === hash);
-      if (held){ b.busy = ""; if (!(typeof bankSayHeld === "function" && bankSayHeld(b, file, held.id))) await bankOpenHeld(b.cid, held.id); continue; }
+      // the file already here: on this page, else in the firm account (bankUpFresh), asked before it is read and again
+      // after (a read can wait on a question, and another computer's upload come meanwhile: next-fix-dup-stmt-1229)
+      // (review) never the page taken back to this client from another opened meanwhile (B() !== b): said only
+      const held = async () => { let h = b.stmts.find(s => s.hash === hash); if (!h){ await bankUpFresh(b).catch(() => {}); h = b.stmts.find(s => s.hash === hash); }
+        const away = !h && ((bankCloudFresh.away || {})[b.cid] || []).find(x => x.hash === hash);
+        if (away){ b.busy = ""; toast("This statement is already in FinCom" + (away.at ? " (uploaded " + fmtDate(away.at.slice(0, 10)) + ")" : "") + ", under " + co.name + ". Its lines are still coming from the firm account: open the Bank page again in a minute."); return away; }
+        if (h){ b.busy = ""; if (!(typeof bankSayHeld === "function" && bankSayHeld(b, file, h.id))){ if (B() === b) await bankOpenHeld(b.cid, h.id); else toast("This statement is already in FinCom" + (h.uploadedAt ? " (uploaded " + fmtDate(h.uploadedAt.slice(0, 10)) + ")" : "") + ", under " + co.name + "."); } } return h; };
+      if (await held()) continue;
       const parsed = await readStatement(file, msg => { b.busy = file.name + ": " + msg; if (typeof upStep == "function") upStep("say", msg); render(); }, force, {claudeLast: !!(opts && opts.byHand), hash, ask: 1, layout: opts && opts.layout});
       if (!parsed.rows.length) throw {code: "bank_no_rows", diag: parsed.diag};
+      if (await held()) continue;
       if (typeof upStep == "function") await upStep("lines", parsed.rows.length);
       // a dated line whose amount could not be read is said, never dropped unseen (next-fix-audit-imports)
       if (parsed.rows.unread) toast(parsed.rows.unread + " dated line" + (parsed.rows.unread > 1 ? "s" : "") + " of " + file.name + " left out: the amount could not be read. Check them in the bank's copy.");
@@ -608,6 +615,16 @@ async function uploadStatements(files, force, opts){
   b.busy = ""; render();
   if (B() === b && bridgeLive() && curStmt()) bankAutoSync(true);
   return res;
+}
+// next-fix-dup-stmt-1229: the statements and row keys of this client that the firm account (bankCloudFresh, src/js/20) or
+// this browser's store (a sync while the file was read) holds and this page has not, laid onto it; nothing taken away, a
+// statement deleted here (its delete not sent yet) never brought back. A key is taken over one naming no statement here
+async function bankUpFresh(b){
+  await bankCloudFresh(b.cid, b.stmts).catch(() => false);
+  const [s1, k1] = await Promise.all([BankDB.get("stmts:" + b.cid), BankDB.get("keys:" + b.cid)]), dels = typeof Cloud === "object" ? Cloud.dels() : {};
+  const live = id => b.stmts.some(x => x.id === id);
+  (s1 || []).forEach(s => { if (s && s.id && !live(s.id) && !(("bank_stmt|" + b.cid + "|" + b.cid + ":" + s.id) in dels)) b.stmts.push(s); });
+  Object.entries(k1 || {}).forEach(([k, s]) => { if (live(s) && !live(b.keys[k])) b.keys[k] = s; });
 }
 // The lines of a statement not yet here. A line counts as here only when the statement holding it is here: a fingerprint
 // left by a statement this browser lost no longer hides the line (26-Oct-2026). top: the statement holding most of the rest.
