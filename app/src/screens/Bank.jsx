@@ -463,7 +463,7 @@ export const hasTrash = (b) => trashOf(b).length > 0;
 // no statement yet: More with the bank's settings and, when one was deleted, Restore (also the new look's Statements, newlook/Bank.jsx)
 export function EmptyMore() {
   return <div className="row" style={{ justifyContent: "flex-end", marginTop: 10, gap: 8 }}><More label="More" data-bank-empty-more="" items={[["Bank settings", () => bankAct("bankSettings")],
-    trashOf(B()).length ? ["Restore a deleted statement", () => bankAct("bankRestoreStmt")] : null]} /></div>;
+    trashOf(B()).length ? [<>Restore a deleted statement<small>{Trash.say(trashOf(B())[0])}</small></>, () => bankAct("bankRestoreStmt")] : null]} /></div>;
 }
 
 // with no statement open, a deleted one can still be put back

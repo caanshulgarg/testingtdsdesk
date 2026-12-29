@@ -279,7 +279,7 @@ with sync_playwright() as p:
     items = []
     if more.count():
         more.locator("summary").click(); pg.wait_for_timeout(300)
-        items = pg.evaluate("() => [...document.querySelectorAll('[data-bank-empty-more] .more-item')].map((e) => e.innerText.trim())")
+        items = pg.evaluate("() => [...document.querySelectorAll('[data-bank-empty-more] .more-item')].map((e) => e.innerText.trim().split('\\n')[0])")
     ok(items == ["Bank settings", "Restore a deleted statement"], "More: Bank settings, Restore a deleted statement (%s)" % items)
     shot(pg, "6-newlook-bank-empty-more")
     if "Restore a deleted statement" in items:

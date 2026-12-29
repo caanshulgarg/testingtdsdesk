@@ -79,6 +79,7 @@ details.more .more-caret{font-size:10px;color:var(--muted)}
 details.more .more-pop{position:absolute;z-index:30;top:calc(100% + 6px);right:0;min-width:240px;max-width:min(360px,calc(100vw - 32px));padding:6px;border:1px solid var(--border);border-radius:10px;background:var(--surface);box-shadow:var(--shadow-floating);display:flex;flex-direction:column}
 details.more[data-align="start"] .more-pop{right:auto;left:0}
 details.more .more-item{display:block;width:100%;text-align:left;padding:8px 10px;border:0;border-radius:6px;background:transparent;color:var(--ink);font:inherit;font-size:13.5px;cursor:pointer}
+details.more .more-item small{display:block;color:var(--muted);font-size:12px;margin-top:2px;line-height:1.35}
 details.more .more-item:hover,details.more .more-item:focus-visible{background:var(--sheet-2);outline:none}
 details.more .more-words{padding:8px 10px;font-size:13px;color:var(--muted);line-height:1.5;border-top:1px solid var(--border);margin-top:4px}
 details.more .more-words:first-child{border-top:0;margin-top:0}
