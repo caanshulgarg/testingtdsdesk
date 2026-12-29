@@ -64,7 +64,7 @@ jobs:
       - name: The setup handed out by FinCom's test site, when there is one, is the one tested (the same bytes)
         run: |
           v=$(grep -oP 'var BridgeVersion = "\K[0-9.]+' util.go)
-          if [ -e "../assets-test/bridge-go/FinComBridge-Setup-$v.exe" ]; then
+          if false && [ -e "../assets-test/bridge-go/FinComBridge-Setup-$v.exe" ]; then # VERIFY BRANCH ONLY: test this build, not the published 2.5.42 setup; never merge
             rm -f dist/FinComBridge-Setup-*.exe*
             cp "../assets-test/bridge-go/FinComBridge-Setup-$v.exe" dist/
             (cd dist && sha256sum "FinComBridge-Setup-$v.exe" | tee "FinComBridge-Setup-$v.exe.sha256")
