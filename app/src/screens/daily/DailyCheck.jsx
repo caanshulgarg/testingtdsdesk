@@ -75,7 +75,7 @@ function AskMore({ f, busy, run }) {
   </>;
 }
 
-// (migration 295) a group's lines: date, amount, the bank's words; the first 50, then how many more
+// (migration 298) a group's lines: date, amount, the bank's words; the first 50, then how many more
 function GroupLines({ lines }) {
   const shown = lines.slice(0, 50);
   return <div className="dc-glines" data-group-lines="">
@@ -212,7 +212,7 @@ export default function DailyCheck() {
   if (data === null) return <section className="dc" data-daily="" data-loading-page=""><p className="dc-run">Loading…</p></section>;
   const d = data || { findings: [], entries: [], contacts: {}, mail: {} };
   const ask = d.findings.filter((f) => f.state === "ask" && f.ask), you = d.findings.filter((f) => f.state === "you" && !(f.facts.waits && d.findings.some((g) => (g.kind === "ledger_pick" || g.kind === "setoff_exclude" || g.kind === "sent_check") && g.state === "you" && g.cid === f.cid))), resolved = d.findings.filter((f) => f.state === "resolved" && !P2.has(f.kind));
-  // (migration 295) a group is one question to count, however many lines it holds
+  // (migration 298) a group is one question to count, however many lines it holds
   const openAsks = askRows(ask).filter((f) => f.ask.state !== "closed").length;
   const TABS = [["clients", "From clients", openAsks], ["you", "Needs you", you.length], ["entries", "Entries", d.entries.length], ["done", <span key="d">Done<span className="dc-long"> by FinCom</span></span>, resolved.length]];
   const first = TABS.slice(0, 3).reduce((a, t) => (t[2] > a[2] ? t : a))[0], cur = tab || first;

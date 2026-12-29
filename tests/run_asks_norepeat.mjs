@@ -64,6 +64,9 @@ const bankF = (r) => r.findings.filter((f) => f.kind === "bank_no_bill");
   const kot = f.filter((x) => x.facts.party === "Kotak Mahindra");
   eq(new Set(kot.map((x) => x.facts.gk)).size, 2, "2. two payers through the same bank: two groups (the bank's key, not its name)");
   ok(!kot[0].facts.gtext || kot[0].facts.gtext === kot[0].facts.ask_text, "2. a group of one: its own question");
+  // (review) a key the bank made from the narration, a cheque, no name: each its own question, never grouped
+  const loose = bankF(run(base([line({ debit: 900, narr: "CHQ 001", dec: { name: "", key: "narr:chq", mode: "CHQ" } }), line({ debit: 901, narr: "CHQ 002", dec: { name: "", key: "narr:chq", mode: "CHQ" } }), line({ debit: 902, narr: "CASH DEP" }), line({ debit: 903, narr: "CASH DEP" })])));
+  ok(loose.length === 4 && loose.every((x) => !x.facts.gk), "2. lines keyed on the narration or with no name: never grouped (" + loose.map((x) => x.facts.gk || "-").join(",") + ")");
   const back = f.find((x) => x.facts.party === "Sample Landlord" && x.facts.dir === "in");
   ok(back.facts.gk !== rent[0].facts.gk, "2. money in from the same party: its own question");
   // no narration: one question per party and voucher type
@@ -82,10 +85,19 @@ const bankF = (r) => r.findings.filter((f) => f.kind === "bank_no_bill");
   let f = bankF(run(base(rows, { ml: { m: shown, p } })));
   let m1 = f.find((x) => x.facts.row === "m1");
   eq(m1.state, "you", "3. the client's model is shown (top-1 86%): a staff suggestion, not a client question");
-  ok(m1.candidates.length === 1 && m1.candidates[0].t === "ml" && m1.candidates[0].ledger === "Office Rent" && /^FinCom's guess: Office Rent · 99%/.test(m1.candidates[0].label), "3. ...the guess is the one choice (" + JSON.stringify(m1.candidates) + ")");
+  ok(m1.candidates.length === 1 && m1.candidates[0].t === "ml" && m1.candidates[0].ledger === "Office Rent", "3. ...the guess is the one choice (" + JSON.stringify(m1.candidates) + ")");
   eq(f.find((x) => x.facts.row === "m2").state, "ask", "3. a guess naming a ledger not in Tally: no guess, still asked");
-  f = bankF(run(base(rows, { ml: { m: shown, p }, mlAutofill: true })));
-  ok(/^Filled by FinCom \(98% sure\), check: Office Rent/.test(f.find((x) => x.facts.row === "m1").candidates[0].label), "3. >= 98%, proven, and the owner's switch on: filled by FinCom (still checked by staff)");
+  const below = bankF(run(base(rows, { ml: { m: { all_top1: 0.86 }, p: { "fp-m1": { ledger: "Office Rent", certainty: 0.874 } } } }))).find((x) => x.facts.row === "m1");
+  eq(below.candidates[0].label, "FinCom's guess: Office Rent · 87%", "3. under 98% (the model shown): \"FinCom's guess\" with its certainty");
+  ok(m1.candidates[0].label === "FinCom's guess, 98% sure: Office Rent" && !/Filled/.test(m1.candidates[0].label), "3. >= 98% on a proven model: \"FinCom's guess, 98% sure\" (nothing is filled in by the night)");
+  // (review) the person picks the guess on Needs you: the next night makes the line's entry from it (never silently unposted)
+  const pr = [{ kind: "bank_no_bill", key: m1.key, state: "resolved", decided: true, evidence: m1.candidates }];
+  const r3 = run(base(rows, { ml: { m: shown, p }, prior: pr }));
+  const m1b = bankF(r3).find((x) => x.facts.row === "m1"), e1 = r3.entries.find((e) => e.finding_key === "bank_no_bill|" + m1.key);
+  ok(m1b.state === "resolved" && e1 && e1.source === "bank_self_answer" && e1.voucher.against === "Office Rent" && e1.voucher.bank === "HDFC Bank" && e1.reason === "FinCom's guess, picked", "3. the guess picked by a person: the next night makes the bank line's entry to Office Rent (" + JSON.stringify(e1 && { r: e1.reason, a: e1.voucher.against }) + ")");
+  const hp = [{ kind: "bank_no_bill", key: m1.key, state: "resolved", decided: true, evidence: [{ t: "history", ref: "hist:name:samplepower:Rent:r1", label: "Before: Rent", ledger: "Rent" }] }];
+  ok(run(base(rows, { prior: hp })).entries.some((e) => e.voucher.against === "Rent"), "3. an earlier choice (hist:) picked: its entry too");
+  ok(!run(base(rows, { prior: [Object.assign({}, pr[0], { undone: true })] })).entries.length && !run(base(rows, { prior: [Object.assign({}, pr[0], { decided: false })] })).entries.length, "3. undone, or not a person's pick: no entry");
   f = bankF(run(base(rows, { ml: { m: { all_top1: 0.42, threshold98: null, at98: { n: 0 } }, p } })));
   eq(f.find((x) => x.facts.row === "m1").state, "ask", "3. a model below the bar (top-1 42%, not proven): the app shows nothing, so the client is asked");
   f = bankF(run(base(rows, { ml: { m: { all_top1: 0.5, threshold98: 0.95, at98: { n: 30, accuracy: 0.985 } }, p: { "fp-m1": { ledger: "Office Rent", certainty: 0.97 } } } })));

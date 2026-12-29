@@ -1,7 +1,8 @@
-"""python3 tests/run_migration295.py - migration 295 (next-asks-norepeat-1229): Daily Check never asks the client the same
+"""python3 tests/run_migration298.py - migration 298 (next-asks-norepeat-1229): Daily Check never asks the client the same
 thing twice. On a throwaway PostgreSQL (pg_stand), after 206 and 207, made-up firms, clients and lines only.
   1. guards: a night_apply that is not 207's stops it (nothing changed); a same-named function of something else stops it;
      it runs, and runs again; 207's night_apply body is staging's (md5)
+  1b. ask_send_prepare(__inner): a group's head only, guarded by 206's md5
   2. grants: the page reads the new columns; nobody but the service role runs the regroup; nobody calls the helpers;
      the regroup's record is for the service role only (RLS on, nothing for anon or authenticated)
   3. one question per pattern: 14 lines of one key make 1 question (the group's words) + 13 lines under it; the same
@@ -11,13 +12,13 @@ thing twice. On a throwaway PostgreSQL (pg_stand), after 206 and 207, made-up fi
   5. the lines follow their head: Asked (a send), Answered (its reply on every line), Closed and Opened again by a person
   6. a head settled by itself hands its question to the next open line; cleared lines too
   7. the old night input (no gk): exactly as 207 (one question a finding)
-  8. the regroup: open Drafts never sent, one question per key; a sent one untouched; undone by batch (only still Draft)
-PG295_PORT (55795)."""
+  8. the regroup: open Drafts never sent, one question per key; a sent one, or a group a person edited, untouched; undone by batch (only still Draft)
+PG298_PORT (55798)."""
 import os, sys, json, hashlib, re
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import pg_stand
 D = os.path.join(HERE, "..", "server", "assistant-night")
-MIG206, MIG207, MIG295 = (os.path.join(D, f) for f in ("migration-206-assistant-night.sql", "migration-207-night-close-drafts.sql", "migration-295-asks-norepeat.sql"))
+MIG206, MIG207, MIG298 = (os.path.join(D, f) for f in ("migration-206-assistant-night.sql", "migration-207-night-close-drafts.sql", "migration-298-asks-norepeat.sql"))
 fails = []
 def ok(c, w):
     print(("  ok   " if c else "  FAIL ") + w, flush=True)
@@ -29,13 +30,13 @@ def raises(fn):
 S207 = open(MIG207).read()
 b207 = re.search(r"create or replace function public\.night_apply\(.*?as \$\$(.*?)\$\$;", S207, re.S).group(1)
 ok(hashlib.md5(b207.encode()).hexdigest() == "e07a52ab57cae62b36f5f6357a22e1e9", "1. 207's night_apply here is staging's (md5 as live on 29-Dec-2026)")
-S295 = open(MIG295).read()
-b295 = re.search(r"create or replace function public\.night_apply\(.*?as \$\$(.*?)\$\$;", S295, re.S).group(1)
-ok(hashlib.md5(b295.encode()).hexdigest() in S295, "1. 295's guard knows its own night_apply (run twice)")
+S298 = open(MIG298).read()
+b298 = re.search(r"create or replace function public\.night_apply\(.*?as \$\$(.*?)\$\$;", S298, re.S).group(1)
+ok(hashlib.md5(b298.encode()).hexdigest() in S298, "1. 298's guard knows its own night_apply (run twice)")
 
 F1, F2 = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"
 OWN, STAFF = "aaaaaaaa-0000-0000-0000-000000000001", "aaaaaaaa-0000-0000-0000-000000000002"
-db = pg_stand.start(int(os.environ.get("PG295_PORT") or 55795))
+db = pg_stand.start(int(os.environ.get("PG298_PORT") or 55798))
 try:
     db.sql("""do $$ begin if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role; end if; end $$;
       create extension if not exists pgcrypto;
@@ -53,17 +54,22 @@ try:
       alter default privileges in schema public grant all on sequences to anon, authenticated;""" % (F1, F2, OWN, F1, STAFF, F1, F1))
     db.sql(open(MIG206).read())
     # 1. guards
-    e = raises(lambda: db.sql(S295))
+    e = raises(lambda: db.sql(S298))
     ok("is not migration 207" in e and db.one("select count(*) from information_schema.columns where table_name = 'client_asks' and column_name = 'group_key'") == "0", "1. before 207 (206's night_apply): stops, saying so; nothing changed")
     db.sql(S207)
+    # as on staging: migration 288 renamed 206's ask_send_prepare to ask_send_prepare__inner (a guard in front of it)
+    db.sql("alter function public.ask_send_prepare(text, uuid[], text) rename to ask_send_prepare__inner")
     db.sql("create function public.ask_regroup(a uuid, b text, c text) returns jsonb language sql as 'select null::jsonb'")
-    e = raises(lambda: db.sql(S295))
+    e = raises(lambda: db.sql(S298))
     ok("ask_regroup" in e and db.one("select count(*) from information_schema.columns where table_name = 'client_asks' and column_name = 'group_key'") == "0", "1. a same-named function of something else: stops naming it, nothing changed")
     db.sql("drop function public.ask_regroup(uuid, text, text)")
-    db.sql(S295); db.sql(S295)
+    db.sql(S298); db.sql(S298)
     ok(True, "1. runs, and runs again")
     ok(db.one("select count(*) from pg_constraint where conrelid = 'public.client_asks'::regclass and conname like 'client_asks_group%'") == "3"
        and db.one("select count(*) from pg_trigger where tgname = 'client_asks_group_follow'") == "1", "1. its checks and trigger once each, not twice")
+    ok(db.one("select md5(prosrc) from pg_proc where proname = 'ask_send_prepare__inner'") in S298 and db.one("select obj_description(to_regprocedure('public.ask_send_prepare__inner(text, uuid[], text)'), 'pg_proc')") == "daily check (migration 206)"
+       and "group_of is null" in db.one("select prosrc from pg_proc where proname = 'ask_send_prepare__inner'"), "1. ask_send_prepare__inner (288's name): 206's body plus a group's head only, its comment kept, and known to the guard")
+    ok(db.one("select to_regprocedure('public.ask_send_prepare(text, uuid[], text)')") in ("", None), "1. no second ask_send_prepare made beside the inner one")
     ok(db.one("select obj_description(to_regprocedure('public.night_apply(uuid, text, date, text, jsonb, jsonb, boolean, text)'), 'pg_proc')") == "daily check (migration 206)", "1. night_apply keeps 206's comment (208's guard reads it)")
     # 2. grants
     fp = lambda role, f: db.one("select has_function_privilege('%s', 'public.%s', 'execute')" % (role, f)) == "t"
@@ -94,6 +100,11 @@ try:
     ok(c["asks"] == 0 and c["joined"] == 0 and db.one("select count(*) from client_asks") == "14", "3. the same night twice: nothing new")
     ok(db.one("select count(*) from night_findings n where n.state = 'ask' and (select count(*) from client_asks a where a.finding_id = n.id) <> 1") == "0", "3. no line silent: every question finding has exactly one question row")
     H = heads[0]["id"]
+    # the owner's send: only the group's first question goes, even when its lines' ids are passed too
+    db.sql("insert into client_contacts (firm_id, client_id, name, email, by_email) values ('%s', 'c1', 'Accounts', 'accounts@sampletraders.example', true)" % F1)
+    ids = ",".join("'%s'" % r["id"] for r in asks("a.group_key = 'bank:out:upi:landlord'"))
+    qs = json.loads(db.one("select public.ask_send_prepare__inner('c1', array[%s]::uuid[], 'email')" % ids, OWN))["questions"]
+    ok(len(qs) == 1 and qs[0]["id"] == H, "3. the send's questions: the group's one question, never its 13 other lines (" + str(len(qs)) + ")")
 
     # 4. never re-asked
     c = apply(L14 + [line(14, n=15)], night="2026-12-02")
@@ -145,17 +156,21 @@ try:
     c = apply(L14 + [line(i) for i in (14, 15, 16, 17)] + [G2[0], G[2]] + OLD, night="2027-01-09")
     ok(c["asks"] == 3 and db.one("select count(*) from client_asks a join night_findings n on n.id = a.finding_id where n.kind = 'round_sum' and a.group_of is null and a.group_key is null") == "3", "7. findings with no key (a night on the old code): one question each, as 207")
 
-    # 8. the regroup of existing Drafts (made before 295: one question a line, no key on the question)
+    # 8. the regroup of existing Drafts (made before 298: one question a line, no key on the question)
     db.sql("insert into night_findings (firm_id, client_id, kind, key, facts, state, first_seen, last_seen) select '%s', 'c1', 'no_narration', 'narr:old' || i, jsonb_build_object('party', 'Sample Retail', 'amt', 110000, 'gk', 'nn:receipt:sampleretail', 'gtext', '4 receipts from Sample Retail have no narration. What are they for?', 'ask_text', 'x'), 'ask', '2027-01-01', '2027-01-09' from generate_series(1, 4) i" % F1)
     db.sql("insert into client_asks (firm_id, client_id, finding_id, week, text, state, created_at) select firm_id, client_id, id, '2026-12-28', 'Receipt ' || key || ' has no narration. What is it for?', 'draft', now() - interval '1 day' + (right(key, 1)::int * interval '1 minute') from night_findings where key like 'narr:old%%'")
     # one of them was in a send (a test email): never regrouped
     db.sql("insert into ask_sends (firm_id, client_id, channel, test_mode, ask_ids, status, sent_by) select '%s', 'c1', 'email', true, array[a.id], 'sent', '%s' from client_asks a join night_findings n on n.id = a.finding_id where n.key = 'narr:old4'" % (F1, OWN))
+    # (review) a group where a person edited a question's words: left as it is
+    db.sql("insert into night_findings (firm_id, client_id, kind, key, facts, state, first_seen, last_seen) select '%s', 'c1', 'round_sum', 'edt' || i, jsonb_build_object('party', 'Repairs', 'amt', 60000, 'gk', 'round:repairs', 'gtext', '2 round sums', 'ask_text', 'x'), 'ask', '2027-01-01', '2027-01-09' from generate_series(1, 2) i" % F1)
+    db.sql("insert into client_asks (firm_id, client_id, finding_id, week, text, edited, state) select firm_id, client_id, id, '2026-12-28', 'Round sum ' || key, case when key = 'edt2' then 'Words a person wrote' end, 'draft' from night_findings where key like 'edt%%'")
     before = db.rows("select a.id, a.text, a.group_of, a.group_key from client_asks a join night_findings n on n.id = a.finding_id where n.key like 'narr:old%' order by n.key")
     ok(raises(lambda: db.sql("set role authenticated; select public.ask_regroup('%s', 'c1', 'b1')" % F1, OWN)) != "", "8. a member of the firm cannot run the regroup")
     r = json.loads(db.one("set role service_role; select public.ask_regroup('%s', 'c1', 'regroup-2026-12-29')" % F1))
     after = db.rows("select a.id, a.text, a.group_of, a.group_key, a.state from client_asks a join night_findings n on n.id = a.finding_id where n.key like 'narr:old%' order by n.key")
     ok(r["groups"] == 1 and r["joined"] == 2 and after[0]["group_of"] == "" and after[0]["text"].startswith("4 receipts from Sample Retail") and after[1]["group_of"] == after[0]["id"] and after[2]["group_of"] == after[0]["id"], "8. three open Drafts of one key: one question, two under it (" + json.dumps(r) + ")")
     ok(after[3]["group_of"] == "" and after[3]["text"] == before[3]["text"], "8. the one already in a send: untouched")
+    ok(db.one("select count(*) from client_asks a join night_findings n on n.id = a.finding_id where n.key like 'edt%' and (a.group_of is not null or a.group_key is not null)") == "0", "8. a group with words a person edited: left as it is")
     ok(all(a["state"] == "draft" for a in after), "8. nothing sent, nothing closed")
     ok(raises(lambda: db.sql("set role service_role; select public.ask_regroup('%s', 'c1', 'regroup-2026-12-29')" % F1)) != "", "8. the same batch name twice: refused")
     u = json.loads(db.one("set role service_role; select public.ask_regroup_undo('regroup-2026-12-29')"))
@@ -168,6 +183,10 @@ try:
     u = json.loads(db.one("set role service_role; select public.ask_regroup_undo('b2')"))
     ok(u["undone"] == 0 and u["kept"] == 3, "8. a regroup already sent is not undone (kept as it went)")
     ok(db.one("select count(*) from daily_log where what in ('regroup', 'regroup_undo')") == "4", "8. each regroup and undo logged")
+    # the send's questions changed by something else since: 298 stops, nothing changed
+    db.sql("create or replace function public.ask_send_prepare__inner(p_client text, p_ids uuid[], p_channel text) returns jsonb language sql stable as 'select null::jsonb'")
+    e = raises(lambda: db.sql(S298))
+    ok("ask_send_prepare" in e and db.one("select prosrc from pg_proc where proname = 'ask_send_prepare__inner'").strip() == "select null::jsonb", "1b. a send function not 206's (nor 298's): stops, saying so, nothing changed")
 finally:
     db.stop()
 print(("%d failed" % len(fails)) if fails else "all passed")

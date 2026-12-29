@@ -1,7 +1,7 @@
--- Migration 295 (29-Dec-2026, branch next-asks-norepeat-1229): Daily Check never asks the client the same thing twice
+-- Migration 298 (29-Dec-2026, branch next-asks-norepeat-1229): Daily Check never asks the client the same thing twice
 -- (the owner: "repeat things should not be asked from the client"). Staging, 29-Dec: Leads Brand Connect got 700 Draft
 -- questions at once; 247 were the same bank lines again (one statement uploaded twice), and most of the rest were lines
--- to the same few counterparties. Written and tested here (tests/run_migration295.py on pg_stand); not run anywhere.
+-- to the same few counterparties. Written and tested here (tests/run_migration298.py on pg_stand); not run anywhere.
 -- Needs 206 and 207 (night_apply must be 207's, by md5). Deploy assistant-night from the same branch with it: the night's
 -- checks (server/_shared/nightchecks.js) give each finding its group key (facts.gk), the group's words (facts.gtext)
 -- and count (facts.gn); a night run on the old code gives none, and night_apply then works exactly as 207's.
@@ -20,12 +20,14 @@
 --                           with the earlier reply, for the firm to enter; otherwise one new question for the whole group,
 --                           in the group's words. A head whose own line is settled hands its question to the next open
 --                           line of its group (ask_group_handover). Counts gain joined and earlier.
+--   ask_send_prepare        (ask_send_prepare__inner after migration 288) the send's questions: a group's first question
+--                           only; 206's body with that one condition, guarded by md5
 --   ask_regroup(firm, client, batch) / ask_regroup_undo(batch)   (the service role only) a one-time regroup of the open
 --                           DRAFT questions that were never in any send, by the key the night gave them (run it after the
---                           first night on the new code); every change kept in client_asks_regroup, undone by batch
+--                           first night on the new code; a group with words a person edited is left as it is); every change kept in client_asks_regroup, undone by batch
 --                           (only where the questions are still Draft). Not run by this migration.
--- ADD-ONLY: two columns, their checks and indexes, one table, four functions, one trigger; night_apply replaced with the
--- same arguments, grants and comment. No row changes. Safe to run twice. One transaction, lock_timeout 3 s.
+-- ADD-ONLY: two columns, their checks and indexes, one table, four functions, one trigger; night_apply and ask_send_prepare(__inner)
+-- replaced with the same arguments, grants and comment. No row changes. Safe to run twice. One transaction, lock_timeout 3 s.
 begin;
 set local lock_timeout = '3s';
 
@@ -34,20 +36,25 @@ declare src text := coalesce((select md5(p.prosrc) from pg_proc p where p.oid = 
   o text;
 begin
   -- 207's body, or this migration's own (run twice)
-  if src not in ('e07a52ab57cae62b36f5f6357a22e1e9', 'dc492ccdd0398d022be731d03683f625') then
-    raise exception 'migration 295: night_apply is not migration 207''s (md5 %): stopped, nothing changed', nullif(src, '');
+  if src not in ('e07a52ab57cae62b36f5f6357a22e1e9', '5c83a8cf10276a1a9a153e1d369e6e5d') then
+    raise exception 'migration 298: night_apply is not migration 207''s (md5 %): stopped, nothing changed', nullif(src, '');
+  end if;
+  -- (review) the send's questions (ask_send_prepare, or ask_send_prepare__inner after migration 288): 206's body, or 298's
+  if coalesce((select md5(p.prosrc) from pg_proc p where p.oid = coalesce(to_regprocedure('public.ask_send_prepare__inner(text, uuid[], text)'), to_regprocedure('public.ask_send_prepare(text, uuid[], text)'))), '')
+     not in ('40fb725a8075837dbf3d823dd5838e83', '2e06d5367bf7996f56e328731970cc61') then
+    raise exception 'migration 298: the send''s questions (ask_send_prepare) are not migration 206''s: stopped, nothing changed';
   end if;
   -- a same-named object made by something else: stop, naming it
   foreach o in array array['ask_group_follow()', 'ask_group_handover(uuid)', 'ask_regroup(uuid, text, text)', 'ask_regroup_undo(text)'] loop
-    if to_regprocedure('public.' || o) is not null and coalesce(obj_description(to_regprocedure('public.' || o), 'pg_proc'), '') <> 'asks never repeated (migration 295)' then
-      raise exception 'migration 295: function % is already there and is not this migration''s: stopped, nothing changed', o;
+    if to_regprocedure('public.' || o) is not null and coalesce(obj_description(to_regprocedure('public.' || o), 'pg_proc'), '') <> 'asks never repeated (migration 298)' then
+      raise exception 'migration 298: function % is already there and is not this migration''s: stopped, nothing changed', o;
     end if;
   end loop;
-  if to_regclass('public.client_asks_regroup') is not null and coalesce(obj_description(to_regclass('public.client_asks_regroup'), 'pg_class'), '') <> 'asks never repeated (migration 295)' then
-    raise exception 'migration 295: table client_asks_regroup is already there and is not this migration''s: stopped, nothing changed';
+  if to_regclass('public.client_asks_regroup') is not null and coalesce(obj_description(to_regclass('public.client_asks_regroup'), 'pg_class'), '') <> 'asks never repeated (migration 298)' then
+    raise exception 'migration 298: table client_asks_regroup is already there and is not this migration''s: stopped, nothing changed';
   end if;
   if exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'client_asks' and ((c.column_name = 'group_key' and c.data_type <> 'text') or (c.column_name = 'group_of' and c.data_type <> 'uuid'))) then
-    raise exception 'migration 295: client_asks.group_key or group_of is already there with another type: stopped, nothing changed';
+    raise exception 'migration 298: client_asks.group_key or group_of is already there with another type: stopped, nothing changed';
   end if;
 end $g$;
 
@@ -67,8 +74,8 @@ begin
 end $c$;
 create index if not exists client_asks_group on public.client_asks (firm_id, client_id, group_key) where group_key is not null;
 create index if not exists client_asks_group_of on public.client_asks (group_of) where group_of is not null;
-comment on column public.client_asks.group_key is 'the pattern the line''s answer is shared by (migration 295): never asked twice';
-comment on column public.client_asks.group_of is 'the question this line is put under (migration 295): never sent by itself, follows it';
+comment on column public.client_asks.group_key is 'the pattern the line''s answer is shared by (migration 298): never asked twice';
+comment on column public.client_asks.group_of is 'the question this line is put under (migration 298): never sent by itself, follows it';
 
 -- the regroup's record: what each question was before, so a batch can be undone
 create table if not exists public.client_asks_regroup (
@@ -90,7 +97,7 @@ alter table public.client_asks_regroup enable row level security;
 revoke all on table public.client_asks_regroup from public, anon, authenticated;
 revoke all on sequence public.client_asks_regroup_id_seq from public, anon, authenticated;
 grant select on table public.client_asks_regroup to service_role;
-comment on table public.client_asks_regroup is 'asks never repeated (migration 295)';
+comment on table public.client_asks_regroup is 'asks never repeated (migration 298)';
 
 -- a group's head settled by itself (its document came, its entry is in the books, the firm looks first, no longer found):
 -- the next open line of the group leads the question from now on, with the same words; the old head goes under it
@@ -140,7 +147,7 @@ begin
   perform pg_advisory_xact_lock(hashtext('night|' || p_firm::text || '|' || p_client));
   insert into public.night_runs as r (firm_id, client_id, night, books_version, status) values (p_firm, p_client, p_night, coalesce(p_version, ''), 'running')
     on conflict (firm_id, client_id, night) do update set books_version = excluded.books_version;
-  -- (295) the questions already there learn their key first, so a new line finds them whichever comes first tonight
+  -- (298) the questions already there learn their key first, so a new line finds them whichever comes first tonight
   update public.client_asks a set group_key = left(x.gk, 300)
     from (select y->>'kind' as k, y->>'key' as ky, y->'facts'->>'gk' as gk from jsonb_array_elements(coalesce(p_findings, '[]'::jsonb)) y where coalesce(y->'facts'->>'gk', '') <> '') x, public.night_findings n
    where n.firm_id = p_firm and n.client_id = p_client and n.kind = x.k and n.key = x.ky and a.finding_id = n.id and a.group_key is null;
@@ -168,7 +175,7 @@ begin
     q := null;
     select * into q from public.client_asks a where a.finding_id = fid;
     h := null;
-    -- (295) the question of this key already there: an open one first (the oldest), then one answered, then the latest
+    -- (298) the question of this key already there: an open one first (the oldest), then one answered, then the latest
     -- closed by a person with a reply
     if st = 'ask' and gk is not null and (q.id is null or (q.state = 'closed' and q.closed_by in ('document', 'entry', 'fincom') and cur.id is not null and cur.state <> 'ask')) then
       select * into h from public.client_asks a where a.firm_id = p_firm and a.client_id = p_client and a.group_key = gk and a.group_of is null and a.id is distinct from q.id
@@ -232,7 +239,7 @@ begin
       update public.client_asks set state = 'closed', closed_by = 'fincom', history = public.asst_hist(history, 'Closed: the firm looks at it first') where id = q.id;
       c_closed := c_closed + 1;
     end if;
-    -- (295) a group's words follow tonight's lines while nobody has sent or edited them (a question of one keeps its own)
+    -- (298) a group's words follow tonight's lines while nobody has sent or edited them (a question of one keeps its own)
     if st = 'ask' and gt is not null then
       update public.client_asks a set text = gt
        where a.id = (select coalesce(x.group_of, x.id) from public.client_asks x where x.finding_id = fid) and a.state = 'draft' and a.group_of is null and a.edited is null and a.text <> gt
@@ -282,6 +289,33 @@ begin
   return jsonb_build_object('new', c_new, 'asks', c_asks, 'closed', c_closed, 'resolved', c_res, 'you', c_you, 'entries', c_ent, 'cleared', c_clear, 'joined', c_join, 'earlier', c_earl);
 end $$;
 
+-- (review) the send's questions: a group's first question only (its lines are in its words, and follow it). 206's body with
+-- one more condition; ask_send_prepare__inner where migration 288 put its guard in front, else ask_send_prepare. Grants and
+-- comment stay as they are (create or replace)
+do $s$
+declare fn text := case when to_regprocedure('public.ask_send_prepare__inner(text, uuid[], text)') is not null then 'ask_send_prepare__inner' else 'ask_send_prepare' end;
+begin
+  execute format('create or replace function public.%I(p_client text, p_ids uuid[], p_channel text) returns jsonb language plpgsql stable security definer set search_path = '''' as %L', fn,
+$body$
+declare f uuid := public.my_firm(); m public.assistant_mail; qs jsonb; ct jsonb; real_today int; firm_today int; test_today int;
+begin
+  if f is null or not public.asst_is_owner() then raise exception 'Only the firm''s owner sends questions.' using errcode = '42501'; end if;
+  if p_channel not in ('email', 'whatsapp') then raise exception 'Email or WhatsApp.' using errcode = '22023'; end if;
+  select * into m from public.assistant_mail where firm_id = f;
+  select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'text', coalesce(a.edited, a.text), 'state', a.state) order by a.created_at), '[]'::jsonb) into qs
+    from public.client_asks a join public.night_findings n on n.id = a.finding_id
+   where a.firm_id = f and a.client_id = p_client and a.id = any (coalesce(p_ids, '{}')) and a.state in ('draft', 'asked') and a.group_of is null and n.state = 'ask';
+  select coalesce(jsonb_agg(jsonb_build_object('name', c.name, 'email', case when c.by_email then c.email else '' end, 'whatsapp', case when c.by_whatsapp then c.whatsapp else '' end) order by c.created_at), '[]'::jsonb) into ct
+    from public.client_contacts c where c.firm_id = f and c.client_id = p_client and c.removed_at is null;
+  select count(*) filter (where s.client_id = p_client and not s.test_mode), count(*) filter (where not s.test_mode), count(*) filter (where s.test_mode)
+    into real_today, firm_today, test_today
+    from public.ask_sends s where s.firm_id = f and s.channel = 'email' and s.status = 'sent' and s.sent_at > now() - interval '24 hours';
+  return jsonb_build_object('firm_id', f, 'by', auth.uid(), 'questions', qs, 'contacts', ct, 'real_send', coalesce(m.real_send, false), 'test_to', coalesce(m.test_to, ''), 'test_whatsapp', coalesce(m.test_whatsapp, ''),
+    'client', (select to_jsonb(cl)->>'name' from public.clients cl where cl.firm_id = f and cl.id::text = p_client),
+    'firm', (select to_jsonb(fi)->>'name' from public.firms fi where fi.id = f), 'real_today', real_today, 'firm_today', firm_today, 'test_today', test_today);
+end $body$);
+end $s$;
+
 -- the one-time regroup of open Draft questions never in any send (the service role, by hand, after the first night on the
 -- new code): one question per key; every change recorded under the batch's name
 create or replace function public.ask_regroup(p_firm uuid, p_client text, p_batch text) returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
@@ -296,7 +330,8 @@ begin
      where a.firm_id = p_firm and a.client_id = p_client and a.state = 'draft' and a.group_of is null and n.state = 'ask'
        and coalesce(a.group_key, n.facts->>'gk', '') <> ''
        and not exists (select 1 from public.ask_sends s where s.firm_id = a.firm_id and s.client_id = a.client_id and a.id = any (s.ask_ids))
-     group by 1 having count(*) > 1
+     -- (review) a group where a person edited any question's words is left as it is
+     group by 1 having count(*) > 1 and bool_and(a.edited is null)
   loop
     hd := g.ids[1];
     insert into public.client_asks_regroup (batch, firm_id, client_id, ask_id, old_text, old_edited, old_group_key, old_group_of, new_group_of)
@@ -340,9 +375,9 @@ revoke all on function public.ask_regroup(uuid, text, text) from public, anon, a
 revoke all on function public.ask_regroup_undo(text) from public, anon, authenticated;
 grant execute on function public.ask_regroup(uuid, text, text) to service_role;
 grant execute on function public.ask_regroup_undo(text) to service_role;
-comment on function public.ask_group_handover(uuid) is 'asks never repeated (migration 295)';
-comment on function public.ask_group_follow() is 'asks never repeated (migration 295)';
-comment on function public.ask_regroup(uuid, text, text) is 'asks never repeated (migration 295)';
-comment on function public.ask_regroup_undo(text) is 'asks never repeated (migration 295)';
+comment on function public.ask_group_handover(uuid) is 'asks never repeated (migration 298)';
+comment on function public.ask_group_follow() is 'asks never repeated (migration 298)';
+comment on function public.ask_regroup(uuid, text, text) is 'asks never repeated (migration 298)';
+comment on function public.ask_regroup_undo(text) is 'asks never repeated (migration 298)';
 
 commit;

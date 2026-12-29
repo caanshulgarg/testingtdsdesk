@@ -1,4 +1,4 @@
-"""python3 tests/run_asks_group_ui.py - Daily Check's From clients with grouped questions (migration 295,
+"""python3 tests/run_asks_group_ui.py - Daily Check's From clients with grouped questions (migration 298,
 next-asks-norepeat-1229), in the built app (app/dist-test) with a stand-in for the cloud (tests/daily_fixture.mjs dbRows plus
 made-up groups: 14 rent payments to one landlord under one question; one line answered before):
   1. one row a question: the group shows its lines' total, their dates and "14 lines"; the tab counts questions, not lines

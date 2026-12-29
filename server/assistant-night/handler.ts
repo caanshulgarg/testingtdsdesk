@@ -115,7 +115,7 @@ export function handler(deps: Deps) {
       all((p) => rest(p), "/rest/v1/records?select=kind,id,data,deleted&" + w + "&kind=in.(bank_stmt,bank_rows,bank_meta)&deleted=not.is.true", "id"),
       all((p) => rest(p), "/rest/v1/records?select=id,data,deleted&" + w + "&kind=eq.inbox&deleted=not.is.true", "id"),
       all((p) => rest(p), "/rest/v1/records?select=id,data,deleted&" + w + "&kind=eq.entry&deleted=not.is.true", "id"),
-      all((p) => rest(p), "/rest/v1/night_findings?select=kind,key,state,evidence,undone_at&" + w, "key"),
+      all((p) => rest(p), "/rest/v1/night_findings?select=kind,key,state,evidence,undone_at,decided_by&" + w, "key"),
     ]);
     // (29-Dec-2026, "repeat things should not be asked") FinCom's learning for the client's open bank lines (ml_predictions,
     // migration 249; read as the Bank page reads it, app/src/lib/mlShow.js): a line it can answer goes to the firm, never to
@@ -144,7 +144,7 @@ export function handler(deps: Deps) {
     const jobIds = Array.from(new Set(draftRecs.map((r: any) => jobOf(r.data)).filter((x: string) => /^[0-9a-f-]{36}$/i.test(x))));
     const jobRows = jobIds.length ? await rest("/rest/v1/tally_post_jobs?select=id,status,results&id=in.(" + jobIds.join(",") + ")").catch(() => []) : [];
     const jobs = Object.fromEntries((Array.isArray(jobRows) ? jobRows : []).map((j: any) => [j.id, j]));
-    await rpc("entry_settle", { p_firm: firm, p_client: cid, p_failed: draftsOf(draftRecs, jobs, prior.map((p: any) => ({ kind: p.kind, key: p.key, state: p.state, evidence: p.evidence, undone: !!p.undone_at }))).filter((d: any) => d.state === "failed").map((d: any) => d.dedupe) }).catch(() => null);
+    await rpc("entry_settle", { p_firm: firm, p_client: cid, p_failed: draftsOf(draftRecs, jobs, prior.map((p: any) => ({ kind: p.kind, key: p.key, state: p.state, evidence: p.evidence, undone: !!p.undone_at, decided: !!p.decided_by }))).filter((d: any) => d.state === "failed").map((d: any) => d.dedupe) }).catch(() => null);
     // next-payroll (review B1): the pay heads of Tally's payroll ("Basic", "HRA": tally_ledgers.for_payroll) with Tally's pay
     // head type, so a payroll voucher entered in Tally counts as salary booked and the employer's contributions never do (a
     // cloud without migration 74's columns: none, as before)
@@ -158,7 +158,7 @@ export function handler(deps: Deps) {
     const bIds = (Array.isArray(cBooks) ? cBooks : []).map((x: any) => String(x.book_id)).filter(Boolean);
     const dayRows = bIds.length ? await rest("/rest/v1/tally_days?select=book_id,day,at&book_id=in.(" + bIds.map(enc).join(",") + ")&day=in.(" + ends.join(",") + ")").catch(() => []) : [];
     rows.days = daysOfBooks(Array.isArray(cBooks) ? cBooks : [], Array.isArray(dayRows) ? dayRows : []);
-    const inp = nightInput(rows, b, { today, bankRecs, inboxRecs, entryRecs, twob, firmRules, gst, draftRecs, jobs, payHeads, ml, prior: prior.map((p: any) => ({ kind: p.kind, key: p.key, state: p.state, evidence: p.evidence, undone: !!p.undone_at })) });
+    const inp = nightInput(rows, b, { today, bankRecs, inboxRecs, entryRecs, twob, firmRules, gst, draftRecs, jobs, payHeads, ml, prior: prior.map((p: any) => ({ kind: p.kind, key: p.key, state: p.state, evidence: p.evidence, undone: !!p.undone_at, decided: !!p.decided_by })) });
     if (pay) return { ok: true, made: payrollNow(pay.ym, inp) };
     const res0 = run(inp), j = journals(inp);
     const res = { findings: res0.findings.concat(j.findings), entries: res0.entries.concat(j.entries) };

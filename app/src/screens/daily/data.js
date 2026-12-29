@@ -23,7 +23,7 @@ export async function loadAll() {
   if (!cloudOn()) return null;
   const [fs, qs, es, runs, cs, mail, trust, stats] = await Promise.all([
     all("night_findings?select=id,client_id,kind,key,state,facts,evidence,candidates,last_seen,undone_at&state=in.(ask,you,resolved)&order=client_id,last_seen.desc"),
-    // (migration 295) group_of: a line put under another question (its group); before 295 the column is not there: read as before
+    // (migration 298) group_of: a line put under another question (its group); before 298 the column is not there: read as before
     all("client_asks?select=id,client_id,finding_id,week,text,edited,state,answer,closed_by,history,created_at,group_of&order=created_at")
       .catch(() => all("client_asks?select=id,client_id,finding_id,week,text,edited,state,answer,closed_by,history,created_at&order=created_at")),
     all("night_entries?select=id,client_id,finding_id,source,dedupe,work_ref,voucher,reason,why,evidence,checks,state,updated_at&state=in.(ready,approving)&order=created_at"),
@@ -74,7 +74,7 @@ export const JOURNAL = new Set(["gst_setoff", "payroll", "recurring"]);
 export const beingApproved = (e) => e.state === "approving" && Date.now() - Date.parse(e.updated_at || 0) < 30 * 60000;
 
 export const askable = (findings, cid) => sendable(findings.filter((f) => f.cid === cid && f.state === "ask"), null);
-// (migration 295) one row a question: a group's head with the lines put under it (each line still its own finding); a
+// (migration 298) one row a question: a group's head with the lines put under it (each line still its own finding); a
 // line whose head is not on the list (its head went to Needs you) is a row of its own, never hidden
 export function askRows(list) {
   const ids = new Set(list.map((f) => f.ask.id)), under = new Map();

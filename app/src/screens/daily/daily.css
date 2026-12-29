@@ -153,7 +153,7 @@
   .dc-suggest li { padding: 10px; }
 }
 .dc-claimed { font-size: 12.5px; white-space: nowrap; }
-/* (migration 295) one question for a group of lines: how many on the row, the lines when opened */
+/* (migration 298) one question for a group of lines: how many on the row, the lines when opened */
 .dc-lines-n { flex: none; white-space: nowrap; }
 .dc-glines { margin: 10px 0 0; }
 .dc-gl-h { margin: 0 0 6px; }

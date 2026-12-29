@@ -7,7 +7,7 @@
 // question's own words.
 //
 //   sendable(findings, picked)   the questions that may go: state "ask", question Draft or Asked, ticked (picked: a Set
-//                                of question ids, or null for every one); a group's first question only (migration 295:
+//                                of question ids, or null for every one); a group's first question only (migration 298:
 //                                the other lines of a group, ask.group_of set, are in its words and follow its state)
 //   message(client, qs, o)       {subject, text, wa}: a short greeting, the questions numbered, one line on how to reply;
 //                                o.firm the firm's name, o.week the week's date, o.test true adds the test line on top
