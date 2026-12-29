@@ -5,8 +5,9 @@
 // a status dot, its colour the open client's one word (lib/linkStatus.js through clientTallyState), or, on the firm's
 // pages, this person's OWN Tally (next-tally-own-status, 13-Nov-2026; the owner: "Tally open" is only ever about the
 // person's own Tally: lib/ownBridge.js, loaded here once; never green from another login's or another computer's):
-//   green  Linked / Connected    amber  Waiting for Tally
-//   red    Needs you             grey   Not linked · No Tally on this computer · a client read in another's Tally
+//   green  Linked / Connected    amber  Waiting for Tally (their Tally open, the company not)
+//   red    Needs you · their own Tally not open or their bridge not heard (next-fix-tally-mine-1229)
+//   grey   Not linked · No Tally on this computer · a client read in another's Tally
 // Its words are in its tooltip and aria-label, and in the popover a click opens (parts/TallyPop.jsx, its own file, loaded
 // on the first click), with the action that fits, done there. Plain words only (the owner: "I don't need NWS144... need
 // only Tally... it should be simple to understand"): never a computer's name, a port, a Windows user or the bridge here;
@@ -35,6 +36,7 @@ export function clock(t) {
 //  stopped | paused | notanswering | entries), company, p (the client's state from lib/tallyState.js, or null)}
 // next-tally-connect-steps: this login's first Connect Tally step not done (lib/connectSteps.js, once a Tally file is loaded)
 const step = () => { try { return typeof FCConnectNow === "function" ? FCConnectNow() : null; } catch (e) { return null; } };
+const ownKnownHere = (F) => { try { const o = F && F.state(); return !!(o && o.own && (o.state === "ok" || o.state === "away")); } catch (e) { return false; } };
 const stepSay = (c) => "Step " + c.n + " of 6: " + c.say;
 export function tallyIconState(co, real) {
   const c = step(), F = own();
@@ -47,6 +49,13 @@ export function tallyIconState(co, real) {
     const o = (icon, word, line, cause) => ({ icon, word, line, cause: cause || "", company, p, step: cs });
     if (kind === "unlinked") return o("none", "Not linked", "Not linked to a Tally company yet.");
     const tl = tell() && FCTell.icon(co);
+    if (tl && tl.icon === "needs") return Object.assign(o(tl.icon, tl.word, tl.line, "tell"), { tell: tl.tell });
+    // next-fix-tally-mine-1229: the connection is THIS person's own Tally (FCOwn.forCo), before the cloud's words of the
+    // company, which come from whichever bridge last saw it (another login's Tally closed is never this person's red);
+    // a company's own problem (two places, posting stopped, entries waiting) keeps its Needs you
+    const m0 = kind !== "needs" && F && F.forCo ? F.forCo(company) : null, mine = m0 && !(m0.icon === "needs" && cs && (cs.hook === "blocked" || cs.hook === "ask")) ? m0 : null;
+    if (mine) { const last = mine.icon === "linked" ? lastEntry(co, k) : "";
+      return o(mine.icon, mine.word, mine.icon === "needs" && cs ? stepSay(cs) : mine.line + (last ? " · last entry " + clock(last) : ""), mine.icon === "needs" ? "own" : ""); }
     if (tl) return Object.assign(o(tl.icon, tl.word, tl.line, "tell"), { tell: tl.tell });
     // (read in another's Tally, not open in this person's own: the data's line, grey; never "Connected")
     if (kind === "linked") { const last = lastEntry(co, k), m = p.far === undefined ? F && F.has(company) : !p.far; return Object.assign(o(m ? "linked" : "none", "Linked", m ? "Connected to Tally" + (last ? " · last entry " + clock(last) : "") : farLine(last)), { far: !m }); }
@@ -65,7 +74,9 @@ export function tallyIconState(co, real) {
   const s = F ? F.icon() : { icon: "none", word: "Not connected on this computer", line: "" }, h = typeof tallyHere === "function" ? tallyHere(null) : { level: "idle" };
   const o = (icon, word, line) => ({ icon, word, line, cause: "", company: "", p: null, step: c });
   // (this login's own steps 1-3 first, on its own Tally computer only; step 4 after its own Tally's sign)
-  if (c && c.n < 4) return o(c.n < 2 ? "none" : "waiting", c.n < 2 ? "Not connected" : "Waiting for Tally", stepSay(c));
+  // (next-fix-tally-mine-1229: with their own bridge known here, a step 1-3 not done is their Tally not connected: red)
+  // (the browser's leave not given, blocked / ask: its own words and Allow, as before)
+  if (c && c.n < 4) return ownKnownHere(F) && c.hook !== "blocked" && c.hook !== "ask" ? o("needs", c.n === 2 ? "Tally not open" : "Not connected", stepSay(c)) : o(c.n < 2 ? "none" : "waiting", c.n < 2 ? "Not connected" : "Waiting for Tally", stepSay(c));
   // (fix round 2 of the check round, causes 5: no step known and the browser may not reach its bridge: that one cause)
   if (!c && s.icon !== "linked" && typeof Bridge === "object" && Bridge.leaveOff && Bridge.leaveOff()) return o("none", "Not connected", Bridge.BLOCKED);
   // next-fix-pop-match: no step said here (a browser with no bridge of its own) while the Tally page's step 1 is the
@@ -73,7 +84,9 @@ export function tallyIconState(co, real) {
   const lv = !c && s.icon !== "linked" && typeof FCLeaveStep === "function" ? FCLeaveStep() : null;
   if (lv) return Object.assign(o("none", "Not connected", stepSay(lv)), { step: lv, leave: true });
   if (c && s.icon !== "linked") return o("waiting", "Waiting for Tally", stepSay(c));
-  if (h.level === "bad") return o("needs", "Needs you", "Tally is not answering.");
+  // (next-fix-tally-mine-1229: this browser's own link to the bridge failing never turns red what FinCom's cloud hears
+  // from this person's own bridge now: its heartbeat decides, s)
+  if (h.level === "bad" && !(F && F.state().state === "ok")) return o("needs", "Needs you", "Tally is not answering.");
   return o(s.icon, s.word, s.line);
 }
 
