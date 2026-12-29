@@ -11,6 +11,7 @@ SRV9: A = the link's key and folder, B = another login; C = a login of ANOTHER f
   2. with 302 (run twice): B "Data:" (same computer, the link's GUID) takes it, exactly once when two bridges race;
      routing from the staff member whose own bridge is silent, and from the owner, goes to B
   3. refused still: B with a different real folder (a copy); B "Data:" on another computer; B "Data:" with another GUID;
+     B sending no folder or an unresolved %VAR% folder (only Tally's own "Data:" is accepted);
      B "Data:" with two companies of the name (two GUIDs); a bridge of another firm
   4. the 12-hour hold lifted: a 3-day-old posting never taken is taken (pick-up, own, for no computer) and counted
   5. another body stops 302 with nothing changed"""
@@ -80,10 +81,10 @@ try:
     beat(DC, "made-up-c", BC, folder="Data:"); db.one("select tally_bridge_bind(%s::uuid, %s)::text" % (q(DC), q(BC)))
     # the stand's 228/248 texts differ from staging's in places the age clause is not: the guard is pointed at them here
     t302 = text
-    for sig, live_old, live_new in (("tally_post_take_for(uuid,text,boolean,uuid[])", "f36f9bb13f2ca8f908b6e28ccd71f9be", "35deca4509074c57600843ee2da0e5e6"),
-                                    ("tally_post_take_for(uuid,text,boolean)", "0bd617763831e39909967606669a98ee", "16d9dab580b24b731c7ab01601078f68"),
-                                    ("tally_post_count_for(uuid,text,boolean)", "59511da008f42eb6eaf7b0eedb95c537", "f5700bf4337b0236d993ef71a323760e")):
-        o, n_ = db.rows("select md5(prosrc) o, md5(replace(prosrc, 'j.created_at > now() - interval ''12 hours''', 'true')) n from pg_proc where oid = to_regprocedure('public.%s')" % sig)[0].values()
+    for sig, live_old, live_new in (("tally_post_take_for(uuid,text,boolean,uuid[])", "f36f9bb13f2ca8f908b6e28ccd71f9be", "3150c753377a780e6eeef8cf53773fdb"),
+                                    ("tally_post_take_for(uuid,text,boolean)", "0bd617763831e39909967606669a98ee", "2ae75076a704c0d92c4b83ddd955ac26"),
+                                    ("tally_post_count_for(uuid,text,boolean)", "59511da008f42eb6eaf7b0eedb95c537", "79f71f94d4e073e37bad748cfc3f95ab")):
+        o, n_ = db.rows("select md5(prosrc) o, md5(replace(replace(prosrc, 'j.created_at > now() - interval ''12 hours''', 'true'), '-- 228: an old posting never handed out waits for a person', '-- 302: never held for its age (228''s hold lifted)')) n from pg_proc where oid = to_regprocedure('public.%s')" % sig)[0].values()
         if o != live_old: print("  (stand's %s is not staging's text: guard pointed at %s)" % (sig, o)); t302 = t302.replace(live_old, o).replace(live_new, n_)
     for sig in ("tally_post_place(uuid,text,uuid,text)", "tally_post_pickable_ok(uuid,uuid,text)", "tally_post_serving_bridge(uuid,text,text,uuid)", "tally_post_unrouted_ok(uuid,uuid,text)"):
         ok(db.one("select md5(prosrc) from pg_proc where oid = to_regprocedure('public.%s')" % sig) in text, "the stand's %s is staging's text (md5)" % sig)
@@ -107,7 +108,7 @@ try:
     ok(all(priv(r_, "public." + s_) == "false" for r_ in ("anon", "authenticated") for s_ in ("tally_post_place(uuid,text,uuid,text)", "tally_post_pickable_ok(uuid,uuid,text)",
            "tally_post_serving_bridge(uuid,text,text,uuid)", "tally_post_unrouted_ok(uuid,uuid,text)", "tally_post_take_for(uuid,text,boolean,uuid[])", "tally_post_count_for(uuid,text,boolean)"))
        and priv("service_role", "public.tally_post_take_for(uuid,text,boolean,uuid[])") == "true", "grants: service_role only")
-    ok(db.one("select count(*) from pg_proc where proname in ('tally_post_take_for', 'tally_post_count_for') and prosrc like '%12 hours%'") == "0", "no age clause left in the hand-out or the count")
+    ok(db.one("select count(*) from pg_proc where proname in ('tally_post_take_for', 'tally_post_count_for') and (prosrc like '%12 hours%' or prosrc like '%228: an old posting never handed out waits%')") == "0", "no age clause (nor 228's words for it) left in the hand-out or the count")
     st.grants()
     A([CO], ago=SILENT); B([CO], folder="Data:")
     put(21)
@@ -126,6 +127,10 @@ try:
     r = enq(5, ["V5"]); ok(r.get("ok") is True and row(5).get("tb") == BB and row(5).get("dev") == DB, "Send again by the staff member (own A silent): routed to live B (%s)" % row(5))
     ok(take(DB, BB) == J(5), "and B takes it")
     clear()
+    A([CO], ago=2); B([CO], folder="Data:")
+    srv = json.loads(db.one("select tally_post_serving_bridge(%s, %s, %s, null)::text" % (q(F), q(CO), q(GUID))) or "{}")
+    ok(srv.get("bridge") == BA, "routing: A reading the link's very folder comes before B \"Data:\" with a newer beat (%s)" % srv)
+    A([CO], ago=SILENT)
     r = enq(6, ["V6"], uid=OWNER); ok(r.get("ok") is True and row(6).get("tb") == BB, "by the owner (no own bridge): B (%s)" % row(6))
     clear()
 
@@ -133,7 +138,9 @@ try:
     A([CO], ago=SILENT)
     for i, (words, kw) in enumerate((("B with a different real folder on the same computer (a copy)", dict(folder="D:\\Other\\Data")),
                       ("B \"Data:\" on another computer", dict(folder="Data:", computer="PC2")),
-                      ("B \"Data:\" with another GUID", dict(folder="Data:", guid="ffffffff-0000-0000-0000-000000000302")))):
+                      ("B \"Data:\" with another GUID", dict(folder="Data:", guid="ffffffff-0000-0000-0000-000000000302")),
+                      ("B sending no folder (blank: no tally.ini, or Tally on another computer)", dict(folder="")),
+                      ("B with an unresolved %APPDATA%\\Tally", dict(folder="%APPDATA%\\Tally")))):
         B([CO], **kw); put(30 + i)
         ok(place() != "ok" and not pick(30 + i) and take(DB, BB) is None and row(30 + i)["status"] == "waiting", words + ": refused (place %s)" % place())
         r = enq(40 + i, ["V%d" % (40 + i)]); ok(row(40 + i).get("tb") != BB, words + ": routing never picks it (%s)" % row(40 + i))

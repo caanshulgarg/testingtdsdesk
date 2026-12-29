@@ -1614,17 +1614,22 @@ postings being sent), or whose bridge has been silent 12 hours with no other, is
 
 ## 302: a posting goes whenever a bridge has the linked company open, however many days later (branch next-fix-post-always-1229, 29-Dec-2026)
 
-**302** (`server/tally-cloud/migration-302-post-always.sql`, md5 `4eac388d117ac6484521c4893f699c82`; **not yet run**). After 301 (and 142, 185, 228, 248, 289,
-whose texts it changes). The owner, 29-Dec-2026: "It should post whenever we try to post irrespective of days of opening of bridge..it
-should work smoothly". Staging 29-Dec: job 904939ad (100 bank lines) sat 'waiting', 0 attempts: the one live bridge with the company
-open (same firm, same server NWS144, the link's GUID open) reports Tally's folder as "Data:", so the link's data location was never
-proved there. Now `tally_post_place` (248's rule) also says 'ok' when the bridge reports no real folder AND it is a bridge of the same
-firm, on the computer the link's location was read on (`tally_links.computer`, else a `tally_link_places` row with that location), with
-the link's company name open under the link's GUID and no other GUID under that name. A bridge with a different real folder stays
-refused ('copy'/'unconfirmed'). `tally_post_pickable_ok`, `tally_post_serving_bridge` (routing, 301) and `tally_post_unrouted_ok` now
-ask `tally_post_place(...) = 'ok'` for the data place, so pick-up, routing and the queue for no computer agree. 228's 12-hour hold is
-lifted: `tally_post_take_for` (both) and `tally_post_count_for` no longer skip a never-taken posting for its age (the clause becomes
-`true`; nothing else of theirs changes); the Post page's "Waiting since … — post it now?" line (OldPostAsk) is gone. Not re-checked
-against Tally at posting time (round 15: the bridge's own posted-ids.json only): an entry keyed into Tally by hand while its posting
-waited would go in twice. No row changed; one transaction, lock_timeout 3 s, safe twice; md5 guards on all seven texts; SECURITY
-DEFINER search_path public, pg_temp; grants service_role only, as before. Tested: `tests/run_migration302.py` (RED before 302).
+**302** (`server/tally-cloud/migration-302-post-always.sql`, md5 `42df86e41d841f72b0d1a41f0ae8821a`; **not yet run**; undo:
+`rollback-302-post-always.sql`, staging's seven bodies before 302). After 301 (and 142, 185, 228, 248, 289, whose texts it changes).
+The owner, 29-Dec-2026: "It should post whenever we try to post irrespective of days of opening of bridge..it should work smoothly".
+Staging 29-Dec: job 904939ad (100 bank lines) sat 'waiting', 0 attempts: the one live bridge with the company open (same firm, same
+server NWS144, the link's GUID open) sends Tally's folder as "Data:", so the link's data location was never proved there. Now
+`tally_post_place` (248's rule) also says 'ok' when the bridge sends exactly "Data:" (never a blank, %VAR%, D:, \Data or no folder)
+AND it is a bridge of the same firm, on the computer the link's location was read on (a `tally_link_places` row with that location,
+else `tally_links.computer`), with the link's company name open under the link's GUID and no other GUID under that name. A bridge
+with a different real folder stays refused ('copy'/'unconfirmed'). `tally_post_pickable_ok`, `tally_post_serving_bridge` (routing,
+301; a bridge that reads the link's very location first) and `tally_post_unrouted_ok` ask `tally_post_place(...) = 'ok'`, so
+pick-up, routing and the queue for no computer agree. 228's 12-hour hold is lifted: `tally_post_take_for` (both) and
+`tally_post_count_for` no longer skip a never-taken posting for its age (the clause becomes `true`, 228's words beside it say so;
+nothing else of theirs changes); the Post page's "Waiting since … — post it now?" line (OldPostAsk) is gone. Known and accepted
+(owner's decision; review findings 2, 3, 5): bridge 2.5.35+ also sends "Data:" for a folder it could not trust (tally.ini saved
+after Tally started, VirtualStore, Program Files), so a same-GUID copy in such a login on the same computer would be taken for the
+linked one; the computer is the Windows name the bridge reports; a posting is not re-read against Tally before it is sent (round 15),
+so an entry keyed by hand while its posting waited goes in twice (staging had no such held posting when 302 was written). No row
+changed; one transaction, lock_timeout 3 s, safe twice; md5 guards on all seven texts; SECURITY DEFINER search_path public, pg_temp;
+grants service_role only, as before. Tested: `tests/run_migration302.py` (RED before 302).

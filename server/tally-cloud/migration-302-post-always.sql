@@ -5,26 +5,37 @@
 -- the company open (same firm, same computer NWS144, the link's GUID open) reports Tally's data folder as "Data:" (a folder
 -- relative to Tally, not a real path), so the link's data location was never proved there and no rule let it take them.
 -- What 302 changes:
---   1. tally_post_place (248's text; the one rule for "the linked data place"): new 'ok' when the bridge reports no real
---      folder (its location unresolvable, e.g. "Data:") AND it is a bridge of the same firm, on the same computer the link's
---      data location was read on (tally_links.computer, else a tally_link_places row with that location), AND it reports
---      the linked company open by the link's company name with the link's company GUID, and no other GUID under that name.
---      A bridge whose folder IS resolvable and differs stays refused ('copy' or 'unconfirmed', as before): another copy.
+--   1. tally_post_place (248's text; the one rule for "the linked data place"): new 'ok' when the bridge sends Tally's own
+--      word "Data:" for its folder (no real path; never a blank, %VAR%, D:, \Data or no folder) AND it is a bridge of the
+--      same firm, on the computer the link's data location was read on (a tally_link_places row with that location, else
+--      tally_links.computer), AND it reports the linked company open by the link's company name with the link's GUID, and
+--      no other GUID under that name. A bridge whose folder IS resolvable and differs stays refused ('copy'/'unconfirmed').
 --   2. tally_post_pickable_ok (142), tally_post_serving_bridge (142) and tally_post_unrouted_ok (185): their data-location
 --      check is now tally_post_place(...) = 'ok' (248's take already asks it for entries that need the place), so pick-up,
 --      routing (301's body uses tally_post_serving_bridge) and the queue for no computer never contradict one another.
 --      (tally_post_place's 'ok' also covers the link's shared UNC folder read from another computer, as 248 decided.)
 --   3. 228's 12-hour hold is lifted: tally_post_take_for (both) and tally_post_count_for no longer skip a posting never
 --      handed out only because it was made more than 12 hours ago (`j.created_at > now() - interval '12 hours'` becomes
---      `true`, in each of their three looks; every other rule of theirs unchanged). A posting once taken or attempted was
+--      `true`, in each of their three looks, and 228's words beside it say so; every other rule of theirs unchanged). A posting once taken or attempted was
 --      never held by 228 and still goes only to the bridge that took it. tally_post_confirm_old stays (StuckPostAsk uses it).
 -- Unchanged: who may post, the firm, the GUID checks (tally_post_linked_open in every take), one taker (skip locked),
 -- grants. No row is changed. Guard: each body staging's text (md5 of prosrc) or 302's. One transaction, lock_timeout 3 s,
 -- safe twice. SECURITY DEFINER, search_path public, pg_temp; grants explicit (service_role only, as before).
+-- Routing (tally_post_serving_bridge) puts a bridge that reads the link's very location before a "Data:" one.
+-- Known and accepted (the owner's decision; review of 29-Dec findings 2, 3, 5):
+--   - FinCom Bridge 2.5.35+ also sends "Data:" when it could not trust the folder (tally.ini saved after Tally started, this
+--     login's VirtualStore copy, Tally under Program Files). A separate copy of the company in such a login, with the same
+--     GUID and name (a restored backup), on the same computer, would be taken for the linked one.
+--   - The computer is the Windows name the bridge reports (no machine id is kept yet): two computers of the firm with the
+--     same name are not told apart.
+--   - A posting is not re-read against Tally before it is sent (the bridge's round 15: its own posted-ids.json only): an
+--     entry keyed into Tally by hand while its posting waited goes in twice. Before running, list what flows at once:
+--       select firm_id, client_id, company, count(*), min(created_at) from tally_post_jobs where status = 'waiting' and
+--       taken_by is null and taken_at is null and first_taken_at is null and coalesce(attempts, 0) = 0 and confirmed_at is
+--       null and created_at < now() - interval '12 hours' group by 1, 2, 3;   (staging 29-Dec: none)
 -- Check after:   select proname, md5(prosrc) from pg_proc where proname in ('tally_post_place','tally_post_pickable_ok',
 --                'tally_post_serving_bridge','tally_post_unrouted_ok','tally_post_take_for','tally_post_count_for');
--- Undo:          the bodies of 142 (pickable_ok, serving_bridge), 185 (unrouted_ok), 248 (place, take_for 4 args),
---                228 (take_for 3 args) and the live count_for with the 228 line put back.
+-- Undo:          rollback-302-post-always.sql (staging's seven bodies before 302, as read on 29-Dec).
 begin;
 set local lock_timeout = '3s';
 
@@ -32,13 +43,13 @@ do $guard$
 declare g record; src text;
 begin
   for g in select * from (values
-      ('public.tally_post_place(uuid,text,uuid,text)', '43059e9c70a9e835a4d21261c7c02e17', '80670d11fdf9b6f6dab4da9d89873543'),
+      ('public.tally_post_place(uuid,text,uuid,text)', '43059e9c70a9e835a4d21261c7c02e17', '9ebb685cc314dad66168b788034a5a12'),
       ('public.tally_post_pickable_ok(uuid,uuid,text)', '060edde087ef41fdd47c9193b7d17e83', 'ffe4609b088e3576683724cfcd788a5b'),
-      ('public.tally_post_serving_bridge(uuid,text,text,uuid)', '6ebd57ca83845004ccdea456e0a71f7a', '8608e5f09ca0b75ba1b0a27eff3b2cf7'),
+      ('public.tally_post_serving_bridge(uuid,text,text,uuid)', '6ebd57ca83845004ccdea456e0a71f7a', 'a30c232efcd58174a3eb50a041f99266'),
       ('public.tally_post_unrouted_ok(uuid,uuid,text)', 'f9e076e12cf8aa31350d067dc595c259', '08b4373ebee72efc40c01cd1edb0fa3b'),
-      ('public.tally_post_take_for(uuid,text,boolean,uuid[])', 'f36f9bb13f2ca8f908b6e28ccd71f9be', '35deca4509074c57600843ee2da0e5e6'),
-      ('public.tally_post_take_for(uuid,text,boolean)', '0bd617763831e39909967606669a98ee', '16d9dab580b24b731c7ab01601078f68'),
-      ('public.tally_post_count_for(uuid,text,boolean)', '59511da008f42eb6eaf7b0eedb95c537', 'f5700bf4337b0236d993ef71a323760e')) v(sig, old, new) loop
+      ('public.tally_post_take_for(uuid,text,boolean,uuid[])', 'f36f9bb13f2ca8f908b6e28ccd71f9be', '3150c753377a780e6eeef8cf53773fdb'),
+      ('public.tally_post_take_for(uuid,text,boolean)', '0bd617763831e39909967606669a98ee', '2ae75076a704c0d92c4b83ddd955ac26'),
+      ('public.tally_post_count_for(uuid,text,boolean)', '59511da008f42eb6eaf7b0eedb95c537', '79f71f94d4e073e37bad748cfc3f95ab')) v(sig, old, new) loop
     select p.prosrc into src from pg_proc p where p.oid = to_regprocedure(g.sig);
     if src is null or md5(src) not in (g.old, g.new) then
       raise exception 'migration 302: % is missing or not staging''s text or 302''s. Nothing was changed.', g.sig; end if;
@@ -55,9 +66,10 @@ returns text language sql stable security definer set search_path = public, pg_t
     -- (a link record from before 127 kept no folder: the folder its place recorded, tally_link_places)
     select l.data_loc, coalesce(l.data_folder, (select p.data_folder from tally_link_places p where p.firm_id = l.firm_id and p.book_id = l.book_id and p.data_loc = l.data_loc)) as data_folder,
            l.device_id, l.computer,
-           -- 302: the computer the link's data location was read on: the link record's, else a place that read that location
-           coalesce(nullif(btrim(l.computer), ''), (select nullif(btrim(p.computer), '') from tally_link_places p where p.firm_id = l.firm_id and p.data_loc = l.data_loc
-                                                      and nullif(btrim(p.computer), '') is not null order by p.last_seen desc nulls last limit 1)) as loc_computer,
+           -- 302: the computer the link's data location was read on: a place that read that very location (its hash is made
+           -- of that computer's name), else the link record's
+           coalesce((select nullif(btrim(p.computer), '') from tally_link_places p where p.firm_id = l.firm_id and p.data_loc = l.data_loc
+                      and nullif(btrim(p.computer), '') is not null order by p.last_seen desc nulls last limit 1), nullif(btrim(l.computer), '')) as loc_computer,
            lower(btrim(coalesce(l.company_guid, ''))) as guid, l.company_name
       from tally_companies tc join tally_links l on l.firm_id = tc.firm_id and l.book_id = tc.book_id and l.state = 'linked'
      where tc.firm_id = p_firm and tc.company = p_company
@@ -81,14 +93,16 @@ returns text language sql stable security definer set search_path = public, pg_t
           or (select device_id from l) = p_device) then 'ok'
     when public.tally_folder_norm((select v ->> 'folder' from x)) is not null
      and ((select device_id from l) = p_device or lower(btrim(coalesce((select v ->> 'computer' from x), ''))) = lower(btrim(coalesce((select computer from l), '-')))) then 'copy'
-    -- 302 (the owner, 29-Dec-2026: "It should post whenever we try to post"): Tally reports no real folder ("Data:"), so no
-    -- location of its own (never a different one: a resolvable other folder is refused above or below). The same firm, the
-    -- computer the link's location was read on, the link's company name open with the link's GUID and no other GUID under it
+    -- 302 (the owner, 29-Dec-2026: "It should post whenever we try to post"): the bridge sends Tally's own word "Data:" for
+    -- the folder (no real path, so no location of its own; a resolvable other folder is refused above or below). The same
+    -- firm, the computer the link's location was read on, the link's company name open with the link's GUID and no other
+    -- GUID under it
     when (select v ->> 'loc' from x) is null
+     and lower(btrim(coalesce((select d.info -> 'bridges' -> p_bridge ->> 'dataFolder' from tally_devices d where d.id = p_device), ''))) = 'data:'
      and (select guid from l) <> ''
      and lower(btrim(coalesce((select v ->> 'computer' from x), ''))) <> ''
      and lower(btrim(coalesce((select v ->> 'computer' from x), ''))) = lower(coalesce((select loc_computer from l), ''))
-     and ((select company_name from l) is null or lower(tally_nm((select company_name from l))) = lower(tally_nm(p_company)))
+     and lower(tally_nm((select company_name from l))) = lower(tally_nm(p_company))
      and exists (select 1 from tally_devices d where d.id = p_device and d.firm_id = p_firm and not coalesce(d.revoked, false))
      and exists (select 1 from c where c.guid = (select guid from l) and c.name = lower(regexp_replace(tally_nm(p_company), '^[\s\x01-\x1f]+|[\s\x01-\x1f]+$', '', 'g')))
      and not exists (select 1 from c c1 join c c2 on c2.name = c1.name and c2.guid <> c1.guid where c1.guid = (select guid from l)) then 'ok'
@@ -129,7 +143,10 @@ returns jsonb language sql stable security definer set search_path = public, pg_
      and tally_bridge_serves(d.id, k.key, p_company, p_guid)
      -- review 1 (142): never a copy of the company elsewhere; 302: the place by tally_post_place, as pick-up asks
      and tally_post_place(p_firm, p_company, d.id, k.key) = 'ok'
-   order by (d.id = p_pref) desc nulls last, k.value ->> 'at' desc nulls last, k.key limit 1
+   -- 302: a bridge that reads the link's very location first, then (as before) the link's computer key, the newest beat
+   order by ((tally_link_loc(d.id, k.key, p_company) ->> 'loc') is not distinct from (select l.data_loc from tally_links l join tally_companies tc on tc.firm_id = l.firm_id and tc.book_id = l.book_id
+              where l.firm_id = p_firm and tc.company = p_company and l.state = 'linked')) desc,
+            (d.id = p_pref) desc nulls last, k.value ->> 'at' desc nulls last, k.key limit 1
 $function$;
 revoke all on function public.tally_post_serving_bridge(uuid, text, text, uuid) from public, anon, authenticated;
 grant execute on function public.tally_post_serving_bridge(uuid, text, text, uuid) to service_role;
@@ -171,16 +188,17 @@ grant execute on function public.tally_post_unrouted_ok(uuid, uuid, text) to ser
 -- 3. 228's 12-hour hold lifted: in each look of the hand-out and the count, the age clause becomes true (only that text)
 do $lift$
 declare g record; src text; def text; n int; clause constant text := 'j.created_at > now() - interval ''12 hours''';
+        words constant text := '-- 228: an old posting never handed out waits for a person';
 begin
   for g in select * from (values
-      ('public.tally_post_take_for(uuid,text,boolean,uuid[])', '35deca4509074c57600843ee2da0e5e6'),
-      ('public.tally_post_take_for(uuid,text,boolean)', '16d9dab580b24b731c7ab01601078f68'),
-      ('public.tally_post_count_for(uuid,text,boolean)', 'f5700bf4337b0236d993ef71a323760e')) v(sig, new) loop
+      ('public.tally_post_take_for(uuid,text,boolean,uuid[])', '3150c753377a780e6eeef8cf53773fdb'),
+      ('public.tally_post_take_for(uuid,text,boolean)', '2ae75076a704c0d92c4b83ddd955ac26'),
+      ('public.tally_post_count_for(uuid,text,boolean)', '79f71f94d4e073e37bad748cfc3f95ab')) v(sig, new) loop
     select p.prosrc, pg_get_functiondef(p.oid) into src, def from pg_proc p where p.oid = to_regprocedure(g.sig);
     if md5(src) = g.new then continue; end if;   -- (run before: nothing to do)
     n := (length(src) - length(replace(src, clause, ''))) / length(clause);
     if n <> 3 then raise exception 'migration 302: % has % age clauses, not 3. Nothing was changed.', g.sig, n; end if;
-    execute replace(def, clause, 'true');
+    execute replace(replace(def, clause, 'true'), words, '-- 302: never held for its age (228''s hold lifted)');
     select p.prosrc into src from pg_proc p where p.oid = to_regprocedure(g.sig);
     if md5(src) <> g.new then raise exception 'migration 302: % is not the text expected after the change. Nothing was changed.', g.sig; end if;
   end loop;
