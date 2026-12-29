@@ -8,7 +8,10 @@ Works Pvt Ltd (ICICI Bank ..4321), as tests/run_upload_say2.py seeds it.
     the list no longer says not balance-checked; how the lines reach Tally is untouched (their states as read);
  4. a no-balance PDF that prints its opening above the table and its closing below it: checked by itself, nothing asked;
  5. a later download of the same account overlapping it: only its new lines added, the lines already here kept;
- 6. a phone (iPhone 13): the ask fits, no sideways scroll.
+ 6. a phone (iPhone 13): the ask fits, no sideways scroll;
+ 7. a carry-forward line in the middle (Balance C/F, Balance B/F: the whole narration) is held for review with its reason,
+    never postable until a person chooses (Keep it: a transaction; Not a transaction: set aside); a narration that only
+    holds such words (NEFT-GLOBAL BFSI ...) is an ordinary line.
 SHOTS=<dir>: screenshots (desktop 1440x900 at deviceScaleFactor 2, iPhone 13). NOBAL_PORT (8711).
 Run on the React build: TDSDESK_SITE=../app/dist-test python3 run_bank_nobal_ui.py"""
 import os, re, sys, time, tempfile, threading, functools, http.server
@@ -58,6 +61,12 @@ def with_close(head, rows, closing):
     c.save(); return buf.getvalue()
 R2 = upload_say_files.stmt_rows(10, start=datetime.date(2026, 11, 1), seed=21)
 put("icici-nobal-nov-printed.pdf", with_close(HEAD + ["Opening Balance : " + upload_say_files.inr(100000)], R2, R2[-1]["bal"]))
+# a carry-forward line in the middle, twice, and a narration with such words in it
+RC = upload_say_files.stmt_rows(12, start=datetime.date(2026, 12, 1), seed=31)
+mk = lambda d, narr, cr: {"date": d, "narr": narr, "dr": 0 if cr else cr_amt, "cr": cr_amt if cr else 0, "bal": 0}
+cr_amt = 54321.0
+RC = RC[:5] + [mk(RC[4]["date"], "Balance C/F", False), mk(RC[5]["date"], "Balance B/F", True)] + RC[5:8] + [{"date": RC[8]["date"], "narr": "NEFT-GLOBAL BFSI SOLUTIONS PVT LTD", "dr": 0, "cr": 777.0, "bal": 0}] + RC[8:]
+put("icici-nobal-dec-cf.pdf", upload_say_files.table_pdf(HEAD, DC, RC, dc))
 # a later download: the last 6 lines of October and 3 more
 R3 = upload_say_files.stmt_rows(15, seed=3)
 put("icici-nobal-oct-later.pdf", upload_say_files.table_pdf(HEAD, DC, R3[6:], dc))
@@ -151,6 +160,11 @@ ST = """(file) => { const s = (B().stmts || []).find(x => x.fileName === file); 
 ROWS = """async (file) => { const s = (B().stmts || []).find(x => x.fileName === file); const rows = s ? ((B().cur === s.id ? B().rows : await BankDB.get('stmt:cMain:' + s.id)) || []) : [];
   return {n: rows.length, bal: rows.filter(r => r.balance !== null && r.balance !== undefined).length, states: [...new Set(rows.map(r => r.state))], fps: new Set(rows.map(r => r.fp)).size}; }"""
 LIST = """(file) => { const tr = [...document.querySelectorAll('tr')].find(t => t.innerText.includes(file)); return tr ? tr.innerText.replace(/\\s+/g, ' ') : ''; }"""
+# the list of statements in view: the upload's answers dismissed (their x), the toast gone, the statement's row (a table
+# row on a desktop, a card on a phone) scrolled to
+LISTVIEW = """async (sid) => { [...document.querySelectorAll('[data-upsay-card] button')].filter(b => /^\\s*×\\s*$/.test(b.innerText) || /dismiss/i.test(b.getAttribute('aria-label') || '')).forEach(b => b.click());
+  await new Promise(r => setTimeout(r, 300)); const t = document.getElementById('toast'); if (t) t.classList.add('hidden');
+  const el = document.querySelector('[data-nl-stmt="' + sid + '"]'); if (el) el.scrollIntoView({block: 'center'}); return el ? el.innerText.replace(/\\s+/g, ' ') : ''; }"""
 def tab(pg, t, sid=None):
     pg.evaluate("async ([t, sid]) => { if (sid && B().cur !== sid) await openStatement(sid, true); S.nlBankTab = t; render(); }", [t, sid]); pg.wait_for_timeout(500)
 def banner(pg):
@@ -169,7 +183,8 @@ with sync_playwright() as p:
     st = pg.evaluate(ST, name); rs = pg.evaluate(ROWS, name)
     ok(st and st["noBal"] and st["summaryOk"] is None and rs["n"] == 12 and rs["bal"] == 0 and rs["fps"] == 12, "12 lines, none with a balance made up, each its own fingerprint; the statement marked (%s; %s)" % (st, rs))
     tab(pg, "stmts")
-    ok("not balance-checked" in pg.evaluate(LIST, name), "the list of statements says not balance-checked (%s)" % pg.evaluate(LIST, name))
+    ok("not balance-checked" in pg.evaluate(LIST, name).lower(), "the list of statements says not balance-checked (%s)" % pg.evaluate(LIST, name))
+    pg.evaluate(LISTVIEW, st["id"]); pg.wait_for_timeout(300)
     shot(pg, "2-list-desktop")
     tab(pg, "lines", st["id"])
     bn = banner(pg)
@@ -193,7 +208,7 @@ with sync_playwright() as p:
     pg.wait_for_timeout(1200); kept = pg.evaluate("async (file) => { const s = ((await BankDB.get('stmts:cMain')) || []).find(x => x.fileName === file); return s ? [s.opening, s.closing, s.balBy, s.summaryOk] : null; }", name)
     ok(kept and kept[0] == OPENBAL and kept[2] == "you" and kept[3] is True, "kept with the statement (%s)" % kept)
     tab(pg, "stmts")
-    ok("not balance-checked" not in pg.evaluate(LIST, name), "the list no longer says not balance-checked (%s)" % pg.evaluate(LIST, name))
+    ok("not balance-checked" not in pg.evaluate(LIST, name).lower(), "the list no longer says not balance-checked (%s)" % pg.evaluate(LIST, name))
     print("5. a later download overlapping it")
     w = upload(pg, ["icici-nobal-oct-later.pdf"]); cs = mine(w, "icici-nobal-oct-later.pdf")
     rs2 = pg.evaluate(ROWS, "icici-nobal-oct-later.pdf")
@@ -210,6 +225,30 @@ with sync_playwright() as p:
     shot(pg, "6-printed-desktop")
     ctx.close()
 
+    print("7. a carry-forward line in the middle")
+    ctx, pg = setup(br)
+    name = "icici-nobal-dec-cf.pdf"
+    w = upload(pg, [name]); cs = mine(w, name); st = pg.evaluate(ST, name)
+    CF = """(file) => { const s = (B().stmts || []).find(x => x.fileName === file); const rows = B().cur === s.id ? B().rows : [];
+      return rows.map(r => ({id: r.id, narr: r.narr, kind: r.rep ? r.rep.kind : '', why: r.rep ? r.rep.why : '', open: bankRepOpen(r), state: r.state})); }"""
+    tab(pg, "lines", st["id"]); rows = pg.evaluate(CF, name)
+    held = [r for r in rows if r["kind"] == "cf"]; glob = [r for r in rows if "GLOBAL" in r["narr"]]
+    ok(len(rows) == 15 and sorted(r["narr"] for r in held) == ["Balance B/F", "Balance C/F"] and all(r["open"] and "carry-forward" in r["why"] for r in held), "both carry-forward lines held for review with their reason, not postable (%s)" % [(r["narr"], r["kind"], r["open"]) for r in rows if r["kind"] or "Bal" in r["narr"]])
+    ok(glob and not glob[0]["kind"] and not glob[0]["open"], "NEFT-GLOBAL BFSI ...: an ordinary line (%s)" % glob)
+    ok(cs and "carry-forward" in cs[0]["text"], "the card says so (%s)" % [c["text"][:400] for c in cs])
+    mark = pg.evaluate("(id) => { const e = document.querySelector('[data-cf=\"' + id + '\"]'); return e ? e.innerText.replace(/\\s+/g, ' ') : ''; }", held[0]["id"])
+    ok("Looks like a page carry-forward line, not a transaction" in mark and "Keep it" in mark and "Not a transaction" in mark, "the line says why, with Keep it and Not a transaction (%s)" % mark)
+    pg.evaluate("(id) => document.querySelector('[data-cf=\"' + id + '\"]').scrollIntoView({block: 'center'})", held[0]["id"]); pg.wait_for_timeout(300)
+    shot(pg, "10-carry-forward-desktop")
+    pg.evaluate("(ids) => { B().rows.filter(r => ids.includes(r.id)).forEach(r => { r.state = 'ready'; r.ledger = 'Suspense'; }); }", [r["id"] for r in held])
+    ok(pg.evaluate("() => B().rows.filter(r => r.state === 'ready' && !bankRepOpen(r)).length") == 0, "made ready, still held back from Tally (the gate the Tally file, Post and automatic posting use)")
+    pg.evaluate("(ids) => { B().rows.filter(r => ids.includes(r.id)).forEach(r => { r.state = 'attention'; r.ledger = ''; }); render(); }", [r["id"] for r in held]); pg.wait_for_timeout(400)
+    pg.click("[data-cf='%s'] [data-rep-keep]" % held[0]["id"]); pg.wait_for_timeout(300)
+    pg.click("[data-cf='%s'] [data-rep-repeat]" % held[1]["id"]); pg.wait_for_timeout(300)
+    rows = {r["id"]: r for r in pg.evaluate(CF, name)}
+    ok(not rows[held[0]["id"]]["open"] and rows[held[1]["id"]]["state"] == "ignored", "Keep it: postable; Not a transaction: set aside, kept (%s)" % [rows[h["id"]] for h in held])
+    ctx.close()
+
     print("6. a phone (iPhone 13)")
     ctx, pg = setup(br, phone=True)
     name = "icici-nobal-oct.pdf"
@@ -221,7 +260,9 @@ with sync_playwright() as p:
     ok(bn and bn["kind"] == "ask", "the ask is there (%s)" % bn)
     shot(pg, "8-ask-iphone")
     ok(pg.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth + 1"), "no sideways scroll")
-    tab(pg, "stmts"); shot(pg, "9-list-iphone")
+    tab(pg, "stmts"); seen = pg.evaluate(LISTVIEW, st["id"]); pg.wait_for_timeout(300)
+    ok("not balance-checked" in seen.lower() and pg.evaluate("(sid) => { const t = document.querySelector('[data-nl-stmt=\"' + sid + '\"] [data-nl-nobal]'); return !!t && t.getBoundingClientRect().height > 0; }", st["id"]), "iPhone 13: the list says not balance-checked (%s)" % seen[:200])
+    shot(pg, "9-list-iphone")
     ctx.close()
     ok(not errors, "no page errors %s" % errors[:3])
     br.close()

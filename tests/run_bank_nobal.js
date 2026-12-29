@@ -17,6 +17,8 @@
 //   7. a sheet with no Balance column: read by its headings, no balance made up
 //   8. (review) a dated "BY OPENING BALANCE" / "Balance B/F" / "TO CLOSING BALANCE" line in a table with no balance column is
 //      no transaction (before: read as a deposit of the whole balance): it is the statement's opening or closing
+//   9. a carry-forward line in the middle (Balance C/F, Balance B/F, Carried Forward, b/f ...: the whole narration only) is
+//      named by rowsFromCells.CF, the rule BankOverlap.take holds such a line by (run_bank_nobal_ui.py: held, never posted)
 const fs = require("fs"), vm = require("vm"), path = require("path");
 const HTML = process.env.TDSDESK_HTML || path.join(__dirname, "..", "site-test", "index.html");
 const s = fs.readFileSync(HTML, "utf8");
@@ -173,6 +175,12 @@ const sumOf = (L, cr) => r2(L.filter(t => t.cr === cr).reduce((a, t) => a + t.a,
   { const L = lines(6, 13), grid = [["Date", "Narration", "Debit", "Credit", "Balance"], ["01/10/2026", "BY OPENING BALANCE", "", "", "100000.00"]].concat(L.map(t => [t.shown.replace(/-/g, "/"), t.narr, t.cr ? "" : t.a.toFixed(2), t.cr ? t.a.toFixed(2) : "", t.bal.toFixed(2)]));
     const h = X.findHeader(grid), rows = X.rowsFromCells(grid.slice(h.at + 1), h.cols, (r, c) => r[c], r => r.join(" "));
     ok(rows.length === 6 && rows.opening === undefined, "with a Balance column: read exactly as before (" + rows.length + " lines)"); }
+
+  console.log("9. the carry-forward rule");
+  { const CF = X.rowsFromCells.CF, yes = ["Balance C/F", "Balance B/F", "BALANCE CARRIED FORWARD", "Carried Forward", "Brought Forward", "c/f", "B/F", "brought fwd balance", "TO BALANCE C/F", "By Opening Balance", "Closing Balance."],
+      no = ["NEFT-GLOBAL BFSI SOLUTIONS PVT LTD", "UPI/412345/IQBAL BF/PAYTM", "UPI/1/TRIBAL BROUGHT FORWARD", "OPENING BALANCE TRANSFER", "C/F CHARGES", "IMPS GLOBAL CFO ADVISORS", "BF"];
+    ok(CF && yes.every(t => CF.test(t)), "whole carry-forward narrations named (" + (CF ? yes.filter(t => !CF.test(t)) : "no rule") + " missed)");
+    ok(CF && !no.some(t => CF.test(t)), "narrations that only hold such words are not (" + (CF ? no.filter(t => CF.test(t)) : "no rule") + " named)"); }
 
   console.log(fails ? "\nrun_bank_nobal: " + fails + " FAILED" : "\nrun_bank_nobal: all passed");
   process.exit(fails ? 1 : 0);

@@ -59,10 +59,11 @@ export function stmtRows(b, co) {
       // (next-dash-words-tests) pages not read when why says something else, and a filtered sheet holding only some of the
       // bank's lines (FixBanner's words), too
       const also = [st.cut && !/pages were not read/.test(why) ? "some pages were not read" : "", st.okRows ? st.okRows + (st.okRows === 1 ? " entry was" : " entries were") + " checked by a person" : "",
-        st.summaryOk === false ? "its opening and closing do not agree with its lines" : "", st.gapRows ? "the file holds only some of the bank’s lines" : "",
-        // (next-fix-nobal-1229) no running balance printed and no opening and closing to check its lines by
-        st.noBal && !(known(st.opening) && known(st.closing)) ? "not balance-checked: no running balance is printed; open it to enter its opening and closing" : ""].filter(Boolean).join("; ");
-      out.push({ id: st.id, st, acct: acctName(co, st), from: d10(st.from), to: d10(st.to), file: st.fileName || "", up: d10(st.uploadedAt), n, done, word, why: [why, also].filter(Boolean).join("; "), chain, open: b.cur === st.id });
+        st.summaryOk === false ? "its opening and closing do not agree with its lines" : "", st.gapRows ? "the file holds only some of the bank’s lines" : ""].filter(Boolean).join("; ");
+      // (next-fix-nobal-1229) no running balance printed and no opening and closing to check its lines by: a mark of its own
+      // (a warning tag: on a phone's card it is on the card's face, never behind the tap)
+      const nb = !!st.noBal && !(known(st.opening) && known(st.closing));
+      out.push({ id: st.id, st, acct: acctName(co, st), from: d10(st.from), to: d10(st.to), file: st.fileName || "", up: d10(st.uploadedAt), n, done, word, why: [why, also].filter(Boolean).join("; "), nb, chain, open: b.cur === st.id });
     });
   });
   return out;
@@ -82,7 +83,7 @@ function Statements({ b, co }) {
     { k: "close", role: "amount", label: "Closing", sum: false, v: (r) => (r.gap || !known(r.st.closing) ? null : Number(r.st.closing)), cell: (r) => (r.gap || !known(r.st.closing) ? "" : money(r.st.closing)) },
     { k: "done", label: "Done", v: (r) => (r.gap || r.done === null ? null : r.n ? Math.round((100 * r.done) / r.n) : 0),
       cell: (r) => (r.gap || r.done === null ? "" : <span className="nl-prog" title={r.done + " of " + r.n + " lines done"}><i style={{ "--w": (r.n ? Math.min(100, (100 * r.done) / r.n) : 0) + "%" }} /><small>{r.done + " of " + r.n}</small></span>) },
-    { k: "st", role: "status", label: "Status", v: (r) => (r.gap ? (r.sure ? "Problem" : "To review") : r.word), cell: (r) => <><Pill w={r.gap ? (r.sure ? "Problem · missing" : "To review · possibly missing") : r.word} />{r.why && <div className="nl-why">{r.why}</div>}</> },
+    { k: "st", role: "status", label: "Status", v: (r) => (r.gap ? (r.sure ? "Problem" : "To review") : r.word), cell: (r) => <><Pill w={r.gap ? (r.sure ? "Problem · missing" : "To review · possibly missing") : r.word} />{r.nb && <div><span className="tag warn" data-nl-nobal="" title="No running balance is printed on this statement: open it and enter its opening and closing balance to check that no line is missing">Not balance-checked</span></div>}{r.why && <div className="nl-why">{r.why}</div>}</> },
     { k: "ac", role: "act", cls: "n", cell: (r) => <button type="button" className={"btn small" + (r.gap ? "" : r.open ? " primary" : "")} data-nl-stmt-open={r.id} onClick={open(r)}>{r.gap ? "Upload" : "Open"}</button> },
   ];
   return <div className="nl-stmts" data-nl-stmts="">

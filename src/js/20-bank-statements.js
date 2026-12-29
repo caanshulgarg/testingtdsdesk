@@ -408,7 +408,7 @@ function rowsFromCells(list, cols, getCell, rowText, opts){
     // (next-fix-nobal-1229, review) with no balance column, a dated line whose whole narration is "Opening Balance", "B/F",
     // "Balance C/F", "Closing Balance" ... is no transaction (with one, its balance tells it): the statement's opening when
     // it comes before every line, its closing when it comes after every line (bal, below); anywhere else it is a line
-    const ob = date && cols.balance === undefined && (debit || credit) && /^(by |to )?((opening|closing) bal(ance)?|bal(ance)? ([bc]\/?f|(brought|carried) f(or)?w(ar)?d)|[bc]\/f|(brought|carried) f(or)?w(ar)?d( bal(ance)?)?)[\s.:-]*$/i.test(narr) ? (credit ? Math.abs(credit) : -Math.abs(debit)) : null;
+    const ob = date && cols.balance === undefined && (debit || credit) && rowsFromCells.CF.test(narr) ? (credit ? Math.abs(credit) : -Math.abs(debit)) : null;
     if (ob !== null && !out.length && out.opening === undefined && !/clos|c\/?f|carried/i.test(narr)){ out.opening = ob; lastWasTxn = false; continue; }
     if (!date){
       const hasMoney = (debit || credit || balance !== null);
@@ -433,6 +433,9 @@ function rowsFromCells(list, cols, getCell, rowText, opts){
   if (out.length && out[out.length - 1].cl !== undefined) out.closing = out.pop().cl;
   return out;
 }
+// a narration that is wholly an opening, closing or carried / brought forward balance ("Balance C/F", "B/F", "TO CLOSING
+// BALANCE"): rowsFromCells above, and BankOverlap.take, which holds such a line in the middle of a statement for review
+rowsFromCells.CF = /^(by |to )?((opening|closing) bal(ance)?|bal(ance)? ([bc]\/?f|(brought|carried) f(or)?w(ar)?d)|[bc]\/f|(brought|carried) f(or)?w(ar)?d( bal(ance)?)?)[\s.:-]*$/i;
 // the opening and closing a no-balance reading kept from its dated lines (rowsFromCells), where none is printed elsewhere
 rowsFromCells.bal = function(rows, meta){ ["opening", "closing"].forEach(k => { if (meta[k] === undefined && rows[k] !== undefined) meta[k] = rows[k]; }); return meta; };
 /* ---------- Excel / CSV ---------- */

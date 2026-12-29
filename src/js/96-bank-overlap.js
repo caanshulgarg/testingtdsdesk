@@ -28,6 +28,7 @@
 // Each earlier line is matched once (occurrence by occurrence). Kept with the statement record (bank_stmt) and its rows
 // (bank_rows), as before: new fields only.
 const BankOverlap = (() => {
+  const CF_WHY = "Looks like a page carry-forward line, not a transaction — check before posting";
   const MN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   // a value that can name one entry: "U:<UTR>" or "C:<cheque number>", or "" (see above)
   function refKey(v, chq){
@@ -128,6 +129,12 @@ const BankOverlap = (() => {
       rows.push(r);
     });
     many = new Set(); own = "";
+    // (next-fix-nobal-1229) a line with no balance whose whole narration is a carried / brought forward balance ("Balance
+    // C/F" at a page's foot, "Balance B/F" at the next page's head): held for review, never posted until a person chooses
+    // (r.rep, bankRepOpen: Keep it, a transaction; Not a transaction, set aside). The ends of a table are its opening and
+    // closing already (rowsFromCells)
+    let cf = 0;
+    rows.forEach(r => { if (!r.rep && !hasBal(r) && !r.needBal && rowsFromCells.CF.test(String(r.narr || "").trim())){ r.rep = {kind: "cf", why: CF_WHY}; cf++; } });
     // (next-fix-bank-narration) the statement read again by a newer reader: each line not found by its fingerprint (its
     // narration read better) has the date, amount and balance of a line of one statement here, the one holding the others
     // when some were found: every line is already here, so that statement opens (no new statement of held lines only)
@@ -166,6 +173,7 @@ const BankOverlap = (() => {
       say = w[0] + " already uploaded (" + entries(x.dupRows) + (x.dupRows === 1 ? " kept as it is). " : " kept as they are). ") + (rows.length ? "Only " + w[1] + " added (" + entries(rows.length) + ")." : "Nothing new added.");
     } else say = rows.length + " transactions" + (chk.bad ? ", " + chk.bad + " failing the balance check" : "") + ".";
     if (held.length) say += " " + (held.length === 1 ? "1 entry is" : held.length + " entries are") + " held aside as a repeat of an earlier entry: choose Keep it or It’s a repeat.";
+    if (cf) say += " " + (cf === 1 ? "1 line looks" : cf + " lines look") + " like a page carry-forward line, not a transaction: held for review, not posted until you choose.";
     if (weak) say += " " + (weak === 1 ? "1 entry is" : weak + " entries are") + " marked Possible repeat — check: not posted until you confirm.";
     if (x.dupRows && chk.bad) say += " " + chk.bad + " failing the balance check.";
     if (st.cut) say += " " + cutWords(st.cut);
@@ -203,7 +211,7 @@ const BankOverlap = (() => {
     const b = B(), st = stOf(); if (!b || !st) return;
     const r = b.rows.find(x => x.id === id);
     if (!r || !r.rep) return;
-    if (isOpen(r)){ r.rep = Object.assign({}, r.rep, {ok: true, at: now()}); delete r.rep.gone; return done(st, b, "Kept: this entry is not a repeat, and can be posted."); }
+    if (isOpen(r)){ r.rep = Object.assign({}, r.rep, {ok: true, at: now()}); delete r.rep.gone; return done(st, b, r.rep.kind === "cf" ? "Kept: this line is a transaction, and can be posted." : "Kept: this entry is not a repeat, and can be posted."); }
     if (!isHeld(r)) return;
     r.rep = Object.assign({}, r.rep, {ok: true, at: now()});
     Object.assign(r, {state: "attention", ledger: "", userSet: false}); delete r.prevState;
@@ -220,14 +228,16 @@ const BankOverlap = (() => {
     if (!isHeld(r)) r.prevState = r.state;
     r.rep = Object.assign({}, r.rep, {gone: now()}); delete r.rep.ok;
     r.state = "ignored"; b.sel.delete(id); if (b.drawer === id) b.drawer = null;
-    done(st, b, "Kept aside as a repeat of the entry of " + fmtDate(r.rep.of) + ". Bring it back from the list of repeats at any time.");
+    done(st, b, r.rep.kind === "cf" ? "Set aside: not a transaction (a carry-forward line). Bring it back from the list of repeats at any time." : "Kept aside as a repeat of the entry of " + fmtDate(r.rep.of) + ". Bring it back from the list of repeats at any time.");
   }
   // "Bring back": a repeat kept aside is held again, to choose
   function back(id){
     const b = B(), st = stOf(); if (!b || !st) return;
     const r = b.rows.find(x => x.id === id);
     if (!isRepeat(r)) return;
-    r.rep = {kind: "strong", of: r.rep.of, ofId: r.rep.ofId, why: r.rep.why};
+    // (a carry-forward line comes back among the lines, marked and held again: a strong mark would keep it out of them)
+    if (r.rep.kind === "cf"){ r.rep = {kind: "cf", why: CF_WHY}; r.state = r.prevState || "attention"; delete r.prevState; }
+    else r.rep = {kind: "strong", of: r.rep.of, ofId: r.rep.ofId, why: r.rep.why};
     done(st, b, "Brought back: choose Keep it or It’s a repeat.");
   }
   // the lines skipped as already uploaded, from the statements still holding them

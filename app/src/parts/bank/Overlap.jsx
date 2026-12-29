@@ -25,6 +25,11 @@ export function DupWords({ st }) {
 // a line marked "Possible repeat — check", in its particulars
 export function RepMark({ r }) {
   if (!r.rep) return null;
+  // (next-fix-nobal-1229) a carry-forward line held for review (BankOverlap.take)
+  if (r.rep.kind === "cf") return r.rep.ok ? <div className="bo-mark ok" data-rep-ok={r.id}>Checked: a transaction, not a carry-forward line</div> : !BankOverlap.isOpen(r) ? null
+    : <div className="bo-mark" data-cf={r.id}>⚠ {r.rep.why}. Not posted until you choose.{" "}
+      <button type="button" className="linkbtn" data-rep-keep={r.id} onClick={(ev) => { ev.stopPropagation(); BankOverlap.keep(r.id); }}>Keep it (a transaction)</button>
+      {" · "}<button type="button" className="linkbtn" data-rep-repeat={r.id} onClick={(ev) => { ev.stopPropagation(); BankOverlap.repeat(r.id); }}>Not a transaction</button></div>;
   if (r.rep.ok) return <div className="bo-mark ok" data-rep-ok={r.id}>Checked: not a repeat of the entry of {fmtDate(r.rep.of)}</div>;
   if (!BankOverlap.isOpen(r)) return null;
   return <div className="bo-mark" data-weak={r.id} title={r.rep.why}>⚠ Possible repeat — check: {r.rep.kind === "weak" ? "same amount as" : "looks like"} the entry of {fmtDate(r.rep.of)}{r.rep.kind === "weak" ? "" : " (" + r.rep.why + ")"}. Not posted until you choose.
@@ -36,7 +41,7 @@ function Lines({ list, act, dataName }) {
   return <div className="tblwrap bo-tbl"><table className="data" data-bo-list={dataName}><thead><tr><th>Date</th><th>Particulars</th><th className="n">Amount</th><th className="n">Balance</th><th>{act ? "Why" : "Where"}</th>{act && <th />}</tr></thead><tbody>
     {list.map((r) => <tr key={r.id} data-bo-line={r.id}><td>{fmtDate(r.date)}</td><td className="bo-narr" title={r.narr}>{r.narr}</td><td className="n">{amt(r)}</td>
       <td className="n">{r.balance === null || r.balance === undefined || r.balance === "" ? "" : INR.format(r2(num(r.balance)))}</td>
-      <td>{act ? <><b>Repeat of {fmtDate(r.rep.of)} entry</b><div className="muted bo-why">{r.rep.why}</div></> : <>{stmtLabel(r.stmt)}<div className="muted bo-why">{(BST_WORDS[r.state] || r.state) + (r.ledger ? " · " + r.ledger : "")}</div></>}</td>
+      <td>{act ? <><b>{r.rep.kind === "cf" ? "Not a transaction (carry-forward line)" : "Repeat of " + fmtDate(r.rep.of) + " entry"}</b><div className="muted bo-why">{r.rep.why}</div></> : <>{stmtLabel(r.stmt)}<div className="muted bo-why">{(BST_WORDS[r.state] || r.state) + (r.ledger ? " · " + r.ledger : "")}</div></>}</td>
       {act && <td className="bo-acts">{act(r)}</td>}</tr>)}</tbody></table></div>;
 }
 const BST_WORDS = { attention: "To do", suggested: "Suggested", ready: "Ready to post", sent: "Posted to Tally", intally: "Already in Tally", ignored: "Ignored" };
