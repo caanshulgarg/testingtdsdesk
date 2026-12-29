@@ -157,8 +157,11 @@ async function bankHeal(cid, stmts, keys, force){
   done[cid] = 1;
   const list = ((await BankDB.get("stmts:" + cid)) || []).slice(), n0 = list.length, parts = {};
   let meta = null, wrote = 0;
+  const dels = Cloud.dels();
   for (const r of recs || []){
     if (r.deleted || !r.data) continue;
+    // (next-fix-dup-stmt-1229) a statement deleted here, the delete not sent yet, stays deleted
+    if (r.kind === "bank_stmt" && ("bank_stmt|" + cid + "|" + r.id) in dels) continue;
     const sid = String(r.id).split(":")[1];
     if (r.kind === "bank_meta") meta = r.data;
     else if (r.kind === "bank_stmt"){ if (!list.some(s => s.id === sid)) list.push(r.data); }
@@ -178,6 +181,19 @@ async function bankHeal(cid, stmts, keys, force){
     for (const [k, v] of [["rules", meta.rules], ["newled", meta.newLed], ["hist", meta.hist]]){ const x = await BankDB.get(k + ":" + cid); if (v && !(x && (x.length || (x.rows && Object.keys(x.rows).length)))) await BankDB.set(k + ":" + cid, v); }
   }
   return wrote > 0;
+}
+// next-fix-dup-stmt-1229 (staging 03-Nov-2026: one file saved twice for a client, 616 lines in both): a page that has not
+// got another computer's (or tab's) upload yet checked a file against its own copy only. The firm account is asked at
+// upload time which statements it holds (headers only, a small query); one not here is brought here (bankHeal) first.
+// -> true when something was brought. The firm account not answering: false, the upload goes on as before
+async function bankCloudFresh(cid, stmts){
+  if (typeof Cloud !== "object" || !Cloud.on() || !Cloud.st.firm) return false;
+  let recs;
+  try { recs = await Cloud.api("records?select=id,deleted&client_id=eq." + encodeURIComponent(cid) + "&kind=eq.bank_stmt", {timeout: 20000}); } catch (e){ return false; }
+  const have = new Set((stmts || []).map(s => s.id)), dels = Cloud.dels();
+  if (!(recs || []).some(r => !r.deleted && !have.has(String(r.id).split(":")[1]) && !(("bank_stmt|" + cid + "|" + r.id) in dels))) return false;
+  if (bankHeal.done) delete bankHeal.done[cid];
+  return bankHeal(cid, stmts, null, 1);
 }
 // a statement of this client already here, opened (on another client's page: that client is opened)
 async function bankOpenHeld(cid, sid, name){

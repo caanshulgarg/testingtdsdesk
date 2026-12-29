@@ -344,7 +344,7 @@ function bankSayHeld(b, file, sid){
     return upSayAdd(b, file, {kind: "held", tone: "info", title: "These lines are already here, in the statement uploaded" + (st.uploadedAt ? " on " + upSayDate(st.uploadedAt) : "") + " (" + upSayDate(st.from) + " to " + upSayDate(st.to) + ").",
       text: rr.n + " of them " + (rr.n === 1 ? "reads" : "read") + " a little differently now, with the same date, amount and balance after it. Nothing was added; that statement is open. Add them anyway: they come in held as repeats, each with Keep it.",
       acts: [{label: "Open it", primary: true, run: upSayOpen(b, sid)}, {label: "Add them anyway", run: () => { if (!upSayHere(b)) return; b.rereadKeep = file.name; return Promise.resolve(uploadStatements([file], null, {byHand: true})).finally(() => { delete b.rereadKeep; }); }}], sid}); }
-  return upSayAdd(b, file, {kind: "held", tone: "info", title: "Already uploaded" + (st.uploadedAt ? " on " + upSayDate(st.uploadedAt) : "") + " (" + n + (n === 1 ? " line" : " lines") + ").",
+  return upSayAdd(b, file, {kind: "held", tone: "info", title: "This statement is already in FinCom" + (st.uploadedAt ? " (uploaded " + upSayDate(st.uploadedAt) + ")" : "") + ": " + n + (n === 1 ? " line" : " lines") + ".",
     text: upSayOf(upSayAccOf(b, st)) + " · " + upSayDate(st.from) + " to " + upSayDate(st.to) + ". Nothing was added again.", acts: [{label: "Open it", primary: true, run: upSayOpen(b, sid)}], sid});
 }
 // The statement's account is another client's (one client only), so uploadStatements filed it under that client, as it
