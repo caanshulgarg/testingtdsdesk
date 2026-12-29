@@ -25,10 +25,13 @@ export function postingNotices(jobs, me, now) {
       continue;
     }
     // stopped part-way: held for checking (or ended) with entries still to go, in the last 3 days
-    if ((j.checking || j.status === "done" || j.status === "taken") && left + unk > 0 && posted > 0 && now - (Date.parse(j.updated_at || "") || 0) < 3 * DAY) {
+    // (the review of f5c8fa98e, 1: a posting FinCom itself stopped or held, stop_reason or "Stopped:" / "Held:", is never
+    // handed back by itself: no such line for it)
+    const held = !!j.stop_reason || /^(Stopped|Held):/.test(String(j.message || ""));
+    if (!held && (j.checking === true || j.status === "taken") && left + unk > 0 && posted > 0 && now - (Date.parse(j.updated_at || "") || 0) < 3 * DAY) {
       out.push({ id: j.id, kind: "stopped", text: "Posting to " + co + " stopped at " + posted + " of " + n + " (Tally or " + co + " was closed, or Tally stopped answering). " +
         (left ? "The " + entries(left) + " left go" + (left === 1 ? "es" : "") + " to Tally by " + (left === 1 ? "itself" : "themselves") + " once " + co + " is open again. " : "") +
-        (unk ? entries(unk) + " sent without Tally's answer " + (unk === 1 ? "is" : "are") + " looked for in Tally first, never sent twice." : "") });
+        (unk ? entries(unk) + " sent without Tally's answer " + (unk === 1 ? "is" : "are") + " looked for in Tally first, never sent twice (found: marked posted; not found: you are asked)." : "") });
     }
   }
   return out;

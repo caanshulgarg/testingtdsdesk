@@ -9,6 +9,6 @@ Tally setting changed (tally.ini is never written).
   loaded. The same light list (TDSDeskCompanies) is asked again at 3, 6, 10, 15 and 20 s while this login's Tally names
   no company, and the beat goes at once when it does. Before: the next look was the 30 s turn. At most five extra light
   requests per Tally start, each 2 s at most, one in flight, giving way to a posting and to typing in Tally.
-- **The tray's posting line**: while a posting is being sent, "Sending 12 of 100 to Tally: keep Tally and <company>
-  open until it finishes" (the tooltip drops the mode words when the line is long; 127 characters at most).
+- **The tray's posting line**: while a posting is being sent, "Keep Tally and <company> open until it finishes - Sending 12 of 100 to Tally"
+  (the tooltip drops the mode words when the line is long; 127 characters at most).
 - Version 2.5.43 is skipped: it is another branch's (next-bridge-open-tally-1229), not released.

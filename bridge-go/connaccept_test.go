@@ -142,11 +142,11 @@ func TestAccR3BackByItselfAfterInternetLoss(t *testing.T) {
 func TestAccR4PostingSaysKeepOpen(t *testing.T) {
 	co := "LEADS INSURANCE BROKERS PRIVATE LIMITED (FROM 1-APR-2026)"
 	w := keepOpenWords(sendingLine(12, 100), co)
-	if w != "Sending 12 of 100 to Tally: keep Tally and "+co+" open until it finishes" {
+	if w != "Keep Tally and "+co+" open until it finishes - Sending 12 of 100 to Tally" {
 		t.Fatalf("%q", w)
 	}
 	tip := trayTip(M{"version": BridgeVersion, "tallyOpen": true, "cloudConnected": true, "online": true, "posting": w})
-	if len([]rune(tip)) > 127 || !strings.Contains(tip, "keep Tally and LEADS") || !strings.HasPrefix(tip, "FinCom Bridge ") {
+	if len([]rune(tip)) > 127 || !strings.Contains(tip, "Keep Tally and LEADS") || !strings.HasPrefix(tip, "FinCom Bridge ") {
 		t.Fatalf("the tooltip: %q (%d)", tip, len([]rune(tip)))
 	}
 }

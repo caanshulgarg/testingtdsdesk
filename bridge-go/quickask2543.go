@@ -50,5 +50,5 @@ func quickAsksWhileEmpty(l []M, ask func() []M, wait func(time.Duration) bool) (
 // 2.5.43: the tray's and /status's line while a posting is being sent: the company stays open until it finishes, else
 // the rest waits (nothing is lost; what was sent without Tally's answer is checked in Tally first, never sent twice)
 func keepOpenWords(msg, company string) string {
-	return msg + ": keep Tally and " + company + " open until it finishes"
+	return "Keep Tally and " + company + " open until it finishes - " + msg // (the review, 6: the words a cut tooltip keeps)
 }

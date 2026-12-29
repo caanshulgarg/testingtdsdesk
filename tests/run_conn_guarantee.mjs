@@ -53,6 +53,10 @@ ok(postingNotices([{ id: "j3", company: "X", n: 5, status: "running", items: [],
   "R4: another person's posting is not shown on this person's screen");
 ok(postingNotices([{ id: "j4", company: "X", n: 5, status: "running", items: [], taken_by: "go-2", created_by: "u1" }], { bridge: "", user: "u1" }, t).length === 1,
   "R4: the person who queued it sees it too");
+ok(postingNotices([{ id: "j6", company: "X", n: 5, status: "done", checking: true, stop_reason: "unlinked", message: "Stopped: X was unlinked", items: [{ state: "posted" }, { state: "waiting" }], taken_by: "go-1", updated_at: new Date(t).toISOString() }], { bridge: "go-1" }, t).length === 0,
+  "R4: a posting FinCom itself stopped (unlinked) never says the rest goes by itself");
+ok(postingNotices([{ id: "j7", company: "X", n: 5, status: "done", items: [{ state: "posted" }, { state: "waiting" }], taken_by: "go-1", updated_at: new Date(t).toISOString() }], { bridge: "go-1" }, t).length === 0,
+  "R4: a posting settled (not held for checking) says nothing");
 ok(postingNotices([{ id: "j5", company: "X", n: 5, status: "done", items: Array.from({ length: 5 }, () => ({ state: "posted" })), taken_by: "go-1" }], { bridge: "go-1" }, t).length === 0,
   "R4: a posting finished whole shows nothing");
 if (bad) { console.log(bad + " failed"); process.exit(1); }
