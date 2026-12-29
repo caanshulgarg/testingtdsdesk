@@ -365,7 +365,10 @@ jobs:
           . "$env:RUNNER_TEMP\fc.ps1"
           $fc = "$env:ProgramData\FinCom"; $rec = "$fc\recorder"
           Check (Test-Path $rec) "the recorder folder is there ($rec)"
-          Check (@(Get-ChildItem $rec -Force -ErrorAction SilentlyContinue).Count -eq 0) 'the recorder folder is empty before the check (so a refused delete is the permissions, not "not empty")'
+          # 2.5.16: the install makes failed.txt in it for every user (folders.go), so the folder is not empty; a refused
+          # delete is told to be the permissions by its words below (access denied, not "not empty")
+          $other = @(Get-ChildItem $rec -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'failed.txt' })
+          Check ($other.Count -eq 0) "nothing but failed.txt is in the recorder folder before the check ($($other.Name -join ', '))"
           @'
           $fc = Join-Path $env:ProgramData 'FinCom'; $rec = Join-Path $fc 'recorder'
           $r = [ordered]@{}
@@ -389,7 +392,7 @@ jobs:
           Check ($r.create -eq 'done') "fctest made a file in recorder ($($r.create))"
           Check ($r.append -eq 'done') "fctest appended to it ($($r.append))"
           Check (((Get-Content "$rec\fctest-check.txt") -join '|') -eq 'FCR1|first|FCR1|second') 'the file holds both lines'
-          Check ($r.deleteFolder -like 'refused*') "fctest cannot delete the recorder folder ($($r.deleteFolder))"
+          Check ($r.deleteFolder -like 'refused*' -and $r.deleteFolder -match 'denied') "fctest may not delete the recorder folder: access denied, not only not empty ($($r.deleteFolder))"
           Check ($r.renameFolder -like 'refused*') "fctest cannot rename the recorder folder ($($r.renameFolder))"
           Check ($r.subfolder -like 'refused*' -and -not (Test-Path "$rec\sub")) "fctest cannot make a subfolder in it ($($r.subfolder))"
           Check ($r.writeAddon -like 'refused*') "fctest cannot write in addon ($($r.writeAddon))"
