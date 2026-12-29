@@ -63,7 +63,7 @@ import { step, ENGINE, REV, madeOf, contextOf, ctxOf, ctxDiff, shares, engineMon
 import { load, pickBook, fyOf, unpack } from "./data.ts";
 import { useTaxRates } from "../_shared/taxrates.js";   // next-tax-use2: the live tax rules, read once a run
 
-export type Deps = { env: (k: string) => string | undefined, fetch: typeof fetch, now?: () => Date, later?: (p: Promise<unknown>) => void, max?: number, ready?: number, total?: number, itcMax?: number, itcDocs?: number };
+export type Deps = { env: (k: string) => string | undefined, fetch: typeof fetch, now?: () => Date, later?: (p: Promise<unknown>) => void, max?: number, ready?: number, total?: number, wall?: number, itcMax?: number, itcDocs?: number };
 const enc = encodeURIComponent;
 const YM = /^20\d{2}(0[1-9]|1[0-2])$/, REG = /^\d{2}$/;
 const istYm = (d: Date) => new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 7).replace("-", "");
@@ -201,7 +201,7 @@ export function handler(deps: Deps) {
   const bookOf = async (id: string) => ((await rest("/rest/v1/tally_books?select=book_id,firm_id,client_id,company,from_date,open_as_on,ledgers_at&book_id=eq." + enc(id))) || [])[0] || null;
   // the run's own time (reading answers and the work here; never the wait for the database): over SHARE_BUDGET a
   // context rebuild or a parity stops, says so and backs off (gst_share_backoff) instead of trying again every minute
-  const SHARE_BUDGET = deps.total || 1500;
+  const SHARE_BUDGET = deps.total || 1500, SHARE_WALL = deps.wall || 60000;
   // part B's share of a parity run: months a run (1) and the documents a run reads at most (30,000: about 1.4 s of the
   // database and 6 MB, migration 171's test)
   // next-fix-parity-time-1229: as many months a run as fit in its time (was 1: a book of 21 months, or 2 registrations
@@ -288,6 +288,7 @@ export function handler(deps: Deps) {
   // time goes (the months left said in the last row's notes)
   async function shareParity(id: string, ym: string, reg: string, run: string) {
     spent = 0;
+    const tRun = Date.now();
     await useTaxRates((p: string) => rest(p));
     const book = await bookOf(id);
     if (!book || !book.client_id) return { ok: false, error: "no such book" };
@@ -333,10 +334,14 @@ export function handler(deps: Deps) {
     }
     // the run's own time: what reading the book took, then the wall time since less the waits for the database
     const t0 = Date.now(), s0 = spent, w0 = waited, used = () => s0 + Date.now() - t0 - (waited - w0);
+    // review: the waits are left out of used(), so the run's wall time is capped on its own: SHARE_WALL (60 s) from the
+    // run's start, half the lease (gst_share_lease, 120 s) and gst_run_post's 120 s timeout, well under the edge
+    // runtime's wall limit (150 s), so a run that stops at it still writes its last check and lets the lease go in time
+    const walled = () => Date.now() - tRun > SHARE_WALL;
     let b: any = null, done = 0, same = 0, first: any = null;
     const kept = (await rpc("gst_share_ctx_get", { p_book: book.book_id })) || null;
     for (let k = 0; k < asks.length; k++) {
-      if (k && used() > SHARE_BUDGET) return Object.assign(await skip("over the run's time after " + done + " checks", asks.slice(k)), { checked: done, same });
+      if (k && (used() > SHARE_BUDGET || walled())) return Object.assign(await skip((walled() ? "over the run's wall time" : "over the run's time") + " after " + done + " checks", asks.slice(k)), { checked: done, same });
       const [m, g] = asks[k], e = engineMonth(rows, m, g, b ? { books: b } : undefined); b = e.books;
       if (!k) await keepMade();
       const month = ((await rpc("gst_month_get", { p_book: book.book_id, p_ym: m })) || []) as any[];
@@ -368,14 +373,14 @@ export function handler(deps: Deps) {
           const wantG = want.filter(([, x]) => x === g).map(([m]) => m).sort();
           if (!wantG.length) break;
           const u0 = used();
-          if (u0 + est > SHARE_BUDGET) return out.checked ? out : Object.assign(out, await itcSkip(wantG[0], g, "over the run's time before part B (" + u0 + " ms)"), { checked: out.checked });
+          if (u0 + est > SHARE_BUDGET || walled()) return Object.assign(out, out.checked ? {} : await itcSkip(wantG[0], g, (walled() ? "over the run's wall time" : "over the run's time") + " before part B (" + u0 + " ms)"), { checked: out.checked, same: out.sameN === out.checked });
           let inp: any;
           try { inp = (await rpc("gst_itc_inputs", { p_book: book.book_id, p_reg: g, p_engine: ENGINE, p_version: version })) || {}; }
           catch (err) { await itcSkip(wantG[0], g, String((err as Error)?.message || err).slice(0, 300)); break; }
           const docsN = (inp.docs || []).length;
           if (docsN > ITC_DOCS) { await itcSkip(wantG[0], g, "too many documents for one run (" + docsN + ")"); out.skipped = "documents"; break; }
           const u1 = used();
-          if (u1 + estWork > SHARE_BUDGET) return out.checked ? out : Object.assign(out, await itcSkip(wantG[0], g, "over the run's time after reading part B's inputs (" + u1 + " ms)"), { checked: out.checked });
+          if (u1 + estWork > SHARE_BUDGET || walled()) return Object.assign(out, out.checked ? {} : await itcSkip(wantG[0], g, (walled() ? "over the run's wall time" : "over the run's time") + " after reading part B's inputs (" + u1 + " ms)"), { checked: out.checked, same: out.sameN === out.checked });
           const carry = inp.carry || {}, refs = inp.refs || {}, has = (m: string) => !!(carry[m] && refs[m]);
           const months: string[] = []; for (let x = String(inp.first || ""); x && x <= String(inp.last || "") && months.length < 240; x = nextYm(x)) months.push(x);
           const last = wantG[wantG.length - 1];
@@ -400,7 +405,7 @@ export function handler(deps: Deps) {
                 docs: docsN, left: want.length, ms: used() } });
             if (!stale.length) await rpc("gst_itc_month_put", { p_book: book.book_id, p_ym: m, p_reg: g, p_engine: ENGINE, p_version: version, p_carry: cl.carry, p_result: cl.result, p_ref: ref.months[m] });
             out.checked++; if (ic.ok) out.sameN++; else if (!out.first) out.first = { ym: m, reg: g, diffs: ic.diffs.slice(0, 5) };
-            const u2 = used(); est = Math.max(1, u2 - u0); estWork = Math.max(1, u2 - u1);
+            const u2 = used(); est = Math.max(est, u2 - u0); estWork = Math.max(estWork, u2 - u1);   // the dearest month so far (review)
           } catch (err) {
             await itcSkip(m, g, String((err as Error)?.message || err).slice(0, 300));
             break;

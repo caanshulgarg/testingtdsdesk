@@ -339,7 +339,8 @@ console.log("== part B: the input tax credit side (migration 171)");
     const many = await night(hb({ total: 500 })), split = snap();
     T.slow = {};
     const itcN = many.map((x) => (x.itc && x.itc.checked) || 0);
-    ok(many.length > 3 && many.every((x) => x.ok) && itcN.some((n) => n >= 2) && itcN.reduce((p, q) => p + q, 0) === W.months.length && !many.at(-1).checked && !itcN.at(-1),
+    ok(many.length > 3 && many.every((x) => x.ok) && itcN.some((n) => n >= 2) && itcN.reduce((p, q) => p + q, 0) === W.months.length && !many.at(-1).checked && !itcN.at(-1)
+       && many.filter((x) => x.itc && x.itc.checked).every((x) => x.itc.same === true),
       "the same book in runs of 500 ms: finished over " + (many.length - 1) + " runs (part B months a run: " + itcN.join(" ") + "), each going on from what the runs before kept");
     ok(JSON.stringify(split) === JSON.stringify(whole), "and every figure kept (part A's parity, part B's tables 4, 5 and 6, the credit carried) is the same as the one uninterrupted run");
     // the database's wait is not the run's time: a 700 ms wait for part B's inputs in a 500 ms run still checks the month
@@ -347,6 +348,15 @@ console.log("== part B: the input tax credit side (migration 171)");
     const wj = await callH(hb({ total: 500 }), { action: "share_parity", book_id: BK, ym: "202512", reg: "07" });
     T.wait = {};
     ok(wj.ok && wj.itc && wj.itc.checked === 1 && T.itcParity.every((x: any) => x.p_ok !== null), "a 700 ms wait for the database in a 500 ms run: not counted as the run's time, the month checked");
+    // review: the waits are not the run's time, yet a run's wall time is capped (deps.wall; 60 s live, under the lease's and
+    // pg_net's 120 s): many slow answers and little work stop the run under the cap, the later runs finish, the same figures
+    T.wait = { gst_itc_inputs: 150, gst_month_get: 30 };
+    const durs: number[] = [], hw0 = hb({ total: 1e9, wall: 400 }), hw = async (req: Request) => { const t = Date.now(); const x = await hw0(req); durs.push(Date.now() - t); return x; };
+    const wr = await night(hw);
+    T.wait = {};
+    const walled = snap();
+    ok(wr.length > 3 && wr.every((x) => x.ok) && Math.max(...durs) < 1200 && JSON.stringify(walled) === JSON.stringify(whole),
+      "slow database answers, little work, a 400 ms wall cap: each run stopped under it (longest " + Math.max(...durs) + " ms), finished over " + (wr.length - 1) + " runs, every figure the same as the uninterrupted run");
   }
   // a run over its time, or a book with more documents than a run reads: part B kept as not checked, nothing worked out
   const mBefore = T.itcMonth.size, pBefore = T.itcParity.length;
