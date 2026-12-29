@@ -5,7 +5,7 @@
 // Approve hands an entry to the EXISTING approval and post path (data.js approveEntry). A lazy chunk (Main.jsx).
 import { useCallback, useEffect, useState } from "react";
 import { Check, X, ChevronRight, FileText, ReceiptText, ScrollText, Sigma, Undo2, Repeat } from "lucide-react";
-import { loadAll, cloudOn, canWrite, isOwner, nameOf, askable, undo, choose, askEdit, askClose, askReopen, askAnswer, reject, approveEntry, editEntry, trustSet, trustLater, P2, JOURNAL, beingApproved, unconfirm } from "./data.js";
+import { loadAll, cloudOn, canWrite, isOwner, nameOf, askable, askRows, undo, choose, askEdit, askClose, askReopen, askAnswer, reject, approveEntry, editEntry, trustSet, trustLater, P2, JOURNAL, beingApproved, unconfirm } from "./data.js";
 import { TRUST_WORDS, LEVEL_WORDS } from "../../../../server/_shared/dailytrust.js";
 import Review from "./Review.jsx";
 import "./daily.css";
@@ -75,14 +75,27 @@ function AskMore({ f, busy, run }) {
   </>;
 }
 
+// (migration 295) a group's lines: date, amount, the bank's words; the first 50, then how many more
+function GroupLines({ lines }) {
+  const shown = lines.slice(0, 50);
+  return <div className="dc-glines" data-group-lines="">
+    <p className="dc-gl-h note">{"The same question for these " + lines.length + " lines · the reply is used for all of them"}</p>
+    <ol className="dc-gl">{shown.map((x) => <li key={x.id}><time>{when(x.date)}</time><b className="dc-amt">{rs(x.amt)}</b><span className="dc-gl-n">{(x.facts || {}).narr || x.party}</span></li>)}</ol>
+    {lines.length > shown.length && <p className="note">{"and " + (lines.length - shown.length) + " more"}</p>}
+  </div>;
+}
+const span = (lines) => { const d0 = String(lines[0].date), d1 = String(lines[lines.length - 1].date), y = d0.slice(0, 4) !== d1.slice(0, 4) ? (d) => when(d) + "-" + d.slice(0, 4) : when;
+  return d0 === d1 ? when(d0) : y(d0) + " – " + y(d1); };
+
 function FromClients({ list, data, onSend, open, toggle, busy, run }) {
   if (!list.length) return <p className="dc-none" data-none="clients">Nothing to ask.</p>;
-  return groups(list).map(({ cid, items }) => {
+  return groups(askRows(list)).map(({ cid, items }) => {
     const n = askable(data.findings, cid).length, has = (data.contacts[cid] || []).length > 0;
     return <Group key={cid} cid={cid} right={!has ? <span className="note dc-nocontact">No contact</span> : isOwner() ? <button type="button" className="btn small primary" disabled={!n} onClick={() => onSend(cid)}>{"Send " + n}</button> : null}>
       {items.map((f) => <Row key={f.id} id={f.id} open={open === f.id} toggle={() => toggle(f.id)} cls={f.ask.state}
-        main={<><i className={"dc-dot " + f.ask.state} title={STATE[f.ask.state]} aria-label={STATE[f.ask.state]} /><Amt v={f.amt} /><span className="dc-party">{f.party}</span><span className="dc-date">{when(f.date)}</span><span className="dc-what">{f.short}</span></>}>
+        main={<><i className={"dc-dot " + f.ask.state} title={STATE[f.ask.state]} aria-label={STATE[f.ask.state]} /><Amt v={f.amt} /><span className="dc-party">{f.party}</span><span className="dc-date">{f.lines ? span(f.lines) : when(f.date)}</span>{f.lines && <span className="dc-n dc-lines-n" data-lines={f.lines.length}>{f.lines.length + " lines"}</span>}<span className="dc-what">{f.short}</span></>}>
         <AskMore f={f} busy={busy} run={run} />
+        {f.lines && <GroupLines lines={f.lines} />}
       </Row>)}
     </Group>;
   });
@@ -199,7 +212,8 @@ export default function DailyCheck() {
   if (data === null) return <section className="dc" data-daily="" data-loading-page=""><p className="dc-run">Loading…</p></section>;
   const d = data || { findings: [], entries: [], contacts: {}, mail: {} };
   const ask = d.findings.filter((f) => f.state === "ask" && f.ask), you = d.findings.filter((f) => f.state === "you" && !(f.facts.waits && d.findings.some((g) => (g.kind === "ledger_pick" || g.kind === "setoff_exclude" || g.kind === "sent_check") && g.state === "you" && g.cid === f.cid))), resolved = d.findings.filter((f) => f.state === "resolved" && !P2.has(f.kind));
-  const openAsks = ask.filter((f) => f.ask.state !== "closed").length;
+  // (migration 295) a group is one question to count, however many lines it holds
+  const openAsks = askRows(ask).filter((f) => f.ask.state !== "closed").length;
   const TABS = [["clients", "From clients", openAsks], ["you", "Needs you", you.length], ["entries", "Entries", d.entries.length], ["done", <span key="d">Done<span className="dc-long"> by FinCom</span></span>, resolved.length]];
   const first = TABS.slice(0, 3).reduce((a, t) => (t[2] > a[2] ? t : a))[0], cur = tab || first;
   const toggle = (id) => setOpen(open === id ? "" : id);

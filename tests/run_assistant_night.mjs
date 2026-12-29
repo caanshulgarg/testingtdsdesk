@@ -82,5 +82,15 @@ ok(JSON.stringify(run(inp)) === JSON.stringify(r), "the same input twice: the sa
   const undone = run(Object.assign({}, inp, { prior: [{ kind: "bank_no_bill", key: k, state: "ask", undone: true }] })).findings.find((f) => f.key === k);
   ok(undone && undone.state === "ask", "H1: an undone bank finding stays undone after the ledger is set");
 }
+// (next-asks-norepeat-1229) the same statement uploaded twice (two records, the same lines and fp): each line one finding;
+// FinCom's learning and the owner's switch reach the checks
+{
+  const dup = bankRecs.concat([stmt("s3", "2026-10-01", "2026-11-30"), { kind: "bank_rows", id: "c1:s3:0", data: { rows: bankRecs[3].data.rows.map((x) => Object.assign({}, x, { id: "s3-" + x.id })) } }]);
+  const i2 = nightInput(Object.assign({}, rows, { co: Object.assign({}, co, { mlAutofill: true }) }), b, { today: "20261122", bankRecs: dup, inboxRecs, entryRecs, twob: tw, prior: [],
+    ml: { m: { all_top1: 0.9, threshold98: 0.95, at98: { n: 30, accuracy: 0.99 } }, p: {} } });
+  const bn2 = run(i2).findings.filter((f) => f.kind === "bank_no_bill");
+  ok(bn2.length === 2 && bn2.filter((f) => f.facts.party === "RAMESH").length === 1, "a statement uploaded twice: RAMESH's line asked once, not twice (" + bn2.length + " bank findings)");
+  ok(i2.mlAutofill === true && i2.ml && i2.ml.m.all_top1 === 0.9 && inp.ml === null && inp.mlAutofill === false, "the learning and the owner's switch are in the night's input (none: null, off)");
+}
 console.log(fails ? fails + " of " + n + " failed" : "all " + n + " passed");
 process.exit(fails ? 1 : 0);

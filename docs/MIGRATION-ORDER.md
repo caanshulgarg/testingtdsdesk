@@ -1506,3 +1506,22 @@ logged as 'warm', 546s in fn_http_errors). Attempts cap unchanged (3 unfinished 
 gst-share-sweep (209) does not count warm's calls. Guards: the job's command 153's (md5) or 294's; gst_run_post must be 292's.
 Add-only, one transaction, lock_timeout 3 s, safe twice. Staging, first 16 minutes: queue 31 -> 27, GST 3B months kept 3 ->
 72, 34 calls all 200, no errors. **Undo:** `select cron.unschedule('gst-run-warm');`. Tested: `tests/run_migration294.py`.
+
+## 295: Daily Check never asks the client the same thing twice (branch next-asks-norepeat-1229, 29-Dec-2026)
+
+**295** (`server/assistant-night/migration-295-asks-norepeat.sql`, md5 `525a77cafadadd3dff8c674043e18b76`; **not run anywhere**). After 206 and 207
+(night_apply must be 207's, md5 `e07a52ab57cae62b36f5f6357a22e1e9`, as live on staging 29-Dec). Leads Brand Connect got 700
+Draft questions in one night: 247 were the same bank lines again (one statement uploaded twice), most of the rest lines to
+the same few counterparties. New `client_asks.group_key` / `group_of` (a line put under its group's question, never sent by
+itself, follows it: Asked, Answered with its reply, Closed, Opened again; trigger client_asks_group_follow). night_apply
+(same arguments, grants, comment): a new line of a key with an open question goes under it; a key answered: under the
+answer ("answered before"); answered and closed: a new question already Answered with that reply, never sent; else one
+question in the group's words. A head settled by itself hands its question on (ask_group_handover). Counts gain joined,
+earlier. One-time `ask_regroup(firm, client, batch)` / `ask_regroup_undo(batch)` (service role only): open DRAFTS never in
+any send, one question per key, every change kept in client_asks_regroup. Add-only, one transaction, lock_timeout 3 s, safe
+twice, SECURITY DEFINER search_path public, pg_temp. **Deploy assistant-night from the same branch with it** (the night
+gives facts.gk / gtext / gn, drops the second copy of a line in two statements, and sends lines FinCom's learning can
+answer to Needs you). **Apply:** 1. review; 2. `sbq.sh server/assistant-night/migration-295-asks-norepeat.sql`; 3. deploy
+assistant-night; 4. after its first night: `select public.ask_regroup('<firm>', '<client>', 'regroup-<date>');` (undo:
+`select public.ask_regroup_undo('regroup-<date>');`). Tested: `tests/run_migration295.py`, `tests/run_asks_norepeat.mjs`,
+`tests/run_asks_group_ui.py`.

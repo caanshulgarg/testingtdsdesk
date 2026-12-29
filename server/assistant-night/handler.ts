@@ -117,6 +117,12 @@ export function handler(deps: Deps) {
       all((p) => rest(p), "/rest/v1/records?select=id,data,deleted&" + w + "&kind=eq.entry&deleted=not.is.true", "id"),
       all((p) => rest(p), "/rest/v1/night_findings?select=kind,key,state,evidence,undone_at&" + w, "key"),
     ]);
+    // (29-Dec-2026, "repeat things should not be asked") FinCom's learning for the client's open bank lines (ml_predictions,
+    // migration 249; read as the Bank page reads it, app/src/lib/mlShow.js): a line it can answer goes to the firm, never to
+    // the client. Not read (no table, an error): asked as before
+    const mlM = ((await rest("/rest/v1/ml_client_metrics?select=all_top1,threshold98,at98:model->at98&" + w + "&status=eq.ok&order=run_id.desc&limit=1").catch(() => [])) || [])[0] || null;
+    const mlRows = mlM ? await all((p) => rest(p), "/rest/v1/ml_predictions?select=item_ref,ledger,certainty&" + w + "&open_line=is.true", "item_ref").catch(() => []) : [];
+    const ml = mlM ? { m: mlM, p: Object.fromEntries(mlRows.map((r: any) => [r.item_ref, { ledger: r.ledger, certainty: r.certainty }])) } : null;
     const firmRow = ((await rest("/rest/v1/firms?select=*&id=eq." + enc(firm)).catch(() => [])) || [])[0] || {};
     const firmRules = Array.isArray(firmRow.data && firmRow.data.bankRules) ? firmRow.data.bankRules : [];
     const t0 = Date.now(), base = req.ctx.spent, spent = () => base + Date.now() - t0 + (rows.unpackMs || 0);
@@ -152,7 +158,7 @@ export function handler(deps: Deps) {
     const bIds = (Array.isArray(cBooks) ? cBooks : []).map((x: any) => String(x.book_id)).filter(Boolean);
     const dayRows = bIds.length ? await rest("/rest/v1/tally_days?select=book_id,day,at&book_id=in.(" + bIds.map(enc).join(",") + ")&day=in.(" + ends.join(",") + ")").catch(() => []) : [];
     rows.days = daysOfBooks(Array.isArray(cBooks) ? cBooks : [], Array.isArray(dayRows) ? dayRows : []);
-    const inp = nightInput(rows, b, { today, bankRecs, inboxRecs, entryRecs, twob, firmRules, gst, draftRecs, jobs, payHeads, prior: prior.map((p: any) => ({ kind: p.kind, key: p.key, state: p.state, evidence: p.evidence, undone: !!p.undone_at })) });
+    const inp = nightInput(rows, b, { today, bankRecs, inboxRecs, entryRecs, twob, firmRules, gst, draftRecs, jobs, payHeads, ml, prior: prior.map((p: any) => ({ kind: p.kind, key: p.key, state: p.state, evidence: p.evidence, undone: !!p.undone_at })) });
     if (pay) return { ok: true, made: payrollNow(pay.ym, inp) };
     const res0 = run(inp), j = journals(inp);
     const res = { findings: res0.findings.concat(j.findings), entries: res0.entries.concat(j.entries) };
