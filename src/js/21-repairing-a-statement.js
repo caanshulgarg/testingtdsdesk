@@ -164,7 +164,11 @@ async function readStatement(file, progress, force, opts){
   let best = null;
   // the heading-free reader with the page given its turn as it goes (FINCOM-APP-STAGING-1J): the same lines
   const byLines = pages => typeof parseByLines.async === "function" ? parseByLines.async(pages) : parseByLines(pages);
-  const consider = (method, p) => { const sc = scoreParse(p); note(method, p); if (sc > 0 && (!best || sc > best.score)) best = {p, score: sc, method}; };
+  // (next-fix-nobal-1229, review) once a reader found the columns with no balance at all (flat), a reading with most
+  // amounts worked out from "balances" (each line's one amount taken for its balance) never wins over it
+  let flat = false;
+  const consider = (method, p) => { const rep = p && p.rows ? p.rows.filter(r => r.repaired).length : 0, sc = scoreParse(p) - (flat && rep > p.rows.length / 2 ? rep : 0); note(method, p);
+    if (sc > 0 && !p.rows.some(r => r.balance != null)) flat = true; if (sc > 0 && (!best || sc > best.score)) best = {p, score: sc, method}; };
   if (force === "claude"){
     // (every reading of Claude's adds up, or is not taken: bankClaudeOk, src/js/96-bank-overlap.js)
     // (pages charged and nothing kept: said with the count, bankClaudeWords)

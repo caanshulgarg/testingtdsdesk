@@ -405,6 +405,10 @@ function rowsFromCells(list, cols, getCell, rowText, opts){
     const balRaw = g("balance");
     let balance = bankAmount(balRaw);
     const narr = cellText(g("narr")), ref = cellText(g("ref"));
+    // (next-fix-nobal-1229, review) with no balance column, a dated "Opening Balance" / "B/F" / "Closing Balance" line is no
+    // transaction (with one, its balance tells it): kept as the statement's opening (the first) or closing (the last)
+    if (date && cols.balance === undefined && /^(by |to )?(opening|closing) bal|bal(ance)? (b\/?f|c\/?f|brought|carried)|^[bc]\/f\b|(brought|carried) f(or)?w(ar)?d/i.test(narr)){
+      const v = credit ? Math.abs(credit) : -Math.abs(debit || 0); if (v){ if (/clos|c\/?f|carried/i.test(narr)) out.closing = v; else if (out.opening === undefined) out.opening = v; } lastWasTxn = false; continue; }
     if (!date){
       const hasMoney = (debit || credit || balance !== null);
       const whole = rowText ? rowText(raw) : narr;
@@ -424,6 +428,8 @@ function rowsFromCells(list, cols, getCell, rowText, opts){
   }
   return out;
 }
+// the opening and closing a no-balance reading kept from its dated lines (rowsFromCells), where none is printed elsewhere
+rowsFromCells.bal = function(rows, meta){ ["opening", "closing"].forEach(k => { if (meta[k] === undefined && rows[k] !== undefined) meta[k] = rows[k]; }); return meta; };
 /* ---------- Excel / CSV ---------- */
 // A workbook from its bytes. A real Excel file (zip, or the old binary) is read with opt (its date cells as dates);
 // anything else (CSV, text, or an HTML or XML table called .xls, as many banks and portals export) keeps every cell as
@@ -469,7 +475,7 @@ async function parseSheetStatement(file){
     const usual = +Object.keys(n).sort((x, y) => n[y] - n[x])[0];
     const mark = (r, raw, cut) => { if (own && !cut && last(raw) === usual && !raw.slice(wide).some(x => cellText(x)) && (c.valueDate === undefined || c.valueDate === c.date || !cellText(raw[c.valueDate]) || bankDate(raw[c.valueDate]))) r.cell = true; };
     const rows = rowsFromCells(grid.slice(h.at + 1), h.cols, (r, c2) => r[c2], r => r.map(cellText).filter(Boolean).join(" "), {mark});
-    return {meta, rows, source: "sheet"};
+    return {meta: rowsFromCells.bal(rows, meta), rows, source: "sheet"};
   }
   throw {code: "bank_no_header"};
 }
@@ -674,7 +680,7 @@ async function parsePdfStatement(file){
   // first opening, the last closing)
   if (!rows.some(r => r.balance !== null)){ const o = statementMeta(balLines).opening, c = statementMeta(balLines.filter(l => /closing/i.test(l)).slice(-1)).closing;
     if (meta.opening === undefined && o !== undefined) meta.opening = o; if (meta.closing === undefined && c !== undefined) meta.closing = c; }
-  return {meta, rows, source: "pdf"};
+  return {meta: rowsFromCells.bal(rows, meta), rows, source: "pdf"};
 }
 /* ---------- reading any statement: headings first, then a heading-free reader, then OCR ---------- */
 // Join pieces that a narrow column broke over two lines: "4,69,858." + "76", "16/Sep/20" + "25"
@@ -1020,7 +1026,8 @@ function parseByHeadings(pages){
     r.text = Object.values(r.cells).join(" ");
   });
   const colIdx = {}; cols.forEach(c => { if (c.k) colIdx[c.k] = c.k; });
-  return {rows: rowsFromCells(allRows, colIdx, (r, k) => r.cells[k] || "", r => r.text, {guess: true}), meta: statementMeta(metaLines)};
+  const rows = rowsFromCells(allRows, colIdx, (r, k) => r.cells[k] || "", r => r.text, {guess: true});
+  return {rows, meta: rowsFromCells.bal(rows, statementMeta(metaLines))};
 }
 // OCR gives single words: join words on one line that sit close together into phrases
 function joinOcrWords(items){

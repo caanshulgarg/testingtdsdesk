@@ -15,6 +15,8 @@
 //   6. the fingerprints: two equal lines of one file stay two; the same file again adds nothing; a later download that
 //      overlaps adds only its new lines; nothing in a fingerprint depends on a balance that is not printed
 //   7. a sheet with no Balance column: read by its headings, no balance made up
+//   8. (review) a dated "BY OPENING BALANCE" / "Balance B/F" / "TO CLOSING BALANCE" line in a table with no balance column is
+//      no transaction (before: read as a deposit of the whole balance): it is the statement's opening or closing
 const fs = require("fs"), vm = require("vm"), path = require("path");
 const HTML = process.env.TDSDESK_HTML || path.join(__dirname, "..", "site-test", "index.html");
 const s = fs.readFileSync(HTML, "utf8");
@@ -72,6 +74,8 @@ function pdf(L, o){
       : [["Tran Date", 40], ["Particulars", 120], ["Debit", 600, 1], ["Credit", 760, 1]];
     H.forEach(([t, x, r]) => items.push(at(t, x, y, 10, r)));
     y -= 20;
+    const extra = t => { items.push(at(t[0], 40, y, 9), at(t[1], 120, y, 9), at(indian(t[2]), 760, y, 9, true)); y -= 16; };
+    if (!p && o.rowOpen) extra(o.rowOpen);
     L.slice(k, k + per).forEach(t => {
       items.push(at(t.shown, 40, y, 9), at(t.narr, 120, y, 9));
       if (o.kind === "amt"){ items.push(at(indian(t.a), 640, y, 9, true), at(t.cr ? "Cr" : "Dr", 700, y, 9)); }
@@ -79,6 +83,7 @@ function pdf(L, o){
       else { items.push(at(indian(t.a), t.cr ? 760 : 600, y, 9, true)); if (o.kind === "nohead") items.push(at(indian(t.bal), 830, y, 9, true)); }
       y -= 16;
     });
+    if (k + per >= L.length && o.rowClose) extra(o.rowClose);
     if (k + per >= L.length && o.closing != null){ y -= 10; items.push(at("Closing Balance : " + indian(o.closing), 40, y, 11)); }
     items.push(at("Page " + (p + 1), 400, 30, 8));
     pages.push({items, page: p + 1});
@@ -147,6 +152,20 @@ const sumOf = (L, cr) => r2(L.filter(t => t.cr === cr).reduce((a, t) => a + t.a,
     const h = X.findHeader(grid), rows = h ? X.rowsFromCells(grid.slice(h.at + 1), h.cols, (r, c) => r[c], r => r.join(" ")) : [];
     const q = grade(L, {rows});
     ok(h && q.n === 10 && q.right === 10 && !q.bal, "read by its headings, no balance made up (" + q.right + " of " + q.n + ")"); }
+
+  console.log("8. dated opening and closing lines in a table with no balance column");
+  for (const [ow, cw] of [["BY OPENING BALANCE", "TO CLOSING BALANCE"], ["Balance B/F", "Balance C/F"]]){
+    const L = lines(12, 5), open = 100000, close = r2(open + sumOf(L, true) - sumOf(L, false));
+    const w = await read(pdf(L, {kind: "dc", rowOpen: ["01-10-2026", ow, open], rowClose: ["31-10-2026", cw, close]})), q = grade(L, w);
+    ok(!w.error && q.n === 12 && q.right === 12, ow + ": not read as a line; the 12 lines as printed (" + (w.error || q.right + " of " + q.n) + ")");
+    ok(!w.error && w.meta.opening === open && w.meta.closing === close && w.chk.summaryOk === true, "taken as the opening and closing, and the lines checked by them (" + (w.error || w.meta.opening + " / " + w.meta.closing + ", " + w.chk.summaryOk) + ")");
+  }
+  { const L = lines(6, 12), grid = [["Date", "Narration", "Debit", "Credit"], ["01/10/2026", "BY OPENING BALANCE", "", "50000.00"]].concat(L.map(t => [t.shown.replace(/-/g, "/"), t.narr, t.cr ? "" : t.a.toFixed(2), t.cr ? t.a.toFixed(2) : ""]));
+    const h = X.findHeader(grid), rows = X.rowsFromCells(grid.slice(h.at + 1), h.cols, (r, c) => r[c], r => r.join(" ")), m = X.rowsFromCells.bal(rows, {});
+    ok(rows.length === 6 && m.opening === 50000, "a sheet's dated opening line: not a line, its opening (" + rows.length + " lines, opening " + m.opening + ")"); }
+  { const L = lines(6, 13), grid = [["Date", "Narration", "Debit", "Credit", "Balance"], ["01/10/2026", "BY OPENING BALANCE", "", "", "100000.00"]].concat(L.map(t => [t.shown.replace(/-/g, "/"), t.narr, t.cr ? "" : t.a.toFixed(2), t.cr ? t.a.toFixed(2) : "", t.bal.toFixed(2)]));
+    const h = X.findHeader(grid), rows = X.rowsFromCells(grid.slice(h.at + 1), h.cols, (r, c) => r[c], r => r.join(" "));
+    ok(rows.length === 6 && rows.opening === undefined, "with a Balance column: read exactly as before (" + rows.length + " lines)"); }
 
   console.log(fails ? "\nrun_bank_nobal: " + fails + " FAILED" : "\nrun_bank_nobal: all passed");
   process.exit(fails ? 1 : 0);
