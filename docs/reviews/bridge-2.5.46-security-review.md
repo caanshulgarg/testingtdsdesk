@@ -14,7 +14,7 @@ Bridge code in the range comes from three independently reviewed branches and on
 - fbd9f98d8: the version string, version tests, allow-list decision and dated lines, notes, test sheet, fixtures; checked
   by release-check.sh only (mechanical, as every earlier release's version commit).
 
-## next-bridge-late-recheck-1229 (range 458c127ad..35e81704b; drafted there as 2.5.45)
+## next-bridge-late-recheck-1229 (from 458c127ad to 35e81704b; drafted there as 2.5.45)
 
 One independent reviewer (a separate cloud session), covering correctness and safety together (double posting, a
 silent entry, a Tally hang or a request outside the 2 s stop / not as pinned, false "already in Tally" matches). Its
