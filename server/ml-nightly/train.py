@@ -33,6 +33,12 @@ points better on the same 50+ holdout lines and never where a >= 98% bucket exis
 narration names (book_match; never above 97.9%: the >= 98% gate needs the payee booked 3+ times), and a fourth model,
 the blend of the linear and meaning ones (blend_eval: weight chosen on the window before the holdout; served 2+ points
 better on 50+ lines, blend_ok), which keeps the linear model's >= 98% lines as they are, so the bucket is the same.
+30-Dec-2026 (migration 300, its own data only): the client's bank, bank OD and cash ledgers by their Tally groups
+(ml_client_ledger_groups; a ledger with none, or no 300: by its name) are never a books match; each line's own account
+(tag_own: a Tally row's bank, an app line's account's ledger, ml_client_bank_accounts) lets a transfer between the client's
+own accounts be suggested as the other account (Model.rules: the matching line on it, or its number in a self-transfer's
+narration), only on lines the >= 98% gate can never pass (so that bucket is the model's, line for line), its certainty the
+model's (under 98%); model->'rules' counts its holdout lines [answered, right, the model's right].
 Phase 3: before training (and the shared model), clean_labels drops parking labels (suspense, misc, unclassified, to be
 identified, a Suspense A/c ledger) and older decisions on an item, merges near-duplicate spellings into the Tally ledger,
 and weighs examples a bill / invoice / TDS link or Tally's read-back confirms (ml_bank_line_links, 257) KNOWN_W times;
@@ -80,6 +86,7 @@ TARGET = 0.98              # auto-fill only at >= 98% certainty (shadow mode: me
 HISTORY = False            # set in main: ml_tally_history_rows (migration 252) is there
 TASKS_ON = False           # set in main: ml_task_history_rows (migration 256) is there
 SHARED_ON = False          # set in main: ml_client_heads (migration 257) is there
+GROUPS_ON = False          # set in main: ml_client_ledger_groups and ml_client_bank_accounts (migration 300) are there
 SHARED_CLIENTS = 3         # a shared pattern needs this many different clients behind it (the owner's rule, 20-Dec-2026)
 SHARED_MIN = 0.6           # and at least this share of its token's lines (smoothed) going to its head, to be suggested
 VTYPES = ("Receipt", "Payment", "Contra")
@@ -208,6 +215,10 @@ class TooLarge(Exception):
 BOOKS = None
 BORN = {}                  # set in learn: each ledger's first booking date in the client's own data (no look-ahead: Model.score)
 NAME_W = 0.7               # the share a books match takes for a line none of whose keys the model has seen
+OWN = {}                   # set in learn: the client's own money ledgers -> their number endings (own_accounts); {}: no transfer rule
+RULE_W = 0.7               # the share the transfer rule's answer takes
+RULES = ("pair", "number")   # Model.rule: 1 + the index of the rule that answered a line, 0 none
+SELF_WORDS = re.compile(r"\bself\b|\bown a/?c\b|\bown account\b|\bsweep\b|\bfund transfer to own\b", re.I)
 LEGAL = set("private limited pvt ltd llp the co company india and ms".split())
 
 
@@ -222,16 +233,72 @@ def books_index(books):
     return ix
 
 
-# a bank account or OD ledger by its name (ml_client_heads gives no group; shortcut: by name, read the Tally group once
-# ml_client_heads returns it): a bank's name in every narration would name it on every line; charges and interest stay
+# a bank account or OD ledger by its name, for a ledger whose Tally group FinCom does not have (no migration 300, or a
+# ledger with no group): a bank's name in every narration would name it on every line; charges and interest stay
 BANK_ACC = re.compile(r"\b(bank|hdfc|icici|axis|kotak|sbi|idfc|indusind|federal|canara|pnb|baroda|yes bank|rbl|au small)\b|\b(o/?d|cc|current a/?c|current account|savings? a/?c|savings? account)\b", re.I)
 BANK_KEEP = re.compile(r"charge|interest|commission|\bfees?\b|deposit|\bfd\b|loan|life|insurance|lombard|ergo|prudential|electric|traders", re.I)
+# 30-Dec-2026 (migration 300): the client's own money ledgers by Tally's reserved groups, anywhere up the ledger's chain
+OWN_GROUP = re.compile(r"(^|\|)\s*(bank accounts|bank od a/c|bank occ a/c|cash-in-hand)\s*(\||$)", re.I)
 
 
-def book_ledgers(ledgers, parking=()):
-    """the client's live ledgers a books match may name: never a parking ledger (under Suspense A/c) or a bank account / OD"""
-    pk = set(parking)
-    return [l for l in ledgers if l not in pk and not (BANK_ACC.search(l) and not BANK_KEEP.search(l))]
+def ledger_kinds(groups):
+    """{ledger: True where its Tally groups (ml_client_ledger_groups: ledger, parent, groups) make it a bank account, bank OD /
+    OCC or cash ledger, else False}; a ledger with no group is left out (its name decides: book_ledgers)"""
+    return {l: bool(OWN_GROUP.search(str(g))) for l, _, g in groups or () if l and str(g or "").strip()}
+
+
+def book_ledgers(ledgers, parking=(), kinds=None):
+    """the client's live ledgers a books match may name: never a parking ledger (under Suspense A/c) or a bank account / OD
+    / cash ledger (by its Tally group, kinds; a ledger with none: by its name)"""
+    pk, kinds = set(parking), kinds or {}
+    return [l for l in ledgers if l not in pk and not (kinds[l] if l in kinds else (BANK_ACC.search(l) and not BANK_KEEP.search(l)))]
+
+
+def own_accounts(kinds, accs=()):
+    """the client's own money ledgers (kinds True, and every bank account's confirmed ledger: accs (id, ledger, last4)) ->
+    the 4-digit endings a narration may name them by: the account's last 4, and the last 4 of each 4+ digit run in its name"""
+    own = {l: set() for l, k in (kinds or {}).items() if k}
+    for _, l, l4 in accs or ():
+        if l: own.setdefault(l, set()).update([l4] if re.fullmatch(r"\d{4}", str(l4 or "")) else [])
+    for l, s in own.items(): s.update(x[-4:] for x in re.findall(r"\d{4,}", l))
+    return own
+
+
+def tag_own(rows, lines, accs, kinds=None):
+    """(rows, lines) with each line's own account (features '_own'): a Tally history row's bank ledger (item_ref
+    tally:<book>:<guid>:<bank>), an app line's account's confirmed ledger (item_ref <account id>|...); unknown: none"""
+    acc = {str(i): l for i, l, _ in accs or () if i and l}
+    def own(ref):
+        ref = str(ref or "")
+        if ref.startswith("tally:"): return (ref.split(":", 3) + ["", "", "", ""])[3]
+        return acc.get(ref.split("|", 1)[0], "")
+    tag = lambda f, ref: dict(f or {}, _own=own(ref)) if own(ref) else (f or {})
+    return [(tag(r[0], r[4]),) + tuple(r[1:]) for r in rows], [(l[0], tag(l[1], l[0])) for l in lines]
+
+
+def tag_pairs(F, own):
+    """sets '_pair' on a line one other line of the client matches: the same amount the other way, on another of its own
+    accounts (own), the same or the next day, with the same narration or a reference (6+ digits) in common (a round sum
+    paid out of one account and another received into the other is no transfer); the one account all such lines are on
+    (two or more accounts: none)"""
+    by = {}
+    for i, f in enumerate(F):
+        d = day(f.get("date"))
+        if f.get("_own") in own and d and float(f.get("amt") or 0):
+            n = str(f.get("narr") or "").strip().lower()
+            by.setdefault(round(abs(float(f["amt"])), 2), []).append((d, f.get("dir") or "in", f["_own"], i, n, set(re.findall(r"\d{6,}", n))))
+    for v in by.values():
+        if len(v) < 2 or len(v) > 200: continue   # shortcut: an amount on 200+ lines (a fixed fee) pairs nothing; enough for a contra
+        for d, dr, o, i, n, refs in v:
+            hit = {o2 for d2, dr2, o2, j, n2, r2 in v if j != i and dr2 != dr and o2 != o and abs((d2 - d).days) <= 1 and (n == n2 or refs & r2)}
+            if len(hit) == 1: F[i]["_pair"] = hit.pop()
+
+
+def acct_named(f, own):
+    """the one other own account (not the line's) whose number ending a 4+ digit run of the narration ends with, else None"""
+    runs = re.findall(r"\d{4,}", str(f.get("narr") or ""))
+    hit = {l for l, ns in own.items() if l != f.get("_own") and any(r.endswith(n) for r in runs for n in ns)} if runs else ()
+    return next(iter(hit)) if len(hit) == 1 else None
 
 
 def book_match(f, ix):
@@ -299,8 +366,9 @@ class Model:
         self.lr = SGDClassifier(loss="modified_huber", alpha=1e-5, max_iter=60, tol=1e-3, learning_rate="adaptive", eta0=0.005, n_iter_no_change=2,
                                 random_state=0).fit(X, y, sample_weight=w)
         del X
-        self.bix, self.born = BOOKS, BORN   # the books' ledgers it never trained on: extra classes, only ever a books match's answer
-        self.classes = list(self.lr.classes_) + (sorted({l for v in BOOKS.values() for _, l in v} - set(self.lr.classes_)) if BOOKS else [])
+        self.bix, self.born, self.own = BOOKS, BORN, OWN   # the books' (and own accounts') ledgers it never trained on: extra classes, only ever a rule's answer
+        extra = ({l for v in BOOKS.values() for _, l in v} if BOOKS else set()) | set(OWN)
+        self.classes = list(self.lr.classes_) + sorted(extra - set(self.lr.classes_))
         self.hist, self.mem = {}, {}
         for f, pr, l in zip(F, prs, y):   # in date order: [last ledger, times in a row, {ledger: times}] per exact key
             if pkey(f) and l != OTHER: self.hist.setdefault(pkey(f) + "|" + (f.get("dir") or "in"), Counter())[l] += 1
@@ -352,6 +420,17 @@ class Model:
         for i in np.nonzero(named)[0]:
             P[i] *= 1 - NAME_W; P[i, int(named[i]) - 1] += NAME_W
         named = named > 0
+        P, Z = self.rules(F, ks, P, idx, named, gap)
+        return P, Z
+
+    def rules(self, F, ks, P, idx, named, gap):
+        """Z for each line's answer as the model (and a books match) gave it, then (30-Dec-2026) on the lines Z can never put at
+        >= 98% (Calibrator.sure: no payee booked to that answer 3+ times and >= 90% of the time) a transfer to one of the
+        client's own other accounts: pair, the matching line on that account (tag_pairs); number, its number in a narration
+        that reads as the client's own transfer (selfish, acct_named). The rule's answer keeps the line's Z (its certainty is
+        the one the model's answer had, under 98%), Z's last column set as for a books match; self.rule says which answered.
+        (A payee booked to several ledgers: the latest booking, the amount band's or the day of the month's ledger in place of
+        the model's measured worse on the 17 staging clients, 30-Dec-2026: not used.)"""
         # Z: margin gap; the weakest share any seen key gave the top ledger (1 if none), keys short of it, keys seen; then per
         # kind of key: seen, share, its run (if the top ledger was its last), log times booked to the top ledger, and elsewhere
         Z = np.zeros((len(F), 5 + 5 * len(KINDS)))   # the last column: a books match chose the answer
@@ -365,7 +444,26 @@ class Model:
                     sh = e[2].get(b, 0) / tot
                     Z[i, 4 + 5 * j: 9 + 5 * j] = 1, sh, min(e[1], 10) / 10 if e[0] == b else 0, math.log1p(e[2].get(b, 0)), math.log1p(tot - e[2].get(b, 0))
                     Z[i, 1] = min(Z[i, 1], sh); Z[i, 2] += sh < 1; Z[i, 3] += 1
+        self.rule = np.zeros(len(F), int)
+        if not len(F): return P, Z
+        free = ~Calibrator.sure(Z)   # never a line the >= 98% gate may pass: its bucket stays the model's, line for line
+        for i in (np.nonzero(free)[0] if self.own else ()):
+            f = F[i]
+            if not f.get("_own"): continue
+            for r, alt in ((1, f.get("_pair")), (2, self.selfish(f, ks[i]) and acct_named(f, self.own))):
+                if alt and alt != f["_own"] and alt in idx:
+                    if alt != best[i]: P[i] *= 1 - RULE_W; P[i, idx[alt]] += RULE_W; Z[i, -1] = 1; self.rule[i] = r
+                    break
         return P, Z
+
+    def selfish(self, f, k):
+        """the line reads as a transfer of the client's own: a self-transfer word, or its payee, name or narration booked to the
+        client's own money ledgers half the time or more (an own account's number in a payee's UTR is chance)"""
+        if SELF_WORDS.search(str(f.get("narr") or "")): return True
+        for t in ("ct", "cp", "nk"):
+            e = self.mem.get(k.get(t, ""))
+            if e and 2 * sum(c for l, c in e[2].items() if l in self.own) >= sum(e[2].values()): return True
+        return False
 
     def proba(self, F, PZ=None):
         P, Z = PZ or self.score(F)   # the top certainty becomes how often it was right (never 98% uncalibrated); the others scale with it
@@ -392,7 +490,8 @@ class Calibrator:
         self.iso = IsotonicRegression(y_min=0, y_max=1, out_of_bounds="clip").fit(s, ok)
         self.t = cp_threshold(s, ok, self.sure(Z))
 
-    def sure(self, Z):
+    @staticmethod
+    def sure(Z):
         j = np.array([4 + 5 * KINDS.index(t) for t in ("pk", "cp", "h", "ct")])
         return ((Z[:, j + 1] >= 0.9) & (Z[:, j + 3] >= math.log(4) - 1e-9)).any(axis=1)
 
@@ -452,14 +551,15 @@ def scored(F, y, a, b, c):
     """A model trained on lines [a, b) scored on [b, c): (model, top certainty, Z, top-1 right, top-3 right). Scored
     CHUNK lines at a time, so lines x ledgers is never held for them all."""
     mdl = Model().fit(F[a:b], y[a:b])
-    cls, ps, Zs, tops, tps, pl = np.array(mdl.classes), [], [], [], [], []
+    cls, ps, Zs, tops, tps, pl, ru = np.array(mdl.classes), [], [], [], [], [], []
     for i in range(b, c, CHUNK):
         P, Z = mdl.score(F[i:min(i + CHUNK, c)])
         o = np.argsort(-P, axis=1)[:, :3]
-        ps.append(P.max(axis=1)); Zs.append(Z); tops.append(cls[o]); tps.append(np.take_along_axis(P, o, axis=1)); pl.append(mdl.plain)
+        ps.append(P.max(axis=1)); Zs.append(Z); tops.append(cls[o]); tps.append(np.take_along_axis(P, o, axis=1)); pl.append(mdl.plain); ru.append(mdl.rule)
     truth, top = np.array(y[b:c]), np.vstack(tops)
     mdl.top3 = (top, np.vstack(tps))   # for the trees' candidates (shadow)
     mdl.ok_plain = cls[np.concatenate(pl).astype(int)] == truth if pl else np.zeros(0, bool)   # right without the books match: the calibrator's
+    mdl.rules = np.concatenate(ru) if ru else np.zeros(0, int)   # which rule answered each line (Model.rules)
     return mdl, np.concatenate(ps), np.vstack(Zs), top[:, 0] == truth, (top == truth[:, None]).any(axis=1)
 
 
@@ -478,6 +578,8 @@ def evaluate(F, y, cut):
     if sum(map(len, oks)) >= 20: cal = Calibrator(np.vstack(Zs), np.concatenate(oks))
     mdl, p, Z, ok1, ok3 = scored(F, y, 0, cut, len(F))
     wins.append((cut, len(F)) + mdl.top3); okp = mdl.ok_plain
+    # each rule on the holdout: [lines it answered, right, the model's own answer right there]
+    rules = {n: [int((mdl.rules == j + 1).sum()), int(ok1[mdl.rules == j + 1].sum()), int(okp[mdl.rules == j + 1].sum())] for j, n in enumerate(RULES)}
     del mdl
     pc = cal.predict(Z) if cal is not None else np.minimum(p, TARGET - 0.001)   # as Model.proba: never 98% uncalibrated
     seen = {pkey(f) for f in F[:cut] if pkey(f)}
@@ -485,7 +587,7 @@ def evaluate(F, y, cut):
     t, cov = cover98(pc, ok1)
     return {"holdout": len(ok1), "repeat_n": int(rep.sum()), "repeat_top1": float(ok1[rep].mean()) if rep.any() else None,
             "all_top1": float(ok1.mean()), "all_top3": float(ok3.mean()), "threshold98": t, "coverage98": float(cov), "at98": at98(pc, p, ok1, cal),
-            "cal": Calibrator(np.vstack(Zs[-1:] + [Z]), np.concatenate(oks[-1:] + [okp])), "wins": wins, "cal_h": cal, "pc": pc}
+            "cal": Calibrator(np.vstack(Zs[-1:] + [Z]), np.concatenate(oks[-1:] + [okp])), "wins": wins, "cal_h": cal, "pc": pc, "rules": rules}
 
 
 def at98(pc, p, ok1, cal):
@@ -531,10 +633,12 @@ def read_client(cur, firm, client):
     return prev, used, rows, cur.fetchall(), streak, nights
 
 
-def learn(prev, rows, lines, version, books=()):
-    """One client, from what read_client gave (books: its own live Tally ledgers, for book_match): (metrics, learned items,
-    predictions). Touches no database."""
-    global BOOKS, BORN
+def learn(prev, rows, lines, version, books=(), own=None):
+    """One client, from what read_client gave (books: its own live Tally ledgers, for book_match; own: its own money ledgers,
+    own_accounts, with rows and lines tagged by tag_own): (metrics, learned items, predictions). Touches no database."""
+    global BOOKS, BORN, OWN
+    OWN = {l: frozenset(v) for l, v in (own or {}).items()}
+    if OWN: tag_pairs([r[0] for r in rows if r[0]] + [l[1] for l in lines if l[1]], OWN)
     ix = books_index(books)
     if ix:   # only ledgers some line (examples, open lines) names become extra classes: memory is lines x classes
         used = {book_match(f, ix) for f in [r[0] or {} for r in rows] + [(l[1] or {}) for l in lines]} - {None}
@@ -713,7 +817,7 @@ def _learn(prev, rows, lines, version):
     m.update(predictions=len(preds), model={"version": version, "patterns": pats, "ledgers": len(mdl.classes), "unseen": unseen,
                                             "all_top1": m.get("all_top1"), "open_lines": open_line,
                                             "at98": m.get("at98"), "ab": m.get("ab"), "ab_weight": m.get("ab_weight"), "shadow": m.get("shadow"),
-                                            "same_holdout": m.get("same_holdout")})
+                                            "same_holdout": m.get("same_holdout"), "rules": m.get("rules")})
     lin["open"] = [(a, b, p[2]) for (a, b), p in zip(lin["open"], preds)]   # with the served certainty: >= 98% lines are kept
     m["models"], m["_tpreds"], m["_lin"] = models, tpreds, lin
     return m, learned, preds
@@ -1262,6 +1366,14 @@ def read_heads(cur, firm, client):
     return {x[0]: x[1] for x in r}, [x[0] for x in r], [x[0] for x in r if x[2]]
 
 
+def read_groups(cur, firm, client):
+    """(ledger_kinds of its Tally groups, its bank accounts [(id, ledger, last4)]): migration 300's, the client's own only"""
+    cur.execute("select ledger, parent, groups from ml_client_ledger_groups(%s, %s)", (firm, client))
+    kinds = ledger_kinds(cur.fetchall())
+    cur.execute("select account_id, ledger, last4 from ml_client_bank_accounts(%s, %s)", (firm, client))
+    return kinds, cur.fetchall()
+
+
 def shared_run(cur, run_id, version, clients, kept, dry):
     """learn the shared patterns from every client's counts, measure them (first 80% by date -> last 20%), and unless that
     is more than 3 points less precise than the last good shared model's (then its patterns and suggestions stay), write
@@ -1741,10 +1853,11 @@ def main(argv=None):
     ok = failed = tfailed = examples = predictions = tasks_ok = 0
     report = []
     try:
-        global HISTORY, TASKS_ON, SHARED_ON, ROLLBACK_ON, AB, MODELS_ON   # migration 252 not run yet: learn from ml_training_rows alone (256 not run: the bank only; 257: no shared model)
+        global HISTORY, TASKS_ON, SHARED_ON, ROLLBACK_ON, AB, MODELS_ON, GROUPS_ON   # migration 252 not run yet: learn from ml_training_rows alone (256 not run: the bank only; 257: no shared model; 300: groups by name, no transfer rule)
         cur.execute("select to_regprocedure('public.ml_tally_history_rows(uuid,text)') is not null, to_regprocedure('public.ml_task_history_rows(uuid,text,text)') is not null,"
-                    " to_regclass('public.ml_shared_metrics') is not null")
-        HISTORY, TASKS_ON, SHARED_ON = cur.fetchone()
+                    " to_regclass('public.ml_shared_metrics') is not null, to_regprocedure('public.ml_client_ledger_groups(uuid,text)') is not null"
+                    " and to_regprocedure('public.ml_client_bank_accounts(uuid,text)') is not null")
+        HISTORY, TASKS_ON, SHARED_ON, GROUPS_ON = cur.fetchone()
         ROLLBACK_ON, AB, MODELS_ON = SHARED_ON, not a.no_ab, not a.no_shadow   # 257 allows the status rolled_back
         global LAW
         LAW = read_law(cur); conn.commit()
@@ -1794,6 +1907,7 @@ def main(argv=None):
                 prev, used, rows, lines, streak, nights = read_client(cur, firm, client)
                 heads, ledgers, parking = read_heads(cur, firm, client) if SHARED_ON else (None, (), ())
                 links = read_links(cur, firm, client) if SHARED_ON else None
+                kinds, accs = read_groups(cur, firm, client) if GROUPS_ON else ({}, [])
                 conn.commit()                                   # reads done: no transaction stays open while it trains
                 rows, lst = clean_labels(rows, ledgers, parking, links)
                 if (firm, client) in done:   # learnt earlier tonight (resumed run): only its counts for the shared model
@@ -1804,8 +1918,10 @@ def main(argv=None):
                         skept[(firm, client)] = ({l: h for l, h in heads.items() if h}, Counter(r[1] for r in rows if heads.get(r[1])), [(r, f) for r, f in lines], err_ if st_ == "skipped" else None)
                     log.info("client %s: already learnt tonight (%s)", client, st_)
                     continue
-                # its own live books only (book_match): never another client's ledgers, a parking one or a bank account
-                m, learned, preds = run_child(learn, (prev, rows, lines, version, book_ledgers(ledgers, parking)), a.client_mb, a.client_seconds)
+                # its own live books only (book_match): never another client's ledgers, a parking one or a bank / cash account;
+                # its own accounts only (the transfer rule: tag_own, own_accounts)
+                rows, lines = tag_own(rows, lines, accs, kinds)
+                m, learned, preds = run_child(learn, (prev, rows, lines, version, book_ledgers(ledgers, parking, kinds), own_accounts(kinds, accs)), a.client_mb, a.client_seconds)
                 mm, mpreds, lin = None, [], m.pop("_lin", None)
                 if (m.get("model") or {}).get("shadow"): log.info("client %s: %s", client, m["model"]["shadow"])
                 if MODELS_ON and m.get("status") == "ok" and not (m.get("model") or {}).get("shadow"):   # the meaning model, shadow, in its own child (its memory apart)
