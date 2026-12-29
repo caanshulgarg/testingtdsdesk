@@ -68,6 +68,7 @@ function listMemo(list) {
   }
   return m;
 }
+// (shared by every caller of the same list: read it, never change it)
 export function ledgerIndex(list) { return list ? listMemo(list).idx : new Map(); }
 // the closest names to one typed (the words of it, then its first letters)
 export function closest(list, typed, n = 5) {

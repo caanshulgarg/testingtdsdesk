@@ -40,6 +40,7 @@ export default function AnswerEntries({ r, t }) {
   return <EntriesCard co={co} d={d} />;
 }
 
+let DLISTS = 0;
 export function EntriesCard({ co, d, compact }) {
   const [, setN] = useState(0), draw = () => setN((x) => x + 1);
   const [list, setList] = useState(() => ledgersCached(co.id));
@@ -51,9 +52,7 @@ export function EntriesCard({ co, d, compact }) {
   // (FINCOM-APP-STAGING-22) every ledger as an <option>: made once per list, not at each drawing of the card, and a new list
   // in a new <datalist> (its key), filled before it is put in the page: an option added to a list in the page is told to
   // every box using it, one by one (2.4 s at 4x for 12,000 ledgers and 160 boxes)
-  const lists = useRef({ list: undefined, n: 0 });
-  if (lists.current.list !== list) lists.current = { list, n: lists.current.n + 1 };
-  const options = useMemo(() => (list || []).map((l) => <option key={l.name} value={l.name} />), [list]);
+  const dlist = useMemo(() => ({ n: ++DLISTS, options: (list || []).map((l) => <option key={l.name} value={l.name} />) }), [list]);
   const done = (v) => !!((d.results || {})[v.id] || {}).ok;
   const busy = Drafts.inflight.has(d.id);
   const locked = busy || !!d.removed;
@@ -127,7 +126,7 @@ export function EntriesCard({ co, d, compact }) {
         <Status r={(d.results || {})[v.id]} live={busy} />
       </div>;
     })}
-    <datalist key={lists.current.n} id={dl}>{options}</datalist>
+    <datalist key={dlist.n} id={dl}>{dlist.options}</datalist>
     <div className="asst-ent-acts">
       {failed.length > 0 && !busy ? <Button className="btn small primary" data-ent-retry="" disabled={!!postWhy || locked} aria-disabled={!!postWhy || locked} title={postWhy || "Post the vouchers not in Tally again (the ones in Tally are never sent twice)"} onClick={post}><RotateCw size={13} aria-hidden="true" /> Retry</Button>
         : <Button className="btn small primary" data-ent-post="" disabled={!!postWhy || locked} aria-disabled={!!postWhy || locked} title={postWhy || "Post these vouchers to " + (gate.company || "Tally")} onClick={post}><Send size={13} aria-hidden="true" /> {busy ? "Posting\u2026" : "Post to Tally"}</Button>}
