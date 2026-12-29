@@ -58,5 +58,13 @@ ok(m["model"]["served_model"] == "linear" and p[0][1] == "Linear Ledger" and abs
 prev = {"served": {"name": "meaning", "all_top1": 0.95, "at98": NONE98}, "all_top1": 0.85}
 m, _, p = train.finish(prev, 0, 8, base(), [], lin_p, mm=mm(0.91), mpreds=mean_p)
 ok(m["status"] == "rolled_back" and p == [], "   rollback intact: served meaning 95%% last good, 91%% tonight (4 points lower): rolled back (%s)" % m.get("error"))
+# 3. meaning's own at98 has lines (n=6, 83%): served night after night, never read as a live bucket, no rollback churn
+prev, seen = None, []
+for night in range(7, 14):
+    b = base(0.70); b["models"]["meaning"] = None
+    m, _, p = train.finish(prev, 0, night, b, [], lin_p, mm=dict(mm(0.85), at98={"n": 6, "coverage": 0.08, "accuracy": 0.83}), mpreds=mean_p)
+    seen.append((m["status"], m["model"]["served_model"]))
+    if m["status"] == "ok": prev = m["model"]
+ok(all(x == ("ok", "meaning") for x in seen), "7 nights in a row, meaning's own at98 n=6: served every night, never rolled back (%s)" % seen)
 print("\n%d failed" % len(fails) if fails else "\nall passed")
 sys.exit(1 if fails else 0)

@@ -964,7 +964,7 @@ def on_top1(models, prev):
     lin, x, last = models.get("linear") or {}, models.get("meaning") or {}, (prev or {}).get("served") or prev or {}
     has98 = lambda a: ((a.get("at98") or {}).get("n") or 0) > 0 or ((a.get("at98") or {}).get("coverage") or 0) > 0
     if x.get("status", "ok") != "ok" or x.get("all_top1") is None or lin.get("all_top1") is None: return "linear"
-    if (x.get("holdout") or 0) < SWITCH_MIN or x.get("holdout") != lin.get("holdout") or has98(lin) or has98(last): return "linear"
+    if (x.get("holdout") or 0) < SWITCH_MIN or x.get("holdout") != lin.get("holdout") or has98(lin) or (has98(last) and last.get("name", "linear") == "linear"): return "linear"   # a served challenger was capped: its own at98 never live
     need = 1e-9 if last.get("name") == "meaning" else SWITCH_TOP1 - 1e-9
     return "meaning" if x["all_top1"] - lin["all_top1"] >= need else "linear"
 
