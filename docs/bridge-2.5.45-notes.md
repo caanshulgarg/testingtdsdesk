@@ -1,10 +1,10 @@
-# FinCom Bridge 2.5.44 (next-bridge-late-recheck-1229)
+# FinCom Bridge 2.5.45 (next-bridge-late-recheck-1229)
 
 Since migration 302 a posting goes whenever a bridge has the linked company open, however many days later. The bridge
 did not read Tally before posting (round 15: only its own record, posted-ids.json), so an entry typed into Tally by
 hand while its posting waited would have gone in twice. The owner's rules of 29-Dec-2026: never post twice, "make every
 post to tally done", no entry silent. Standing approval of 19-Dec-2026: "Approve migration and bridge also..dont ask it
-for approval". (2.5.43 is another branch's number, Open Tally (FinCom).)
+for approval". (2.5.43 and 2.5.44 are other branches' numbers: Open Tally (FinCom), the Tally connection guarantee.)
 
 ## An older posting looks in Tally before each part (latecheck.go)
 
@@ -31,4 +31,4 @@ Known limits: the party filter (only after a date did not answer whole) does not
 party only among its ledger lines; a bank line with no bill number matches a hand-typed entry of the same party, date
 and amount (reported with its voucher number, never silent). Fresh postings (under 30 minutes) are not looked at.
 
-Reviews: docs/reviews/bridge-2.5.44-code-review.md and -security-review.md.
+Reviews: docs/reviews/bridge-2.5.45-code-review.md and -security-review.md.

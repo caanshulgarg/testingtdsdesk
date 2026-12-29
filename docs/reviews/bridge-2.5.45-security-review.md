@@ -1,4 +1,4 @@
-# FinCom bridge 2.5.44: security review (record)
+# FinCom bridge 2.5.45: security review (record)
 
 Range: 458c127ad..f66d3d296 (next-bridge-late-recheck-1229; 458c127ad is staging-next where the branch starts).
 
@@ -18,7 +18,7 @@ own text is on branch next-bridge-late-recheck-1229-review, REVIEW.md.
 - After the re-check, checked by the build session only (not independently reviewed): 35e81704b
   (after bacd2ffce): the "another FinCom id is never this one" rule applies only to an entry with no bill number (the full run's
   TestR2524DupCheckParty: the same bill under two FinCom ids is the same entry, as 2.1.4); and f66d3d296, the version
-  2.5.44 (version tests, allow-list decision and dated lines, notes, test sheet, fixtures).
+  2.5.45 (version tests, allow-list decision and dated lines, notes, test sheet, fixtures).
 
 No request to Tally added or changed (docs/tally-allowlist.md: the table and its hash as 2.5.42's; TDSDeskDupCheck as
 built, asked again by an older posting under the 2 s stop).

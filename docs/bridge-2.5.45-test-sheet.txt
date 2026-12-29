@@ -1,4 +1,4 @@
-FinCom Bridge 2.5.44 - test sheet (next-bridge-late-recheck-1229), after 2.5.42's: an older posting looks in Tally first.
+FinCom Bridge 2.5.45 - test sheet (next-bridge-late-recheck-1229), after 2.5.42's: an older posting looks in Tally first.
 Fingerprint: (filled in when the setup is built)
 
 1. Unzip Protean's TDS_STANDALONE_FVU_1.2.zip (sha256 21f7a5a45b42cdd2c952aa633a0049d6c81612e87d43d1d02720bd781943c06d)
@@ -15,10 +15,10 @@ Fingerprint: (filled in when the setup is built)
 7. While a run is going, FinCom's Tally page still answers at once (Check again).
 8. (next-fix-tally-1228) Post a bank statement of 200+ lines to a company that posts fast: the bridge log's parts are
    never over 50 lines (Vouchers parts: 2, 4, 8, 16, 32, 50, 50 ...).
-9. (2.5.44) Queue a posting of two bills for a company while its bridge is off. Type one of the two bills into Tally
+9. (2.5.45) Queue a posting of two bills for a company while its bridge is off. Type one of the two bills into Tally
    by hand (same party, date, amount, bill number). More than 30 minutes later, start the bridge: the typed bill says
    "Already in Tally (voucher no. X, dd-mm-yyyy)" and is not posted again; the other is posted once. The bridge log
    says "NOT SENT: the posting is older than 30 minutes and the entry is in Tally already".
-10. (2.5.44) Post a fresh bill (just queued): the log shows no TDSDeskDupCheck before the import.
-11. (2.5.44) An older posting while Tally is held by a report: "Waiting: this posting is older than 30 minutes ..."; free
+10. (2.5.45) Post a fresh bill (just queued): the log shows no TDSDeskDupCheck before the import.
+11. (2.5.45) An older posting while Tally is held by a report: "Waiting: this posting is older than 30 minutes ..."; free
    Tally: it posts. Nothing posted while it waited.
