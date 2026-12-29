@@ -344,10 +344,14 @@ class Model:
             if self.bix and not any(k in self.mem for k in ks[i].values()):   # a payee never seen: the ledger its narration names
                 b, d = book_match(f, self.bix), str(f.get("date") or "")[:10]
                 if b in idx and not (d and b in self.born and self.born[b] >= d):   # never a ledger first booked on or after the line's day
-                    P[i] *= 1 - NAME_W; P[i, idx[b]] += NAME_W; named[i] = 1
+                    named[i] = idx[b] + 1
         if OTHER in idx:   # OTHER is never an answer: its share goes to the real ledgers
             P[:, idx[OTHER]] = 0
             s = P.sum(axis=1, keepdims=True); P = np.divide(P, s, out=P, where=s > 0)
+        self.plain = P.argmax(axis=1) if len(F) else np.zeros(0, int)   # each line's answer without the books match (evaluate's calibrator)
+        for i in np.nonzero(named)[0]:
+            P[i] *= 1 - NAME_W; P[i, int(named[i]) - 1] += NAME_W
+        named = named > 0
         # Z: margin gap; the weakest share any seen key gave the top ledger (1 if none), keys short of it, keys seen; then per
         # kind of key: seen, share, its run (if the top ledger was its last), log times booked to the top ledger, and elsewhere
         Z = np.zeros((len(F), 5 + 5 * len(KINDS)))   # the last column: a books match chose the answer
@@ -377,10 +381,12 @@ class Calibrator:
     handle) was booked to its top ledger 3+ times and >= 90% of the time (a nameless BY CLG 123456 AXIS, or a payee
     booked two ways, never auto-fills), and its score is at or above t: the lowest at which such calibration lines from
     there up were >= 98% right at 90% confidence (Clopper-Pearson lower bound), so a small or lucky group never
-    auto-fills: 98% needs at least 114 right in a row."""
+    auto-fills: 98% needs at least 114 right in a row. Z's last column (a books match answered) is not one of its
+    features, and evaluate fits it on whether the answer without the books was right (Model.plain), so its threshold and
+    the >= 98% bucket are the ones the model has without the books (a books-matched line is never >= 98%)."""
     def __init__(self, Z, ok):
         ok = ok.astype(float)
-        self.lr = LogisticRegression(max_iter=500).fit(Z, ok) if 0 < ok.sum() < len(ok) else None
+        self.lr = LogisticRegression(max_iter=500).fit(Z[:, :-1], ok) if 0 < ok.sum() < len(ok) else None
         s = self.s(Z)
         self.iso = IsotonicRegression(y_min=0, y_max=1, out_of_bounds="clip").fit(s, ok)
         self.t = cp_threshold(s, ok, self.sure(Z))
@@ -390,7 +396,7 @@ class Calibrator:
         return ((Z[:, j + 1] >= 0.9) & (Z[:, j + 3] >= math.log(4) - 1e-9)).any(axis=1)
 
     def s(self, Z):
-        return self.lr.predict_proba(Z)[:, 1] if self.lr is not None else Z[:, 1]
+        return self.lr.predict_proba(Z[:, :-1])[:, 1] if self.lr is not None else Z[:, 1]
 
     def predict(self, Z):
         if not len(Z): return np.zeros(0)
@@ -445,13 +451,14 @@ def scored(F, y, a, b, c):
     """A model trained on lines [a, b) scored on [b, c): (model, top certainty, Z, top-1 right, top-3 right). Scored
     CHUNK lines at a time, so lines x ledgers is never held for them all."""
     mdl = Model().fit(F[a:b], y[a:b])
-    cls, ps, Zs, tops, tps = np.array(mdl.classes), [], [], [], []
+    cls, ps, Zs, tops, tps, pl = np.array(mdl.classes), [], [], [], [], []
     for i in range(b, c, CHUNK):
         P, Z = mdl.score(F[i:min(i + CHUNK, c)])
         o = np.argsort(-P, axis=1)[:, :3]
-        ps.append(P.max(axis=1)); Zs.append(Z); tops.append(cls[o]); tps.append(np.take_along_axis(P, o, axis=1))
+        ps.append(P.max(axis=1)); Zs.append(Z); tops.append(cls[o]); tps.append(np.take_along_axis(P, o, axis=1)); pl.append(mdl.plain)
     truth, top = np.array(y[b:c]), np.vstack(tops)
     mdl.top3 = (top, np.vstack(tps))   # for the trees' candidates (shadow)
+    mdl.ok_plain = cls[np.concatenate(pl).astype(int)] == truth if pl else np.zeros(0, bool)   # right without the books match: the calibrator's
     return mdl, np.concatenate(ps), np.vstack(Zs), top[:, 0] == truth, (top == truth[:, None]).any(axis=1)
 
 
@@ -465,11 +472,11 @@ def evaluate(F, y, cut):
     for a, b in ((c1, c2), (c2, cut)):
         if b - a >= 10 and len(set(y[:a])) >= 2:
             w, _, Z, ok, _ = scored(F, y, 0, a, b)
-            Zs.append(Z); oks.append(ok); wins.append((a, b) + w.top3)
+            Zs.append(Z); oks.append(w.ok_plain); wins.append((a, b) + w.top3)
             del w
     if sum(map(len, oks)) >= 20: cal = Calibrator(np.vstack(Zs), np.concatenate(oks))
     mdl, p, Z, ok1, ok3 = scored(F, y, 0, cut, len(F))
-    wins.append((cut, len(F)) + mdl.top3)
+    wins.append((cut, len(F)) + mdl.top3); okp = mdl.ok_plain
     del mdl
     pc = cal.predict(Z) if cal is not None else np.minimum(p, TARGET - 0.001)   # as Model.proba: never 98% uncalibrated
     seen = {pkey(f) for f in F[:cut] if pkey(f)}
@@ -477,7 +484,7 @@ def evaluate(F, y, cut):
     t, cov = cover98(pc, ok1)
     return {"holdout": len(ok1), "repeat_n": int(rep.sum()), "repeat_top1": float(ok1[rep].mean()) if rep.any() else None,
             "all_top1": float(ok1.mean()), "all_top3": float(ok3.mean()), "threshold98": t, "coverage98": float(cov), "at98": at98(pc, p, ok1, cal),
-            "cal": Calibrator(np.vstack(Zs[-1:] + [Z]), np.concatenate(oks[-1:] + [ok1])), "wins": wins, "cal_h": cal, "pc": pc}
+            "cal": Calibrator(np.vstack(Zs[-1:] + [Z]), np.concatenate(oks[-1:] + [okp])), "wins": wins, "cal_h": cal, "pc": pc}
 
 
 def at98(pc, p, ok1, cal):

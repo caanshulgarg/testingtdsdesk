@@ -130,4 +130,25 @@ ok(train.book_ledgers(["HDFC Bank", "ICICI Bank A/c 1234", "Kotak OD", "Bank Cha
    "book_ledgers: bank accounts and ODs out (by name), bank charges and interest stay")
 ok(train.books_index(None) == {}, "books_index(None): off")
 
+# 10. the >= 98% bucket is the one the model has without the books (replay: Leads Brand Connect's moved from 99.2% to 98.4%
+# right when the calibrator learnt from books-matched lines): its fit reads whether the answer WITHOUT the books was right,
+# and never Z's books column
+rng = np.random.RandomState(0)
+Zp = rng.rand(400, 5 + 5 * len(train.KINDS)); okp = rng.rand(400) < 0.5 + 0.5 * Zp[:, 1]
+Zq = Zp.copy(); Zq[:, -1] = 0
+ok(np.allclose(train.Calibrator(Zp, okp).predict(Zp), train.Calibrator(Zq, okp).predict(Zq)), "Calibrator: the books column is not one of its features")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ml_realistic as R
+rr = train.bydate(R.client(*R.CLIENTS[0][1:]))
+Fr, yr = [r[0] for r in rr], [r[1] for r in rr]
+cut = int(len(rr) * 0.8)
+train.BOOKS, train.BORN = None, {}
+e0 = train.evaluate(Fr, yr, cut)
+train.BOOKS = train.books_index(sorted(set(yr)))
+for f, l in zip(Fr, yr): train.BORN.setdefault(l, str(f.get("date"))[:10])
+e1 = train.evaluate(Fr, yr, cut)
+ok(e0["at98"]["n"] > 0 and e0["at98"] == e1["at98"] and e0["cal_h"].t == e1["cal_h"].t and np.array_equal(e0["pc"] >= train.TARGET, e1["pc"] >= train.TARGET),
+   "evaluate: with the books, the same >= 98%% bucket line for line (%s), top-1 %.3f -> %.3f" % (e1["at98"], e0["all_top1"], e1["all_top1"]))
+train.BOOKS, train.BORN = None, {}
+
 print("\nall passed" if not fails else "\nFAILED: %d" % len(fails)); raise SystemExit(1 if fails else 0)
