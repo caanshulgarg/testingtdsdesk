@@ -228,6 +228,10 @@ async def main():
             ("an entry replaced by index", "S.books.vouchers[3] = Object.assign({}, S.books.vouchers[3], {narr: 'changed'});"),
             ("the books wiped", "booksWipe(S.books);"),
         ]
+        # the day's audit and the month's MIS on their own (Audit.maybeRun, MIS.maybeRun) write their result into the books
+        # between this test's reads of the books in memory and as saved (seen: "audit" in the saved books only): kept from
+        # starting here, so each comparison is of the save under test alone
+        await E("() => { Audit.maybeRun = () => {}; if (typeof MIS === 'object') MIS.maybeRun = () => {}; if (Audit.auto) Audit.auto = null; }")
         await E(SEED, [cid, await E(MAKE, [cid, 50])])
         for name, js in kinds:
             res = await E("async (js) => { try { const r = new Function(js)(); if (r && r.then) await r; await saveBooks(); return 'ok'; } catch (e) { return String(e); } }", js)
@@ -273,7 +277,13 @@ async def main():
         ok(not [e for e in errs if "made up" not in e], "no page errors up to here (%s)" % errs[:3])   # (after the clearing a save may fail: that is the point)
         print("8. this browser's copy cleared")
         r0 = await raw()
-        await E("async () => { await clearLocalCopy(); }")
+        # (39db839b7, 26-Dec-2026) never what is not proven sent: with work not sent (this test has no firm account) the plain
+        # call removes nothing and says so; the person's "Remove anyway" (force) removes the copy
+        un = await E("async () => (await unsentWork(false)).length")
+        first = await E("async () => await clearLocalCopy()")
+        r1 = await raw()
+        ok(first is (un == 0) and (first or all(r1.get(k) for k in KEYS(cid)[:3])), "with %d not sent: the plain clearing %s" % (un, "removes it" if first else "keeps every record"))
+        await E("async () => { await clearLocalCopy(true); }")
         r = await raw()
         ok(r0["bke:" + cid] and (r == "gone" or not any(r.values())), "no record of the books is left: %s" % (r if r == "gone" else [k for k, v in r.items() if v]))
         await br.close()
