@@ -997,7 +997,8 @@ func jobWorker(dir string) {
 	var again []func() bool // 2.5.40: parts whose read back was not answered, asked once more at the run's end
 	ctr := &runCounter{}    // 2.5.40: Tally's voucher counter through this run (post.go)
 	lost, lostRound := 0, 0 // 2.5.40 (independent review, item 4): entries sent alone in a row with no answer
-	lateSeen := map[string]*lateRead{} // next-bridge-late-recheck (latecheck.go): this run's looks, by date
+	// next-bridge-late-recheck (latecheck.go): this run's looks, by date
+	lateSeen := map[string]*lateRead{}
 	for i := 0; pq.left(); {
 		K = i + pq.parts()
 		if cancelled() || stopping() {

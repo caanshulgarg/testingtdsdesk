@@ -140,7 +140,8 @@ func TestLateOneForOne(t *testing.T) {
 	f, c := lateStand(t)
 	f.add(td, fgParty, "", "typed in Tally by hand", "-76.00")
 	f.add(td, fgParty, "", "Rent | TDSDesk:zz9", "-77.00") // another FinCom entry, same party, date and amount as l8
-	x := func(id, amt string) string { // a bank line: no bill number
+	// a bank line: no bill number
+	x := func(id, amt string) string {
 		return strings.NewReplacer("<VOUCHERNUMBER></VOUCHERNUMBER>", "", "<REFERENCE></REFERENCE>", "", "<BILLALLOCATIONS.LIST><NAME></NAME><BILLTYPE>New Ref</BILLTYPE><AMOUNT>"+amt+"</AMOUNT></BILLALLOCATIONS.LIST>", "").Replace(finVoucher(id, fgParty, "", td, amt))
 	}
 	lateTake(t, c, "job-late-00005", time.Now().Add(-time.Hour), M{"id": "l6", "xml": x("l6", "76.00")}, M{"id": "l7", "xml": x("l7", "76.00")}, M{"id": "l8", "xml": x("l8", "77.00")})
