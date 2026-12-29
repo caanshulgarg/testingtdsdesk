@@ -112,6 +112,13 @@ func TestR2516ServiceStateCopied(t *testing.T) {
 	if exists(filepath.Join(dst, "late.json")) {
 		t.Fatal("copied a second time")
 	}
+	// the install found no earlier folder (it made an empty one): noted as copied, so the service's first start needs
+	// no signed-in owner (win_service.go installCmd)
+	fresh := filepath.Join(base, "fresh")
+	_ = os.MkdirAll(fresh, 0o755)
+	if err := copyServiceHome(osTree{}, "", fresh, log); err != nil || !exists(filepath.Join(fresh, serviceCopiedMarker)) {
+		t.Fatalf("nothing to copy not noted: %v", err)
+	}
 	if underHome("../../x", "jobs") != filepath.Join(Home, "x") || underHome("..", "jobs") != filepath.Join(Home, "jobs") || underHome(`C:\Users\x\AppData\go-sync`, "sync") != filepath.Join(Home, "go-sync") {
 		t.Fatal("underHome")
 	}

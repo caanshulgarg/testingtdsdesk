@@ -76,24 +76,30 @@ func TestR254SnapCacheShared(t *testing.T) {
 	if v, _ := c.get(clock); v != 2 || reads.Load() != 2 {
 		t.Fatalf("notBefore after the held read: %d reads", reads.Load())
 	}
+	// the same clock reading as the held read (Windows' clock moves in steps: a connection made right after the read
+	// reads the same time): the held read may be older than the connection, so a new read
+	c.get(clock)
+	if reads.Load() != 3 {
+		t.Fatalf("notBefore equal to the held read: %d reads, want a new one", reads.Load())
+	}
 	// older than the time to keep: read again
 	cmu.Lock()
 	clock = clock.Add(snapTTL)
 	cmu.Unlock()
 	c.get(time.Time{})
-	if reads.Load() != 3 {
+	if reads.Load() != 4 {
 		t.Fatalf("after %v: %d reads", snapTTL, reads.Load())
 	}
 	// within it: held
 	c.get(time.Time{})
-	if reads.Load() != 3 {
+	if reads.Load() != 4 {
 		t.Fatalf("held: %d reads", reads.Load())
 	}
 	// a failed read is not kept
 	bad := newSnapCache(func() (int, bool) { reads.Add(1); return 0, false })
 	bad.get(time.Time{})
 	bad.get(time.Time{})
-	if reads.Load() != 5 {
+	if reads.Load() != 6 {
 		t.Fatalf("failed reads kept: %d", reads.Load())
 	}
 }
@@ -196,6 +202,10 @@ func TestR254CannotWriteWords(t *testing.T) {
 // another login's Tally running makes the computer shared
 func TestR254SharedByAnotherLoginsTally(t *testing.T) {
 	r254Bridge(t)
+	// a computer Windows itself does not call shared (the CI's Windows Server always is: platSharedComputer)
+	oldP := platSharedFn
+	t.Cleanup(func() { platSharedFn = oldP })
+	platSharedFn = func() bool { return false }
 	r253Server(t, `{"pid": 20, "name": "tally", "session": 2}`, `{"port": 9000, "pid": 20}`)
 	if !sharedComputerNow() {
 		t.Fatal("hemant's Tally runs: shared")
