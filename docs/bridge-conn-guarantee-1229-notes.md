@@ -12,6 +12,6 @@ Tally setting changed (tally.ini is never written).
 - **The tray's posting line**: while a posting is being sent, "Keep Tally and <company> open until it finishes - Sending 12 of 100 to Tally"
   (the tooltip drops the mode words when the line is long; 127 characters at most).
 - No version set here: the coordinating session releases this with next-bridge-late-recheck-1229 and
-  next-fix-wincibridge-1229 as one bridge (planned 2.5.43). Independent review: docs/reviews/conn-guarantee-1229-review.md
+  next-fix-wincibridge-1229 as one bridge (released as 2.5.46; planned 2.5.43). Independent review: docs/reviews/conn-guarantee-1229-review.md
   (HOLD on f5c8fa98e, fixes 02fd047b2, re-check SHIP).
 - Not in the bridge: the page prefers the person's own live bridge for a posting (postTargetFor, src/js/49).
