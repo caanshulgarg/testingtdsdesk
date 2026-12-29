@@ -9,6 +9,11 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 export const SCHEMA_DIR = process.env.ITR_SCHEMA_DIR || join(HERE, "..", "app", "public", "itr-schema");
 export const FILES = { "ITR-3": "ITR-3_2026_Main_V1.1.json", "ITR-4": "ITR-4_2026_Main_V1.1.json", "ITR-5": "ITR-5_2026_Main_V1.1.json", "ITR-6": "ITR-6_2026_Main_V1.0.json" };
 const require = createRequire(import.meta.url);
+// (ENV) the schemas are the department's and not in git: a run without them (tools/itr-schemas.sh not run) is skipped, said
+export function schemasOrSkip() {
+  const miss = Object.values(FILES).filter((f) => !existsSync(join(SCHEMA_DIR, f)));
+  if (miss.length) { console.log("SKIP: the official ITR schemas are not here (" + miss.join(", ") + " in " + SCHEMA_DIR + "): run tools/itr-schemas.sh"); process.exit(0); }
+}
 export function ajvFor(schema) {
   const base = process.env.AJV_PATH || "/opt/node-tools/node_modules/ajv";
   const Ajv = require(base);

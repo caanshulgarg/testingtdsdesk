@@ -54,7 +54,8 @@ with sync_playwright() as p:
     print("1. the entry, for companies only")
     open_client(pg, co)
     side = E(SIDE)
-    ok("Corporate" in side and "Statements" in side and side.index("Corporate") == side.index("Statements") + 1, "the company: Corporate right after Statements (%s)" % side)
+    # (eea72c4a3, 22-Nov-2026) Income tax return goes between Statements and Corporate
+    ok("Corporate" in side and "Statements" in side and side[side.index("Statements") + 1:side.index("Corporate")] == ["Income tax return"], "the company: Corporate right after Statements and Income tax return (%s)" % side)
     open_client(pg, firm)
     ok("Corporate" not in E(SIDE) and "Statements" in E(SIDE), "the firm: no Corporate (%s)" % E(SIDE))
     E("() => { CO().entity = 'C'; render(); }"); W(500)

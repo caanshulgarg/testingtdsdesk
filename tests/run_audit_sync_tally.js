@@ -46,7 +46,7 @@ const base = (c) => { Object.assign(c, {setTimeout, clearTimeout, Promise, crypt
     ctx.BankDB = {get: async k => kv[k] === undefined ? undefined : clone(kv[k]), set: async (k, v) => { kv[k] = clone(v); }, del: async k => { delete kv[k]; }};
     ctx.Cloud = {marks: () => marks, setMarks(){}};
     ctx.S = {companies: {}, data: {}, inbox: {}, firm: {}, bank: null, sales: null, coId: "c1"};
-    ctx.CLOUD_CHUNK = 300; ctx.refreshStats = () => {};
+    ctx.CLOUD_CHUNK = 300; ctx.refreshStats = ctx.refreshStatsRest = () => {};
     const line = (i, o) => Object.assign({id: "r" + i, date: "2025-06-0" + i, narr: "MADE UP LINE " + i, debit: 1000 * i, credit: 0, state: "ready", ledger: ""}, o || {});
     const b0 = {rows: [1, 2, 3, 4].map(i => line(i))};
     // computer A posted line 1 (sent, Rent, its voucher); this computer (B) set Salary on line 3 and has not sent it
@@ -199,7 +199,7 @@ const base = (c) => { Object.assign(c, {setTimeout, clearTimeout, Promise, crypt
     ctx.S = {data: {c1: {loaded: true, entries: {}}}, bank: {cid: "c1", rows, loading: false}, billPost: null};
     const res = new Map(rows.map(r => [r.id, {id: r.id, ok: true}]));
     ctx.CloudJobs = {list: [job], idx: () => ({res})};
-    ctx.postJobStates = () => states; ctx.postTaken = () => true; ctx.PostIds = {by: {}}; ctx.saveBank = () => {}; ctx.refreshStats = () => {};
+    ctx.postJobStates = () => states; ctx.postTaken = () => true; ctx.PostIds = {by: {}}; ctx.saveBank = () => {}; ctx.refreshStats = ctx.refreshStatsRest = () => {};
     ctx.bankPosted = () => {}; ctx.postOld = () => false; ctx.memberName = () => "";
     const t0 = Date.now(); x.postReconcile("c1", true); const ms = Date.now() - t0;
     ok(ms < 250, "6. " + N + " posted lines with the statement open: " + ms + " ms (a find for each: about a second)");
@@ -223,7 +223,8 @@ const base = (c) => { Object.assign(c, {setTimeout, clearTimeout, Promise, crypt
     const work = {map: {}, challans: []};
     for (let i = 0; i < 400; i++) work.map["LEDGER " + i] = {what: "sales", ok: true};
     ctx.S = {books: Object.assign({cid: "c1", loading: false}, clone(work))};
-    ctx.BookSync = {localWork: async (cid, keys) => { copies.push(keys ? keys.join(",") : "ALL"); return clone(keys ? Object.fromEntries(keys.filter(k => k in work).map(k => [k, work[k]])) : work); }, keys: () => ["map", "challans"], MASTERS: []};
+    ctx.BookSync = {localWork: async (cid, keys) => { copies.push(keys ? keys.join(",") : "ALL"); return clone(keys ? Object.fromEntries(keys.filter(k => k in work).map(k => [k, work[k]])) : work); }, keys: () => ["map", "challans"], MASTERS: [],
+      opening: () => false, ready: async () => true};    // (next-fix-books-opening: the books open, not still opening)
     ctx.IDBStore = {get: async () => null, write: async () => { keeps++; }};
     ctx.Live = {me: () => "u-here", noteItems(){}, ok(){}, saved(){}, saving(){}};
     ctx.saveBooks = async () => { saves++; }; ctx.LK = {}; ctx.LedMaster = {refresh(){}};

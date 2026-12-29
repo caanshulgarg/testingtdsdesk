@@ -88,9 +88,14 @@ async def main():
         await ctx.route("https://*.sentry.io/**", lambda r: r.fulfill(status=200, body="{}"))
         await ctx.route("http://127.0.0.1:*/**", lambda r: r.abort("connectionrefused"))
         pg = await ctx.new_page(); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:200]))
+        # the day's audit and the month's MIS on their own (Audit.maybeRun, MIS.maybeRun) write their result into the books
+        # between this test's reads of the books in memory and as saved (seen: "audit" in the saved books only): kept from
+        # starting on every page load, so each comparison is of the save under test alone
+        QUIET = "() => { Audit.maybeRun = () => {}; if (typeof MIS === 'object') MIS.maybeRun = () => {}; Audit.auto = null; if (typeof MIS === 'object') MIS.auto = null; }"
         async def boot():
             await pg.goto(base + "#/clients")
             await pg.wait_for_function(SYNCED, timeout=60000, polling=100)
+            await pg.evaluate(QUIET)
             await asyncio.sleep(1.0)
         async def reload():
             await pg.evaluate("() => { location.hash = '#/clients'; }"); await asyncio.sleep(0.3)
@@ -98,6 +103,7 @@ async def main():
             try: await pg.wait_for_function(READY, timeout=60000, polling=100)
             except Exception:
                 print("  (not synced after the reload: %s; errors %s)" % (await pg.evaluate("() => [location.hash, typeof Cloud === 'object' && Cloud.st && Cloud.st.lastSync, !!document.querySelector('[data-boot-part]'), document.body.innerText.slice(0, 200)]"), errs[:3])); raise
+            await pg.evaluate(QUIET)
             await asyncio.sleep(1.0)
         await boot()
         W = await pg.evaluate("async () => (await IDBStore.ready()).name")
@@ -273,7 +279,14 @@ async def main():
         ok(not [e for e in errs if "made up" not in e], "no page errors up to here (%s)" % errs[:3])   # (after the clearing a save may fail: that is the point)
         print("8. this browser's copy cleared")
         r0 = await raw()
-        await E("async () => { await clearLocalCopy(); }")
+        # (39db839b7, 26-Dec-2026) never what is not proven sent: with work not sent (this test has no firm account) the plain
+        # call removes nothing and says so; the person's "Remove anyway" (force) removes the copy
+        un = await E("async () => (await unsentWork(false)).length")
+        first = await E("async () => await clearLocalCopy()")
+        r1 = await raw()
+        # (this fixture always has work not sent: no firm account syncs the made-up books)
+        ok(un > 0 and first is False and all(r1.get(k) for k in KEYS(cid)[:3]), "with %d not sent: the plain clearing keeps every record (%s)" % (un, first))
+        await E("async () => { await clearLocalCopy(true); }")
         r = await raw()
         ok(r0["bke:" + cid] and (r == "gone" or not any(r.values())), "no record of the books is left: %s" % (r if r == "gone" else [k for k, v in r.items() if v]))
         await br.close()

@@ -71,9 +71,11 @@ with sync_playwright() as p:
     tot = (rep.get("posted") or 0) + (rep.get("skipped") or 0) + (rep.get("repeat") or 0) + (rep.get("misread") or 0) + (rep.get("queued") or 0) + len(fl) + (rep.get("movedBack") or 0)
     ok(tot == 8, "every one of the 8 lines is accounted for (%d)" % tot)
     last = (E("window.__toasts") or [""])[-1]
-    ok(all(w in last for w in ("2 posted", "1 already in Tally", "1 marked Possible repeat", "1 does not fit the running balance", "1 already in an earlier posting", "2 not posted")), "one toast says every count: %s" % last)
+    # (321d9bdff, 03-Dec-2026) the line whose ledger is not in Tally (Ghost Ledger) is said as "1 needs a ledger", apart from
+    # the "not posted" one Tally refused
+    ok(all(w in last for w in ("2 posted", "1 already in Tally", "1 marked Possible repeat", "1 does not fit the running balance", "1 already in an earlier posting", "1 needs a ledger", "1 not posted")), "one toast says every count: %s" % last)
     txt = E("(document.querySelector('[data-bank-report]') || {}).innerText || ''")
-    ok(all(w in txt for w in ("Possible repeat", "running balance", "earlier posting", "2 not posted")), "the report on the page says them too: %s" % txt[:300].replace("\n", " "))
+    ok(all(w in txt for w in ("Possible repeat", "running balance", "earlier posting", "1 needs a ledger", "1 not posted")), "the report on the page says them too: %s" % txt[:300].replace("\n", " "))
     # the next press: only what can go (the refused line and the one in the earlier posting, which the cloud holds again)
     E("() => { window.__sent = []; window.__toasts = []; }")
     E("postBankToTally()"); pg.wait_for_function("() => !B().busy", timeout=20000); pg.wait_for_timeout(400)

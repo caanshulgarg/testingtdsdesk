@@ -41,6 +41,9 @@ const tasks = (n, until) => { let k = 0; while (Q.length && k < n){ if (until &&
 const drain = () => tasks(100000);
 // a save of the books moves BOOKS_REV, as saveBooks does (src/js/18)
 vm.runInContext("globalThis.saveBooks = function(){ BOOKS_REV++; };", ctx); ctx.whoAmI = () => "t"; ctx.S.data = {}; ctx.render = () => {};
+// the engine (1f434cfa3, 13-Nov-2026): Engine.can hands a run to a Web Worker where one starts; none here (as the page's
+// Engine.can without Worker), so the run is in steps on the page, task by task
+ctx.Engine = {can: () => false, WAIT: {engine: "wait"}, sleep: (go) => ctx.setTimeout(go), say(){}};
 const toasts = []; ctx.toast = (m) => { toasts.push(String(m)); };
 const reported = []; ctx.window = {__fincomReport: (e, g) => reported.push([String(e && e.message), g])};
 const A = x.Audit; A.AUTO.SLICE_MS = 0;

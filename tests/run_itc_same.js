@@ -13,8 +13,8 @@ const NAMES = ["num", "r2", "xesc", "esc", "MONTHS", "fmtDate", "tallyDate", "ST
 const INTENDED = {
   // (the Alpha rule, Take now from a month before the line's 2B month goes into the 2B month, is on staging-next since
   // 145db0e07: the same on both sides now, no longer listed)
-  // the review of 2ba5ac184 (the owner: a note always reduces ITC in the month it is taken)
-  "Reverse on Sigma's credit note": "Reverse is no choice for a supplier's credit note: refused, the note still reduces April's credit",
+  // (the review of 2ba5ac184, a supplier's credit note always reduces ITC in the month it is taken and Reverse is refused on
+  // it, is on staging-next too: the same on both sides now, no longer listed; the step is checked identical below)
 };
 let fails = 0; const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
 const src = (which, f) => {

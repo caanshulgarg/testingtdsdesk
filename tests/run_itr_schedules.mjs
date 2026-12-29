@@ -16,7 +16,8 @@ import { verify } from "../app/src/lib/itr/verify.js";
 import { read } from "../app/src/lib/itr/imports.js";
 import { validator } from "../app/src/lib/itr/validate.js";
 import { demo } from "./itr_demo.mjs";
-import { ajvFor, schemaOf } from "./itr_validate.mjs";
+import { schemasOrSkip, ajvFor, schemaOf } from "./itr_validate.mjs";
+schemasOrSkip();
 
 const HERE = dirname(fileURLToPath(import.meta.url)), FX = join(HERE, "fixtures", "itr");
 let fails = 0;

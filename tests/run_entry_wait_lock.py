@@ -60,7 +60,7 @@ SETUP = r"""async ([kind, name, k]) => {
   Ledgers.st[c.id] = {list, parents: {}, at: now, srcAt: now, src: "cloud", file: "", book: "", cloudAt: ""}; Ledgers.ver++;
   TCloud.st[c.id] = {at: Date.now(), books: {}};
   const mk = (i) => ({id: "s1-" + i, fp: "fp-" + k + "-" + i, date: "2026-09-0" + (2 + i), debit: 0, credit: 1000 + 100 * i, narr: "NEFT CR CUSTOMER " + i, dec: {name: "CUSTOMER " + i, mode: "NEFT"}, ledger: "Sundry Receipts", state: "ready", balOk: true, userSet: true});
-  S.bank = {cid: c.id, loading: false, stmts: [{id: "s1", acctId: "a1", bank: "Zeta Bank", acct: "001122334455", from: "2026-09-01", to: "2026-09-30"}], cur: "s1", rows: [mk(0), mk(1), mk(2)], rules: [], wrules: [],
+  S.bank = {cid: c.id, loading: false, stmts: [{id: "s1", acctId: "a1", bank: "Zeta Bank", acct: "001122334455", from: "2026-09-01", to: "2026-09-30"}], cur: "s1", rowsOf: "s1", rows: [mk(0), mk(1), mk(2)], rules: [], wrules: [],
     ledgers: {list, importedAt: now, live: true}, newLed: [], keys: {}, books: {}, filter: "ready", grouped: false, showSettings: false, q: "", limit: 500, pendingRule: null, busy: "", createFor: null,
     sel: new Set(), sticky: new Set(), undo: null, hist: {rows: {}}, histVer: 0, postedTags: {}, salesRef: []};
   window.__bA = S.bank; saveBank({rows: true, stmts: true});
@@ -83,7 +83,8 @@ OPENB = r"""async () => { const c = newCompany({name: "ZZ Bee Traders", gstin: "
   const list = [{name: "Omega Bank", group: "Bank Accounts", acNo: "998877665544"}, {name: "B Receipts", group: "Sundry Debtors", acNo: ""}], now = new Date().toISOString();
   Ledgers.st[c.id] = {list, parents: {}, at: now, srcAt: now, src: "cloud", file: "", book: "", cloudAt: ""}; Ledgers.ver++; TCloud.st[c.id] = {at: Date.now(), books: {}};
   const mk = (i) => ({id: "s1-" + i, fp: "fp-bee-" + i, date: "2026-09-0" + (2 + i), debit: 0, credit: 500 + i, narr: "NEFT CR B " + i, dec: {name: "B " + i, mode: "NEFT"}, ledger: "B Receipts", state: "ready", balOk: true, userSet: true});
-  S.bank = {cid: c.id, loading: false, stmts: [{id: "s1", acctId: "b1", bank: "Omega Bank", acct: "998877665544", from: "2026-09-01", to: "2026-09-30"}], cur: "s1", rows: [mk(0), mk(1)], rules: [], wrules: [],
+  // (243aa4af4, 14-Dec-2026: the lines are saved only for the statement they were read for, S.bank.rowsOf)
+  S.bank = {cid: c.id, loading: false, stmts: [{id: "s1", acctId: "b1", bank: "Omega Bank", acct: "998877665544", from: "2026-09-01", to: "2026-09-30"}], cur: "s1", rowsOf: "s1", rows: [mk(0), mk(1)], rules: [], wrules: [],
     ledgers: {list, importedAt: now, live: true}, newLed: [], keys: {}, books: {}, filter: "ready", grouped: false, showSettings: false, q: "", limit: 500, pendingRule: null, busy: "", createFor: null,
     sel: new Set(), sticky: new Set(), undo: null, hist: {rows: {}}, histVer: 0, postedTags: {}, salesRef: []};
   window.__bB = S.bank; window.__cB = c.id; render(); return c.id; }"""

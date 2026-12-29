@@ -14,7 +14,8 @@ let file = process.env.BANKNO_SRC;
 if (!file){ const dir = path.join(SITE, "assets"); const f = fs.readdirSync(dir).find(x => /^96-bank-decide-.*\.js$/.test(x)); if (!f){ console.log("FAIL no built lazy part 96-bank-decide in " + dir); process.exit(1); } file = path.join(dir, f); }
 const ch = fs.readFileSync(path.join(ROOT, "src", "js", "60-choices.js"), "utf8");
 const helper = name => { const m = ch.match(new RegExp("^function " + name + "\\([\\s\\S]*?\\n(?=function |//|const |/\\*)", "m")); if (!m) throw new Error("no " + name + " in 60-choices.js"); return m[0]; };
-const ctx = {console, Ledgers: {chain: () => [], list: () => []}, choiceGet: (co, k) => (co && co.choices && co.choices[k]) || null};
+// (d977cadb9, 14-Dec-2026: bankLedsOf keeps its answer keyed on S.books, Ledgers.ver and Ledgers.st: no client open here)
+const ctx = {console, S: {}, Ledgers: {chain: () => [], list: () => [], st: {}}, choiceGet: (co, k) => (co && co.choices && co.choices[k]) || null};
 vm.createContext(ctx);
 vm.runInContext(["bankDigits", "bankFullNo", "bankNo0", "bankNmK", "bankWords", "bankLedOwner"].map(helper).join("\n"), ctx);
 vm.runInContext(fs.readFileSync(file, "utf8"), ctx, {filename: file});
@@ -383,12 +384,12 @@ for (const raw of ["5099XXXXXX4455", "5010XXXXXX9955"]){ const r = dec([{acct: "
     const c = co([{acct: "001122334455", last4: "4455", bank: "Zeta Bank"}, {acct: "009988776655", last4: "6655", bank: "Zeta Bank"}]);
     c.choices["bank:a1"] = {value: "Zeta Bank Main", state: "confirmed"};
     const leds = [L("Zeta Bank Main", lno)], st = {acct: "556677889900", bank: "Zeta Bank", acctId: "a1", acctOk: "556677889900"};
-    const was = X.Ledgers; X.Ledgers = {chain: () => [], list: () => leds}; let w; try { w = X.bankStmtWhy(c, c.bankAccounts[0], st); } finally { X.Ledgers = was; }
+    const was = X.Ledgers; X.Ledgers = {chain: () => [], list: () => leds, st: {}}; let w; try { w = X.bankStmtWhy(c, c.bankAccounts[0], st); } finally { X.Ledgers = was; }
     ok(!/this account’s or/.test(w) && /9900/.test(w) && /Zeta Bank Main/.test(w) && /statement/.test(w) && /choose the ledger/.test(w), "(fix r2, high 1/6) ledger " + lno + " is the account's own: the words say only that it is not this statement's number (" + w + ")"); }
   // control: a ledger number that is not the account's keeps both reasons
   const c = co([{acct: "001122334455", last4: "4455", bank: "Zeta Bank"}]); c.choices["bank:a1"] = {value: "Zeta Bank Main", state: "confirmed"};
   const leds = [L("Zeta Bank Main", "007788990011")], st = {acct: "556677889900", bank: "Zeta Bank", acctId: "a1", acctOk: "556677889900"};
-  const was = X.Ledgers; X.Ledgers = {chain: () => [], list: () => leds}; let w; try { w = X.bankStmtWhy(c, c.bankAccounts[0], st); } finally { X.Ledgers = was; }
+  const was = X.Ledgers; X.Ledgers = {chain: () => [], list: () => leds, st: {}}; let w; try { w = X.bankStmtWhy(c, c.bankAccounts[0], st); } finally { X.Ledgers = was; }
   ok(/this account’s or this statement’s/.test(w), "(fix r2, high 1/6) control: a ledger number that is neither: both said (" + w + ")"); }
 // (fix round 2: decision medium 2, outcomes-lock medium 4 and 5) after 'This account', FinCom never suggests the ledger the
 // question names as not carrying the statement's number, nor any ledger whose full number the printed number contradicts
@@ -420,7 +421,7 @@ for (const raw of ["5099XXXXXX4455", "5010XXXXXX9955"]){ const r = dec([{acct: "
 // else its last 4); "not this statement's number" only when the printed number contradicts the ledger's (stNot)
 { const why = (acc, lno, raw, okd, lname) => { const c = co([acc]); lname = lname || "Zeta Bank Main"; c.choices["bank:a1"] = {value: lname, state: "confirmed"};
     const leds = [L(lname, lno)], st = Object.assign({acct: raw, bank: "Zeta Bank", acctId: "a1"}, okd ? {acctOk: X.bankDigits(raw) || "none"} : {});
-    const was = X.Ledgers; X.Ledgers = {chain: () => [], list: () => leds}; let w, d, q; try { w = X.bankStmtWhy(c, c.bankAccounts[0], st); d = X.bankLedgerDecide(c, c.bankAccounts[0], null, leds, st); q = d.mismatch && typeof X.bankLedWhy === "function" ? X.bankLedWhy(c.bankAccounts[0], raw, d, true) : ""; } finally { X.Ledgers = was; }
+    const was = X.Ledgers; X.Ledgers = {chain: () => [], list: () => leds, st: {}}; let w, d, q; try { w = X.bankStmtWhy(c, c.bankAccounts[0], st); d = X.bankLedgerDecide(c, c.bankAccounts[0], null, leds, st); q = d.mismatch && typeof X.bankLedWhy === "function" ? X.bankLedWhy(c.bankAccounts[0], raw, d, true) : ""; } finally { X.Ledgers = was; }
     return {w, d, q}; };
   const F = {acct: "001122334455", last4: "4455", bank: "Zeta Bank"}, B4 = {acct: "", last4: "4455", bank: "Zeta Bank"};
   // (decision high 1, regression medium 9) the ledger's number fits all that is kept of the account: only the statement is not it
@@ -546,7 +547,7 @@ for (const raw of ["5099XXXXXX4455", "5010XXXXXX9955"]){ const r = dec([{acct: "
 // (fix round 6, M5) a kept last 4 that is only the last digits of a mask's own digit run ('00112233XXXX' / '2233', as an
 // upload keeps it) is not the account's end anywhere: a statement printed in full that fits the mask is this account
 // (ready, as on staging), and the account is named by its mask, never by its first digits as "··2233"
-{ const dec = (acc, raw, led) => { const c = co([acc]); c.choices["bank:a1"] = {value: "Zeta Bank", state: "confirmed"}; const st = {acct: raw, bank: "Zeta Bank", acctId: "a1"}; const was = X.Ledgers; X.Ledgers = {chain: () => [], list: () => [L("Zeta Bank", led)]};
+{ const dec = (acc, raw, led) => { const c = co([acc]); c.choices["bank:a1"] = {value: "Zeta Bank", state: "confirmed"}; const st = {acct: raw, bank: "Zeta Bank", acctId: "a1"}; const was = X.Ledgers; X.Ledgers = {chain: () => [], list: () => [L("Zeta Bank", led)], st: {}};
     try { const d = X.bankLedgerDecide(c, c.bankAccounts[0], null, [L("Zeta Bank", led)], st); d.w = X.bankStmtWhy(c, c.bankAccounts[0], st); return d; } finally { X.Ledgers = was; } };
   const KN = {acct: "00112233XXXX", last4: "2233"}, K1 = {acct: "1122XXXXXX44", last4: "2244"};
   for (const [acc, raw, led] of [[KN, "001122334455", ""], [KN, "0011 2233 4455", ""], [KN, "001122334455", "001122334455"], [K1, "112233445544", ""], [K1, "112233445544", "112233445544"], [K1, "1122XXXXXX44", ""]]){

@@ -302,7 +302,11 @@ with sync_playwright() as p:
     cut = E("() => [...document.querySelectorAll('header.top .tbar-title h2')].filter(h => h.offsetWidth).map(h => [h.innerText, h.scrollWidth, h.clientWidth])")
     ok(cut and all(s <= c + 1 for _, s, c in cut) and any("Financial statements" in t for t, _, _ in cut), "BOOKS-14: the page title is whole on a phone (%s)" % cut)
     E("goClient('books:letters')"); pg.wait_for_timeout(3500)
-    small = E("() => [...document.querySelectorAll('.ltr-t tbody tr[data-key] .ac button, .ltr-t tbody tr[data-key] input[type=checkbox]')].slice(0, 60).map(b => { const r = (b.closest('label') || b).getBoundingClientRect(); return Math.min(r.height, r.width); }).filter(h => h < 40).length")
+    # (next-design-phone, b43ad15d6 / 9e0445865, 26-Dec-2026) a phone row is a compact card: a tap opens its other cells,
+    # Letter, Email and WhatsApp among them; the first 15 cards opened as a tap does, then every control shown measured
+    E("() => [...document.querySelectorAll('.ltr-t tbody tr[data-key][data-card=more]')].slice(0, 15).forEach((r) => { if (!r.hasAttribute('data-open')) r.click(); })"); pg.wait_for_timeout(300)
+    ok(E("() => document.querySelectorAll('.ltr-t tbody tr[data-key][data-open]').length") > 0, "BOOKS-07: a tap opens a letter's card on a phone")
+    small = E("() => [...document.querySelectorAll('.ltr-t tbody tr[data-key] .ac button, .ltr-t tbody tr[data-key] input[type=checkbox]')].filter(b => b.getClientRects().length).slice(0, 60).map(b => { const r = (b.closest('label') || b).getBoundingClientRect(); return Math.min(r.height, r.width); }).filter(h => h < 40).length")
     ok(small == 0, "BOOKS-07: Letter, Email, WhatsApp and the ticks are 40 px on a phone (%d smaller)" % small)
     ok(E("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1"), "no sideways scroll on Letters")
     ctx.close()

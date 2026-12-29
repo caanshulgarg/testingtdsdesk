@@ -33,7 +33,9 @@ function computer(name, counts){
   const refresh = bk => { Object.keys(bk.map).forEach(n => { const m = bk.map[n]; m.n = counts[n] || 0; if (!m.ok && !m.byHand){ m.why = "name says GST; used " + m.n + " times"; m.side = m.n > 230 ? "input" : "output"; m.gstRate = m.n > 230 ? 18 : 12; m.reg = m.n > 230 ? "27" : "29"; } }); };
   ctx.S = {books: {cid: "c1", loading: false, vouchers: [{}], map: {"MADE UP CGST": {what: "gst", tax: "CGST"}, "MADE UP SGST": {what: "gst", tax: "SGST"}, "MADE UP TDS 194C": {what: "tds_payable", section: "194C", ok: true}}}};
   refresh(ctx.S.books);
-  ctx.BookSync = {localWork: async (cid, keys) => clone({map: ctx.S.books.map}), openWorkParts: () => null, of: () => ({}), keys: () => ["map"], MASTERS: []};
+  ctx.BookSync = {localWork: async (cid, keys) => clone({map: ctx.S.books.map}), openWorkParts: () => null, of: () => ({}), keys: () => ["map"], MASTERS: [],
+    // (ec5a9375e, 1344020c5, next-fix-books-opening: the books open, not still opening; no salary month taken out here)
+    opening: () => false, ready: async () => true, goneOf: async () => Object.assign(new Set(), {rep: new Set()}), keepGone: async () => {}};
   ctx.IDBStore = {get: async () => null, write: async () => {}};
   // (next-fix-asst-hang: pushNow gives the browser its turn by Books.slicer; here it never has to)
   ctx.Books = {slicer: () => ({due: () => false, async give(){}})};
