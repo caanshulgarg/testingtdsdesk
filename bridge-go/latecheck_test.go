@@ -198,7 +198,7 @@ func TestLateFailingDateHeldOthersGo(t *testing.T) {
 	other := tallyDate(time.Now().AddDate(0, 0, -1))
 	f := newStandTally(t)
 	c := newStandCloud(t)
-	standBridge(t, f, `,"PostWaitMs":50`+c.cfg())
+	standBridge(t, f, `,"PostWaitMs":50,"PostBatchBills":1`+c.cfg())
 	f.mu.Lock()
 	f.slow = func(id, body string) time.Duration {
 		if id == dupCheckID && strings.Contains(body, td) {
@@ -207,7 +207,8 @@ func TestLateFailingDateHeldOthersGo(t *testing.T) {
 		return 0
 	}
 	f.mu.Unlock()
-	lateTake(t, c, "job-late-00006", 2*time.Hour, M{"id": "l9", "xml": finVoucher("l9", fgParty, "L-9", other, "79.00")}, M{"id": "l10", "xml": finVoucher("l10", fgParty, "L-10", td, "80.00")})
+	lateTake(t, c, "job-late-00006", 2*time.Hour, M{"id": "l9", "xml": finVoucher("l9", fgParty, "L-9", other, "79.00")}, M{"id": "l10", "xml": finVoucher("l10", fgParty, "L-10", td, "80.00")},
+		M{"id": "l15", "xml": finVoucher("l15", fgParty, "L-15", td, "85.00")})
 	p := waitJob(t, "job-late-00006")
 	if f.tagged("TDSDesk:l10") != 0 {
 		t.Fatal("l10 posted although its date could not be looked at")
@@ -215,8 +216,10 @@ func TestLateFailingDateHeldOthersGo(t *testing.T) {
 	if f.tagged("TDSDesk:l9") != 1 {
 		t.Fatalf("l9 (another date, looked at) posted %d times", f.tagged("TDSDesk:l9"))
 	}
-	if !r2519Result(p, "l10", "needsReview", "notSent") || str(lateRes(p, "l10")["message"]) != lateHeldWords {
-		t.Fatalf("l10's result: %v", lateRes(p, "l10"))
+	for _, id := range []string{"l10", "l15"} {
+		if f.tagged("TDSDesk:"+id) != 0 || !r2519Result(p, id, "needsReview", "notSent") || str(lateRes(p, id)["message"]) != lateHeldWords {
+			t.Fatalf("%s's result: %v", id, lateRes(p, id))
+		}
 	}
 	asked := 0
 	for _, b := range r2516Bodies(f, dupCheckID) {

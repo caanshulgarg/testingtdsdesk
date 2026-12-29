@@ -148,6 +148,10 @@ func lateLook(port int, company string, items []M, st *lateState) (results []M, 
 	rows := map[string][]vchKey{}
 	held := map[string]string{}
 	for _, d := range dates {
+		if st.fails[d] >= lateTries {
+			held[d] = "Tally did not answer for this date " + fmt.Sprint(st.fails[d]) + " times" // never asked again in this run
+			continue
+		}
 		r, e := lateReadDay(port, company, d, need[d])
 		if e == nil {
 			st.fails[d] = 0
