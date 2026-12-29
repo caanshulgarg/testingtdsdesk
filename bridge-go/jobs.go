@@ -997,8 +997,9 @@ func jobWorker(dir string) {
 	var again []func() bool // 2.5.40: parts whose read back was not answered, asked once more at the run's end
 	ctr := &runCounter{}    // 2.5.40: Tally's voucher counter through this run (post.go)
 	lost, lostRound := 0, 0 // 2.5.40 (independent review, item 4): entries sent alone in a row with no answer
-	// next-bridge-late-recheck (latecheck.go): this run's looks, by date
-	lateSeen := map[string]*lateRead{}
+	// next-bridge-late-recheck (latecheck.go): this run's looks; the entries the look before this part covered
+	lateSt := newLateState()
+	var lateLooked map[string]bool
 	for i := 0; pq.left(); {
 		K = i + pq.parts()
 		if cancelled() || stopping() {
@@ -1056,11 +1057,13 @@ func jobWorker(dir string) {
 				continue
 			}
 		}
-		// next-bridge-late-recheck (latecheck.go): a posting older than 30 minutes looks in Tally for what it still has to
-		// send (entries keyed in by hand while it waited); found: reported already in Tally, not sent; Tally not answering
-		// the look: nothing is sent, the posting waits and asks again
+		// next-bridge-late-recheck (latecheck.go): a posting older than 30 minutes looks in Tally for the part about to go
+		// (entries keyed in by hand while it waited); found: reported already in Tally, not sent; Tally not answering the
+		// look: nothing is sent, the posting waits and asks again (held for a person after lateTries failed looks)
+		lateLooked = nil
 		if lateJob(pl, p, fromCloud) {
-			left, rs, err := lateLook(port, company, pq.pending(), lateSeen)
+			part := handoverNextPart(pq)
+			rs, err := lateLook(port, company, part, lateSt)
 			if err != nil {
 				setStatus("waiting", lateWaitWords+" ("+err.Error()+"); asked again shortly")
 				if !pause(waitPause(round)) {
@@ -1071,20 +1074,18 @@ func jobWorker(dir string) {
 				continue
 			}
 			if len(rs) > 0 {
-				keep := map[string]bool{}
-				for _, it := range left {
-					keep[str(it["id"])] = true
-				}
 				var gone []M
-				for _, it := range pq.pending() {
-					if !keep[str(it["id"])] {
-						gone = append(gone, it)
-					}
+				for _, x := range rs {
+					gone = append(gone, M{"id": str(x["id"])})
 				}
 				pq.drop(gone)
 				results = append(results, rs...)
 				save()
 				continue
+			}
+			lateLooked = map[string]bool{}
+			for _, it := range part {
+				lateLooked[str(it["id"])] = true
 			}
 		}
 		// 2.5.15 item 1 (the owner's approval of 13-Nov-2026): a posting taken from FinCom's queue asks FinCom, before each
@@ -1114,6 +1115,9 @@ func jobWorker(dir string) {
 			}
 		}
 		r := pq.next()
+		if lateLooked != nil && r.kind == "voucher" && !lateCovers(lateLooked, r.items) {
+			continue // the part changed since the look (its size): looked at again first, never sent unlooked
+		}
 		r.ctr = ctr
 		for _, it := range r.items {
 			sending[str(it["id"])] = true

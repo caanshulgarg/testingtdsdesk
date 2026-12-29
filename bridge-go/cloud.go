@@ -1638,7 +1638,11 @@ func takeCloudJob(cp map[string]string, j M) {
 			saveCloudPosts()
 		}
 		job := M{"jobId": id, "company": str(j["company"]), "guid": str(j["guid"]), "masters": arr(pl["masters"]), "vouchers": arr(pl["vouchers"]), "released": arr(j["released"]), "resendOnly": arr(j["resendOnly"]),
-			"fromCloud": true, "queuedAt": str(j["queuedAt"])} // 2.5.15 item 1: FinCom is asked before each part is sent
+			"fromCloud": true}
+		if age, isNum := j["ageSec"].(float64); isNum && age >= 0 {
+			// next-bridge-late-recheck (latecheck.go): when FinCom queued it, on this computer's clock (FinCom's age of it)
+			job["queuedAt"] = time.Now().Add(-time.Duration(age * float64(time.Second))).Format(time.RFC3339Nano)
+		} // 2.5.15 item 1: FinCom is asked before each part is sent
 		if ho := obj(j["handover"]); ho != nil {
 			job["handover"] = ho // 2.5.33: taken over from another computer: only what FinCom names is sent, each looked for first
 		}

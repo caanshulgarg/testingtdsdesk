@@ -9,16 +9,14 @@ import (
 // next-bridge-late-recheck: a posting older than 30 minutes looks in Tally (TDSDeskDupCheck, one date a request) for
 // entries keyed in by hand while it waited; a fresh one asks nothing
 
-func lateTake(t *testing.T, c *standCloud, job string, queued time.Time, vs ...M) {
+// a posting FinCom's queue hands out, age old (FinCom's ageSec)
+func lateTake(t *testing.T, c *standCloud, job string, age time.Duration, vs ...M) {
 	t.Helper()
 	va := []any{}
 	for _, v := range vs {
 		va = append(va, v)
 	}
-	j := M{"id": job, "company": zz, "payload": M{"vouchers": va}}
-	if !queued.IsZero() {
-		j["queuedAt"] = queued.UTC().Format(time.RFC3339Nano)
-	}
+	j := M{"id": job, "company": zz, "payload": M{"vouchers": va}, "ageSec": age.Seconds()}
 	c.mu.Lock()
 	c.takeJobs = []M{j}
 	c.mu.Unlock()
@@ -48,7 +46,7 @@ func TestLateFoundSkippedOthersPosted(t *testing.T) {
 	f, c := lateStand(t)
 	f.add(td, fgParty, "L-1", "typed in Tally by hand", "-71.00") // keyed in while the posting waited
 	n0 := f.n(dupCheckID)
-	lateTake(t, c, "job-late-00001", time.Now().Add(-3*24*time.Hour),
+	lateTake(t, c, "job-late-00001", 3*24*time.Hour,
 		M{"id": "l1", "xml": finVoucher("l1", fgParty, "L-1", td, "71.00")}, M{"id": "l2", "xml": finVoucher("l2", fgParty, "L-2", td, "72.00")})
 	p := waitJob(t, "job-late-00001")
 	if f.tagged("TDSDesk:l1") != 0 {
@@ -64,9 +62,10 @@ func TestLateFoundSkippedOthersPosted(t *testing.T) {
 	if q := lateRes(p, "l2"); q == nil || q["ok"] != true {
 		t.Fatalf("l2's result: %v", q)
 	}
+	// one request a date a look, as built; the part looked at again after l1 was taken off it
 	bodies := r2516Bodies(f, dupCheckID)[n0:]
-	if len(bodies) != 1 || bodies[0] != dupCheckRequest(zz, td, "") {
-		t.Fatalf("the look: %d requests (one per date, as built) %v", len(bodies), bodies)
+	if len(bodies) != 2 || bodies[0] != dupCheckRequest(zz, td, "") || bodies[1] != bodies[0] {
+		t.Fatalf("the look: %d requests %v", len(bodies), bodies)
 	}
 }
 
@@ -74,19 +73,19 @@ func TestLateFoundSkippedOthersPosted(t *testing.T) {
 func TestLateFreshAsksNothing(t *testing.T) {
 	td := today()
 	f, c := lateStand(t)
-	lateTake(t, c, "job-late-00002", time.Now().Add(-time.Minute), M{"id": "l3", "xml": finVoucher("l3", fgParty, "L-3", td, "73.00")})
+	lateTake(t, c, "job-late-00002", time.Minute, M{"id": "l3", "xml": finVoucher("l3", fgParty, "L-3", td, "73.00")})
 	waitJob(t, "job-late-00002")
 	if f.n(dupCheckID) != 0 || f.tagged("TDSDesk:l3") != 1 {
 		t.Fatalf("fresh posting: %d looks, l3 %d in Tally", f.n(dupCheckID), f.tagged("TDSDesk:l3"))
 	}
 }
 
-// a posting of FinCom's queue that does not say when it was queued is looked at (never sent blind)
+// a posting of FinCom's queue that does not say how old it is is looked at (never sent blind)
 func TestLateNoQueueTimeLooks(t *testing.T) {
 	td := today()
 	f, c := lateStand(t)
 	c.mu.Lock()
-	c.takeJobs = []M{{"id": "job-late-00003", "company": zz, "queuedAt": "", "payload": M{"vouchers": []any{M{"id": "l4", "xml": finVoucher("l4", fgParty, "L-4", td, "74.00")}}}}}
+	c.takeJobs = []M{{"id": "job-late-00003", "company": zz, "ageSec": "", "payload": M{"vouchers": []any{M{"id": "l4", "xml": finVoucher("l4", fgParty, "L-4", td, "74.00")}}}}}
 	c.mu.Unlock()
 	cloudPostTake()
 	time.Sleep(300 * time.Millisecond)
@@ -108,7 +107,7 @@ func TestLateTallyBusyWaits(t *testing.T) {
 		return 0
 	}
 	f.mu.Unlock()
-	lateTake(t, c, "job-late-00004", time.Now().Add(-2*time.Hour), M{"id": "l5", "xml": finVoucher("l5", fgParty, "L-5", td, "75.00")})
+	lateTake(t, c, "job-late-00004", 2*time.Hour, M{"id": "l5", "xml": finVoucher("l5", fgParty, "L-5", td, "75.00")})
 	dir, _ := jobDir("job-late-00004")
 	var p M
 	for i := 0; i < 100; i++ {
@@ -144,7 +143,7 @@ func TestLateOneForOne(t *testing.T) {
 	x := func(id, amt string) string {
 		return strings.NewReplacer("<VOUCHERNUMBER></VOUCHERNUMBER>", "", "<REFERENCE></REFERENCE>", "", "<BILLALLOCATIONS.LIST><NAME></NAME><BILLTYPE>New Ref</BILLTYPE><AMOUNT>"+amt+"</AMOUNT></BILLALLOCATIONS.LIST>", "").Replace(finVoucher(id, fgParty, "", td, amt))
 	}
-	lateTake(t, c, "job-late-00005", time.Now().Add(-time.Hour), M{"id": "l6", "xml": x("l6", "76.00")}, M{"id": "l7", "xml": x("l7", "76.00")}, M{"id": "l8", "xml": x("l8", "77.00")})
+	lateTake(t, c, "job-late-00005", time.Hour, M{"id": "l6", "xml": x("l6", "76.00")}, M{"id": "l7", "xml": x("l7", "76.00")}, M{"id": "l8", "xml": x("l8", "77.00")})
 	p := waitJob(t, "job-late-00005")
 	if n := f.tagged("TDSDesk:l6") + f.tagged("TDSDesk:l7"); n != 1 {
 		t.Fatalf("two alike, one in Tally: %d posted (want 1)", n)
@@ -172,5 +171,83 @@ func TestLateGate(t *testing.T) {
 	plain := *fin
 	if datedRefused(&plain, x) == nil {
 		t.Fatal("let through without the look's 2 s stop")
+	}
+}
+
+// the age is FinCom's, put on this computer's clock: a wrong clock never makes an older posting look fresh
+func TestLateAgeOnOwnClock(t *testing.T) {
+	now := time.Now()
+	if lateJob(M{"queuedAt": now.Add(-20 * time.Minute).Format(time.RFC3339Nano)}, M{"startedAt": now.Format(time.RFC3339Nano)}, true) {
+		t.Fatal("20 minutes old taken for older")
+	}
+	if !lateJob(M{"queuedAt": now.Add(-31 * time.Minute).Format(time.RFC3339Nano)}, M{"startedAt": now.Format(time.RFC3339Nano)}, true) {
+		t.Fatal("31 minutes old taken for fresh")
+	}
+	if !lateJob(M{}, M{"startedAt": now.Format(time.RFC3339Nano)}, true) || lateJob(M{}, M{"startedAt": now.Format(time.RFC3339Nano)}, false) {
+		t.Fatal("no age: FinCom's posting looks, this computer's own fresh one does not")
+	}
+	if !lateJob(M{}, M{"startedAt": now.Add(-time.Hour).Format(time.RFC3339Nano)}, false) {
+		t.Fatal("waited an hour on this computer, taken for fresh")
+	}
+}
+
+// a date Tally never answers in 2 s: after lateTries looks its entries are held for a person with words (never posted,
+// never asked again), and the entries of another date go
+func TestLateFailingDateHeldOthersGo(t *testing.T) {
+	td := today()
+	other := tallyDate(time.Now().AddDate(0, 0, -1))
+	f := newStandTally(t)
+	c := newStandCloud(t)
+	standBridge(t, f, `,"PostWaitMs":50`+c.cfg())
+	f.mu.Lock()
+	f.slow = func(id, body string) time.Duration {
+		if id == dupCheckID && strings.Contains(body, td) {
+			return 2600 * time.Millisecond
+		}
+		return 0
+	}
+	f.mu.Unlock()
+	lateTake(t, c, "job-late-00006", 2*time.Hour, M{"id": "l9", "xml": finVoucher("l9", fgParty, "L-9", other, "79.00")}, M{"id": "l10", "xml": finVoucher("l10", fgParty, "L-10", td, "80.00")})
+	p := waitJob(t, "job-late-00006")
+	if f.tagged("TDSDesk:l10") != 0 {
+		t.Fatal("l10 posted although its date could not be looked at")
+	}
+	if f.tagged("TDSDesk:l9") != 1 {
+		t.Fatalf("l9 (another date, looked at) posted %d times", f.tagged("TDSDesk:l9"))
+	}
+	if !r2519Result(p, "l10", "needsReview", "notSent") || str(lateRes(p, "l10")["message"]) != lateHeldWords {
+		t.Fatalf("l10's result: %v", lateRes(p, "l10"))
+	}
+	asked := 0
+	for _, b := range r2516Bodies(f, dupCheckID) {
+		if strings.Contains(b, td) {
+			asked++
+		}
+	}
+	if asked != lateTries*2 { // the whole date, then its one party, each try
+		t.Fatalf("the failing date asked %d times (want %d)", asked, lateTries*2)
+	}
+}
+
+// each part is looked at afresh: a second part of the same date sees the first part's entries (FinCom's own, another
+// FinCom id: never this one), and an Optional or cancelled entry in Tally is not in the books
+func TestLateEachPartAfresh(t *testing.T) {
+	td := today()
+	f := newStandTally(t)
+	c := newStandCloud(t)
+	standBridge(t, f, `,"PostWaitMs":200,"PostBatchBills":1`+c.cfg())
+	f.add(td, fgParty, "L-12", "typed by hand, Optional", "-82.00").optional = true
+	f.add(td, fgParty, "L-13", "typed by hand, cancelled", "-83.00").cancelled = true
+	n0 := f.n(dupCheckID)
+	lateTake(t, c, "job-late-00007", time.Hour, M{"id": "l11", "xml": finVoucher("l11", fgParty, "", td, "81.00")}, M{"id": "l14", "xml": finVoucher("l14", fgParty, "", td, "81.00")},
+		M{"id": "l12", "xml": finVoucher("l12", fgParty, "L-12", td, "82.00")}, M{"id": "l13", "xml": finVoucher("l13", fgParty, "L-13", td, "83.00")})
+	waitJob(t, "job-late-00007")
+	for _, id := range []string{"l11", "l14", "l12", "l13"} {
+		if f.tagged("TDSDesk:"+id) != 1 {
+			t.Fatalf("%s posted %d times", id, f.tagged("TDSDesk:"+id))
+		}
+	}
+	if f.n(dupCheckID)-n0 < 4 {
+		t.Fatalf("%d looks for four parts", f.n(dupCheckID)-n0)
 	}
 }
