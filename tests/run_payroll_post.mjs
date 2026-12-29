@@ -737,6 +737,24 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
     old({ sent: { at: "2026-12-05T11:28:42.000Z", answered: "gone", dayGone: "2026-10-31", asideFrom: "none" } })));
   r = await TPost.approveTallyPayroll(E(), w.env);
   ok(r.ok && w.posts.length === 1 && w.posts[0].vouchers[0].id === "dc-tp-202610-c1-p2", "A8: sent 05-Dec, the cloud's answer a plain refusal: posted under a fresh id as before: " + (r.words || r.why));
+  // A8b (review 1): the same id posted twice, the first posting set aside (exceptions 1), the later one a plain refusal: any
+  // posting that says exceptions counts, so nothing is sent again
+  const refusal = { id: id1, ok: false, refusedByTally: true, created: 0, altered: 0, errors: 1, exceptions: 0, batchN: 1, message: "Tally's reply: created 0 of 1, errors 1: Cost Centre 'Zed' does not exist!" };
+  ({ w, wd } = mk([{ id: "j-a-0000", status: "done", company: "ZZ Made Up Traders", results: [{ id: id1, ok: false, created: 0, altered: 0, errors: 0, exceptions: 1, batchN: 1, message: "Tally's reply: created 0 of 1, exceptions 1" }], created_at: "2026-12-05T11:28:42Z" },
+    { id: "j-a-0001", status: "done", company: "ZZ Made Up Traders", results: [refusal], created_at: "2026-12-06T11:28:42Z" }],
+    old({ log: [{ at: "2026-12-05T09:00:00.000Z", by: "x", what: "made" }], sent: { at: "2026-12-06T11:28:42.000Z", answered: "gone", dayGone: "2026-10-31", asideFrom: "none" } })));
+  w.ids = [{ fincom_id: id1, job_id: "j-a-0000", created_at: "2026-12-05T11:28:42Z" }, { fincom_id: id1, job_id: "j-a-0001", created_at: "2026-12-06T11:28:42Z" }];
+  const api0 = w.g.Cloud.api; w.g.Cloud.api = async (p, ...x) => (/^tally_post_ids/.test(String(p)) ? JSON.parse(JSON.stringify(w.ids)) : api0(p, ...x));
+  r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(!r.ok && !w.posts.length && r.parkedStop, "A8b: an earlier posting of the same id set aside, the later one a plain refusal: nothing sent: " + (r.why || r.words));
+  // A9 (review 3): an old retired part with no answer in the cloud whose copy a member's release already covered (the fresh
+  // copy p2 sent for it): never asked about again on a later press
+  ({ w, wd } = mk([], old({ retiredBy: { at: "2026-12-20T10:00:00.000Z", why: "not in Tally" }, replacedBy: ["dc-tp-202610-c1-p2"], sent: { at: "2026-12-05T11:28:42.000Z", answered: "gone", dayGone: "2026-10-31", asideFrom: "none" } })));
+  w.drafts["dc-tp-202610-c1-p2"] = { id: "dc-tp-202610-c1-p2", dedupe: "payroll:202610", night_entry: "n1", part: 1, parts: 1, vouchers: [{ id: "dc-tp-202610-c1-p2", date: "2026-10-31" }], state: "failed",
+    releasedBy: { at: "2026-12-20T09:00:00.000Z", by: "x", replaces: [id1] }, log: [{ at: "2026-12-20T09:00:00.000Z", by: "x", what: "made" }], sent: { at: "2026-12-20T10:00:00.000Z", answered: "gone", dayGone: "2026-10-31", asideFrom: "said" },
+    results: { "dc-tp-202610-c1-p2": { ok: false, state: "failed", msg: "Not in Tally (read from Tally)", said: "not in Tally", at: "2026-12-20T10:20:05.000Z" } } };
+  r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(!r.unknownAside && w.posts.length === 1, "A9: the old part's copy covered by a release: not stopped for it again: " + (r.why || r.words));
   // settleParts now keeps that mark: words read ("said"), or none known ("none")
   const dS = { id: id1, dedupe: "payroll:202610", part: 1, parts: 1, vouchers: [{ id: id1, date: "2026-10-31" }], state: "failed",
     sent: { at: "2026-12-15T11:28:42.000Z", answered: "refused" }, results: { [id1]: { ok: false, state: "failed", said: "Tally's reply: created 0 of 1, errors 1: Cost Centre 'Zed' does not exist!", at: "2026-12-15T11:28:50.000Z" } } };

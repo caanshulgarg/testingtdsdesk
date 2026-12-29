@@ -938,15 +938,18 @@ async function withdrawOld(g, cid, d, company) {
 export async function partJob(g, cid, id, company, known, o = {}) {
   try {
     let ids = known ? [String(known)] : [];
-    if (!ids.length) ids = Array.from(new Set(((await g.Cloud.api("tally_post_ids?select=job_id,created_at&client_id=eq." + encodeURIComponent(cid) + "&fincom_id=eq." + encodeURIComponent(id) + "&order=created_at.desc&limit=20")) || []).map((r) => String(r.job_id))));
+    // o.any (next-fix-payroll-aside-1229 review 1): every posting of the id is read too; excepted when ANY of them says so
+    if (!ids.length || o.any) ids = Array.from(new Set(ids.concat(((await g.Cloud.api("tally_post_ids?select=job_id,created_at&client_id=eq." + encodeURIComponent(cid) + "&fincom_id=eq." + encodeURIComponent(id) + "&order=created_at.desc&limit=20")) || []).map((r) => String(r.job_id)))));
     if (!ids.length) return null;
-    const js = ((await g.Cloud.api("tally_post_jobs?select=id,status,company,results,created_at,taken_by&id=in.(" + ids.map(encodeURIComponent).join(",") + ")")) || []).filter((j) => j && (known || !company || j.company === company));
+    const all = ((await g.Cloud.api("tally_post_jobs?select=id,status,company,results,created_at,taken_by&id=in.(" + ids.map(encodeURIComponent).join(",") + ")")) || []).filter((j) => j && ((known && String(j.id) === String(known)) || !company || j.company === company));
+    const js = known && all.some((j) => String(j.id) === String(known)) ? all.filter((j) => String(j.id) === String(known)) : all;
     const said = (j) => [].concat(j.results || []).find((x) => x && x.id === id) || {};
     js.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
     const j = js.find((x) => !said(x).alreadySent) || js[0];
     if (!j) return null;
     const rows = [].concat(j.results || []).filter((x) => x && x.id === id), answer = rows.find((x) => !x.byOwner && !x.withdrawn) || null;
-    return { id: String(j.id), status: String(j.status || ""), takenBy: String(j.taken_by || ""), answered: !!answer, excepted: exceptedOf(said(j)) || rows.some(exceptedOf), answer };
+    const anyExc = o.any && all.some((x) => [].concat(x.results || []).some((y) => y && y.id === id && exceptedOf(y)));
+    return { id: String(j.id), status: String(j.status || ""), takenBy: String(j.taken_by || ""), answered: !!answer, excepted: exceptedOf(said(j)) || rows.some(exceptedOf) || anyExc, answer };
   } catch (x) { return o.strict ? { error: String(errWords(x) || "no answer").slice(0, 160) } : null; }
 }
 // review of cd839fdce (1): the copies a release replaces, read again in FinCom's cloud right before the one fresh send. The
@@ -1436,11 +1439,13 @@ async function approveTallyPayroll0(e, env = {}) {
   // tell whether Tally set it aside, so it stops and sends nothing (never guessed toward sending). A part settled since
   // (asideFrom: its own words read then), or answered with the marks kept (madeNothing with them): its draft says it
   const legacyAside = new Set(), jobOf = new Map();
-  const partJobOf = async (d, known) => { if (!jobOf.has(d.id)) jobOf.set(d.id, await partJob(g, co.id, d.id, company, known, { strict: true })); return jobOf.get(d.id); };
+  const partJobOf = async (d, known) => { if (!jobOf.has(d.id)) jobOf.set(d.id, await partJob(g, co.id, d.id, company, known, { strict: true, any: true })); return jobOf.get(d.id); };
   for (const d of mine) {
     const r0 = ((d.results || {})[d.id]) || {};
     if (!d.sent || d.sent.parked || d.sent.excepted || r0.ok || !(d.retiredBy || d.sent.answered === "gone")) continue;
     if (exceptedOf({ message: r0.said })) { legacyAside.add(d.id); continue; }
+    // (review 3) a retired part a member's release already covered (its copy confirmed deleted, the fresh copy sent): not asked again
+    if (d.retiredBy && mine.some((o) => o.releasedBy && (o.releasedBy.replaces || []).includes(d.id))) continue;
     // next-fix-payroll-aside-1229: a draft sent (or made: a later send under the same id replaces sent.at) before 10-Dec-2026
     // kept only part of Tally's reply, so its settle's words ("said" or "none") cannot show an exception: read as settled
     // before the marks. No time known: the same
