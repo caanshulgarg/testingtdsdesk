@@ -130,7 +130,8 @@ with sync_playwright() as p:
     pg.wait_for_timeout(100)
     pg.set_input_files("#tallyIn", JUL); pg.wait_for_timeout(1500)
     res = txt("#app [data-up-result]")
-    ok(res == name + "’s books could not be opened (this browser could not read its store), so " + os.path.basename(JUL) + " was not read. Open the client again and choose the file once more."
+    # (dc0ecb0ee, 04-Dec-2026) a store that cannot be read is said as this browser's copy that could not be read
+    ok(res == name + "’s books could not be opened (this browser’s copy of them could not be read), so " + os.path.basename(JUL) + " was not read. Open the client again and choose the file once more."
        and E("S.tallyUp.busy") is False and E("S.tallyUp.lines[0].ok") is False, "books that cannot open: said why, plainly (%s)" % res)
     E("async () => { Books.load = window.__L; S.books = null; S.tallyUp = null; await openBooks(S.coId); render(); }"); pg.wait_for_timeout(500)
     ok(E("S.books.vouchers.length") == n0 and not E("S.books.loading"), "the books open again afterwards, as they were (%d entries)" % n0)
