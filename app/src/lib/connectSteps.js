@@ -56,6 +56,9 @@ export const WORDS = {
     ", and every Windows login on this computer runs the same TallyPrime folder, so all of them get the same port and only one can connect. " +
     "What to do: 1. Ask the computer’s administrator to give your Windows login its own TallyPrime folder (TallyPrime installed again, or its folder copied, into a folder only you use). " +
     "2. Open TallyPrime from that folder. 3. " + portHowWords(own) + " This step then ticks by itself. Changing the port in the shared TallyPrime does not help: it changes it for everyone.",
+  // bridge 2.5.43 (the owner's "Ok" of 29-Dec-2026): every login shares one TallyPrime's settings, and the bridge's own
+  // "Tally (FinCom)" starts this login's Tally on its own port: the one thing to do, no port to type (tallyOff.launch)
+  launch: "Close Tally and open it again with ‘Tally (FinCom)’ — it will connect on its own.",
   // (the bridge's tally.ini says every login of this computer shares these settings, or this login may not change them)
   shared: "Careful: every Windows login that runs this TallyPrime shares these settings, so changing the port here changes it for all of them. If another login’s Tally then stops connecting, give each login its own TallyPrime folder.",
   cantWrite: "If TallyPrime does not keep the change, this Windows login may not change TallyPrime’s settings: make the change once as a user who may.",
@@ -143,6 +146,7 @@ function heardSay(b, whoOf) {
   if (up && b.open.length) return "connected";
   if (off || why === "connection off") {
     const want = off && Number(off.want), own = off && Number(off.ownPort), mine = own > 0 ? " (own port " + own + ")" : "";
+    if (off && off.launch === true) return "Tally’s port is taken: close Tally and open it again with ‘Tally (FinCom)’";
     if ((r === "clash" || r === "program") && want > 0) return "Tally’s port " + want + " is used by " + (off.heldUser ? whoOf(off.heldUser) + "’s Tally" : "another program") + mine;
     if (r === "reopen") return "Tally’s connection is set but not on yet: close TallyPrime and open it again";
     return "Tally’s connection is off" + mine;
@@ -235,7 +239,8 @@ export function connectSteps(opts) {
       const warn = off && (r === "reopen" || off.iniKind === "virtualStore") ? ""
         : (off && off.shared === true) || /every user of this computer shares/i.test(say) || ini.some((c) => c.startsWith("off; shared")) ? " " + WORDS.shared
         : (off && off.unwritable === true) || /may not change tallyprime|cannot write/i.test(say) || ini.includes("cannot write") ? " " + WORDS.cantWrite : "";
-      if (off) {
+      if (off && off.launch === true && off.iniKind !== "virtualStore") put("connect", false, WORDS.launch, { kind: "check" }, "launch");
+      else if (off) {
         const fr = r === "reopen" ? 0 : admin || r === "clash" || r === "program" ? Number(off.ownPort) || free : r === "lost" ? Number(off.lastPort) : Number(off.port) || 0;
         const both = (r === "clash" || r === "program") && off.shared === true && off.iniKind !== "virtualStore" && Number(off.want) > 0 && fr > 0;
         put("connect", false, both ? WORDS.sharedClash(Number(off.want), off.heldBy && off.heldUser ? short(off.heldUser) : "", fr) : (noWho(shown(say), off) || WORDS.mode(free)) + warn, fr > 0 ? { kind: "check", free: fr } : { kind: "check" }, OFF_HOOK[r] || "mode");

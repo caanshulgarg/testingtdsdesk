@@ -476,6 +476,11 @@ func tallyOffOf(p proc, procs []proc, lis []listener) (M, string) {
 			words = fmt.Sprintf(offAdminClosed, want) + why + offAsk(own)
 		}
 	}
+	// 2.5.43 (opentally1229.go): every login shares this tally.ini and this login may write it: "Tally (FinCom)" starts
+	// this login's Tally on its own port, so that is the one thing to do (the mode it cannot change: the words above)
+	if d["shared"] == true && reason != offMode && ini["found"] == true && iniWritableFn(str(ini["path"])) == nil {
+		d["launch"], words = true, launchWordsReopen
+	}
 	d["reason"] = reason
 	return d, words
 }

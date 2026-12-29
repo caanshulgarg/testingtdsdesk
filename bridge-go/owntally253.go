@@ -75,6 +75,14 @@ func portReason(e M) string {
 // the beat's tallyWhy: "" when one of the user's Tallys answers; else the most useful reason for the person: not
 // answering, (2.5.4) connection off, owner unknown, another user, no Tally running in this login
 func tallyWhy(ports []any) string {
+	why := tallyWhyOf(ports)
+	if why != whyConnOff {
+		noteConnOff("", nil) // 2.5.43: the tray's words (trayStatus tallyLaunch) only while it is so
+	}
+	return why
+}
+
+func tallyWhyOf(ports []any) string {
 	noteTallyPort(ports) // 2.5.11: the last port this login's own Tally answered on (owntally2511.go)
 	has := map[string]bool{}
 	for _, x := range ports {

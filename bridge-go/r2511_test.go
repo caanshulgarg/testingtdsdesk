@@ -162,17 +162,33 @@ func TestR2511AdminWords(t *testing.T) {
 		{"[Tally]\r\nClient Server = Both\r\nServer Port = 9000\r\n", fmt.Sprintf(offAdminClash, 9000, "made-up-b's Tally") + offWhyShared + offAsk(own)},
 		{"[Tally]\r\nClient Server = Both\r\nServer Port = 9114\r\n", fmt.Sprintf(offAdminClosed, 9114) + offWhyShared + offAsk(own)},
 	}
-	for i, c := range cases {
-		r2511Ini(t, dir, c.body, start.Add(-time.Hour))
-		d, w := tallyOffOf(me, procs, lis)
-		if w != c.want || strings.Contains(w, "Ctrl+A") || d["shared"] != true || !strings.Contains(w, fmt.Sprintf("(yours: %d)", own)) {
-			t.Fatalf("shared %d: %q %v", i, w, d)
+	// 2.5.43: a shared tally.ini this login may not write keeps the administrator's words; one it may write: "Tally
+	// (FinCom)" (opentally1229.go), the mode aside (the launcher changes only the port)
+	oldW := iniWritableFn
+	t.Cleanup(func() { iniWritableFn = oldW })
+	for _, writable := range []bool{false, true} {
+		iniWritableFn = func(string) error {
+			if writable {
+				return nil
+			}
+			return os.ErrPermission
+		}
+		for i, c := range cases {
+			r2511Ini(t, dir, c.body, start.Add(-time.Hour))
+			d, w := tallyOffOf(me, procs, lis)
+			if writable && i > 0 {
+				if w != launchWordsReopen || d["launch"] != true || d["shared"] != true {
+					t.Fatalf("shared, writable %d: %q %v", i, w, d)
+				}
+				continue
+			}
+			if w != c.want || strings.Contains(w, "Ctrl+A") || d["shared"] != true || d["launch"] != nil || !strings.Contains(w, fmt.Sprintf("(yours: %d)", own)) {
+				t.Fatalf("shared %d: %q %v", i, w, d)
+			}
 		}
 	}
 	// a computer one person uses, the file not writable by this login
 	iniSharedFn = func() bool { return false }
-	oldW := iniWritableFn
-	t.Cleanup(func() { iniWritableFn = oldW })
 	iniWritableFn = func(string) error { return os.ErrPermission }
 	r2511Ini(t, dir, "[Tally]\r\nClient Server = Client\r\n", start.Add(-time.Hour))
 	if d, w := tallyOffOf(me, procs, lis); w != offAdminMode+offWhyNoWrite+offAsk(own) || d["unwritable"] != true || d["shared"] != nil {

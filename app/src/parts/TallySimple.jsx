@@ -271,7 +271,7 @@ export function ownTallys(own) {
   return { tallys: out, unknown };
 }
 if (typeof window === "object") window.FCOwnTallys = ownTallys;   // (the tests)
-const STATE_OF = { clash: "port taken", reopen: "connection set, not on yet", notanswering: "not answering", admin: "run as administrator" };
+const STATE_OF = { clash: "port taken", launch: "port taken", reopen: "connection set, not on yet", notanswering: "not answering", admin: "run as administrator" };
 const nOfW = (n, one, many) => n + " " + (n === 1 ? one : many);
 
 // ---------- next-tally-table (04-Nov-2026): the table is never lost to another part. Each part of the page is drawn on its

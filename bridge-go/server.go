@@ -174,6 +174,8 @@ func handle(w http.ResponseWriter, r *http.Request) {
 		// bridges of this computer leave them alone; the Windows user, to name it in their words
 		own, unknown := claimedPorts()
 		p["tallyPorts"], p["tallyPortsUnknown"], p["windowsUser"] = own, unknown, ownerName()
+		// 2.5.43 (opentally1229.go): this login's saved Tally port, so another login's "Open Tally (FinCom)" never takes it
+		p["savedTallyPort"], _ = lastTallyPort()
 		// 2.5.4 review S2: how this bridge breaks the last tie over an owner-unknown Tally ("user"; a bridge before 2.5.4
 		// sends none and breaks it by the bridge port), so two bridges of different versions decide alike
 		p["claimRule"] = claimRuleUser

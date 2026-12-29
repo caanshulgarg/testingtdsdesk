@@ -9,6 +9,8 @@ with Kestrel open). The Tally page's checklist (data-tsm-guide), in A's browser:
    5. A's port held by B's Tally: names B, proposes a port no beat on SRV01 uses; never "ask the administrator";
    6. set but not on yet: close and reopen once; 7. Tally open with no company; 8. a company open, not linked: Link;
    9. linked and reading (step 6); and step 6 done (up to date) from the rows;
+      (17, bridge 2.5.43: a shared tally.ini this login may write: "Close Tally and open it again with 'Tally (FinCom)'",
+      no port to type, no Windows login named)
   10. a laptop (no bridge answers here): where to do the steps, no per-login step, and nothing of the firm's other
       bridges (next-tally-own-status, 13-Nov-2026: no "For the firm now: N FinCom Bridges are connected");
   11. never B's company, and never the firm's state as A's, in any step; the top bar's Tally icon, its popover and a
@@ -272,6 +274,7 @@ def main():
         LOSTW = "Yesterday your Tally used port 9039 but TallyPrime did not save it. Set it again in F1 → Settings → Connectivity and press Ctrl+A to save."
         CLOSEDW = "Your TallyPrime is open but not taking connections on port 9114: in F1 → Settings → Connectivity check 'TallyPrime acts as' is Both and the port is 9114, press Ctrl+A to save, reopen TallyPrime."
         REOPENW = "Your TallyPrime's connection is set but not on yet: close and reopen TallyPrime once."
+        LAUNCHW = "Close Tally and open it again with ‘Tally (FinCom)’ — it will connect on its own."
         own9114 = {"port": 9114, "ok": False, "skipped": False, "n": 0, "error": "Tally is not open (nothing listens on this port)", "reason": "closed"}
         SHAREDINI = [{"path": "C:\\Program Files\\TallyPrime\\tally.ini", "connect": "off; shared by every user of this computer, not changed"}]
         def off_dev(ports, say, off, ini=None):
@@ -289,7 +292,9 @@ def main():
                  ("clash", [held], CLASHW, dict(base, reason="clash", iniKind="virtualStore", port=9000, want=9000, heldBy="otherUser", heldUser="made-up-b", ownPort=9039), SHAREDINI, "clash", "9039", False),
                  ("lost", [own9114], LOSTW, dict(base, reason="lost", lastPort=9039, lastAt="2026-11-08T09:30:00Z"), None, "lost", "9039", False),
                  ("closed", [own9114], CLOSEDW, dict(base, reason="closed"), None, "closed", "9114", False),
-                 ("reopen", [own9114], REOPENW, dict(base, reason="reopen", iniAfterStart=True), SHAREDINI, "reopen", None, False)]
+                 ("reopen", [own9114], REOPENW, dict(base, reason="reopen", iniAfterStart=True), SHAREDINI, "reopen", None, False),
+                 # bridge 2.5.43: every login shares tally.ini and this login may write it: "Tally (FinCom)", no port to type
+                 ("launch", [held], LAUNCHW, dict(base, reason="clash", port=9000, want=9000, heldBy="otherUser", heldUser="made-up-b", shared=True, ownPort=9039, launch=True), SHAREDINI, "launch", None, False)]
         for name, ports, say, off, ini, hook, copy, warn in cases:
             scene([off_dev(ports, say, off, ini), bdev()], cos, CL, A_PINGS)
             g = guide()

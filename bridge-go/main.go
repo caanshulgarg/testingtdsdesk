@@ -81,7 +81,7 @@ func main() {
 		cmd = "worker"
 	}
 	switch cmd {
-	case "", "service", "tray", "install", "uninstall", "stop", "restart-service", "user", "worker", "connect", "keepalive", "fvu-run":
+	case "", "service", "tray", "install", "uninstall", "stop", "restart-service", "user", "worker", "connect", "keepalive", "fvu-run", "open-tally":
 	default:
 		attachConsole() // the program is a windowed one (no console flashes for the tray): commands typed in a window print there
 	}
@@ -109,6 +109,13 @@ func main() {
 		exitDrained(sendLogCmd(rest))
 	case "connect":
 		exitDrained(connectCmd(rest)) // 2.4.6: the setup's Finish page (pairopen.go)
+	case "open-tally":
+		// 2.5.43: the desktop shortcut "Tally (FinCom)" (opentally1229.go), in the person's own session
+		loadConfigRO()
+		if d := userInstallDir(); d != "" && !perUserInstall() {
+			logFileOverride = filepath.Join(d, "tray.log") // never the service's own log (as the tray)
+		}
+		exitDrained(openTallyCmd(rest))
 	case "log":
 		loadConfigRO()
 		openFile(logFile())

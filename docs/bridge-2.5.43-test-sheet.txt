@@ -1,0 +1,18 @@
+FinCom Bridge 2.5.43 - test sheet (next-bridge-open-tally-1229): Open Tally (FinCom). The owner's "Ok" of 29-Dec-2026.
+No new request to Tally.
+
+Fingerprint: (filled in when the setup is built)
+
+On the shared server (two Windows logins A and B, one TallyPrime folder, one tally.ini):
+1. Copy tally.ini aside first. A: tray > Open Tally (FinCom). A "Tally (FinCom)" shortcut is on A's desktop; Tally opens;
+   FinCom's Tally page goes green within a minute. tally.ini differs from the copy only in the ServerPort line (fc /b).
+2. B (A's Tally still open): double-click "Tally (FinCom)" on B's desktop. B's Tally opens on another port; both A and B
+   are green. A's Tally was never closed.
+3. B again while B's Tally is open: "Your Tally is already open." Nothing else opens.
+4. A and B double-click "Tally (FinCom)" at the same moment (both Tallys closed): one opens, the other within about a
+   minute, each on its own port.
+5. B opens Tally from the old TallyPrime shortcut while A's Tally holds the port: the tray says "Tally not connected:
+   Close Tally and open it again with 'Tally (FinCom)' — it will connect on its own."; FinCom's step 3 says the same,
+   no port to type. Doing so makes B green.
+6. Tray > Remove the Tally (FinCom) shortcut from the desktop: it goes and does not come back by itself.
+7. tally.ini made read-only: Open Tally (FinCom) still opens Tally and says why it could not set the port.

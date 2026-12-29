@@ -302,7 +302,7 @@ func (t *tray) check(st M) {
 }
 
 func (t *tray) poll() {
-	keyTried, ownChecked, verTried := time.Time{}, time.Time{}, time.Time{}
+	keyTried, ownChecked, verTried, shortcutTried := time.Time{}, time.Time{}, time.Time{}, time.Time{}
 	for {
 		trayCall("POST", "/tray/idle", M{"idleSec": localIdleSec(), "tallyFront": localFrontIsTally(), "session": ownSession()})
 		st := trayCall("GET", "/tray/status", nil)
@@ -353,6 +353,12 @@ func (t *tray) poll() {
 						trayFirstOpen(trayPairEnv(), u)
 					}
 				}(trayFinComURL(st))
+			}
+			// 2.5.43: this login's Tally lost its port to the shared tally.ini: the "Tally (FinCom)" shortcut on this
+			// login's desktop (unless the person removed it), looked at most every 10 minutes
+			if truthy(st["tallyLaunch"]) && time.Since(shortcutTried) > 10*time.Minute {
+				shortcutTried = time.Now()
+				go placeShortcut(false)
 			}
 			// bridge 1.15.0's computer key, protected for this Windows user: handed to the service, which cannot open it
 			if truthy(st["needKey"]) && time.Since(keyTried) > 10*time.Minute {
@@ -524,6 +530,13 @@ func (t *tray) menu() {
 	for _, it := range trayTrialItems(st) {
 		add(it.id, it.text, mfString)
 	}
+	// 2.5.43 (opentally1229.go): on a computer several logins share, this login's Tally started on its own port
+	if iniSharedFn() || truthy(st["tallyLaunch"]) {
+		add(31, "Open Tally (FinCom)", mfString)
+		if exists(shortcutPath()) {
+			add(32, "Remove the Tally (FinCom) shortcut from the desktop", mfString)
+		}
+	}
 	add(5, "Show log", mfString)
 	switch {
 	case st != nil && truthy(st["testMode"]) && truthy(st["switching"]):
@@ -582,6 +595,18 @@ func (t *tray) command(id int, st M) {
 		shellOpen(u, "")
 	case 10:
 		msgBox("FinCom Bridge", t.statusText(), mbIconInfo)
+	case 31:
+		_ = placeShortcut(true)
+		t.reply("Tally (FinCom)", "Opening your Tally on your own port; it connects to FinCom on its own.", false)
+		if ok, words := openTallyFinCom(""); words != "" {
+			msgBox("Tally (FinCom)", words, map[bool]uintptr{true: mbIconInfo, false: mbIconWarning}[ok])
+		}
+	case 32:
+		if why := removeShortcut(); why != "" {
+			msgBox("Tally (FinCom)", "The shortcut could not be removed: "+why, mbIconWarning)
+		} else {
+			msgBox("Tally (FinCom)", "The Tally (FinCom) shortcut was removed from your desktop. FinCom Bridge does not put it back by itself; Open Tally (FinCom) in this menu still works.", mbIconInfo)
+		}
 	case 30:
 		if u, ok := supportWhatsAppURL(); ok {
 			openURL(u)

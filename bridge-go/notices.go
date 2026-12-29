@@ -381,7 +381,15 @@ func trayProblems(f trayFacts) []trayProblem {
 		{Kind: "idrefused", Cond: str(st["cloudRefused"]) != "", Title: "FinCom Bridge", Text: str(st["cloudRefused"])},
 		{Kind: "offline", Cond: cloud && !online && !paused, After: 2 * time.Minute, Title: "Bridge offline",
 			Text: "This computer cannot reach FinCom. Changes from Tally wait here and go as soon as FinCom can be reached."},
-		{Kind: "tally", Cond: !tally && !paused && f.Up > 2*time.Minute && (f.TallySeen || f.OfficeHours), After: 3 * time.Minute, Title: "Tally not open",
-			Text: "Open TallyPrime with your company, so FinCom stays up to date and postings reach Tally."},
+		tallyProblem(st, !tally && !paused && f.Up > 2*time.Minute && (f.TallySeen || f.OfficeHours)),
 	}, stale...)
+}
+
+// "Tally not open"; 2.5.43: this login's Tally open but its port lost to the shared tally.ini: the one thing to do
+func tallyProblem(st M, cond bool) trayProblem {
+	if truthy(st["tallyLaunch"]) {
+		return trayProblem{Kind: "tally", Cond: cond, After: time.Minute, Title: "Tally not connected", Text: launchWordsReopen}
+	}
+	return trayProblem{Kind: "tally", Cond: cond, After: 3 * time.Minute, Title: "Tally not open",
+		Text: "Open TallyPrime with your company, so FinCom stays up to date and postings reach Tally."}
 }
