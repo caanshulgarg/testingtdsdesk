@@ -31,6 +31,7 @@ try:
         ('%(B1)s', '%(F)s', 'HDFC OD', 'Bank OD A/c', '{Bank OD A/c,Loans (Liability)}', 'Loans (Liability)', null, null),
         ('%(B1)s', '%(F)s', 'Cash', 'Cash-in-Hand', null, 'Current Assets', '', null),
         ('%(B1)s', '%(F)s', 'Rent', 'Indirect Expenses', '{Indirect Expenses}', 'Indirect Expenses', '', null),
+        ('%(B1)s', '%(F)s', 'My Banks', 'My Banks', '{}', null, '', null),
         ('%(B1)s', '%(F)s', 'Old Bank', 'Bank Accounts', '{Bank Accounts}', 'Current Assets', '', now()),
         ('%(B1)s', '%(F)s', 'Merged Bank', 'Bank Accounts', '{Bank Accounts}', 'Current Assets', 'HDFC Bank 7032', null),
         ('%(B2)s', '%(F)s', 'Other Client Bank', 'Bank Accounts', '{Bank Accounts}', 'Current Assets', '', null),
@@ -40,9 +41,10 @@ try:
     db.sql("create function public.ml_client_heads(p_firm uuid, p_client text) returns table (ledger text, head text, parking boolean) language sql as $$ select null::text, null::text, false $$")
     db.sql(open(M300).read()); db.sql(open(M300).read())
     ok(True, "300 twice (idempotent)")
-    g = {r["ledger"]: (r["parent"], r["groups"]) for r in db.rows("select * from ml_client_ledger_groups('%s', 'c1')" % F)}
-    ok(g == {"HDFC Bank 7032": ("Bank Accounts", "Bank Accounts|Bank Accounts|Current Assets|Current Assets"), "HDFC OD": ("Bank OD A/c", "Bank OD A/c|Bank OD A/c|Loans (Liability)|Loans (Liability)"),
-             "Cash": ("Cash-in-Hand", "Cash-in-Hand|Current Assets"), "Rent": ("Indirect Expenses", "Indirect Expenses|Indirect Expenses|Indirect Expenses")},
+    g = {r["ledger"]: (r["parent"], r["groups"], r["primary_group"]) for r in db.rows("select * from ml_client_ledger_groups('%s', 'c1')" % F)}
+    ok(g == {"HDFC Bank 7032": ("Bank Accounts", "Bank Accounts|Bank Accounts|Current Assets|Current Assets", "Current Assets"), "HDFC OD": ("Bank OD A/c", "Bank OD A/c|Bank OD A/c|Loans (Liability)|Loans (Liability)", "Loans (Liability)"),
+             "Cash": ("Cash-in-Hand", "Cash-in-Hand|Current Assets", "Current Assets"), "Rent": ("Indirect Expenses", "Indirect Expenses|Indirect Expenses|Indirect Expenses", "Indirect Expenses"),
+             "My Banks": ("My Banks", "My Banks", "")},
        "ledger groups: the client's live ledgers with parent and groups (no deleted or merged one, no other client's): %s" % sorted(g))
     ok(db.rows("select * from ml_client_ledger_groups('%s', 'cx')" % G) == [] and db.rows("select * from ml_client_ledger_groups('%s', 'c2')" % G) == [], "   a deleted client's, or another firm asking: none")
     a = [(r["account_id"], r["ledger"], r["last4"]) for r in db.rows("select * from ml_client_bank_accounts('%s', 'c1') order by 1" % F)]
@@ -59,8 +61,8 @@ try:
     db.sql("comment on function public.ml_client_ledger_groups(uuid, text) is null; comment on function public.ml_client_bank_accounts(uuid, text) is null")
     db.sql(open(M300).read()); ok(True, "   so it runs again with the comments gone (the md5 alone)")
     db.sql("create or replace function public.ml_client_bank_accounts(p_firm uuid, p_client text) returns table (account_id text, ledger text, last4 text) language sql as $$ select 'x', 'y', 'z' $$;"
-           " comment on function public.ml_client_bank_accounts(uuid, text) is 'someone else'")
-    raises(open(M300).read(), "another ml_client_bank_accounts stops it, nothing changed")
+           " comment on function public.ml_client_bank_accounts(uuid, text) is 'a body of someone else''s (migration 300)'")
+    raises(open(M300).read(), "another ml_client_bank_accounts stops it (even with this migration's words in its comment), nothing changed")
     ok(db.one("select ledger from ml_client_bank_accounts('%s', 'c1')" % F) == "y", "   that function left as it was")
 finally:
     db.stop()

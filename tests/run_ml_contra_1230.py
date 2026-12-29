@@ -13,42 +13,47 @@ fails = []
 def ok(c, w): print(("  ok   " if c else "  FAIL ") + w); (None if c else fails.append(w))
 
 # 1. groups: the client's own money ledgers by Tally's reserved groups, anywhere up the chain
-G = [("HDFC Bank 7032", "Bank Accounts", "Bank Accounts|Bank Accounts|Current Assets"), ("Sweep in Credit 39758", "Kiosk Bank", "Kiosk Bank|Kiosk Bank|Bank Accounts|Current Assets"),
-     ("HDFC OD", "Bank OD A/c", "Bank OD A/c|Loans (Liability)"), ("Cash", "Cash-in-hand", "Cash-in-hand|Current Assets"), ("Bank Guarantee HDFC", "Bank Guarantee", "Bank Guarantee|Investments"),
-     ("Petty Cash", "Petty Cash", "Petty Cash|Loans & Advances (Asset)|Current Assets"), ("Electronic Cash Ledger", "Electronic Cash Ledger", "Electronic Cash Ledger|Duties & Taxes"),
-     ("Rent", "Indirect Expenses", "Indirect Expenses"), ("ICICI Bank", "", "")]
+G = [("HDFC Bank 7032", "Bank Accounts", "Bank Accounts|Bank Accounts|Current Assets", "Current Assets"), ("Sweep in Credit 39758", "Kiosk Bank", "Kiosk Bank|Kiosk Bank|Bank Accounts|Current Assets", "Current Assets"),
+     ("HDFC OD", "Bank OD A/c", "Bank OD A/c|Loans (Liability)", "Loans (Liability)"), ("Cash", "Cash-in-hand", "Cash-in-hand|", ""), ("Bank Guarantee HDFC", "Bank Guarantee", "Bank Guarantee|Investments", "Investments"),
+     ("Petty Cash", "Petty Cash", "Petty Cash|Loans & Advances (Asset)|Current Assets", "Current Assets"), ("Electronic Cash Ledger", "Electronic Cash Ledger", "Electronic Cash Ledger|Duties & Taxes", "Current Liabilities"),
+     ("Rent", "Indirect Expenses", "Indirect Expenses", "Indirect Expenses"), ("ICICI Bank", "", "", ""), ("HDFC Bank 4103", "My Banks", "My Banks", "")]
 k = train.ledger_kinds(G)
-ok({l for l, v in k.items() if v} == {"HDFC Bank 7032", "Sweep in Credit 39758", "HDFC OD", "Cash"} and "ICICI Bank" not in k,
-   "ledger_kinds: Bank Accounts (also below a group of the client's own), Bank OD, Cash-in-hand; not Bank Guarantee, Petty Cash, the GST cash ledger; no group: left out")
-ok(train.book_ledgers([l for l, _, _ in G] + ["Kotak Current Account"], ["Rent"], k) == ["Bank Guarantee HDFC", "Petty Cash", "Electronic Cash Ledger"],
-   "book_ledgers(kinds): own money ledgers out by group, a ledger with no group by its name (ICICI Bank, Kotak Current Account), parking out")
+ok({l for l, v in k.items() if v} == {"HDFC Bank 7032", "Sweep in Credit 39758", "HDFC OD", "Cash"} and "ICICI Bank" not in k and "HDFC Bank 4103" not in k,
+   "ledger_kinds: Bank Accounts (also below a group of the client's own), Bank OD, Cash-in-hand; not Bank Guarantee, Petty Cash, the GST cash ledger; no group, or a chain not read (parent only): left out")
+ok(train.book_ledgers([g[0] for g in G] + ["Kotak Current Account"], ["Rent"], k) == ["Petty Cash", "Electronic Cash Ledger"],
+   "book_ledgers(kinds): own money ledgers out by group (Sweep in Credit, Cash), by name as before (ICICI Bank, HDFC Bank 4103, Bank Guarantee HDFC, Kotak Current Account), parking out")
 ok(train.book_ledgers(["HDFC Bank", "Bank Charges", "Aryan Khanna"]) == ["Bank Charges", "Aryan Khanna"] and train.ledger_kinds(None) == {}, "   no groups (before migration 300): by name, as before")
-acc = [("ba1", "HDFC Bank 7032", "7032"), ("ba2", "ICICI Bank", "0682"), ("ba3", "", "1111"), ("ba4", "Kotak", "x12")]
+ok(train.book_ledgers(["HDFC BANK LTD.", "Airtel Payment Bank", "TRF TO FD"], [], {"HDFC BANK LTD.": False, "Airtel Payment Bank": False, "TRF TO FD": True}) == [],
+   "   a ledger named like a bank account stays out whatever its group (a loan or card ledger HDFC BANK LTD.), the group adds own ones (TRF TO FD)")
+acc = [("ba1", "HDFC Bank 7032", "7032"), ("ba2", "ICICI Bank", "0682"), ("ba3", "", "1111"), ("ba4", "Kotak", "x12"), ("ba5", "SBI 2023-24", "")]
 own = train.own_accounts(k, acc)
-ok(own == {"HDFC Bank 7032": {"7032"}, "Sweep in Credit 39758": {"9758"}, "HDFC OD": set(), "Cash": set(), "ICICI Bank": {"0682"}, "Kotak": set()},
-   "own_accounts: own ledgers and every account's ledger, with the last 4 and the endings of numbers in the name (%s)" % own)
+ok(own == {"HDFC Bank 7032": {"7032"}, "Sweep in Credit 39758": {"9758"}, "HDFC OD": set(), "Cash": set(), "ICICI Bank": {"0682"}, "Kotak": set(), "SBI 2023-24": set()},
+   "own_accounts: own ledgers and every account's ledger, with the last 4 and the endings of numbers in the name, never a year (%s)" % own)
 
 # 2. each line's own account
 rows = [({"narr": "x"}, "Rent", "tally_history", None, "tally:b1:g1:HDFC Bank 7032"), ({"narr": "y"}, "Rent", "confirm", None, "ba2|2026-10-01|5|0|9|y"),
         ({"narr": "z"}, "Rent", "confirm", None, "zz|2026-10-01"), (None, "Rent", "confirm", None, "ba3|q")]
 lines = [("ba1|2026-11-01|1", {"narr": "o"}), ("nobank", {"narr": "p"})]
 r2, l2 = train.tag_own(rows, lines, acc, k)
-ok([r[0].get("_own") for r in r2] == ["HDFC Bank 7032", "ICICI Bank", None, None] and [l[1].get("_own") for l in l2] == ["HDFC Bank 7032", None],
-   "tag_own: a Tally row's bank (its item_ref), an app line's account's ledger; unknown or no ledger: none")
+ok([r[0].get("_own") for r in r2] == ["HDFC Bank 7032", "ICICI Bank", None, None] and [l[1].get("_own") for l in l2] == ["HDFC Bank 7032", None] and r2[0][0]["_vch"] == "b1:g1" and "_vch" not in r2[1][0],
+   "tag_own: a Tally row's bank and voucher (its item_ref), an app line's account's ledger; unknown or no ledger: none")
 ok("_own" not in rows[0][0] and "_own" not in lines[0][1] and r2[3][0] == {}, "   the inputs untouched (copies)")
 
-# 3. the matching line on another own account: same amount the other way, same or next day, same narration or a reference
-def L(own_, d, dr, amt, narr): return {"_own": own_, "date": "2026-10-%02d" % d, "dir": dr, "amt": amt, "narr": narr}
+# 3. the matching line on another own account: same amount the other way, same or next day, a UTR / IMPS number in common
+def L(own_, d, dr, amt, narr, vch=None): return dict({"_own": own_, "date": "2026-10-%02d" % d, "dir": dr, "amt": amt, "narr": narr}, **({"_vch": vch} if vch else {}))
 F = [L("HDFC Bank 7032", 5, "out", 50000, "IMPS/631716594467/SELF"), L("ICICI Bank", 6, "in", 50000, "MMT/IMPS/631716594467/FROM HDFC"),
      L("HDFC OD", 5, "in", 50000, "NEFT/998877665544/A CUSTOMER"),                    # a round sum with no reference in common: no pair
-     L("HDFC Bank 7032", 9, "out", 20000, "TRF"), L("Cash", 9, "in", 20000, "TRF"),     # the same narration (one Tally voucher)
-     L("HDFC Bank 7032", 12, "out", 30000, "TRF 123456"), L("ICICI Bank", 12, "in", 30000, "TRF 123456"), L("Cash", 13, "in", 30000, "x 123456"),   # two accounts: none
-     L("HDFC Bank 7032", 20, "out", 40000, "TRF"), L("ICICI Bank", 23, "in", 40000, "TRF"),   # 3 days apart
-     L("HDFC Bank 7032", 25, "out", 7000, "TRF"), L("HDFC Bank 7032", 25, "in", 7000, "TRF"),   # the same account (a reversal)
-     L("Rent", 25, "in", 7000, "TRF"), {"narr": "TRF", "amt": 7000, "dir": "in", "date": "2026-10-25"}]   # not an own account, no own: never
+     L("HDFC Bank 7032", 9, "out", 20000, "TRF 777777777", "b:g1"), L("Cash", 9, "in", 20000, "TRF 777777777", "b:g1"),   # one Tally voucher's two sides: its own answer, never
+     L("HDFC Bank 7032", 12, "out", 30000, "TRF 123456789"), L("ICICI Bank", 12, "in", 30000, "TRF 123456789"), L("Cash", 13, "in", 30000, "x 123456789"),   # two accounts: none
+     L("HDFC Bank 7032", 20, "out", 40000, "TRF 555555555"), L("ICICI Bank", 23, "in", 40000, "TRF 555555555"),   # 3 days apart
+     L("HDFC Bank 7032", 25, "out", 7000, "TRF 444444444"), L("HDFC Bank 7032", 25, "in", 7000, "TRF 444444444"),   # the same account (a reversal)
+     L("Rent", 25, "in", 7000, "TRF 444444444"), {"narr": "TRF 444444444", "amt": 7000, "dir": "in", "date": "2026-10-25"},   # not an own account, no own: never
+     L("HDFC Bank 7032", 27, "out", 9000, ""), L("ICICI Bank", 27, "in", 9000, ""),   # empty narrations: nothing in common
+     L("HDFC Bank 7032", 28, "out", 8000, "UPI/9876543210/A"), L("ICICI Bank", 28, "in", 8000, "UPI/12345678/9876543210"),   # a mobile number in common: no pair
+     L("HDFC Bank 7032", 29, "out", 6000, "TRF 20261229"), L("ICICI Bank", 29, "in", 6000, "TRF 20261229")]   # a date (8 digits) in common: no pair
 train.tag_pairs(F, own)
-ok([f.get("_pair") for f in F] == ["ICICI Bank", "HDFC Bank 7032", None, "Cash", "HDFC Bank 7032", None, "HDFC Bank 7032", "HDFC Bank 7032", None, None, None, None, None, None],
-   "tag_pairs: a reference or the narration in common, the other way, within a day, one other own account (%s)" % [f.get("_pair") for f in F])
+ok([f.get("_pair") for f in F] == ["ICICI Bank", "HDFC Bank 7032", None, None, None, None, "HDFC Bank 7032", "HDFC Bank 7032"] + [None] * 12,
+   "tag_pairs: a 9+ digit reference in common, the other way, within a day, one other own account; never one voucher's two sides, a mobile number or a date (%s)" % [f.get("_pair") for f in F])
 
 # 4. an own account's number in the narration
 an = lambda narr, o="HDFC Bank 7032": train.acct_named({"narr": narr, "_own": o}, own)
@@ -72,7 +77,7 @@ m0 = train.Model().fit(Fm, ym); P0 = m0.proba(new); c0 = np.array(m0.classes)
 train.OWN = {l: frozenset(v) for l, v in own.items()}
 m1 = train.Model().fit(Fm, ym); P1 = m1.proba(new); c1 = np.array(m1.classes)
 ok(set(c1[len(c0):]) == set(own) - set(c0), "Model: the own accounts it never trained on are extra classes")
-ok(c1[P1[0].argmax()] == "ICICI Bank" and P1[0].max() < train.TARGET and m1.rule[0] == 1, "   the pair's account first, under 98%% (%.3f)" % P1[0].max())
+ok(c1[P1[0].argmax()] == "ICICI Bank" and P1[0].max() == 0.5 and m1.rule[0] == 1, "   the pair's account first, at the rule's own certainty (none measured: half) (%.3f)" % P1[0].max())
 ok(c1[P1[1].argmax()] == "Rent" and abs(P1[1].max() - P0[1].max()) < 1e-9 and m1.rule[1] == 0, "   a payee it is sure of: the same answer and certainty, the pair ignored")
 ok(c1[P1[2].argmax()] == "ICICI Bank" and P1[2].max() < train.TARGET and m1.rule[2] == 2, "   a self transfer naming ICICI's number: ICICI Bank (number)")
 ok(c1[P1[3].argmax()] == c0[P0[3].argmax()] and m1.rule[3] == 0, "   a pair naming its own account: never")
@@ -94,6 +99,13 @@ e1 = train.evaluate(Fr, yr, cut)
 ok(e0["at98"]["n"] > 0 and e0["at98"] == e1["at98"] and e0["cal_h"].t == e1["cal_h"].t and np.array_equal(e0["pc"] >= train.TARGET, e1["pc"] >= train.TARGET),
    "evaluate: with the rule, the same >= 98%% bucket line for line (%s)" % e1["at98"])
 ok(e1["rules"]["pair"][0] > 0 and e0["rules"] == {"pair": [0, 0, 0], "number": [0, 0, 0]}, "   the rule's lines counted: [answered, right, the model's right] %s" % e1["rules"])
+ok(all(np.array_equal(x[2], z[2]) and np.allclose(x[3], z[3]) for x, z in zip(e0["wins"], e1["twins"])) and not all(np.array_equal(x[2], z[2]) for x, z in zip(e0["wins"], e1["wins"])),
+   "   the trees' candidates are the model's before the rule (their shadow numbers unchanged); the blend's have it")
+ok(e1["rules_off"] == ["pair"] and e1["all_top1"] == e0["all_top1"], "   a rule no better than the model on 5+ lines is off for the client: its lines read as the model's (top-1 %.3f = %.3f)" % (e1["all_top1"], e0["all_top1"]))
+m6 = train.Model().fit(Fr[:cut], yr[:cut]); m6.allow = frozenset(train.RULES) - {"pair"}
+m6.score(Fr[cut:]); ok(not (m6.rule == 1).any(), "   and a model it is off for never uses it")
+m6.allow, m6.rule_p = frozenset(train.RULES), {"pair": 0.99}
+P6 = m6.proba(Fr[cut:]); ok((m6.rule == 1).any() and np.allclose(P6.max(axis=1)[m6.rule == 1], train.TASK_CAP), "   a rule's certainty is its own record, capped at 97.9%")
 train.OWN = {}
 
 # 7. learn: own accounts in, pairs tagged, the rule's numbers in the model; no own: off
