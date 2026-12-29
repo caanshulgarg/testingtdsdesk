@@ -12,7 +12,7 @@ own text is on branch next-bridge-late-recheck-1229-review, REVIEW.md.
 - Fixes in 4bac5e929 and bacd2ffce: a date held for a person after 5 failed looks and never asked again in the run;
   FinCom's age of the posting (ageSec) put on this computer's clock; the look right before each part for that part's
   dates, afresh, and a part sent only when every entry of it was in that look; the party filter's limit noted.
-- Targeted re-check of 07a196a34..bacd2ffce: SHIP (four non-blockers: lateKey without GUID or MasterID; a part that grows
+- Targeted re-check of the fixes (07a196a34 to bacd2ffce): SHIP (four non-blockers: lateKey without GUID or MasterID; a part that grows
   between the look and the send is looked at again; the party-by-party look has no cap on parties; a clock moved back
   after the take).
 - After the re-check, checked by the build session only (not independently reviewed): 35e81704b
