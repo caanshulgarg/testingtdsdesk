@@ -147,9 +147,9 @@ func sameVoucher(p, e vchKey) bool {
 	if !sameAmount(p, e) {
 		return false
 	}
-	// next-bridge-late-recheck: an entry in Tally carrying ANOTHER FinCom id is another FinCom entry, never this one (two
-	// bank lines alike, one of them posted earlier)
-	if p.tag != "" && e.tag != "" && e.tag != p.tag {
+	// next-bridge-late-recheck: an entry with no bill number (a bank line) is never one in Tally carrying ANOTHER FinCom
+	// id (two bank lines alike, one of them posted earlier); with a bill number the same bill is the same entry, as before
+	if len(p.ids) == 0 && p.tag != "" && e.tag != "" && e.tag != p.tag {
 		return false
 	}
 	// the bill: FinCom's own tag, or any of its numbers (voucher number, reference, bill allocation) among Tally's
