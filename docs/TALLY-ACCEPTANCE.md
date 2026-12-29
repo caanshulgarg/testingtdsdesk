@@ -8,7 +8,7 @@ Each line below is one promise, in plain words, and the automatic test that prov
     cd bridge-go && go test -count=1 -run 'TestAcc|TestR258|TestR2510|TestLinkedClosedMidJob|TestRestartMidRequestNeverResends|TestPostResume|TestR2515|TestR2540|TestOutbox' .
     node tests/run_conn_guarantee.mjs
 
-First in FinCom Bridge 2.5.44 (with the matching FinCom page and cloud). A computer gets 2.5.44 only when its setup
+The page and cloud parts are live with staging-next; the bridge parts come with the next bridge release after 2.5.42. A computer gets that bridge only when its setup
 is run there: the update list is not signed, so bridges do not update themselves.
 
 ## R1 - Connect instantly
@@ -48,6 +48,7 @@ ask Tally every few minutes (the owner's rule).
 | While a posting goes, the tray and FinCom say: keep Tally and the company open until it finishes | `TestAccR4PostingSaysKeepOpen` (Go), `R4:` lines of `tests/run_conn_guarantee.mjs` |
 | The company closed mid-posting: the posting waits ("Open <company> in Tally to post") and goes on by itself when it is open again; the part at Tally when it closed is never sent again | `TestLinkedClosedMidJob` (Go) |
 | A posting that stopped part-way (e.g. 96 of 100): FinCom says how many are left and that they go by themselves once the company is open; an entry sent without Tally's answer is looked for in Tally by its FinCom mark first, never sent twice (migration 258's recheck) | `R4:` lines of `tests/run_conn_guarantee.mjs`; the recheck: `tests/run_post_autoheal*` |
+| A person's posting goes to their own Tally (this browser's bridge, live with the company open) before a link to another login's Tally on a shared server | `4b.` lines of `tests/run_bridge_rekey_app.js` |
 | One take at a time: two beats close together never take the same postings twice | `TestAccR4OneTakeAtATime` (Go) |
 | The bridge restarted mid-request: what was at Tally is recorded as sent, never sent again; the rest goes | `TestRestartMidRequestNeverResends` (Go) |
 | FinCom's cloud unreachable mid-posting: what was sent is kept and reconciled, nothing twice | `TestPostResume*`, `TestR2515NoAnswerGoesAhead`, `TestOutbox*` (Go) |

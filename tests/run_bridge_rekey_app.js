@@ -7,6 +7,7 @@
 //   2. the poster's link (tally_member_bridges) on a silent bridge with the company open: the live one
 //   3. an owner's pick on the Post screen that has gone silent: the live one; a live pick: kept
 //   4. no live bridge has the company open: as before (the most recent heard), so the page says it is offline
+//   4b. (R4) this browser's own bridge, live with the company open, before a link to another login's bridge
 // AUDIT_SRC: another src/js folder (the code before the fix: parts 2 and 3 fail there).
 "use strict";
 const fs = require("fs"), path = require("path"), os = require("os");
@@ -58,6 +59,22 @@ T.pane.links = [];
 console.log("== 4. no live bridge has it open");
 ctx.S.postTarget = {}; setDevs([S1, S2, S3, dev("d-live", "go-aaaa00000001", 0.2, ["SOME OTHER CO"])]);
 ok(T.postTargetFor("c1") === "go-dddd00000004", "4. the most recent heard with it open, as before: " + T.postTargetFor("c1"));
+console.log("== 4b. (R4) the person's own live Tally before a link to another login's on a shared server");
+{
+  const SRV = dev("d-srv", "go-9999000000a1", 0.2); SRV.created_by = "u-0000-madeup-other"; SRV.info.bridges["go-9999000000a1"].user = "SRV\\someone";
+  const OWN = dev("d-own", "go-9999000000a2", 0.3); OWN.info.bridges["go-9999000000a2"].user = "SRV\\me";
+  setDevs([SRV, OWN]); ctx.S.postTarget = {}; T.pane.links = [{user_id: ME, device_id: "d-srv", bridge_id: "go-9999000000a1"}];
+  ok(T.postTargetFor("c1") === "go-9999000000a1", "4b. no bridge on this browser: the link, as before (" + T.postTargetFor("c1") + ")");
+  ctx.Bridge = {cfg: () => ({url: "http://127.0.0.1:9101", key: "k", bridgeId: "go-9999000000a2"}), proven: {"http://127.0.0.1:9101": Date.now()}};
+  ok(T.postTargetFor("c1") === "go-9999000000a2", "4b. this browser's own bridge, live with the company open: it (" + T.postTargetFor("c1") + ")");
+  OWN.info.bridges["go-9999000000a2"].open = ["SOME OTHER CO"]; setDevs([SRV, OWN]);
+  ok(T.postTargetFor("c1") === "go-9999000000a1", "4b. its Tally without the company: the link (" + T.postTargetFor("c1") + ")");
+  OWN.info.bridges["go-9999000000a2"].open = [CO]; OWN.info.bridges["go-9999000000a2"].at = ago(30); setDevs([SRV, OWN]);
+  ok(T.postTargetFor("c1") === "go-9999000000a1", "4b. its bridge silent 30 minutes: the live link (" + T.postTargetFor("c1") + ")");
+  ctx.S.postTarget = {c1: "go-9999000000a1"}; OWN.info.bridges["go-9999000000a2"].at = ago(0.1); setDevs([SRV, OWN]);
+  ok(T.postTargetFor("c1") === "go-9999000000a1", "4b. an owner's pick: kept (" + T.postTargetFor("c1") + ")");
+  delete ctx.Bridge; ctx.S.postTarget = {}; T.pane.links = [];
+}
 (async () => {
   console.log("== 5. a key is removed only when the bridge said it did not take it, and nothing is bound to it");
   // FinCom Bridge 2.5.28 answers a key it did not take (its settings cannot be saved; FinCom's cloud refused its hello)

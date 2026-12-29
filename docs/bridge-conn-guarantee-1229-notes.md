@@ -1,4 +1,4 @@
-# FinCom Bridge 2.5.44 (next-fix-conn-guarantee-1229)
+# FinCom Bridge: the connection guarantee (next-fix-conn-guarantee-1229), for the combined release after 2.5.42
 
 The owner's four Tally connection requirements (29-Dec-2026): connect instantly, stay connected until closed, reconnect
 by itself after the internet comes back, never stop posting. The checklist and its tests: `docs/TALLY-ACCEPTANCE.md`.
@@ -11,4 +11,7 @@ Tally setting changed (tally.ini is never written).
   requests per Tally start, each 2 s at most, one in flight, giving way to a posting and to typing in Tally.
 - **The tray's posting line**: while a posting is being sent, "Keep Tally and <company> open until it finishes - Sending 12 of 100 to Tally"
   (the tooltip drops the mode words when the line is long; 127 characters at most).
-- Version 2.5.43 is skipped: it is another branch's (next-bridge-open-tally-1229), not released.
+- No version set here: the coordinating session releases this with next-bridge-late-recheck-1229 and
+  next-fix-wincibridge-1229 as one bridge (planned 2.5.43). Independent review: docs/reviews/conn-guarantee-1229-review.md
+  (HOLD on f5c8fa98e, fixes 02fd047b2, re-check SHIP).
+- Not in the bridge: the page prefers the person's own live bridge for a posting (postTargetFor, src/js/49).

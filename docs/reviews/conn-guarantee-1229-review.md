@@ -1,4 +1,4 @@
-# Review of f5c8fa98e (next-fix-conn-guarantee-1229, bridge 2.5.44)
+# Review of f5c8fa98e (next-fix-conn-guarantee-1229; reviewed as 2.5.44, released in the combined bridge after 2.5.42)
 
 **HOLD**: one false claim on the new posting notice (finding 1). The fix is one condition. Everything else can ship.
 
