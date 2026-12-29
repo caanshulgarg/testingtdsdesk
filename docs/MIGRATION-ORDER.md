@@ -1582,6 +1582,17 @@ One-off after it (29-Dec-2026 08:0x UTC, migration `299b_leads_dup_statement_tra
 Connect's duplicate statement stmw0bkq0by02qk (soft-deleted 07:39 UTC before the table existed), built from the records as
 they were (616 rows, no keys), so More → Restore a deleted statement can put it back; the records unchanged.
 
+## 300: the nightly bank model reads its client's Tally ledger groups and bank accounts (branch next-ml-next-1229, 29-Dec-2026)
+
+**300** (`server/tally-cloud/migration-300-ml-ledger-groups.sql`, md5 `37a12b20c1f2f5a5a018994b9736211b`; **run on staging
+29-Dec-2026**, without its begin/commit lines, as migration `300_ml_ledger_groups`). Add-only, after 257: two read-only
+SECURITY DEFINER functions (search_path public, pg_temp), execute for ml_worker (and service_role) only:
+`ml_client_ledger_groups(firm, client)` (each live ledger's parent, group chain and primary group, the same joins as
+ml_client_heads) and `ml_client_bank_accounts(firm, client)` (clients.data->bankAccounts: id, ledger, last4). Guarded:
+stops before 257, and stops if either function exists with a body other than this migration's (md5). Re-runnable. The
+nightly job (train.py) uses them only when both exist and ml_worker may run them; without them it works by ledger name as
+before. Tested: `tests/run_migration300.py`, `tests/run_ml_nightly.py` (300 block), `tests/run_ml_contra_1230.py`.
+
 ## 301: a posting is never pinned to a FinCom Bridge that has gone quiet (branch next-fix-stale-bridge-1229, 29-Dec-2026)
 
 **301** (`server/tally-cloud/migration-301-post-not-stale-bridge.sql`, md5 `8546ad9d713c7c68e7945aaeec52c037`; **run on staging 29-Dec-2026 11:26 UTC**, without its begin/commit lines, as migration `301_post_not_stale_bridge`; 300 is the ML branch's). After 185
