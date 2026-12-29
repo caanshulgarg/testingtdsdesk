@@ -230,10 +230,12 @@ console.log("2, 3, 4, 6: the bridge asked, the payable and type, cost categories
   w6 = world(rows6, { answer: (v) => ({ id: v.id, ok: false, alreadySent: true, sentJob: "job-77", message: "Already sent from this computer (job job-77): not sent again" }) });
   r6 = await w6.run(e6);
   ok(!r6.ok && /sent part 1 before with other contents/.test(r6.why) && w6.log.includes("entry_release"), "  fifth review: alreadySent with no record of that XML: refused, released (never taken as on its way)");
+  // (4aaba78a6, 16-Dec-2026, next-auto-finish) a send whose day Tally's copy has not read since waits as before (nothing
+  // sent); the words say FinCom checks that day itself and sends again, never "read the books again, then Post"
   const has41 = async () => ({ found: true, no: "41", employees: TPost.readVoucherXml(x6).employees });
   w6 = world(rows6, { drafts: lost(x6), readMonth: monthOf(async () => ({ found: false }), STALE) });
   r6 = await w6.run(e6);
-  ok(!r6.ok && !w6.posts.length && /older than this send/.test(r6.why), "  an unanswered send, its day not read since: waits, nothing sent");
+  ok(!r6.ok && !w6.posts.length && /FinCom is checking Tally’s [^ ]+ and will send it again by itself/.test(r6.why), "  an unanswered send, its day not read since: waits, nothing sent");
   w6 = world(rows6, { drafts: lost(x6), readMonth: monthOf(has41) });
   r6 = await w6.run(e6);
   ok(r6.ok && !w6.posts.length && /already in Tally/.test(r6.words) && w6.drafts["dc-tp-202610-c1-p1"].results["dc-tp-202610-c1-p1"].tallyId === "41", "  fourth review: an unanswered send found in Tally's copy with the same figures: in Tally, not sent again");
@@ -501,7 +503,7 @@ console.log("fourth review: sends never answered, settled from Tally itself");
   ok(tj.entry && tj.entry.voucher.kind === "payroll", "journal this month: the night prepares the journal (the unanswered Tally Payroll part is not in a copy read after it)");
   const gj = { Cloud: { api: async () => [] }, TCloud: {} }, Aj = { Drafts: { save: async (cid, d) => { dj[d.id] = JSON.parse(JSON.stringify(d)); return true; } } };
   let st = await TPost.settleParts(rowsJ.co, tj.entry || { dedupe: "payroll:" + YM, voucher: { period: YM } }, Object.values(dj), {}, Aj, gj, { forJournal: true, readMonth: monthOf(async () => ({ found: false }), STALE) });
-  ok(st.waits.length === 1 && /older than this send/.test(st.waits[0]) && dj["dc-tp-202610-c1-p1"].sent.answered !== "gone", "  fifth review: approving it with Tally's copy older than the send: waits (bridge 2.5.18 does not look in Tally)");
+  ok(st.waits.length === 1 && /FinCom is checking Tally’s [^ ]+ and will send it again by itself/.test(st.waits[0]) && dj["dc-tp-202610-c1-p1"].sent.answered !== "gone", "  fifth review: approving it with Tally's copy older than the send: waits (bridge 2.5.18 does not look in Tally)");
   st = await TPost.settleParts(rowsJ.co, tj.entry || { dedupe: "payroll:" + YM, voucher: { period: YM } }, Object.values(dj), {}, Aj, gj, { forJournal: true, readMonth: monthOf(async () => ({ found: false, deleted: true })) });
   ok(!st.waits.length && dj["dc-tp-202610-c1-p1"].state === "failed" && dj["dc-tp-202610-c1-p1"].sent.answered === "gone", "  a copy read after the send, the part not in it: settled as not posted");
   const okd = { "dc-tp-202610-c1-p1": Object.assign({}, dj["dc-tp-202610-c1-p1"], { state: "posted", sent: { xml: x1, answered: "ok" }, results: { "dc-tp-202610-c1-p1": { ok: true, state: "posted", tallyId: "7", at: new Date(Date.now() - 3 * 3600e3).toISOString() } } }) };
@@ -554,7 +556,7 @@ console.log("fifth review: a bridge as 2.5.18 is (its own record of what it sent
     const emps = sheet.map((r, i) => ({ name: r.name, category: i === 0 ? "Head Office" : "" }));
     const w2 = wire(world(rows, { sheet, emps, drafts: JSON.parse(JSON.stringify(w.drafts)) }), f);
     let r = await w2.run(t.entry);
-    ok(!r.ok && /is older than this send/.test(r.why) && f.tally.length === 1, "L: the copy older than part 1's send: waits, nothing sent (2.5.18 would answer alreadySent and Tally would get parts 2 and 3 with someone twice)");
+    ok(!r.ok && /FinCom is checking Tally’s [^ ]+ and will send it again by itself/.test(r.why) && f.tally.length === 1, "L: the copy older than part 1's send: waits, nothing sent (2.5.18 would answer alreadySent and Tally would get parts 2 and 3 with someone twice)");
     f.sync();
     const rowsS = f.books(sheet), tS = night(rowsS, { draftRecs: asRecs(w2.drafts) });
     const w3 = wire(world(rowsS, { sheet, emps, drafts: JSON.parse(JSON.stringify(w2.drafts)), allocs: f.allocs(), pv: f.pv() }), f);
@@ -649,7 +651,7 @@ console.log("sixth review: the part's own day read from Tally (tally_days.at), r
     f.other(); f.via = "Y";
     const w2 = wire(world(rows, { sheet, drafts: JSON.parse(JSON.stringify(w.drafts)) }), f);
     let r = await w2.run(t.entry);
-    ok(!r.ok && /older than this send/.test(String(r.why)) && f.tally.length === 1 && !f.rec.Y.size && w2.drafts["dc-tp-202610-c1-p1"].sent.answered !== "gone", "blocker: another day read, the month-end not: waits; nothing through Y (100 would be paid twice)");
+    ok(!r.ok && /FinCom is checking Tally’s [^ ]+ and will send it again by itself/.test(String(r.why)) && f.tally.length === 1 && !f.rec.Y.size && w2.drafts["dc-tp-202610-c1-p1"].sent.answered !== "gone", "blocker: another day read, the month-end not: waits; nothing through Y (100 would be paid twice)");
     f.sync();
     const w3 = wire(world(rows, { sheet, drafts: JSON.parse(JSON.stringify(w2.drafts)) }), f);
     r = await w3.run(t.entry);
@@ -675,7 +677,7 @@ console.log("sixth review: the part's own day read from Tally (tally_days.at), r
     ok(f.rec.X.has("dc-tp-202610-c1-p1") && !f.tally.length, "dead end: X recorded part 1, Tally never got it");
     let w2 = wire(world(rows, { sheet, drafts: unc() }), f);
     let r = await w2.run(t.entry);
-    ok(!r.ok && /older than this send/.test(String(r.why)) && !f.tally.length && !w2.log.includes("entry_approved"), "  posted without a Tally id, its day not read since: waits (never counted done; the month never approved with 100 unpaid)");
+    ok(!r.ok && /FinCom is checking Tally’s [^ ]+ and will send it again by itself/.test(String(r.why)) && !f.tally.length && !w2.log.includes("entry_approved"), "  posted without a Tally id, its day not read since: waits (never counted done; the month never approved with 100 unpaid)");
     let tn = night(rows, { draftRecs: asRecs(unc()) });
     ok(!tn.entry && !journals(tn.inp).findings.some((x) => x.kind === "sent_check"), "  the night: waits too (no 24-hour rule)");
     f.sync();
