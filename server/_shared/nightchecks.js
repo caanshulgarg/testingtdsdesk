@@ -285,12 +285,21 @@ function unusual(inp, A, V, out) {
 // (c) bank lines with nothing behind them, and months with no statement
 function bank(inp, out) {
   const bk = inp.bank || {}, rows = bk.rows || [];
+  // explained: sent, in Tally, ready or ignored, or a ledger a person set; a "suggested" ledger is FinCom's guess, checked here
+  const done = (r) => ["sent", "intally", "ready", "ignored"].includes(String(r.state || "")) || !!(r.userSet && r.ledger);
+  // (29-Dec-2026, "repeat things should not be asked") one line in two statements of one account (the same file uploaded
+  // twice: Leads Brand Connect, 247 lines asked twice): one line. The statement whose copy is furthest on (explained, then
+  // FinCom's suggestion, then the first statement) keeps it; two equal lines inside ONE statement stay two
+  const fpOf = (r) => r.fp || [r.acct, ymd(r.date), r.debit, r.credit, r.balance, String(r.narr || "").toLowerCase()].join("|");
+  const rank = (r) => (done(r) ? 2 : r.state === "suggested" ? 1 : 0), keep = new Map();
+  rows.forEach((r) => { const key = r.acct + "#" + fpOf(r), b = keep.get(key), x = rank(r);
+    if (!b || (b.sid !== r.sid && x > b.rank)) keep.set(key, { sid: r.sid, rank: x }); else if (b.sid === r.sid) b.rank = Math.max(b.rank, x); });
   rows.forEach((r) => {
     const d = ymd(r.date), amt = r2(r.debit || r.credit);
-    // explained: sent, in Tally, ready or ignored, or a ledger a person set; a "suggested" ledger is FinCom's guess, checked here
-    if (!d || !amt || ["sent", "intally", "ready", "ignored"].includes(String(r.state || "")) || (r.userSet && r.ledger)) return;
+    if (!d || !amt || done(r) || keep.get(r.acct + "#" + fpOf(r)).sid !== r.sid) return;
     if (daysBetween(d, inp.today) < 3) return;   // too new: the day's own posting comes first
-    out.push(F("bank_no_bill", "bank:" + (r.sid || r.acct) + ":" + r.id, { party: (r.dec && r.dec.name) || shortNarr(r.narr), amt, date: d, dir: r.debit ? "out" : "in", row: r.id, acct: r.acct, sid: r.sid || "", suggested: r.state === "suggested" ? (r.ledger || "") : undefined, narr: String(r.narr || "").slice(0, 120) }));
+    out.push(F("bank_no_bill", "bank:" + (r.sid || r.acct) + ":" + r.id, { party: (r.dec && r.dec.name) || shortNarr(r.narr), amt, date: d, dir: r.debit ? "out" : "in", row: r.id, acct: r.acct, sid: r.sid || "", suggested: r.state === "suggested" ? (r.ledger || "") : undefined, narr: String(r.narr || "").slice(0, 120),
+      fp: fpOf(r).slice(0, 200), pk: String((r.dec && r.dec.key) || "").slice(0, 120) || undefined }));
   });
   const lastFull = ymAdd(ymOf(inp.today), -1);
   (bk.accounts || []).forEach((a) => {
@@ -585,7 +594,11 @@ export function answer(raw, inp) {
   // a document or entry that fits two findings tonight is a tie for both (never picked)
   const count = new Map();
   all.forEach((f) => f.exact.forEach((c) => { if (!/^rule:|^hist:|^emi:/.test(c.ref) && !usedBy.has(c.ref)) count.set(c.ref, (count.get(c.ref) || 0) + 1); }));
-  return all.map((f) => {
+  const leds = new Set(inp.ledgers || []);
+  // (review) a bank line where a person picked a choice naming a ledger (FinCom's guess, an earlier choice): FinCom makes
+  // the line's entry from that choice, as for its own answers (never left resolved with nothing posted)
+  const picked = new Map(prior.filter((p) => p.decided && p.state === "resolved" && !p.undone && p.kind === "bank_no_bill" && ((p.evidence || [])[0] || {}).ledger).map((p) => [p.kind + "|" + p.key, p.evidence]));
+  const res = all.map((f) => {
     const me = f.kind + "|" + f.key, free = [], contested = [];
     f.exact.forEach((c) => {
       const owner = usedBy.get(c.ref);
@@ -609,11 +622,74 @@ export function answer(raw, inp) {
     if (state === "ask" && /month_missing$/.test(f.kind) && (inp.inboxUnread || 0) > 0) { state = "you"; f.facts = Object.assign({}, f.facts, { unread: inp.inboxUnread }); }
     // a month the books are not read up to yet: the bridge is behind, not the client
     if (state === "ask" && f.kind === "sales_month_missing" && inp.readTo && inp.readTo < ymAdd(f.facts.ym, 1) + "01") { state = "you"; f.facts = Object.assign({}, f.facts, { readTo: inp.readTo }); }
+    // (29-Dec-2026) what FinCom's learning can answer is never asked of the client: the guess goes to the firm (Needs you)
+    if (state === "ask" && f.kind === "bank_no_bill") { const g = mlGuess(inp, f.facts.fp, leds); if (g) { state = "you"; cands = [g]; } }
+    if (state !== "resolved" && picked.has(me)) { state = "resolved"; evidence = picked.get(me); cands = []; }
     const out = { kind: f.kind, key: f.key, facts: f.facts, state, evidence: evidence.map(slim), candidates: cands.map(slim) };
     out.short = shortOf(out); if (state === "ask") out.ask = askText(out); if (state === "you") out.title = titleOf(out);
     // kept with the finding: the row's words, and the question to use if the person undoes FinCom's answer or asks
     out.facts = Object.assign({}, f.facts, { short: out.short, title: out.title || "", ask_text: askText(out) });
     return out;
+  });
+  groupAsks(res);
+  return res;
+}
+
+// ---------------------------------------------------------------- never asked twice (the owner, 29-Dec-2026)
+// FinCom's learning (ml_predictions, as app/src/lib/mlShow.js shows it): a guess only where the client's model has earned
+// it (its first guess right >= 80% on the holdout, or the line >= 98% sure on a model proven at 98%), naming a ledger that
+// is in Tally. The firm checks it (Needs you); a guess picked there is made into the line's entry the next night
+const ML = { bar: 0.8, sure: 0.98, min98: 20 };
+export function mlGuess(inp, fp, leds) {
+  const ml = inp.ml, m = ml && ml.m, p = ml && ml.p && fp ? ml.p[fp] : null;
+  if (!m || !p || !p.ledger || (leds && leds.size && !leds.has(p.ledger))) return null;
+  const t = Number(m.threshold98), a = m.at98 || {}, c = Number(p.certainty) || 0;
+  const sure = t > 0 && t <= 1 && Number(a.accuracy) >= ML.sure && Number(a.n) >= ML.min98 && c >= Math.max(ML.sure, t);
+  if (!(Number(m.all_top1) >= ML.bar) && !sure) return null;
+  // (nothing is filled in here: the night only offers it; the Bank page's own switch fills lines)
+  return { t: "ml", ref: "ml:" + fp, ledger: p.ledger, label: sure ? "FinCom's guess, 98% sure: " + p.ledger : "FinCom's guess: " + p.ledger + " · " + Math.floor(c * 100) + "%" };
+}
+// the lines that share one answer: the same counterparty (the bank's own key for it, never the bank's name: two payers
+// through one bank are two) and direction; for entries the same party (and voucher type). "" = a question of its own
+export function groupKey(f) {
+  const x = f.facts || {}, p = ledgerKey(x.party);
+  // (review) only a counterparty the bank names for certain (its UPI id, or the name it decoded); a key made from the
+  // narration, a cheque, a line with no name: a question of its own
+  if (f.kind === "bank_no_bill") return /^(upi|name):./.test(String(x.pk || "")) ? "bank:" + x.dir + ":" + x.pk : "";
+  if (!p) return "";
+  return { no_narration: "nn:" + ledgerKey(x.type) + ":" + p, round_sum: "round:" + p, cash_big: "cash:" + p, expense_jump: "jump:" + p, twob_not_in_books: "2b:" + (x.gstin || p) }[f.kind] || "";
+}
+// one question for a group: how many, who, when, how much, and the lines themselves (the first few)
+export function groupText(list) {
+  const f0 = list[0], x = f0.facts || {}, n = list.length;
+  if (n < 2) return f0.ask || askText(f0);
+  const tot = inr(list.reduce((s, f) => s + num(f.facts.amt), 0)), ds = list.map((f) => f.facts.date || "").filter(Boolean);
+  // (the year too when the lines are in two years)
+  const yr = ds.length && ds[0].slice(0, 4) !== ds[ds.length - 1].slice(0, 4), dy = (d) => dmon(d) + (yr ? "-" + d.slice(0, 4) : "");
+  const span = !ds.length ? "" : ds[0] === ds[ds.length - 1] ? " on " + dmon(ds[0]) : " from " + dy(ds[0]) + " to " + dy(ds[ds.length - 1]);
+  const lines = " The lines: " + list.slice(0, 8).map((f) => dmon(f.facts.date || "") + " " + inr(f.facts.amt || 0)).join("; ") + (n > 8 ? "; and " + (n - 8) + " more." : ".");
+  const ty = String(x.type || "entry").toLowerCase();
+  const Q = {
+    bank_no_bill: () => x.dir === "out" ? n + " payments to " + x.party + span + ", " + tot + " in all: what are they for? Bills, salary or advances?"
+      : n + " receipts from " + x.party + span + ", " + tot + " in all: what are they for? Invoices, a loan or advances?",
+    no_narration: () => n + " " + ty + "s " + (/receipt/.test(ty) ? "from " : "for ") + x.party + span + ", " + tot + " in all, have no narration. What are they for?",
+    round_sum: () => n + " round sums entered to " + x.party + span + ", " + tot + " in all. What are they for?",
+    cash_big: () => n + " cash payments to " + x.party + span + ", " + tot + " in all. Please send the bills.",
+    expense_jump: () => x.party + " was far above usual in " + n + " months (" + list.map((f) => monYear(f.facts.ym)).join(", ") + "). What was it for?",
+    twob_not_in_books: () => "Please send " + n + " bills from " + x.party + ": " + list.map((f) => f.facts.no).join(", ") + " (" + tot + " in all).",
+  }, q = Q[f0.kind] && Q[f0.kind]();
+  if (!q) return f0.ask || askText(f0);
+  return (q + (f0.kind === "expense_jump" || f0.kind === "twob_not_in_books" ? "" : lines)).slice(0, 1000);
+}
+// every finding keeps its key (facts.gk); the questions of one key tonight share one wording (gtext) and count (gn): the
+// database (night_apply, migration 298) puts them under one question, and never asks a key again that is open or answered
+function groupAsks(findings) {
+  const by = new Map();
+  findings.forEach((f) => { const gk = groupKey(f); if (!gk) return; f.facts.gk = gk; if (f.state === "ask") { if (!by.has(gk)) by.set(gk, []); by.get(gk).push(f); } });
+  by.forEach((list) => {
+    list.sort((a, c) => String(a.facts.date || a.facts.ym || "").localeCompare(String(c.facts.date || c.facts.ym || "")) || String(a.key).localeCompare(String(c.key)));
+    const t = groupText(list);
+    list.forEach((f) => { f.facts.gn = list.length; f.facts.gtext = t; });
   });
 }
 const slim = (c) => { const o = { t: c.t, ref: c.ref, label: c.label }; if (c.ledger) o.ledger = c.ledger; if (c.work) o.work = c.work; return o; };
@@ -719,7 +795,7 @@ export function entriesFor(findings, inp) {
       const c = f.evidence[0], acc = ((inp.bank || {}).accounts || []).find((a) => a.id === x.acct) || {}, bankL = acc.ledger || "", against = c.ledger || "";
       const lines = x.dir === "out" ? [{ ledger: against, dr: x.amt }, { ledger: bankL, cr: x.amt }] : [{ ledger: bankL, dr: x.amt }, { ledger: against, cr: x.amt }];
       out.push(made(f, "bank_self_answer", "row:" + (x.sid || x.acct) + ":" + x.row, (x.sid || x.acct) + ":" + x.row, { type: x.dir === "out" ? "Payment" : "Receipt", date: x.date, no: "", party: against, bank: bankL, against, lines,
-        narration: x.narr }, { rule: "Your rule", entry: "Invoice match", doc: "Bill match", twob: "2B bill", salary: "Salary sheet", challan: "Challan match", history: "Same as before" }[c.t] || "Matched", inp));
+        narration: x.narr }, { rule: "Your rule", entry: "Invoice match", doc: "Bill match", twob: "2B bill", salary: "Salary sheet", challan: "Challan match", history: "Same as before", ml: "FinCom's guess, picked" }[c.t] || "Matched", inp));
     }
   });
   return out;

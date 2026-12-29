@@ -1532,3 +1532,22 @@ least(handled_at, now()). Job job-alerts-scan now `7-59/15 * * * *`, command `se
 function's own SET statement_timeout does not cap the calling statement). Guards: the scan 295's or 296's (md5), the job's
 command 295's or 296's. Add-only, one transaction, lock_timeout 3 s, safe twice. Staging after: 1 open alert (ml_client,
 Posterity), fn_http_errors '(call not logged)' resolved. Tested: `tests/run_migration296.py`.
+
+## 298: Daily Check never asks the client the same thing twice (branch next-asks-norepeat-1229, 29-Dec-2026)
+
+**298** (`server/assistant-night/migration-298-asks-norepeat.sql`, md5 `86ba859898019925760ba93ed62da1da`; **not run anywhere**; 294-296 are on staging, 297 is the bulk-fix branch's). After 206 and 207
+(night_apply must be 207's, md5 `e07a52ab57cae62b36f5f6357a22e1e9`, as live on staging 29-Dec). Leads Brand Connect got 700
+Draft questions in one night: 247 were the same bank lines again (one statement uploaded twice), most of the rest lines to
+the same few counterparties. New `client_asks.group_key` / `group_of` (a line put under its group's question, never sent by
+itself, follows it: Asked, Answered with its reply, Closed, Opened again; trigger client_asks_group_follow). night_apply
+(same arguments, grants, comment): a new line of a key with an open question goes under it; a key answered: under the
+answer ("answered before"); answered and closed: a new question already Answered with that reply, never sent; else one
+question in the group's words. A head settled by itself hands its question on (ask_group_handover). Counts gain joined,
+earlier. ask_send_prepare (ask_send_prepare__inner after 288; 206's body by md5 `40fb725a8075837dbf3d823dd5838e83`, plus `a.group_of is null`): a send carries a group's first question only. One-time `ask_regroup(firm, client, batch)` / `ask_regroup_undo(batch)` (service role only): open DRAFTS never in
+any send, one question per key (a group with words a person edited is left alone), every change kept in client_asks_regroup. Add-only, one transaction, lock_timeout 3 s, safe
+twice, SECURITY DEFINER search_path public, pg_temp. **Deploy assistant-night from the same branch with it** (the night
+gives facts.gk / gtext / gn, drops the second copy of a line in two statements, and sends lines FinCom's learning can
+answer to Needs you; a guess or earlier choice a person picks there becomes the line's entry the next night). **Apply:** 1. review; 2. `sbq.sh server/assistant-night/migration-298-asks-norepeat.sql`; 3. deploy
+assistant-night; 4. after its first night: `select public.ask_regroup('<firm>', '<client>', 'regroup-<date>');` (undo:
+`select public.ask_regroup_undo('regroup-<date>');`). Tested: `tests/run_migration298.py`, `tests/run_asks_norepeat.mjs`,
+`tests/run_asks_group_ui.py`.

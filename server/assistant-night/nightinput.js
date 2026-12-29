@@ -117,7 +117,7 @@ export function daysOfBooks(books, rows) {
     if (holds && String(holds.book_id) === String(r.book_id)) out.set(day, String(r.at || "")); });
   return Array.from(out, ([day, at]) => ({ day, at }));
 }
-// x: {today, bankRecs, inboxRecs, entryRecs, twob, prior, firmRules, draftRecs, payHeads}; rows.co is the client's settings
+// x: {today, bankRecs, inboxRecs, entryRecs, twob, prior, firmRules, draftRecs, payHeads, ml}; rows.co is the client's settings
 // (clients.data); payHeads: the ledgers of Tally's payroll (tally_ledgers.for_payroll: the pay heads)
 export function nightInput(rows, b, x) {
   const co = rows.co || {}, bk = bankOf(x.bankRecs, co);
@@ -144,6 +144,8 @@ export function nightInput(rows, b, x) {
     // the last day the books hold an entry for: a month after it is the bridge being behind, not the client
     readTo: (b.vouchers || []).reduce((m, v) => (v.date > m ? v.date : m), ""),
     ledgersFor: ledgersFor(b), prior: x.prior || [],
+    // (29-Dec-2026) FinCom's learning: {m: the client's latest metrics, p: {fp: {ledger, certainty}}}
+    ml: x.ml || null,
     gst: x.gst || [], drafts: draftsOf(x.draftRecs, x.jobs, x.prior, x.now), picks: picksOf(x.prior), picksOut: picksOf(x.prior, true), excluded: excludedOf(x.prior),
     // the book the night read: Approve refuses on another (a client's books split by year)
     bookId: String((rows.book && rows.book.book_id) || ""), clientId: String(rows.client || ""),   // (212 re-review) the client its part ids carry
