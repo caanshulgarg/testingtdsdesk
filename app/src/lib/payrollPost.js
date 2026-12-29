@@ -579,6 +579,8 @@ export function parkedResendOk(d, br, o = {}) {
 // copies: the month's sends that are not in Tally and whose answer is in (set aside, refused, settled not in Tally, retired)
 export const RELEASED_WARN = " If a copy is still in Tally’s Import Exceptions after all, do not accept it there: delete it, or the salary is booked twice.";
 export const againCopiesOf = (mine) => (mine || []).filter((d) => d && !d.removed && d.sent && !(((d.results || {})[d.id]) || {}).ok && (!!d.retiredBy || ["gone", "refused"].includes(d.sent.answered)));
+// b8c2f6f8c (09-Dec-2026) kept Tally's reply words (x.reason too) on a payroll draft's result; sends before the next day: partial
+const ASIDE_WORDS_FROM = Date.parse("2026-12-10T00:00:00Z");
 const tms = (x) => { const t = Date.parse(String(x || "")); return Number.isFinite(t) ? t : 0; };
 // the held reply's time: Tally's answer to the send (kept as sent.answeredAt when the send is settled not in Tally since this
 // change), else the latest FinCom knows of the send, its answer and its settling (never earlier than the send)
@@ -1439,14 +1441,18 @@ async function approveTallyPayroll0(e, env = {}) {
     const r0 = ((d.results || {})[d.id]) || {};
     if (!d.sent || d.sent.parked || d.sent.excepted || r0.ok || !(d.retiredBy || d.sent.answered === "gone")) continue;
     if (exceptedOf({ message: r0.said })) { legacyAside.add(d.id); continue; }
-    if (d.sent.asideFrom === "said" || (d.sent.madeNothing && "bridgeVer" in d.sent)) continue;
+    // next-fix-payroll-aside-1229: a draft sent (or made: a later send under the same id replaces sent.at) before 10-Dec-2026
+    // kept only part of Tally's reply, so its settle's words ("said" or "none") cannot show an exception: read as settled
+    // before the marks. No time known: the same
+    const ts = (d.log || []).map((x) => tms(x && x.at)).concat(tms(d.sent.at)).filter(Boolean), af = ts.length && Math.min(...ts) >= ASIDE_WORDS_FROM ? d.sent.asideFrom : "";
+    if (af === "said" || (d.sent.madeNothing && "bridgeVer" in d.sent)) continue;
     const j = await partJobOf(d, (d.retiredBy && d.retiredBy.withdrawn) || r0.job || d.job), pn = d.part || partNoOf(d.id);
     if (j && j.excepted) { legacyAside.add(d.id); continue; }
     const was = "Part " + pn + " (" + d.id + ") was sent to Tally before FinCom kept whether Tally set a part aside in its Import Exceptions, and ";
     if (j && j.error && (d.retiredBy || d.sent.dayGone)) { if (rel) { noWords.push(pn); continue; } return no(was + "FinCom could not read Tally’s answer to it from FinCom’s cloud just now. Nothing was sent: press Post again in a few minutes.", { parkedStop: true }); }
     // only a RETIRED part (proven not in Tally: retired, or its day read; its people go again under a fresh id) stops here
-    if (d.sent.asideFrom === "none" || !(d.retiredBy || d.sent.dayGone)) continue;      // settled since with no answer from Tally at all: as before
-    if (!j || !j.answer) { if (rel) { legacyAside.add(d.id); noWords.push(pn); continue; } return no(was + "FinCom cannot tell what Tally said about it: FinCom’s cloud holds no answer from Tally for it. Nothing was sent: FinCom does not send this month again by itself, so the salary is never booked twice. Check Tally’s Import Exceptions on the Tally computer before anything more is posted.", { parkedStop: true, unknownAside: true }); }
+    if (af === "none" || !(d.retiredBy || d.sent.dayGone)) continue;      // settled since with no answer from Tally at all: as before
+    if (!j || !j.answer) { if (rel) { legacyAside.add(d.id); noWords.push(pn); continue; } return no(was + "FinCom cannot tell what Tally said about it: FinCom’s cloud holds no answer from Tally for it. Nothing was sent: FinCom does not send this month again by itself, so the salary is never booked twice. Check Tally’s Import Exceptions on the Tally computer before anything more is posted: if a copy of this month is there, delete it (do not accept it), then press ‘Deleted in Tally – post again’.", { parkedStop: true, unknownAside: true }); }
   }
   const aside = (d) => !!(d && d.sent && (d.sent.parked || d.sent.excepted)) || !!(d && legacyAside.has(d.id));
   const parkedCopies = mine.filter(aside).length, warnTail = parkedCopies ? " " + PARKED_WARN + (parkedCopies > 1 ? " Tally holds " + parkedCopies + " set-aside copies of this month there." : "") : "";

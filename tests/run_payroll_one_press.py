@@ -493,7 +493,7 @@ try:
         STALE2 = """(o) => { const F = window.__f, id = (n) => 'dc-tp-202611-c1-p' + n, ago = new Date(Date.now() - 10 * 60000).toISOString();
           const d = (n, extra) => Object.assign({id: id(n), from: 'daily', kind: 'tallyPayroll', dedupe: 'payroll:202611', night_entry: 'e1', part: 1, parts: 1, title: 'Tally Payroll Nov 2026',
             vouchers: [{id: id(n), kind: 'tallyPayroll', date: '2026-11-30', employees: 5, gross: 1, net: 1, xml: '<VOUCHER/>'}], removed: false}, extra);
-          F.items[id(1)] = d(1, {retiredBy: {at: ago, why: 'not in Tally'}, replacedBy: [id(2)], state: 'failed', sent: Object.assign({xml: '<VOUCHER/>', at: ago, answered: 'gone', dayGone: '2026-11-30'}, o.legacy ? {} : {asideFrom: 'none'}), results: {[id(1)]: {ok: false, state: 'failed', msg: 'Not in Tally (read from Tally)', at: ago}}});
+          F.items[id(1)] = d(1, {retiredBy: {at: ago, why: 'not in Tally'}, replacedBy: [id(2)], state: 'failed', sent: Object.assign({xml: '<VOUCHER/>', at: o.old ? '2026-12-05T10:00:00.000Z' : ago, answered: 'gone', dayGone: '2026-11-30'}, o.legacy ? {} : {asideFrom: 'none'}), results: {[id(1)]: {ok: false, state: 'failed', msg: 'Not in Tally (read from Tally)', at: ago}}});
           F.items[id(2)] = d(2, o.ok ? {state: 'posted', sent: {xml: '<VOUCHER/>', at: ago, via: 'bridge:go-abc123', answered: 'ok'}, results: {[id(2)]: {ok: true, state: 'posted', created: 1, tallyId: '120', at: ago}}}
             : {state: 'failed', sent: {xml: '<VOUCHER/>', at: ago, via: 'bridge:go-abc123'}, results: {[id(2)]: o.excepted ? {ok: false, state: 'failed', msg: "Tally refused it.", said: "Tally's reply: created 0 of 1, exceptions 1", outcomeUnknown: true, needsReview: true, at: ago}
               : {ok: false, state: 'failed', msg: 'Tally did not answer for this voucher.', said: 'Tally did not answer for this voucher.', outcomeUnknown: true, needsReview: true, at: ago}}});
@@ -521,6 +521,12 @@ try:
         press(pg); wait_run(pg, 60000)
         ok(len(F(pg, "posts")) == 0 and "FinCom cannot tell what Tally said about it" in txt(pg, "[data-step=post]") and "never booked twice" in txt(pg, "[data-step=post]"),
            "part 1 settled before its settle was kept, no answer from Tally for it: nothing sent, said plainly (34126ae08) (%s)" % txt(pg, "[data-step=post]")[:200])
+        # next-fix-payroll-aside-1229: part 1 SENT before 10-Dec-2026, settled only now with no words (asideFrom none), no answer
+        # in the cloud: Tally may hold it in Import Exceptions, so nothing is sent; the page says why and offers the person's step
+        open_month(pg, {}); pg.evaluate(STALE2, {"old": True}); settle(pg, 500)
+        press(pg); wait_run(pg, 60000); settle(pg, 1500)
+        ok(len(F(pg, "posts")) == 0 and "FinCom cannot tell what Tally said about it" in txt(pg, "[data-step=post]") and "Import Exceptions" in txt(pg, "[data-step=post]") and pg.locator("[data-again-ask]").count() == 1,
+           "part 1 sent 05-Dec, settled now with no words: nothing sent, said plainly, 'Deleted in Tally – post again' offered (%s)" % txt(pg, "[data-step=post]")[:300])
         for what, o in (("found in Tally's day book", {"found": True}), ("answered created 1", {"ok": True})):
             open_month(pg, {}); pg.evaluate(STALE2, o); settle(pg, 500)
             press(pg); wait_run(pg, 60000)

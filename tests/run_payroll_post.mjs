@@ -715,6 +715,28 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
   ({ w, wd } = mk([], old({ sent: { at: "2026-12-15T11:28:42.000Z", answered: "gone", dayGone: "2026-10-31", asideFrom: "said" } })));
   r = await TPost.approveTallyPayroll(E(), w.env);
   ok(r.ok && w.posts.length === 1 && w.posts[0].vouchers[0].id === "dc-tp-202610-c1-p2", "A: a part settled since (its own words read then), no posting in the cloud: posted under a fresh id as before: " + (r.words || r.why));
+  // A6 (next-fix-payroll-aside-1229): a part SENT before 10-Dec-2026 (its draft then kept only part of Tally's reply, so an
+  // "exceptions" answer could leave no words), settled only now ("none" or "said" alike), no answer in the cloud: Tally may
+  // hold it in Import Exceptions, so nothing is sent again; the page says why and where to look (the post-again step)
+  for (const af of ["none", "said"]) {
+    ({ w, wd } = mk([], old({ sent: { at: "2026-12-05T11:28:42.000Z", answered: "gone", dayGone: "2026-10-31", goneAt: "2026-12-29T08:00:00.000Z", asideFrom: af } })));
+    r = await TPost.approveTallyPayroll(E(), w.env);
+    ok(!r.ok && !w.posts.length && r.parkedStop && r.unknownAside && !wd.includes("tally_post_withdraw") && !w.drafts[id1].retiredBy && /cannot tell/.test(r.why) && /Import Exceptions/.test(r.why) && /Nothing was sent/.test(r.why) && /Deleted in Tally – post again/.test(r.why),
+      "A6: sent 05-Dec, settled now (asideFrom " + af + "), no answer in the cloud: nothing sent, said plainly: " + r.why);
+  }
+  // A7: the same old send with no send time on record: unknown, so the same stop
+  ({ w, wd } = mk([], old({ sent: { answered: "gone", dayGone: "2026-10-31", asideFrom: "none" } })));
+  r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(!r.ok && !w.posts.length && r.parkedStop && r.unknownAside, "A7: no send time on record, settled with no words, no answer in the cloud: nothing sent: " + r.why);
+  // A7b: sent again under the same id on 15-Dec (sent.at replaced), the draft made on 05-Dec: the first send may be set aside
+  ({ w, wd } = mk([], old({ log: [{ at: "2026-12-05T09:00:00.000Z", by: "x", what: "made" }], sent: { at: "2026-12-15T11:28:42.000Z", answered: "gone", dayGone: "2026-10-31", asideFrom: "none" } })));
+  r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(!r.ok && !w.posts.length && r.parkedStop && r.unknownAside, "A7b: made 05-Dec, sent again 15-Dec, settled with no words, no answer in the cloud: nothing sent: " + r.why);
+  // A8: an old send whose cloud answer is a plain refusal (no exception): posted under a fresh id as before
+  ({ w, wd } = mk([{ id: "j-a-0001", status: "done", company: "ZZ Made Up Traders", results: [{ id: id1, ok: false, refusedByTally: true, created: 0, altered: 0, errors: 1, exceptions: 0, batchN: 1, message: "Tally's reply: created 0 of 1, errors 1: Cost Centre 'Zed' does not exist!" }], created_at: "2026-12-05T11:28:42Z" }],
+    old({ sent: { at: "2026-12-05T11:28:42.000Z", answered: "gone", dayGone: "2026-10-31", asideFrom: "none" } })));
+  r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(r.ok && w.posts.length === 1 && w.posts[0].vouchers[0].id === "dc-tp-202610-c1-p2", "A8: sent 05-Dec, the cloud's answer a plain refusal: posted under a fresh id as before: " + (r.words || r.why));
   // settleParts now keeps that mark: words read ("said"), or none known ("none")
   const dS = { id: id1, dedupe: "payroll:202610", part: 1, parts: 1, vouchers: [{ id: id1, date: "2026-10-31" }], state: "failed",
     sent: { at: "2026-12-15T11:28:42.000Z", answered: "refused" }, results: { [id1]: { ok: false, state: "failed", said: "Tally's reply: created 0 of 1, errors 1: Cost Centre 'Zed' does not exist!", at: "2026-12-15T11:28:50.000Z" } } };
