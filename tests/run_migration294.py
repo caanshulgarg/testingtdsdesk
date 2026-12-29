@@ -3,7 +3,7 @@ throwaway PostgreSQL (pg_stand; nothing of a real database is touched). pg_cron,
 a cron.schedule / net.http_post that only record); gst_run_post and net_call_log are 292's own text (read from its file,
 md5 checked against staging's), gst_calc_held 153's. Made-up firms and clients only. Checks: 294 twice (idempotent); the
 job every minute 00:00-19:59 UTC only (never beside the night's parity runs, 20-23 UTC), through gst_run_post (each call
-logged as 'warm'); at most 2 calls a minute, never more than clients waiting, none while 3 runs are going, none for a
+logged as 'warm'), 20 s into the minute; at most 2 calls a minute, never past 3 gst-run calls in flight of any action, never more than clients waiting, none while 3 runs are going, none for a
 client too big, taken in the last 2 minutes, run in the last 20 seconds, out of attempts or not yet due; grants; a
 gst-run-warm job of another command or another function of its name stops 294 with nothing changed; 153's own job is
 replaced."""
@@ -47,7 +47,7 @@ try:
     db.sql(open(M).read()); db.sql(open(M).read())
     job = db.rows("select schedule, command from cron.job where jobname = 'gst-run-warm'")
     ok(len(job) == 1 and job[0]["schedule"] == "* 0-19 * * *", "294 runs twice; one job, every minute 00:00-19:59 UTC (never beside the night's parity runs) (%s)" % job)
-    ok("gst_run_post(" in job[0]["command"] and "gst_calc_warm_n(2)" in job[0]["command"] and "net.http_post" not in job[0]["command"], "the job goes through gst_run_post, at most 2 calls a minute (153's own job replaced)")
+    ok("gst_run_post(" in job[0]["command"] and "gst_calc_warm_n(2)" in job[0]["command"] and job[0]["command"].index("pg_sleep(20)") < job[0]["command"].index("gst_run_post(") and "net.http_post" not in job[0]["command"], "the job goes through gst_run_post, at most 2 calls a minute (153's own job replaced)")
     N = lambda: int(db.one("select public.gst_calc_warm_n(2)"))
     RUN = lambda: db.one("select public.gst_run_post(array(select '{\"action\":\"warm\"}'::jsonb from generate_series(1, public.gst_calc_warm_n(2))))")
     ok(N() == 0 and RUN() == "0", "nobody waiting: no call")
@@ -61,6 +61,11 @@ try:
     calls = db.rows("select q.body::text b, q.timeout_ms t, l.fn, l.what from net.http_request_queue q join net_call_log l on l.id = q.id")
     ok(n == "2" and len(calls) == 2 and all(c["fn"] == "gst-run" and c["what"] == "warm" and c["t"] == "120000" and '"warm"' in c["b"] for c in calls),
        "each call to gst-run logged in net_call_log as 'warm', waited for up to 120 s (%s)" % calls)
+    ok(N() == 1, "2 warm calls in flight (no pg_net answer yet): one more call (3 gst-run calls at most)")
+    db.sql("insert into net_call_log (id, fn, what) values (-1, 'gst-run', 'share_sweep b1'), (-2, 'gst-run', 'share_parity b2'), (-3, 'other-fn', 'x')")
+    ok(N() == 0, "with a share_sweep and a share_parity call in flight too: no call (another function's calls not counted)")
+    db.sql("insert into net._http_response (id) select id from net_call_log where fn = 'gst-run'; insert into net_call_log (id, fn, what, at) values (-4, 'gst-run', 'share_sweep b3', now() - interval '5 minutes')")
+    ok(N() == 2, "their answers in (or a call 5 minutes old with none: lost): 2 calls again")
     db.sql("update gst_calc_queue set taken_at = now() - interval '30 seconds' where client_id in ('c1', 'c2')")
     ok(N() == 1, "2 runs going: one more call (3 at most)")
     db.sql("update gst_calc_queue set taken_at = now() - interval '30 seconds' where client_id = 'c3'")

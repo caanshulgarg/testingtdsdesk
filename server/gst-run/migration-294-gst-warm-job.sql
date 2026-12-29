@@ -5,8 +5,10 @@
 -- What this adds (nothing dropped, no row changed; the job made, or 153's own job replaced):
 --   gst_calc_warm_n(max)  how many warm calls to make now: the clients gst_calc_take would take (its own conditions, as on
 --                         staging: not too big, under 3 attempts, due, not waiting on the drain, not taken in the last 2
---                         minutes, not run in the last 20 seconds), at most max, never past 153's 3 runs at once.
---   job gst-run-warm      every minute 00:00-19:59 UTC (05:30-01:29 IST), at most 2 calls: through gst_run_post (292), so
+--                         minutes, not run in the last 20 seconds), at most max, never past 153's 3 runs at once, and
+--                         never past 3 calls to gst-run in flight of any action (net_call_log with no pg_net answer yet).
+--   job gst-run-warm      every minute 00:00-19:59 UTC (05:30-01:29 IST), 20 s in (after gst-share-sweep's calls of the
+--                         same tick are logged), at most 2 calls: through gst_run_post (292), so
 --                         each call is logged in net_call_log ('warm'), its 5xx/timeouts land in fn_http_errors with the
 --                         function and action, and its answer is waited for up to 120 s. Not 20:00-23:59 UTC: the night's
 --                         parity runs (gst-share-parity) and assistant-night then load gst-run; side by side they made
@@ -30,7 +32,7 @@ declare bad text[] := '{}'; p record; tag constant text := 'gst warm job (migrat
 begin
   if to_regclass('public.gst_calc_queue') is null or to_regprocedure('public.gst_calc_held(bigint)') is null then
     bad := bad || 'gst_calc_queue or gst_calc_held (migration 153) is missing'::text; end if;
-  if to_regclass('cron.job') is null or to_regprocedure('cron.schedule(text,text,text)') is null or to_regnamespace('net') is null then
+  if to_regclass('cron.job') is null or to_regprocedure('cron.schedule(text,text,text)') is null or to_regclass('net._http_response') is null then
     bad := bad || 'pg_cron or pg_net is not there'::text; end if;
   if to_regclass('public.net_call_log') is null or coalesce(obj_description(to_regprocedure('public.gst_run_post(jsonb[])'), 'pg_proc'), '') <> 'night batches (migration 292)' then
     bad := bad || 'gst_run_post is not 292''s (calls logged in net_call_log): run 292 first'::text; end if;
@@ -50,10 +52,14 @@ begin
   if array_length(bad, 1) > 0 then raise exception 'migration 294: %. Nothing was changed.', array_to_string(bad, '; '); end if;
 end $guard$;
 
--- the clients gst_calc_take would take now (its conditions as on staging), at most p_max (null: 1), never past 3 runs at once
+-- the clients gst_calc_take would take now (its conditions as on staging), at most p_max (null: 1), never past 3 runs at once,
+-- and never past 3 calls to gst-run in flight of any action (gst_run_post's calls logged in net_call_log with no answer
+-- from pg_net yet: share_sweep's and share_parity's too), so warm only fills what the edge function has spare
 create or replace function public.gst_calc_warm_n(p_max integer default 2)
 returns integer language sql stable security definer set search_path = public, pg_temp as $function$
   select greatest(0, least(coalesce(p_max, 1), 3 - (select count(*)::int from public.gst_calc_queue g where g.taken_at >= now() - interval '2 minutes'),
+         3 - (select count(*)::int from public.net_call_log l where l.fn = 'gst-run' and l.at > now() - interval '150 seconds'
+                and not exists (select 1 from net._http_response r where r.id = l.id)),
          (select count(*)::int from public.gst_calc_queue q
            where not q.too_big and q.attempts < 3 and q.wanted_at <= now() and not public.gst_calc_held(q.after_msg)
              and (q.taken_at is null or q.taken_at < now() - interval '2 minutes') and (q.ran_at is null or q.ran_at < now() - interval '20 seconds'))));
@@ -61,7 +67,9 @@ $function$;
 comment on function public.gst_calc_warm_n(integer) is 'gst warm job (migration 294)';
 revoke all on function public.gst_calc_warm_n(integer) from public, anon, authenticated, service_role;
 
+-- 20 s into the minute: gst-share-sweep's calls of the same tick are logged by then and counted
 select cron.schedule('gst-run-warm', '* 0-19 * * *', $job$
+      select pg_sleep(20);
       select public.gst_run_post(array(select '{"action":"warm"}'::jsonb from generate_series(1, public.gst_calc_warm_n(2))));
 $job$);
 
