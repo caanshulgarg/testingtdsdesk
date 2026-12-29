@@ -600,8 +600,8 @@ def scored(F, y, a, b, c):
     for i in range(b, c, CHUNK):
         P, Z = mdl.score(F[i:min(i + CHUNK, c)])
         o, v = mdl.top3(P)
-        ps.append(P.max(axis=1)); Zs.append(Z); tops.append(cls[o]); tps.append(v); pl.append(mdl.plain); ru.append(mdl.rule); pr.append(mdl.pre)
-        o, v = mdl.top3(P, before=True); bt.append((cls[o], v))
+        Zs.append(Z); tops.append(cls[o]); tps.append(v); pl.append(mdl.plain); ru.append(mdl.rule); pr.append(mdl.pre)
+        o, v = mdl.top3(P, before=True); bt.append((cls[o], v)); ps.append(v[:, 0])   # the top share before the rule (at98's raw numbers stay the model's)
     truth, top = np.array(y[b:c]), np.vstack(tops)
     mdl.top3s = (top, np.vstack(tps))   # for the blend's candidates
     mdl.top3_before = (np.vstack([x[0] for x in bt]), np.vstack([x[1] for x in bt]))   # for the trees' (shadow), before the transfer rule
@@ -1422,7 +1422,7 @@ def read_heads(cur, firm, client):
 
 def read_groups(cur, firm, client):
     """(ledger_kinds of its Tally groups, its bank accounts [(id, ledger, last4)]): migration 300's, the client's own only"""
-    cur.execute("select ledger, parent, groups from ml_client_ledger_groups(%s, %s)", (firm, client))
+    cur.execute("select ledger, parent, groups, primary_group from ml_client_ledger_groups(%s, %s)", (firm, client))
     kinds = ledger_kinds(cur.fetchall())
     cur.execute("select account_id, ledger, last4 from ml_client_bank_accounts(%s, %s)", (firm, client))
     return kinds, cur.fetchall()

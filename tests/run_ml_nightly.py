@@ -724,8 +724,8 @@ c = train.connect(%r, True); print(train.read_client(c.cursor(), %r, "cA")[1])
     # migration 300 (30-Dec-2026): the job reads each client's ledger groups and bank accounts (its own only) and runs as before
     M300 = os.path.join(ROOT, "server", "tally-cloud", "migration-300-ml-ledger-groups.sql")
     for _ in range(2): db.sql(open(M300).read())
-    db.sql("""update clients set data = coalesce(data, '{}'::jsonb) || '{"bankAccounts": [{"id": "ba1", "ledger": "HDFC Bank", "last4": "7032"}, {"id": "ba2", "ledger": null}, 7]}'::jsonb where id = 'cA'""")
-    gr = db.rows("set role ml_worker; select count(*) n from ml_client_ledger_groups('%s', 'cA')" % FA) + db.rows("set role ml_worker; select count(*) n from ml_client_bank_accounts('%s', 'cA')" % FA)
+    db.sql("""update clients set data = coalesce(data, '{}'::jsonb) || '{"bankAccounts": [{"id": "ba1", "ledger": "HDFC Bank", "last4": "7032"}, {"id": "ba2", "ledger": null}, 7]}'::jsonb where id = 'cT' and firm_id = '%s'""" % FA)
+    gr = db.rows("set role ml_worker; select count(*) n from ml_client_ledger_groups('%s', 'cT')" % FA) + db.rows("set role ml_worker; select count(*) n from ml_client_bank_accounts('%s', 'cT')" % FA)
     ok([x["n"] for x in gr][1] == "2" and int(gr[0]["n"]) > 0, "300: ml_worker reads a client's ledger groups and bank accounts (%s)" % gr)
     pv = db.rows("select r, has_function_privilege(r, 'public.ml_client_bank_accounts(uuid,text)', 'execute') a, has_function_privilege(r, 'public.ml_client_ledger_groups(uuid,text)', 'execute') g"
                  " from unnest(array['anon', 'authenticated', 'ml_worker', 'service_role']) r")
@@ -734,7 +734,7 @@ c = train.connect(%r, True); print(train.read_client(c.cursor(), %r, "cA")[1])
     run3 = db.one("select max(id) from ml_runs")
     st = db.rows("select client_id, status, error, model ? 'rules' r from ml_client_metrics where run_id = %s and firm_id = '%s' order by 1" % (run3, FA))
     ok(r.returncode in (0, 1) and st and not any(x["status"] == "failed" for x in st) and all(x["r"] == "t" for x in st if x["status"] == "ok"),
-       "300: the nightly run with groups and accounts, no client failed, model->'rules' written (%s %s)" % ([(x["client_id"], x["status"]) for x in st], r.stderr[-300:]))
+       "300: the nightly run with groups and accounts, no client failed, model->'rules' written (%s %s)" % ([(x["client_id"], x["status"], x["error"]) for x in st], r.stderr[-300:]))
 
     # install.sh carries train.py unchanged
     b = subprocess.run([sys.executable, os.path.join(ROOT, "server", "ml-nightly", "build_install.py"), "--check"], capture_output=True, text=True)
