@@ -1494,3 +1494,69 @@ assistant-night-a/b keep their schedules and now run `select public.night_post(1
 293's). assistant-night-remind unchanged. Add-only, one transaction, lock_timeout 3 s, safe twice. Deploy assistant-night
 from the same branch (nightchecks reads the books once a run). **Apply:** `sbq.sh server/assistant-night/migration-293-night-post-log.sql`;
 next morning `select fn, what, status, code from public.fn_http_errors where fn = 'assistant-night';`.
+
+## 294: the GST 3B queue's timer, gst-run-warm (branch next-gst-warm-1229, 29-Dec-2026)
+
+**294** (`server/gst-run/migration-294-gst-warm-job.sql`, md5 `2198fb3e18ad73cd77ef6d50ee942fd9`; **run on staging 29-Dec-2026 03:29 UTC**). After 153 and 292.
+153 made job gst-run-warm only where the Vault secrets were already there; staging never had it, so gst_calc_queue moved only on a
+member's miss (31 clients waiting since 11-Nov). New `gst_calc_warm_n(max)` (gst_calc_take's own conditions; only what is
+spare of 3 gst-run runs at once: 3B runs going plus gst-run's other calls in flight in net_call_log); job gst-run-warm every
+minute 00:00-19:59 UTC (not beside the night's parity runs), 20 s into the minute, at most 2 calls, through gst_run_post (each
+logged as 'warm', 546s in fn_http_errors). Attempts cap unchanged (3 unfinished runs: too big, left to the app). Known limit:
+gst-share-sweep (209) does not count warm's calls. Guards: the job's command 153's (md5) or 294's; gst_run_post must be 292's.
+Add-only, one transaction, lock_timeout 3 s, safe twice. Staging, first 16 minutes: queue 31 -> 27, GST 3B months kept 3 ->
+72, 34 calls all 200, no errors. **Undo:** `select cron.unschedule('gst-run-warm');`. Tested: `tests/run_migration294.py`.
+
+## 295: job alerts (branch next-job-alerts-1229, 29-Dec-2026)
+
+**295** (`server/tally-cloud/migration-295-job-alerts.sql`, md5 `739434022eaa32f39136203aa3cc1505`). After 292 (fn_http_errors).
+The owner's rule: a job still failing after 3 tries is raised for Claude to fix. New table `job_alerts` (source, key, first/last
+failure, tries, short error with secrets hidden, status open -> handled -> resolved; one live row per source and key) and
+`job_alerts_scan()` (job `job-alerts-scan`, every 15 minutes, about 0.2 s): pg_cron jobs with 3+ failed runs in a row, night_runs
+failed after 3 tries (or running over 3 h), gst_calc_queue attempts >= 3, fn_http_errors 3+ per function and action in 24 h,
+ml_runs latest failed / stuck / none in 30 h, ml_client 3 nights failed or rolled back, tax_sources not ok for 3 days,
+tax_documents new/failed after 3 attempts, tally_post_jobs not done after 3 attempts (read only). Healthy again: resolved;
+handled and still failing 24 h later: open again; a source it cannot read raises its own alert. `job_alerts_open()` for
+service_role only. Add-only, reads the jobs' records only, one transaction, lock_timeout 3 s, safe twice. Applied on staging
+29-Dec-2026. **Read:** `select * from public.job_alerts_open();` **Handled:** `update public.job_alerts set status = 'handled',
+handled_at = now(), note = '...' where id = N and status = 'open';`. Tested: `tests/run_migration295.py`.
+
+## 296: job alerts fixes (branch next-job-alerts-1229, 29-Dec-2026)
+
+**296** (`server/tally-cloud/migration-296-job-alerts-fixes.sql`, md5 `58581271bd72266279ab3131c9cd080b`; **run on staging 29-Dec-2026**). After 295.
+Review of 295; replaces `job_alerts_scan()` only: a pg_cron job with no name no longer stops the scan ('jobid N'); each job's last
+runs (not a 3-day window); fn_http_errors needs 3+ in 24 h and one in the last 2 h; ml_client needs a failed night among the 3
+(rollbacks alone are the guard working); tally_post_jobs skips dismissed, taken/running unless stuck over 2 h, 14 days; more
+secrets hidden (user:pw@ URLs, authorization / x-cron-key / *_key / apikey values, Basic, bare sb_secret_ / sk- keys); reopen on
+least(handled_at, now()). Job job-alerts-scan now `7-59/15 * * * *`, command `set statement_timeout = '60s'; select ...` (a
+function's own SET statement_timeout does not cap the calling statement). Guards: the scan 295's or 296's (md5), the job's
+command 295's or 296's. Add-only, one transaction, lock_timeout 3 s, safe twice. Staging after: 1 open alert (ml_client,
+Posterity), fn_http_errors '(call not logged)' resolved. Tested: `tests/run_migration296.py`.
+
+## 297: GST bulk fix examples, task gst_fix (branch next-bulkfix-1229, 29-Dec-2026)
+
+**297** (`server/tally-cloud/migration-297-ml-gst-fix.sql`, md5 `ac180b5a5486f99136b4bc39da0be0cd`; **written, not run**). After 246 and 253 (with or without 288).
+ml_examples.task may also be 'gst_fix' (the check made again with one more value); the examples' function (288's
+ml_examples_add__inner when 288 is run, else ml_examples_add) gets 253's text with 'gst_fix' added, nothing else. Guard: the
+function's source md5 b29e5b29d765a211a1d821b5376eb799 (253's) or this migration's comment '(migration 297)'. Add-only, one
+transaction, lock_timeout 5 s, safe twice. Until run, gst_fix examples are skipped; the page's own learning works without it.
+Tested: `tests/run_migration297.py`.
+
+## 298: Daily Check never asks the client the same thing twice (branch next-asks-norepeat-1229, 29-Dec-2026)
+
+**298** (`server/assistant-night/migration-298-asks-norepeat.sql`, md5 `86ba859898019925760ba93ed62da1da`; **not run anywhere**; 294-296 are on staging, 297 is the bulk-fix branch's). After 206 and 207
+(night_apply must be 207's, md5 `e07a52ab57cae62b36f5f6357a22e1e9`, as live on staging 29-Dec). Leads Brand Connect got 700
+Draft questions in one night: 247 were the same bank lines again (one statement uploaded twice), most of the rest lines to
+the same few counterparties. New `client_asks.group_key` / `group_of` (a line put under its group's question, never sent by
+itself, follows it: Asked, Answered with its reply, Closed, Opened again; trigger client_asks_group_follow). night_apply
+(same arguments, grants, comment): a new line of a key with an open question goes under it; a key answered: under the
+answer ("answered before"); answered and closed: a new question already Answered with that reply, never sent; else one
+question in the group's words. A head settled by itself hands its question on (ask_group_handover). Counts gain joined,
+earlier. ask_send_prepare (ask_send_prepare__inner after 288; 206's body by md5 `40fb725a8075837dbf3d823dd5838e83`, plus `a.group_of is null`): a send carries a group's first question only. One-time `ask_regroup(firm, client, batch)` / `ask_regroup_undo(batch)` (service role only): open DRAFTS never in
+any send, one question per key (a group with words a person edited is left alone), every change kept in client_asks_regroup. Add-only, one transaction, lock_timeout 3 s, safe
+twice, SECURITY DEFINER search_path public, pg_temp. **Deploy assistant-night from the same branch with it** (the night
+gives facts.gk / gtext / gn, drops the second copy of a line in two statements, and sends lines FinCom's learning can
+answer to Needs you; a guess or earlier choice a person picks there becomes the line's entry the next night). **Apply:** 1. review; 2. `sbq.sh server/assistant-night/migration-298-asks-norepeat.sql`; 3. deploy
+assistant-night; 4. after its first night: `select public.ask_regroup('<firm>', '<client>', 'regroup-<date>');` (undo:
+`select public.ask_regroup_undo('regroup-<date>');`). Tested: `tests/run_migration298.py`, `tests/run_asks_norepeat.mjs`,
+`tests/run_asks_group_ui.py`.

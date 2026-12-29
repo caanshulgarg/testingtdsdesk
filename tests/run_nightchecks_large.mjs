@@ -48,8 +48,14 @@ if (process.env.VERBOSE) console.log("  " + vs.length + " entries, " + bankF.len
 ok(bankF.length >= 300 && st.resolved > 0 && st.you > 0 && st.ask > 0 && emi > 0, "the made-up client has bank lines of every kind (resolved, needs you, ask, an EMI)");
 // taken with the code before the change (origin/staging-next c67bfe908): the same findings and entries, to the character
 const HASH = "77ac802a3421d2db";
-const got = createHash("sha256").update(JSON.stringify(r)).digest("hex").slice(0, 16);
+// (next-asks-norepeat-1229) the group fields each finding now carries (fp, pk, gk, gn, gtext) left out: every state,
+// evidence, candidate and entry is still the same to the character
+const NEW = new Set(["fp", "pk", "gk", "gn", "gtext"]);
+const got = createHash("sha256").update(JSON.stringify(r, (k, v) => (NEW.has(k) ? undefined : v))).digest("hex").slice(0, 16);
 ok(got === HASH, "the same answers as before the change (got " + got + ")");
+// the edge function's CPU limit is about 2 s a client: the night's checks of this client well inside it
+ok(ms < 1500, "the checks of 3,005 entries and 400 bank lines in " + ms + " ms (under 1.5 s)");
+ok(r.findings.filter((f) => f.state === "ask" && f.facts.gk).every((f) => f.facts.gn >= 1 && f.facts.gtext), "every question tonight has its group's key and words");
 // before: every bank line asked isSale of every entry (400 x 3,005); now once per entry (and a little for the checks)
 ok(saleCalls <= 5 * vs.length, "the entries looked through once a run, not once per bank line (isSale called " + saleCalls + " times for " + vs.length + " entries)");
 

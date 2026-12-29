@@ -9,10 +9,10 @@
   "mis-run":           { "sha": "2d5abe022e2b69434da2defbd0219345c0fd0c4e", "entry": "server/mis-run/index.ts",           "call": true,  "verify_jwt": false },
   "zoho-books":        { "sha": "2d5abe022e2b69434da2defbd0219345c0fd0c4e", "entry": "server/zoho-books/index.ts",        "call": false, "verify_jwt": false },
   "gst-taxpro":        { "sha": "2d5abe022e2b69434da2defbd0219345c0fd0c4e", "entry": "server/gst-taxpro/index.ts",        "call": false, "verify_jwt": false },
-  "gst-run":           { "sha": "be8b8e726154b3c13f0533200057811d409da095", "entry": "server/gst-run/index.ts",           "call": true,  "verify_jwt": false },
+  "gst-run":           { "sha": "7fc89e207cd30f4cdf3e875692cbda482d728845", "entry": "server/gst-run/index.ts",           "call": true,  "verify_jwt": false },
   "console-admin":     { "sha": "26f2550aee0b252b2d34360bed48f8de6345d586", "entry": "server/console/index.ts",          "call": false, "verify_jwt": false },
   "tax-watch":         { "sha": "8672c9b176da0af8c153483bf0727673fd8fc3ec", "entry": "server/tax-watch/index.ts",         "call": true,  "verify_jwt": false },
-  "assistant-night":   { "sha": "2ceb8a51dd64fb81ea8f2185d0776f5c3e053ecc", "entry": "server/assistant-night/index.ts",   "call": true,  "verify_jwt": false },
+  "assistant-night":   { "sha": "696d1a693e71dab6a4e7d6e00269ecd8e182455d", "entry": "server/assistant-night/index.ts",   "call": true,  "verify_jwt": false },
   "admin":             { "sha": "2d5abe022e2b69434da2defbd0219345c0fd0c4e", "entry": "server/security/functions/admin/index.ts", "call": false, "verify_jwt": false },
   "gst-api":           { "sha": "2d5abe022e2b69434da2defbd0219345c0fd0c4e", "entry": "server/gst-api/index.ts",            "call": false, "verify_jwt": false },
   "assistant-send":    { "sha": "2d5abe022e2b69434da2defbd0219345c0fd0c4e", "entry": "server/assistant-send/index.ts",     "call": true , "verify_jwt": true }

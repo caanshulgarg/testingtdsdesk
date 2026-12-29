@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { PosSet, PosCell, PosFixed } from "./PosPick.jsx";
 import { HsnFix, HsnFixed, HSN_MISSING } from "./HsnFix.jsx";
+import { TaxFix, TaxFixed, BulkResults, TAX_BAD, lateSet } from "./BulkFix.jsx";
 const POS_MISSING = "Outward invoices with no place of supply";
 // the invoice-number checks: a B2C large row in them can be marked a summary of many B2C sales (B2CS, no number)
 const NUM_CHECKS = /^Invoice numbers (longer than|with characters|used twice)/;
@@ -27,7 +28,7 @@ const VNO = "In Tally: open the voucher (Display › Day Book › the voucher �
 const SAY = {
   "Invoices to a registered party with no GSTIN": ["Buyer GSTIN missing", "invoice", "The sale is to a registered business but carries no GSTIN, so the buyer cannot get the credit.", PARTY_GSTIN],
   "Outward invoices with no place of supply": ["Place of supply missing", "invoice", "GSTR-1 needs the state each sale is made to. These charge IGST to a buyer with no GSTIN and no state in Tally, so the state cannot be known from the books.", "In Tally: open the invoice (Alt+A) › Party details › Place of Supply. Or tick the invoices here and choose the state (Set place of supply): FinCom keeps it with the client's books; Tally's, if entered later, is used instead."],
-  "Tax type that does not match the place of supply": ["Tax type does not match the place of supply", "invoice", "CGST and SGST are charged on a sale to another state, or IGST on a sale within your own state (the state from Tally's place of supply or the buyer's GSTIN).", "In Tally: open the invoice (Alt+A) and check the GST ledgers (IGST for another state, CGST and SGST for your own) and Party details › Place of Supply."],
+  "Tax type that does not match the place of supply": ["Tax type does not match the place of supply", "invoice", "CGST and SGST are charged on a sale to another state, or IGST on a sale within your own state (the state from Tally's place of supply or the buyer's GSTIN).", "Fix here: tick the invoices (or Select all) and Fix selected; FinCom keeps the fix with the client's books and uses it in the return (Tally is not changed). In Tally too, when convenient: open the invoice (Alt+A) and check the GST ledgers (IGST for another state, CGST and SGST for your own) and Party details › Place of Supply."],
   "Outward invoices with no HSN": ["Missing HSN", "invoice", "The HSN summary (table 12) needs the HSN or SAC code of every line sold (and, where FinCom's code is used, enough digits for last year's turnover: 6 unless it is typed in GST settings as up to ₹5 crore).", "Fix here: give each sales ledger its code (one code fixes all its invoices), or tick invoices and give them one; FinCom keeps it with the client's books and uses it in GSTR-1. In Tally too, when convenient: Alter the stock item (or the sales ledger, for services) › Statutory details / HSN/SAC details › HSN/SAC; Tally's, once read, is used instead."],
   "Tax that does not fit the taxable value": ["Tax does not match a GST rate", "invoice", "The tax on the invoice does not work out to a GST rate of its taxable value.", "In Tally: open the invoice (Alt+A) and check the GST rate on the stock item or sales ledger and the tax lines."],
   "Credit notes issued after 30 November following the invoice’s year": ["Credit note too late to reduce tax", "credit note", "A credit note after 30 November of the next year cannot reduce output tax (section 34(2)).", "In Tally: re-enter it as a financial credit note without GST (no GST ledgers on the note)."],
@@ -65,12 +66,14 @@ function openDoc(d) {
   Promise.resolve(LK.run("auto")).then(() => { const x = LK.st(); if (d.id && x.res && (x.res.rows || []).some((r) => r.id === d.id)) { x.open = Object.assign({}, x.open, { [d.id]: true }); render(); } }).catch(() => {});
 }
 
-function Group({ c, k, find, r3b }) {
+function Group({ c, k, find, r3b, late }) {
   const st = (S.gstFix = S.gstFix || {}), open = !!st[k], all = !!st[k + "|all"];
   const [label, word, why, tally] = sayOf(c);
   // Missing HSN: fixed on the page, by sales ledger or by invoice (HsnFix.jsx), its own table with pages
   const hsn = c.what === HSN_MISSING && !r3b;
-  const rows = open && !hsn ? (c.all || c.rows).slice(0, all ? undefined : SHOW).map((x) => [x, docOf(x, find)]) : [];
+  // Tax type does not match the place of supply: ticked and fixed in bulk (BulkFix.jsx), in FinCom by default
+  const bulk = c.what === TAX_BAD && !r3b;
+  const rows = open && !hsn && !bulk ? (c.all || c.rows).slice(0, all ? undefined : SHOW).map((x) => [x, docOf(x, find)]) : [];
   const toggle = () => { st[k] = !open; render(); };
   // the invoices with no place of supply: ticked ones get a state at once (next-gst-pos)
   const pos = c.what === POS_MISSING && !r3b, tk = pos ? (st[k + "|tick"] = st[k + "|tick"] || {}) : null;
@@ -86,7 +89,7 @@ function Group({ c, k, find, r3b }) {
       {why && <p className="note" data-fix-why="">{why}</p>}
       <p className="note" data-fix-how=""><b>What to do:</b> {c.how}</p>
       {tally && <p className="fx-tally" data-fix-tally="">{tally}</p>}
-      {hsn ? <HsnFix c={c} ym={k.slice(0, 6)} docOf={(x) => docOf(x, find)} openDoc={openDoc} /> : <>
+      {hsn ? <HsnFix c={c} ym={k.slice(0, 6)} docOf={(x) => docOf(x, find)} openDoc={openDoc} /> : bulk ? <TaxFix c={c} ym={k.slice(0, 6)} reg={k.split("|")[1]} late={late} openDoc={openDoc} /> : <>
       {pos && <div className="pos-bulk" data-pos-bulk="">
         <label className="pos-all"><input type="checkbox" data-pos-all="" checked={allOn} onChange={(e) => tickAll(e.target.checked)} /> Select all {plural(ids.length, "invoice")} in this group</label>
         {ticked.length > 0 && <PosSet ids={ticked} label={"Set place of supply"} onDone={() => tickAll(false)} />}
@@ -132,13 +135,15 @@ export function FixList({ ym, reg, ret, n }) {
     return l.find((r) => (!date || r.date === date) && (!party || r.party === party)) || l[0] || null;
   };
   const ids = new Set(); list.forEach((c) => (c.all || c.rows).forEach((x) => { const d = x.doc || x; if (d.id) ids.add(d.id); }));
-  const name = ret === "r3b" ? "GSTR-3B" : "GSTR-1";
+  const name = ret === "r3b" ? "GSTR-3B" : "GSTR-1", late = lateSet(list), bad = list.find((c) => c.what === TAX_BAD);
   return <section className="dash-card fx" data-fix-list="" data-fix-n={n} data-fix-ret={ret}>
     <h3>What to fix ({n})</h3>
-    <p className="note">{name} for {GSTR.label(ym)}: {plural(n, "error")} to fix before filing{ids.size && ids.size !== n ? ", on " + plural(ids.size, "document") : ""}, by kind. Open a kind to see its documents; each opens in Look up. The fix is made in Tally and the books read again.</p>
-    <ul className="fx-list">{list.map((c) => <Group key={c.what} c={c} k={ym + "|" + reg + "|" + ret + "|" + c.what} find={find} r3b={ret === "r3b"} />)}</ul>
+    <p className="note">{name} for {GSTR.label(ym)}: {plural(n, "error")} to fix before filing{ids.size && ids.size !== n ? ", on " + plural(ids.size, "document") : ""}, by kind. Open a kind to see its documents; each opens in Look up. Where FinCom can, tick rows (or Select all), then Fix selected: FinCom shows every change first and keeps the fix with the client's books for the return; the rest are fixed in Tally and the books read again.</p>
+    {ret === "r1" && <BulkResults ym={ym} reg={reg} nowN={bad ? bad.n : 0} />}
+    <ul className="fx-list">{list.map((c) => <Group key={c.what} c={c} k={ym + "|" + reg + "|" + ret + "|" + c.what} find={find} r3b={ret === "r3b"} late={late} />)}</ul>
     {ret === "r1" && <PosFixed rows={GSTR.outward(ym, reg).filter((r) => r.posFrom === "fincom")} />}
     {ret === "r1" && <HsnFixed out={GSTR.outward(ym, reg)} />}
+    {ret === "r1" && <TaxFixed out={GSTR.outward(ym, reg)} openDoc={openDoc} />}
     {ret === "r1" && (() => { const o = GSTR.outward(ym, reg), sp = b2cSumParties(S.books || {});
       return <B2csSum rows={o.filter((r) => r.b2cSum)} notes={o.filter((r) => r.b2cNote || ((r.kind === "CDNR" || r.kind === "DBNR") && r.gstin && r.cls === "taxable" && !r.rcm && sp.has(r.party)))} />; })()}
   </section>;

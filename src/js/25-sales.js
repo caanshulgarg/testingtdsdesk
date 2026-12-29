@@ -571,7 +571,7 @@ function salesTotals(x){
 // (the home state: the client's registration the invoice is issued from, salesRegOf; else the client's GSTIN)
 // (next-fix-audit-sales-einv) a supply to an SEZ unit or developer (x.supply "SEZWP" with payment of IGST, "SEZWOP" under
 // LUT): inter-state whatever the states, IGST Act s.7(5)(b)
-function isInterState(x, co){ if (/^SEZ/.test(x.supply || "")) return true; const home = (SL() && salesRegOf({x}).code) || stateOfGstin(co.gstin); const pos = x.pos || stateOfGstin(x.customerGstin) || home; return !!(home && pos && home !== pos); }
+function isInterState(x, co){ if (/^SEZ/.test(x.supply || "")) return true; const home = (SL() && salesRegOf({x}).code) || stateOfGstin(co.gstin); const pos = x.pos || stateOfGstin(x.customerGstin) || (window.gstLearntPos && gstLearntPos(x.customerName, co)) || home; return !!(home && pos && home !== pos); }
 function salesLines(v){
   const co = CO(SL().cid), x = v.x;
   const inter = num(x.igst) > 0 || (!num(x.cgst) && isInterState(x, co));

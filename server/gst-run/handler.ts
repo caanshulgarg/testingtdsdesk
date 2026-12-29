@@ -39,8 +39,8 @@
 //   next-gst-share (part B, SHADOW, migration 171): the sweep keeps each entry's document (2B matching) and bill-wise
 //     allocations (rule 37) beside its shares (gst_share_put_itc, one transaction with gst_share_put; without 171: only
 //     the shares, as before, and the reply says itc false); a book not swept with 171 there yet has every entry made due
-//     once first (gst_itc_mark: either deploy order works). share_parity, for a registration's month (one a run, within
-//     its time; the night's runs go month by month from what the runs before kept), also works out
+//     once first (gst_itc_mark: either deploy order works). share_parity, for a registration's month (as many a run
+//     as fit in its time, each from what the months before kept; the night's runs go on from there), also works out
 //     3B tables 4, 5 and 6 by today's engine on what the cloud keeps (engine.js itcMonths: the month sums, the documents
 //     and allocations, the suppliers' movement, the 2Bs and decisions in the client's work, gst-2b-match's run, and the
 //     credit the month before carried, kept in order in gst_itc_month on the version: gst_itc_inputs) against today's
@@ -63,7 +63,7 @@ import { step, ENGINE, REV, madeOf, contextOf, ctxOf, ctxDiff, shares, engineMon
 import { load, pickBook, fyOf, unpack } from "./data.ts";
 import { useTaxRates } from "../_shared/taxrates.js";   // next-tax-use2: the live tax rules, read once a run
 
-export type Deps = { env: (k: string) => string | undefined, fetch: typeof fetch, now?: () => Date, later?: (p: Promise<unknown>) => void, max?: number, ready?: number, total?: number, itcMax?: number, itcDocs?: number };
+export type Deps = { env: (k: string) => string | undefined, fetch: typeof fetch, now?: () => Date, later?: (p: Promise<unknown>) => void, max?: number, ready?: number, total?: number, wall?: number, itcMax?: number, itcDocs?: number };
 const enc = encodeURIComponent;
 const YM = /^20\d{2}(0[1-9]|1[0-2])$/, REG = /^\d{2}$/;
 const istYm = (d: Date) => new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 7).replace("-", "");
@@ -78,9 +78,14 @@ export function handler(deps: Deps) {
   // the request's own work on the answers (their text and JSON read, the rows unpacked): the run's budget counts it,
   // never the wait for the database's answer to begin. One counter per request (two requests in one isolate never share it)
   let spent = 0;
+  // next-fix-parity-time-1229: the wall time spent waiting for the database's answer to begin, so a run's clock (work())
+  // can leave it out (staging 28-Dec: a 2.6 s gst_itc_inputs counted as the run's own time and skipped part B)
+  let waited = 0;
   const rest = async (path: string, token = SERVICE, init: RequestInit = {}) => {
+    const w0 = Date.now();
     const r = await doFetch(URL_ + path, { ...init, headers: { apikey: token === SERVICE ? SERVICE : ANON, Authorization: "Bearer " + token, "Content-Type": "application/json", ...(init.headers || {}) } });
     const p0 = Date.now();
+    waited += p0 - w0;
     const t = await r.text();
     let j: any = null; try { j = t ? JSON.parse(t) : null; } catch { j = t; }
     spent += Date.now() - p0;
@@ -196,10 +201,12 @@ export function handler(deps: Deps) {
   const bookOf = async (id: string) => ((await rest("/rest/v1/tally_books?select=book_id,firm_id,client_id,company,from_date,open_as_on,ledgers_at&book_id=eq." + enc(id))) || [])[0] || null;
   // the run's own time (reading answers and the work here; never the wait for the database): over SHARE_BUDGET a
   // context rebuild or a parity stops, says so and backs off (gst_share_backoff) instead of trying again every minute
-  const SHARE_BUDGET = deps.total || 1500;
+  const SHARE_BUDGET = deps.total || 1500, SHARE_WALL = deps.wall || 60000;
   // part B's share of a parity run: months a run (1) and the documents a run reads at most (30,000: about 1.4 s of the
   // database and 6 MB, migration 171's test)
-  const ITC_MAX = deps.itcMax || 1, ITC_DOCS = deps.itcDocs || 30000;
+  // next-fix-parity-time-1229: as many months a run as fit in its time (was 1: a book of 21 months, or 2 registrations
+  // of 12, could not finish in the night's ~18 runs); deps.itcMax caps it
+  const ITC_MAX = deps.itcMax || 240, ITC_DOCS = deps.itcDocs || 30000;
   // one run a book at a time (gst_share_lease): the lease is let go at the end, or runs out
   async function underLease<T>(id: string, fn: (run: string) => Promise<T>): Promise<T | { ok: true, busy: true }> {
     const run = crypto.randomUUID();
@@ -281,6 +288,7 @@ export function handler(deps: Deps) {
   // time goes (the months left said in the last row's notes)
   async function shareParity(id: string, ym: string, reg: string, run: string) {
     spent = 0;
+    const tRun = Date.now();
     await useTaxRates((p: string) => rest(p));
     const book = await bookOf(id);
     if (!book || !book.client_id) return { ok: false, error: "no such book" };
@@ -324,11 +332,16 @@ export function handler(deps: Deps) {
       if (itcOn) await itcSkip(itcWant[0][0], itcWant[0][1], why);
       return Object.assign(asks.length ? await skip(why, asks) : { ok: true, book: book.book_id, skipped: why, checked: 0 }, { prep });
     }
-    const t0 = Date.now(), used = () => spent + Date.now() - t0;
+    // the run's own time: what reading the book took, then the wall time since less the waits for the database
+    const t0 = Date.now(), s0 = spent, w0 = waited, used = () => s0 + Date.now() - t0 - (waited - w0);
+    // review: the waits are left out of used(), so the run's wall time is capped on its own: SHARE_WALL (60 s) from the
+    // run's start, half the lease (gst_share_lease, 120 s) and gst_run_post's 120 s timeout, well under the edge
+    // runtime's wall limit (150 s), so a run that stops at it still writes its last check and lets the lease go in time
+    const walled = () => Date.now() - tRun > SHARE_WALL;
     let b: any = null, done = 0, same = 0, first: any = null;
     const kept = (await rpc("gst_share_ctx_get", { p_book: book.book_id })) || null;
     for (let k = 0; k < asks.length; k++) {
-      if (k && used() > SHARE_BUDGET) return Object.assign(await skip("over the run's time after " + done + " checks", asks.slice(k)), { checked: done, same });
+      if (k && (used() > SHARE_BUDGET || walled())) return Object.assign(await skip((walled() ? "over the run's wall time" : "over the run's time") + " after " + done + " checks", asks.slice(k)), { checked: done, same });
       const [m, g] = asks[k], e = engineMonth(rows, m, g, b ? { books: b } : undefined); b = e.books;
       if (!k) await keepMade();
       const month = ((await rpc("gst_month_get", { p_book: book.book_id, p_ym: m })) || []) as any[];
@@ -337,9 +350,10 @@ export function handler(deps: Deps) {
       await rpc("gst_parity_put", { p_book: book.book_id, p_ym: m, p_reg: g, p_engine: ENGINE, p_ok: c.ok, p_max: c.max, p_diffs: c.diffs.slice(0, 500), p_notes: notes });
       done++; if (c.ok) same++; else if (!first) first = { ym: m, reg: g, diffs: c.diffs.slice(0, 5) };
     }
-    // part B: tables 4, 5 and 6, the month step against today's engine, one month a run (deps.itcMax), within the run's
-    // time (review of 8ba35788d, M2): over half of it spent, or more documents than a run reads (deps.itcDocs), kept as
-    // not checked (ok null, notes.skipped) and left to the next run. The night's run takes the first month of the book
+    // part B: tables 4, 5 and 6, the month step against today's engine, month after month while the next fits in the
+    // run's time (next-fix-parity-time-1229; deps.itcMax caps them; review of 8ba35788d, M2): a first month that does
+    // not fit, or more documents than a run reads (deps.itcDocs), kept as not checked (ok null, notes.skipped) and left
+    // to the next run. The night's run takes the first month of the book
     // that is asked or whose check was not kept (the months before it all kept: today's engine starts from their 3Bs
     // (ref) and the month step from their carried credit, so a run works one month out, never the year again); a month
     // asked by name takes the months before from what is kept, else works them out. What a check worked out is kept
@@ -349,39 +363,53 @@ export function handler(deps: Deps) {
       const want = itcWant.slice(), regsW = Array.from(new Set(want.map(([, g]) => g))).sort(), out: any = { checked: 0, sameN: 0, first: null, skipped: null };
       if (!kept || !kept.ctx) return Object.assign(out, { skipped: "no context yet" });
       const version = String(await rpc("gst_calc_version", { p_book: book.book_id, p_client: String(book.client_id) }).catch(() => "") || "");
+      // a month's cost (reading its inputs, then the engine's work on them): a guess at first, then the last month's here
+      let est = SHARE_BUDGET * 0.3, estWork = SHARE_BUDGET * 0.3;
       for (const g of regsW) {
-        if (out.checked >= ITC_MAX) break;
-        const wantG = want.filter(([, x]) => x === g).map(([m]) => m).sort();
-        if (used() > SHARE_BUDGET * 0.5) return Object.assign(out, await itcSkip(wantG[0], g, "over the run's time before part B (" + used() + " ms)"), { checked: out.checked });
-        let inp: any;
-        try { inp = (await rpc("gst_itc_inputs", { p_book: book.book_id, p_reg: g, p_engine: ENGINE, p_version: version })) || {}; }
-        catch (err) { await itcSkip(wantG[0], g, String((err as Error)?.message || err).slice(0, 300)); continue; }
-        const docsN = (inp.docs || []).length;
-        if (docsN > ITC_DOCS) { await itcSkip(wantG[0], g, "too many documents for one run (" + docsN + ")"); out.skipped = "documents"; continue; }
-        if (used() > SHARE_BUDGET * 0.6) return Object.assign(out, await itcSkip(wantG[0], g, "over the run's time after reading part B's inputs (" + used() + " ms)"), { checked: out.checked });
-        const carry = inp.carry || {}, refs = inp.refs || {}, has = (m: string) => !!(carry[m] && refs[m]);
-        const months: string[] = []; for (let x = String(inp.first || ""); x && x <= String(inp.last || "") && months.length < 240; x = nextYm(x)) months.push(x);
-        const last = wantG[wantG.length - 1];
-        const m = ym ? ym : months.find((x) => x <= last && (wantG.includes(x) || !has(x)));
-        if (!m) continue;
-        try {
-          const i = months.indexOf(m), prevKept = i <= 0 || has(months[i - 1]);
-          const kRefs: Record<string, any> = {}; Object.keys(refs).forEach((k) => { if (k < m && carry[k]) kRefs[k] = refs[k]; });
-          // the outward month-level parts the month step needs: its quarter's months when the month before is kept
-          const outFrom = prevKept && i >= 2 ? months[i - 2] : "";
-          const ref = engineItc(rows, g, [m], { books: b || undefined, kept: kRefs, outFrom });
-          b = b || ref.books;
-          await keepMade();
-          const cl = itcMonths({ client: String(book.client_id), co: rows.co, items: rows.items, ctx: kept.ctx, sales: rows.sales, salesSeen: rows.salesSeen, runs: rows.runs, first: inp.first, last: inp.last, gstins: inp.gstins || [],
-            months: inp.months || {}, docs: inp.docs || [], bills: inp.bills || [], moves: inp.moves || {}, carry, out: ref.out }, g, [m]).months[0];
-          const ic = itcCompare(ref.months[m], cl.result), stale = Object.keys(inp.status || {}).filter((x) => x <= m && inp.status[x] !== "fresh").sort();
-          await rpc("gst_itc_parity_put", { p_book: book.book_id, p_ym: m, p_reg: g, p_engine: ENGINE, p_ok: ic.ok, p_max: ic.max, p_diffs: ic.diffs.slice(0, 500),
-            p_notes: { tables: ic.tables, stale, kept: !stale.length, out: "3.1's advances, amendments and customers' IMS from today's engine", carryKept: Object.keys(carry).length, refsKept: Object.keys(kRefs).length,
-              docs: docsN, left: want.length - 1, ms: used() } });
-          if (!stale.length) await rpc("gst_itc_month_put", { p_book: book.book_id, p_ym: m, p_reg: g, p_engine: ENGINE, p_version: version, p_carry: cl.carry, p_result: cl.result, p_ref: ref.months[m] });
-          out.checked++; if (ic.ok) out.sameN++; else if (!out.first) out.first = { ym: m, reg: g, diffs: ic.diffs.slice(0, 5) };
-        } catch (err) {
-          await itcSkip(m, g, String((err as Error)?.message || err).slice(0, 300));
+        // next-fix-parity-time-1229: month after month while the next fits in the run's time; each month from the inputs
+        // read again (gst_itc_inputs: what the month before just kept), so the run does what the next runs would
+        const doneHere = new Set<string>();
+        while (out.checked < ITC_MAX) {
+          const wantG = want.filter(([, x]) => x === g).map(([m]) => m).sort();
+          if (!wantG.length) break;
+          const u0 = used();
+          if (u0 + est > SHARE_BUDGET || walled()) return Object.assign(out, out.checked ? {} : await itcSkip(wantG[0], g, (walled() ? "over the run's wall time" : "over the run's time") + " before part B (" + u0 + " ms)"), { checked: out.checked, same: out.sameN === out.checked });
+          let inp: any;
+          try { inp = (await rpc("gst_itc_inputs", { p_book: book.book_id, p_reg: g, p_engine: ENGINE, p_version: version })) || {}; }
+          catch (err) { await itcSkip(wantG[0], g, String((err as Error)?.message || err).slice(0, 300)); break; }
+          const docsN = (inp.docs || []).length;
+          if (docsN > ITC_DOCS) { await itcSkip(wantG[0], g, "too many documents for one run (" + docsN + ")"); out.skipped = "documents"; break; }
+          const u1 = used();
+          if (u1 + estWork > SHARE_BUDGET || walled()) return Object.assign(out, out.checked ? {} : await itcSkip(wantG[0], g, (walled() ? "over the run's wall time" : "over the run's time") + " after reading part B's inputs (" + u1 + " ms)"), { checked: out.checked, same: out.sameN === out.checked });
+          const carry = inp.carry || {}, refs = inp.refs || {}, has = (m: string) => !!(carry[m] && refs[m]);
+          const months: string[] = []; for (let x = String(inp.first || ""); x && x <= String(inp.last || "") && months.length < 240; x = nextYm(x)) months.push(x);
+          const last = wantG[wantG.length - 1];
+          const m = ym ? ym : months.find((x) => x <= last && (wantG.includes(x) || !has(x)));
+          // a month checked here already (asked by name, or not kept: stale) is the next run's, as before
+          if (!m || doneHere.has(m)) break;
+          doneHere.add(m);
+          try {
+            const i = months.indexOf(m), prevKept = i <= 0 || has(months[i - 1]);
+            const kRefs: Record<string, any> = {}; Object.keys(refs).forEach((k) => { if (k < m && carry[k]) kRefs[k] = refs[k]; });
+            // the outward month-level parts the month step needs: its quarter's months when the month before is kept
+            const outFrom = prevKept && i >= 2 ? months[i - 2] : "";
+            const ref = engineItc(rows, g, [m], { books: b || undefined, kept: kRefs, outFrom });
+            b = b || ref.books;
+            await keepMade();
+            const cl = itcMonths({ client: String(book.client_id), co: rows.co, items: rows.items, ctx: kept.ctx, sales: rows.sales, salesSeen: rows.salesSeen, runs: rows.runs, first: inp.first, last: inp.last, gstins: inp.gstins || [],
+              months: inp.months || {}, docs: inp.docs || [], bills: inp.bills || [], moves: inp.moves || {}, carry, out: ref.out }, g, [m]).months[0];
+            const ic = itcCompare(ref.months[m], cl.result), stale = Object.keys(inp.status || {}).filter((x) => x <= m && inp.status[x] !== "fresh").sort();
+            const wi = want.findIndex(([x, y]) => x === m && y === g); if (wi >= 0) want.splice(wi, 1);
+            await rpc("gst_itc_parity_put", { p_book: book.book_id, p_ym: m, p_reg: g, p_engine: ENGINE, p_ok: ic.ok, p_max: ic.max, p_diffs: ic.diffs.slice(0, 500),
+              p_notes: { tables: ic.tables, stale, kept: !stale.length, out: "3.1's advances, amendments and customers' IMS from today's engine", carryKept: Object.keys(carry).length, refsKept: Object.keys(kRefs).length,
+                docs: docsN, left: want.length, ms: used() } });
+            if (!stale.length) await rpc("gst_itc_month_put", { p_book: book.book_id, p_ym: m, p_reg: g, p_engine: ENGINE, p_version: version, p_carry: cl.carry, p_result: cl.result, p_ref: ref.months[m] });
+            out.checked++; if (ic.ok) out.sameN++; else if (!out.first) out.first = { ym: m, reg: g, diffs: ic.diffs.slice(0, 5) };
+            const u2 = used(); est = Math.max(est, u2 - u0); estWork = Math.max(estWork, u2 - u1);   // the dearest month so far (review)
+          } catch (err) {
+            await itcSkip(m, g, String((err as Error)?.message || err).slice(0, 300));
+            break;
+          }
         }
       }
       return Object.assign(out, { same: out.sameN === out.checked });
