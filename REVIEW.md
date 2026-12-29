@@ -13,3 +13,12 @@ Checks run: `go vet ./...` clean. `go test -count=1 -run 'TestAcc|TestR258|TestT
 5. **Low: src/js/49-tally-cloud.js:1607.** Freezing the clock at okAt when the last read is more than 45 s old is fine. A read that comes on time is always under 45 s, a failed read still goes through `live(x)`, and the next good read unfreezes it. If reads ever stop for good while the tab is visible, a gone bridge stays green until the next read. That is acceptable, because the reads are what drive the page anyway.
 6. **Low: bridge-go/tray_text.go:39.** When the company name is long, the line is still cut at 127 characters, so the "keep … open" words at its end can be lost. Cosmetic.
 7. **OK:** beatSaid (server/tally-cloud/beatwrite.js) adds only the open set (sorted) and the open flags, and the broadcast payload is unchanged. The notice is plain React text, so no XSS risk. It shows only postings taken by this person's own bridge or created by them, from the firm-scoped list the page already reads. No secrets. No new Tally XML, and tally.ini is not touched. I found no double-posting path: "unknown" entries are never re-sent by this change.
+
+## Re-check of 02fd047b2: SHIP
+
+- **1 fixed.** `CloudJobs.load` now tries `stop_reason,checking` first. The fallback order keeps the old lists, one step down, and the regex now names both columns. `dismissOk = i <= 3` still covers exactly the lists that hold `dis` (indices 0-3). The "stopped" line needs `checking === true` (that is how index.ts stores a held posting) or `taken`. It is skipped for `stop_reason` and for "Stopped:"/"Held:" messages. The "Held: Tally accepted…" case is skipped too: it shows no line, which is safe because it makes no claim.
+- **2 fixed.** A plain `done` no longer shows the line. The new test j7 covers it.
+- **3 fixed.** The unknown entries now read "(found: marked posted; not found: you are asked)".
+- **6 fixed.** `keepOpenWords` puts "Keep Tally and <company> open…" first, so a cut tooltip keeps those words. The test and the notes are updated. `keepOpenWords` is the only producer of that line.
+- One trade-off: on a bridge without the `checking` column (fallback lists 1-5), a stopped posting shows no line until the column exists. It goes quiet, and never says anything false.
+- Checks: `node tests/run_conn_guarantee.mjs` all passed (13, including the new j6 and j7). `go test -count=1 -run 'TestAcc|TestTrayTip' .` ok.
