@@ -715,6 +715,46 @@ const xmlOk = (pl) => pl.vouchers.length === 1 && TP.validatePayrollXml(pl.vouch
   ({ w, wd } = mk([], old({ sent: { at: "2026-12-15T11:28:42.000Z", answered: "gone", dayGone: "2026-10-31", asideFrom: "said" } })));
   r = await TPost.approveTallyPayroll(E(), w.env);
   ok(r.ok && w.posts.length === 1 && w.posts[0].vouchers[0].id === "dc-tp-202610-c1-p2", "A: a part settled since (its own words read then), no posting in the cloud: posted under a fresh id as before: " + (r.words || r.why));
+  // A6 (next-fix-payroll-aside-1229): a part SENT before 10-Dec-2026 (its draft then kept only part of Tally's reply, so an
+  // "exceptions" answer could leave no words), settled only now ("none" or "said" alike), no answer in the cloud: Tally may
+  // hold it in Import Exceptions, so nothing is sent again; the page says why and where to look (the post-again step)
+  for (const af of ["none", "said"]) {
+    ({ w, wd } = mk([], old({ sent: { at: "2026-12-05T11:28:42.000Z", answered: "gone", dayGone: "2026-10-31", goneAt: "2026-12-29T08:00:00.000Z", asideFrom: af } })));
+    r = await TPost.approveTallyPayroll(E(), w.env);
+    ok(!r.ok && !w.posts.length && r.parkedStop && r.unknownAside && !wd.includes("tally_post_withdraw") && !w.drafts[id1].retiredBy && /cannot tell/.test(r.why) && /Import Exceptions/.test(r.why) && /Nothing was sent/.test(r.why) && /Deleted in Tally – post again/.test(r.why),
+      "A6: sent 05-Dec, settled now (asideFrom " + af + "), no answer in the cloud: nothing sent, said plainly: " + r.why);
+  }
+  // A7: the same old send with no send time on record: unknown, so the same stop
+  ({ w, wd } = mk([], old({ sent: { answered: "gone", dayGone: "2026-10-31", asideFrom: "none" } })));
+  r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(!r.ok && !w.posts.length && r.parkedStop && r.unknownAside, "A7: no send time on record, settled with no words, no answer in the cloud: nothing sent: " + r.why);
+  // A7b: sent again under the same id on 15-Dec (sent.at replaced), the draft made on 05-Dec: the first send may be set aside
+  ({ w, wd } = mk([], old({ log: [{ at: "2026-12-05T09:00:00.000Z", by: "x", what: "made" }], sent: { at: "2026-12-15T11:28:42.000Z", answered: "gone", dayGone: "2026-10-31", asideFrom: "none" } })));
+  r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(!r.ok && !w.posts.length && r.parkedStop && r.unknownAside, "A7b: made 05-Dec, sent again 15-Dec, settled with no words, no answer in the cloud: nothing sent: " + r.why);
+  // A8: an old send whose cloud answer is a plain refusal (no exception): posted under a fresh id as before
+  ({ w, wd } = mk([{ id: "j-a-0001", status: "done", company: "ZZ Made Up Traders", results: [{ id: id1, ok: false, refusedByTally: true, created: 0, altered: 0, errors: 1, exceptions: 0, batchN: 1, message: "Tally's reply: created 0 of 1, errors 1: Cost Centre 'Zed' does not exist!" }], created_at: "2026-12-05T11:28:42Z" }],
+    old({ sent: { at: "2026-12-05T11:28:42.000Z", answered: "gone", dayGone: "2026-10-31", asideFrom: "none" } })));
+  r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(r.ok && w.posts.length === 1 && w.posts[0].vouchers[0].id === "dc-tp-202610-c1-p2", "A8: sent 05-Dec, the cloud's answer a plain refusal: posted under a fresh id as before: " + (r.words || r.why));
+  // A8b (review 1): the same id posted twice, the first posting set aside (exceptions 1), the later one a plain refusal: any
+  // posting that says exceptions counts, so nothing is sent again
+  const refusal = { id: id1, ok: false, refusedByTally: true, created: 0, altered: 0, errors: 1, exceptions: 0, batchN: 1, message: "Tally's reply: created 0 of 1, errors 1: Cost Centre 'Zed' does not exist!" };
+  ({ w, wd } = mk([{ id: "j-a-0000", status: "done", company: "ZZ Made Up Traders", results: [{ id: id1, ok: false, created: 0, altered: 0, errors: 0, exceptions: 1, batchN: 1, message: "Tally's reply: created 0 of 1, exceptions 1" }], created_at: "2026-12-05T11:28:42Z" },
+    { id: "j-a-0001", status: "done", company: "ZZ Made Up Traders", results: [refusal], created_at: "2026-12-06T11:28:42Z" }],
+    old({ log: [{ at: "2026-12-05T09:00:00.000Z", by: "x", what: "made" }], sent: { at: "2026-12-06T11:28:42.000Z", answered: "gone", dayGone: "2026-10-31", asideFrom: "none" } })));
+  w.ids = [{ fincom_id: id1, job_id: "j-a-0000", created_at: "2026-12-05T11:28:42Z" }, { fincom_id: id1, job_id: "j-a-0001", created_at: "2026-12-06T11:28:42Z" }];
+  const api0 = w.g.Cloud.api; w.g.Cloud.api = async (p, ...x) => (/^tally_post_ids/.test(String(p)) ? JSON.parse(JSON.stringify(w.ids)) : api0(p, ...x));
+  r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(!r.ok && !w.posts.length && r.parkedStop, "A8b: an earlier posting of the same id set aside, the later one a plain refusal: nothing sent: " + (r.why || r.words));
+  // A9 (review 3): an old retired part with no answer in the cloud whose copy a member's release already covered (the fresh
+  // copy p2 sent for it): never asked about again on a later press
+  ({ w, wd } = mk([], old({ retiredBy: { at: "2026-12-20T10:00:00.000Z", why: "not in Tally" }, replacedBy: ["dc-tp-202610-c1-p2"], sent: { at: "2026-12-05T11:28:42.000Z", answered: "gone", dayGone: "2026-10-31", asideFrom: "none" } })));
+  w.drafts["dc-tp-202610-c1-p2"] = { id: "dc-tp-202610-c1-p2", dedupe: "payroll:202610", night_entry: "n1", part: 1, parts: 1, vouchers: [{ id: "dc-tp-202610-c1-p2", date: "2026-10-31" }], state: "failed",
+    releasedBy: { at: "2026-12-20T09:00:00.000Z", by: "x", replaces: [id1] }, log: [{ at: "2026-12-20T09:00:00.000Z", by: "x", what: "made" }], sent: { at: "2026-12-20T10:00:00.000Z", answered: "gone", dayGone: "2026-10-31", asideFrom: "said" },
+    results: { "dc-tp-202610-c1-p2": { ok: false, state: "failed", msg: "Not in Tally (read from Tally)", said: "not in Tally", at: "2026-12-20T10:20:05.000Z" } } };
+  r = await TPost.approveTallyPayroll(E(), w.env);
+  ok(!r.unknownAside && w.posts.length === 1, "A9: the old part's copy covered by a release: not stopped for it again: " + (r.why || r.words));
   // settleParts now keeps that mark: words read ("said"), or none known ("none")
   const dS = { id: id1, dedupe: "payroll:202610", part: 1, parts: 1, vouchers: [{ id: id1, date: "2026-10-31" }], state: "failed",
     sent: { at: "2026-12-15T11:28:42.000Z", answered: "refused" }, results: { [id1]: { ok: false, state: "failed", said: "Tally's reply: created 0 of 1, errors 1: Cost Centre 'Zed' does not exist!", at: "2026-12-15T11:28:50.000Z" } } };

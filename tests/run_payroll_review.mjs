@@ -217,7 +217,7 @@ console.log("2, 3, 4, 6: the bridge asked, the payable and type, cost categories
   // (third, fifth reviews) the posting computer's record ("already sent") and "already in Tally" count only when FinCom's
   // record of the earlier send is this very XML
   const v6 = TPost.prepare({ co: rows6.co, ym: YM, rows: SHEET, pay: payOf(SHEET), ledgers: rows6.ledgers.map((l) => l.name), books: {} }).vouchers[0], x6 = TP.payrollVoucherXml(v6);
-  const lost = (xml) => ({ "dc-tp-202610-c1-p1": { id: "dc-tp-202610-c1-p1", dedupe: "payroll:202610", kind: "tallyPayroll", part: 1, parts: 1, state: "posting", sent: { xml, at: "2026-11-22T10:00:00Z" }, results: { "dc-tp-202610-c1-p1": { ok: false, state: "sent" } }, vouchers: [{ xml }] } });
+  const lost = (xml) => ({ "dc-tp-202610-c1-p1": { id: "dc-tp-202610-c1-p1", dedupe: "payroll:202610", kind: "tallyPayroll", part: 1, parts: 1, state: "posting", sent: { xml, at: "2026-12-22T10:00:00Z" }, results: { "dc-tp-202610-c1-p1": { ok: false, state: "sent" } }, vouchers: [{ xml }] } });
   // (eighth review) the bridge's "already sent" with its job: on its way (its job kept), not failed, not released
   ok(TPost.resultOf({ id: "dc-tp-202610-c1-p1", ok: false, alreadySent: true, sentJob: "job-77", message: "Already sent from this computer (job job-77): not sent again" }, {}, { tallyIdOf: () => "" }, (m) => m).onWay === true, "6: alreadySent with its job: on its way, not failed");
   // (eighth review) an unanswered send, its day read from Tally since and its id not there: retired, never sent under
@@ -473,16 +473,17 @@ console.log("fourth review: sends never answered, settled from Tally itself");
   const rows = rowsOf(), e = night(rows).entry;
   const v1 = TPost.prepare({ co: rows.co, ym: YM, rows: SHEET, pay: payOf(SHEET), ledgers: rows.ledgers.map((l) => l.name), books: {} }).vouchers[0], x1 = TP.payrollVoucherXml(v1);
   const sheetB = SHEET.map((r) => (r.name === "Asha Verma" ? emp(r.name, 16000, 6000, { pt: 200, pf: 1800, esi: 188, adv: 2000 }) : r)), rowsB = rowsOf({ sheet: sheetB }), eB = night(rowsB).entry;
-  const draft = (sent) => ({ "dc-tp-202610-c1-p1": { id: "dc-tp-202610-c1-p1", dedupe: "payroll:202610", kind: "tallyPayroll", part: 1, parts: 1, state: sent.unknown ? "failed" : "posting", sent, results: { "dc-tp-202610-c1-p1": { ok: false, state: sent.unknown ? "failed" : "sent", at: "2026-11-22T10:00:00Z" } }, vouchers: [{ xml: x1, date: "2026-10-31" }] } });
+  // (next-fix-payroll-aside-1229) made and sent after 10-Dec-2026: a draft from before then whose Tally answer is unknown stops
+  const draft = (sent) => ({ "dc-tp-202610-c1-p1": { id: "dc-tp-202610-c1-p1", log: [{ at: "2026-12-22T09:00:00Z", by: "x", what: "made" }], dedupe: "payroll:202610", kind: "tallyPayroll", part: 1, parts: 1, state: sent.unknown ? "failed" : "posting", sent, results: { "dc-tp-202610-c1-p1": { ok: false, state: sent.unknown ? "failed" : "sent", at: "2026-11-22T10:00:00Z" } }, vouchers: [{ xml: x1, date: "2026-10-31" }] } });
   // B: part 1 really in Tally with the old figures; the sheet changed since (Asha's basic)
-  let w = world(rowsB, { sheet: sheetB, drafts: draft({ xml: x1, at: "2026-11-22T10:00:00Z" }), readMonth: monthOf(async () => ({ found: true, no: "7", employees: TPost.readVoucherXml(x1).employees })) });
+  let w = world(rowsB, { sheet: sheetB, drafts: draft({ xml: x1, at: "2026-12-22T10:00:00Z" }), readMonth: monthOf(async () => ({ found: true, no: "7", employees: TPost.readVoucherXml(x1).employees })) });
   let r = await w.run(eB);
   ok(!r.ok && r.stuck && !w.posts.length && w.drafts["dc-tp-202610-c1-p1"].sent.answered === "ok" && /Asha Verma’s net/.test(r.why), "B: the unanswered send found in Tally (old figures): settled as in Tally, the change named, nothing sent: " + r.why.slice(0, 120));
   ok(!r.canAccept, "  (Asha's amount differs from the sheet: no accepting; correct Tally or the sheet)");
-  w = world(rowsB, { sheet: sheetB, drafts: draft({ xml: x1, at: "2026-11-22T10:00:00Z" }), readMonth: monthOf(async () => ({ found: false, deleted: true })) });
+  w = world(rowsB, { sheet: sheetB, drafts: draft({ xml: x1, at: "2026-12-22T10:00:00Z" }), readMonth: monthOf(async () => ({ found: false, deleted: true })) });
   r = await w.run(eB);
   ok(r.ok && w.posts.length === 1 && /Asha Verma/.test(w.posts[0].vouchers[0].xml) && /<AMOUNT>-16000\.00<\/AMOUNT>/.test(w.posts[0].vouchers[0].xml), "B after part 1 is deleted in Tally: settled as not posted, the part built now posted");
-  w = world(rowsB, { sheet: sheetB, drafts: draft({ xml: x1, at: "2026-11-22T10:00:00Z" }) });
+  w = world(rowsB, { sheet: sheetB, drafts: draft({ xml: x1, at: "2026-12-22T10:00:00Z" }) });
   w.env.g.Cloud.api = async (path) => (/tally_post_jobs/.test(path) ? [{ id: "j9", status: "running" }] : []);
   w.drafts["dc-tp-202610-c1-p1"].job = "j9";
   r = await w.run(eB);
