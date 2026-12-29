@@ -23,7 +23,7 @@ func TestR2544Version(t *testing.T) {
 			t.Errorf("the decision line does not say %q", w)
 		}
 	}
-	if !strings.Contains(al, "(re-measured on 2026-12-29 for 2.5.44: nothing new to measure") {
+	if !strings.Contains(al, "(re-measured on 2026-12-29 for 2.5.44, allowed for 2.5.44") {
 		t.Error("no dated line for 2.5.44")
 	}
 	for _, f := range []string{"../docs/bridge-2.5.44-notes.md", "../docs/bridge-2.5.44-test-sheet.txt", "../docs/TALLY-ACCEPTANCE.md"} {
