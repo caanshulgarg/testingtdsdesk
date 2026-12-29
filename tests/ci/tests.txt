@@ -907,3 +907,5 @@ run_asks_group_ui.py                 180  TDSDESK_SITE=../app/dist-test
 run_gst_bulkfix.mjs                   60
 run_gst_bulkfix.py                   300  TDSDESK_SITE=../app/dist-test
 run_migration297.py                  180
+# FINCOM-APP-STAGING-22: Ask FinCom's drafted entries on a client with 12,000 ledgers: no drawing of the card works every ledger out again
+run_hang_asst_entries.py             180  TDSDESK_SITE=../app/dist-test

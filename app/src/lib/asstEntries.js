@@ -55,13 +55,44 @@ export async function clientLedgers(co, force) {
   return list;
 }
 export const ledgersCached = (cid) => (led[cid] ? led[cid].list : undefined);
-export function ledgerIndex(list) { const m = new Map(); (list || []).forEach((l) => { const k = ledKey(l.name); if (!m.has(k)) m.set(k, l); }); return m; }
+// FINCOM-APP-STAGING-22 (Purchase blocked 4.7 s, Ask FinCom's drafted entries): each drawing of the card worked every
+// ledger's key out again, for the index and again for each red line's closest(). Now once per list (an array kept as it
+// is: ledgersCached, clientLedgers), with the names to pick per name typed; a list that grew is worked out again
+const LISTS = new WeakMap();
+function listMemo(list) {
+  let m = LISTS.get(list);
+  if (!m || m.n !== list.length) {
+    const keys = list.map((l) => ledKey(l.name)), idx = new Map();
+    list.forEach((l, i) => { if (!idx.has(keys[i])) idx.set(keys[i], l); });
+    LISTS.set(list, (m = { n: list.length, keys, idx, near: new Map() }));
+  }
+  return m;
+}
+export function ledgerIndex(list) { return list ? listMemo(list).idx : new Map(); }
 // the closest names to one typed (the words of it, then its first letters)
 export function closest(list, typed, n = 5) {
   const k = ledKey(typed), ws = k.split(" ").filter((w) => w.length > 1);
-  if (!k || !list) return [];
-  const score = (l) => { const lk = ledKey(l.name); return (lk.startsWith(k) ? 4 : 0) + (lk.includes(k) ? 2 : 0) + ws.filter((w) => lk.includes(w)).length; };
-  return list.map((l) => [l, score(l)]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1] || a[0].name.length - b[0].name.length).slice(0, n).map((x) => x[0].name);
+  if (!k || !list || !(n > 0)) return [];
+  const m = listMemo(list), at = n + "|" + k;
+  if (m.near.has(at)) return m.near.get(at).slice();
+  // the n best kept as the list is read (score, then the shorter name, then the list's order: what the sort of every
+  // ledger gave), not every ledger sorted
+  const best = [], before = (a, b) => a.s > b.s || (a.s === b.s && (a.len < b.len || (a.len === b.len && a.i < b.i)));
+  for (let i = 0; i < list.length; i++) {
+    const lk = m.keys[i];
+    let s = (lk.startsWith(k) ? 4 : 0) + (lk.includes(k) ? 2 : 0);
+    for (const w of ws) if (lk.includes(w)) s++;
+    if (s <= 0) continue;
+    const x = { s, len: list[i].name.length, i };
+    if (best.length === n && !before(x, best[n - 1])) continue;
+    let j = best.length < n ? best.length : n - 1;
+    while (j > 0 && before(x, best[j - 1])) { best[j] = best[j - 1]; j--; }
+    best[j] = x;
+  }
+  const out = best.map((x) => list[x.i].name);
+  if (m.near.size > 2000) m.near.clear();
+  m.near.set(at, out);
+  return out.slice();
 }
 
 // ---------------------------------------------------------------- the checks before Post or Download
