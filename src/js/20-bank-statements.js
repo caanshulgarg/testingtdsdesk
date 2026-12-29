@@ -145,6 +145,15 @@ function curStmt(){ const b = B(); return b && b.stmts.find(s => s.id === b.cur)
 // (a sync mark, or a row fingerprint pointing at it) is missing here, or its rows are (force), this client's bank records
 // are read in one query, sync marks aside, and what is missing is written here. Nothing is deleted; a deleted statement
 // stays deleted. Once per client per page load (a failed read is tried again).
+// the records a query asks for, page by page until an empty one (the server answers a capped number of rows at a time)
+async function bankRecs(q, timeout){
+  let recs = [];
+  for (;;){
+    const page = (await Cloud.api(q + "&limit=1000&offset=" + recs.length, {timeout})) || [];
+    if (!page.length || (recs.length && page[0].kind === recs[0].kind && page[0].id === recs[0].id)) return recs;   // (the same answer again: no paging there)
+    recs = recs.concat(page);
+  }
+}
 // only: the statements to bring (bankCloudFresh), none of the others' lines written over
 async function bankHeal(cid, stmts, keys, force, only){
   const done = bankHeal.done = bankHeal.done || {};
@@ -153,8 +162,12 @@ async function bankHeal(cid, stmts, keys, force, only){
   const lost = force || Object.values(keys || {}).some(s => !have.has(s)) ||
     Object.keys(m).some(k => { const p = k.split("|"); return p[0] === "bank_stmt" && p[1] === cid && m[k] !== "gone" && !have.has(String(p[2]).split(":")[1]); });
   if (!lost) return false;
+  // (next-fix-dup-stmt-1229 review) with only, just those statements' records and the row keys, read page by page
+  // (bankRecs), each page given 20 s then (60 s otherwise)
+  const q = "records?select=kind,id,data,deleted&client_id=eq." + encodeURIComponent(cid) + "&kind=in.(bank_stmt,bank_rows,bank_meta)" +
+    (only ? "&or=(" + ["kind.eq.bank_meta"].concat(...[...only].map(sid => ["id.eq." + cid + ":" + sid, "id.like." + cid + ":" + sid + ":*"])).map(encodeURIComponent).join(",") + ")" : "") + "&order=kind,id";
   let recs;
-  try { recs = await Cloud.api("records?select=kind,id,data,deleted&client_id=eq." + encodeURIComponent(cid) + "&kind=in.(bank_stmt,bank_rows,bank_meta)", {timeout: 60000}); } catch (e){ return false; }
+  try { recs = await bankRecs(q, only ? 20000 : 60000); } catch (e){ return false; }
   done[cid] = 1;
   const list = ((await BankDB.get("stmts:" + cid)) || []).slice(), n0 = list.length, parts = {};
   let meta = null, wrote = 0;
@@ -169,6 +182,9 @@ async function bankHeal(cid, stmts, keys, force, only){
     else if (r.kind === "bank_stmt"){ if (!list.some(s => s.id === sid)) list.push(r.data); }
     else (parts[sid] = parts[sid] || [])[+String(r.id).split(":")[2] || 0] = r.data.rows || [];
   }
+  // (review) a statement brought for the upload check (only) is written here only with all its lines: never from part of them
+  const whole = sid => { const ps = parts[sid] || [], st = list.find(s => s.id === sid); let n = 0, p = 0; for (; ps[p]; p++) n += ps[p].length; return p === ps.length && n >= ((st && st.n) || 0); };
+  if (only) for (let i = list.length - 1; i >= n0; i--) if (!whole(list[i].id)){ delete parts[list[i].id]; list.splice(i, 1); }
   if (list.length > n0){ await BankDB.set("stmts:" + cid, list); wrote++; }
   for (const sid of Object.keys(parts)){
     const k = "stmt:" + cid + ":" + sid;
@@ -191,13 +207,19 @@ async function bankHeal(cid, stmts, keys, force, only){
 async function bankCloudFresh(cid, stmts){
   if (typeof Cloud !== "object" || !Cloud.on() || !Cloud.st.firm) return false;
   let recs;
-  try { recs = await Cloud.api("records?select=id,deleted&client_id=eq." + encodeURIComponent(cid) + "&kind=eq.bank_stmt", {timeout: 20000}); } catch (e){ return false; }
+  const away = (bankCloudFresh.away = bankCloudFresh.away || {})[cid] = [];
+  try { recs = await bankRecs("records?select=id,deleted,hash:data->>hash,at:data->>uploadedAt&client_id=eq." + encodeURIComponent(cid) + "&kind=eq.bank_stmt&order=id", 20000); } catch (e){ return false; }
   const have = new Set((stmts || []).map(s => s.id)), dels = Cloud.dels();
-  const miss = new Set((recs || []).filter(r => !r.deleted && !have.has(String(r.id).split(":")[1]) && !(("bank_stmt|" + cid + "|" + r.id) in dels)).map(r => String(r.id).split(":")[1]));
+  const ms = (recs || []).filter(r => !r.deleted && !have.has(String(r.id).split(":")[1]) && !(("bank_stmt|" + cid + "|" + r.id) in dels)), miss = new Set(ms.map(r => String(r.id).split(":")[1]));
   if (!miss.size) return false;
   // (bankHeal's once a page load is for its own look: kept as it was)
   const d = bankHeal.done = bankHeal.done || {}, was = d[cid]; delete d[cid];
-  try { return await bankHeal(cid, stmts, null, 1, miss); } finally { if (was) d[cid] = was; else delete d[cid]; }
+  let got = false;
+  try { got = await bankHeal(cid, stmts, null, 1, miss); } finally { if (was) d[cid] = was; else delete d[cid]; }
+  // the ones not brought (their lines still coming, the server not answering): their file is still known as uploaded
+  const here = new Set(((await BankDB.get("stmts:" + cid)) || []).map(s => s.id));
+  ms.forEach(r => { const sid = String(r.id).split(":")[1]; if (!here.has(sid) && r.hash) away.push({sid, hash: r.hash, at: r.at || ""}); });
+  return got;
 }
 // a statement of this client already here, opened (on another client's page: that client is opened)
 async function bankOpenHeld(cid, sid, name){

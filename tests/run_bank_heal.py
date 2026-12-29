@@ -108,12 +108,12 @@ with sync_playwright() as p:
     pg.evaluate(OPEN, A); wait(pg, "B() && B().cid === 'zzheal1' && !B().loading && B().rows.length", 10000); pg.wait_for_timeout(500)
     ok(pg.evaluate("B().stmts.length") == 1 and pg.evaluate("B().cur") == sid and pg.evaluate("B().rows.length") == 441, "the statement is open again: %s statement(s), %s lines" % (pg.evaluate("B().stmts.length"), pg.evaluate("B().rows.length")))
     ok("No bank statement yet" not in app() and "441 entries" in app(), "the page shows it, not the empty drop zone")
-    q = pg.evaluate("window.__q")
+    q = [x for x in pg.evaluate("window.__q") if "offset=" not in x or "offset=0" in x]   # (the bring-back reads page by page: its first ask)
     ok(len(q) == 1 and "client_id=eq.zzheal1" in q[0] and "bank_stmt" in q[0], "one query, this client's bank records only (%s)" % q)
     ok(pg.evaluate("(sid) => BankDB.get('stmt:zzheal1:' + sid).then(r => (r || []).length)", sid) == 441 and len(pg.evaluate("BankDB.get('keys:zzheal1').then(k => Object.keys(k || {}))")) == 441,
        "kept in this browser again: the 441 lines and their row keys")
     pg.evaluate(OPEN, A); wait(pg, "B() && !B().loading && B().rows.length"); pg.wait_for_timeout(300)
-    ok(len(pg.evaluate("window.__q")) == 1, "opened again: nothing missing, no query")
+    ok(len([x for x in pg.evaluate("window.__q") if "offset=" not in x or "offset=0" in x]) == 1, "opened again: nothing missing, no query")
 
     print("== 2. the row keys kept, the statement lost, the cloud not answering on opening: the same file uploaded")
     pg.evaluate(LOSE, [A, True]); pg.evaluate("window.__down = true; window.__q = []; window.__toasts = []")

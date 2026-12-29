@@ -514,8 +514,11 @@ async function uploadStatements(files, force, opts){
       const hash = await fileHash(file);
       // the file already here: on this page, else in the firm account (bankUpFresh), asked before it is read and again
       // after (a read can wait on a question, and another computer's upload come meanwhile: next-fix-dup-stmt-1229)
-      const held = async () => { let h = b.stmts.find(s => s.hash === hash); if (!h){ await bankUpFresh(b); h = b.stmts.find(s => s.hash === hash); }
-        if (h){ b.busy = ""; if (!(typeof bankSayHeld === "function" && bankSayHeld(b, file, h.id))) await bankOpenHeld(b.cid, h.id); } return h; };
+      // (review) never the page taken back to this client from another opened meanwhile (B() !== b): said only
+      const held = async () => { let h = b.stmts.find(s => s.hash === hash); if (!h){ await bankUpFresh(b).catch(() => {}); h = b.stmts.find(s => s.hash === hash); }
+        const away = !h && ((bankCloudFresh.away || {})[b.cid] || []).find(x => x.hash === hash);
+        if (away){ b.busy = ""; toast("This statement is already in FinCom" + (away.at ? " (uploaded " + fmtDate(away.at.slice(0, 10)) + ")" : "") + ", under " + co.name + ". Its lines are still coming from the firm account: open the Bank page again in a minute."); return away; }
+        if (h){ b.busy = ""; if (!(typeof bankSayHeld === "function" && bankSayHeld(b, file, h.id))){ if (B() === b) await bankOpenHeld(b.cid, h.id); else toast("This statement is already in FinCom" + (h.uploadedAt ? " (uploaded " + fmtDate(h.uploadedAt.slice(0, 10)) + ")" : "") + ", under " + co.name + "."); } } return h; };
       if (await held()) continue;
       const parsed = await readStatement(file, msg => { b.busy = file.name + ": " + msg; if (typeof upStep == "function") upStep("say", msg); render(); }, force, {claudeLast: !!(opts && opts.byHand), hash, ask: 1, layout: opts && opts.layout});
       if (!parsed.rows.length) throw {code: "bank_no_rows", diag: parsed.diag};
