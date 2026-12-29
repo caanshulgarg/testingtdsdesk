@@ -20,7 +20,7 @@ import post_queue_stand as PS
 from post_queue_stand import q, F, OWNER, STAFF, DA, DB, BA, BB, BK, CO, GUID, FOLDER
 S = lambda f: os.path.join(PS.SQLDIR, f)
 M301 = S("migration-301-post-not-stale-bridge.sql")
-NEW_MD5 = "85f29aa3485f68f550e74e9147724e3f"   # 301's body (md5 of prosrc), as its guard names it
+NEW_MD5 = "56c73f98b0d2b7ad4591369e675520a6"   # 301's body (md5 of prosrc), as its guard names it
 fails = []
 def ok(c, w):
     print(("  ok   " if c else "  FAIL ") + w, flush=True)
@@ -108,6 +108,12 @@ try:
     enq(6, ["V6"]); ok(row(6).get("tb") == BA, "A heard, nobody has it open -> A, as before (%s)" % row(6))
     clear(); A([CO]); B([])
     enq(9, ["V9"], uid=OWNER); ok(row(9).get("tb") == BA, "the owner's own A heard with it open: chosen as before (%s)" % row(9))
+    clear()
+    # (re-check NIT 9) the owner's own A silent, nobody serving, no queue for no computer (the link has no data location): A as before, never refused
+    A([CO], ago=SILENT); B([])
+    db.sql("update tally_links set data_loc = null where firm_id = %s and book_id = %s" % (q(F), q(BK)))
+    r = enq(13, ["V13"], uid=OWNER); ok(r.get("ok") is True and row(13).get("tb") == BA, "the owner's silent own A, nothing else possible: queued for A as before, not refused (%s %s)" % (r.get("error"), row(13)))
+    db.sql("update tally_links set data_loc = %s where firm_id = %s and book_id = %s" % (q(st.loc), q(F), q(BK)))
     clear()
 
     print("== 5. a posting already pinned to a silent bridge (job 904939ad's shape): pick-up under 142's checks")

@@ -6,12 +6,13 @@
 --   when heard within 10 minutes (an older bridge's 'open' list is its last beat's); else, as before, the firm's bridge that
 --   has the company open now (142: GUID and the link's data location); else the linked bridge (142's pick-up rule hands it
 --   to any bridge that may take it, data location checked; when it comes back it takes it itself, as before); else queued
---   for no computer (185). A 1.x bridge (no "go-" id) is chosen as before.
+--   for no computer (185); else that silent own bridge, as before (never a refusal where it was queued before). A 1.x
+--   bridge (no "go-" id) is chosen as before.
 -- Unchanged: who may post (firm, can_write, the link's company), the bridge named by the person, the data-location check,
 -- the pick-up rules (tally_post_pickable_ok already hands a never-taken posting whose bridge is not serving to a bridge
 -- that is, under the same checks). No row is changed.
 -- New: tally_bridge_heard(device, bridge, within) (service_role only). Guard: the body must be 185/288's (md5 of prosrc
--- 7094a7cc62d4d48783e9f27dc28a3b8d) or 301's (85f29aa3485f68f550e74e9147724e3f). One transaction, lock_timeout 3 s, safe twice.
+-- 7094a7cc62d4d48783e9f27dc28a3b8d) or 301's (56c73f98b0d2b7ad4591369e675520a6). One transaction, lock_timeout 3 s, safe twice.
 -- SECURITY DEFINER, search_path public, pg_temp; grants explicit.
 -- Check after:   select md5(prosrc) from pg_proc where proname = 'tally_post_enqueue_to__inner';
 -- Undo:          the body as 185 wrote it (migration-185's tally_post_enqueue_to, renamed __inner), its grants as here.
@@ -22,7 +23,7 @@ do $guard$
 declare src text;
 begin
   select p.prosrc into src from pg_proc p where p.oid = to_regprocedure('public.tally_post_enqueue_to__inner(uuid,text,jsonb,text,uuid)');
-  if src is null or md5(src) not in ('7094a7cc62d4d48783e9f27dc28a3b8d', '85f29aa3485f68f550e74e9147724e3f') then
+  if src is null or md5(src) not in ('7094a7cc62d4d48783e9f27dc28a3b8d', '56c73f98b0d2b7ad4591369e675520a6') then
     raise exception 'migration 301: tally_post_enqueue_to__inner is missing or not 185/288''s or 301''s. Nothing was changed.'; end if;
   if to_regprocedure('public.tally_post_enqueue_to(uuid,text,jsonb,text,uuid)') is null then
     raise exception 'migration 301: 288''s wrapper tally_post_enqueue_to is missing. Nothing was changed.'; end if;
@@ -43,6 +44,7 @@ returns jsonb language plpgsql security definer set search_path = public, pg_tem
 declare f uuid := my_firm(); t text := nullif(left(btrim(coalesce(p_target, '')), 40), ''); own record; tdev uuid; is_owner boolean; r jsonb; seen record; co text;
         allowed text; pick jsonb; lk boolean; mine boolean := true; note text; srv jsonb; lnk record;
         unr boolean := false; why text;   -- 185: queued for no computer; why the bridge named cannot post it
+        sp jsonb;   -- 301: the poster's own bridge with the company open, not heard within 10 minutes
 begin
   if f is null then raise exception 'not allowed'; end if;
   if not can_write() then raise exception 'Only the firm''s owner or staff can post to Tally.' using errcode = '42501'; end if;
@@ -68,7 +70,7 @@ begin
     -- 301 (29-Dec-2026: 100 lines sat for a saved bridge silent since 17-Dec): the linked bridge, or the newest own "go-"
     -- bridge, is chosen first only when heard within 10 minutes; else the bridge serving the company now (142) comes first.
     -- With none serving, the linked bridge as before: any bridge 142 allows (data location checked) still takes it
-    if pick ->> 'bridge' is not null and not tally_bridge_heard((pick ->> 'device')::uuid, pick ->> 'bridge', interval '10 minutes') then pick := null; end if;
+    if pick ->> 'bridge' is not null and not tally_bridge_heard((pick ->> 'device')::uuid, pick ->> 'bridge', interval '10 minutes') then sp := pick; pick := null; end if;
     if lk and tally_bridge_has_open(own.device_id, own.bridge_id, co) and tally_bridge_heard(own.device_id, own.bridge_id, interval '10 minutes') then
       t := own.bridge_id; tdev := own.device_id;
     elsif pick is not null then
@@ -88,6 +90,9 @@ begin
         -- 185 (the owner, 13-Nov-2026): no computer has the company open: queued all the same, for no computer; the first
         -- FinCom Bridge that opens that very company (the link's GUID and data location) takes it
         unr := true;
+      elsif sp is not null then
+        -- 301: that silent own bridge, as before 301 (never a refusal where it was queued before); 142's pick-up rule applies
+        tdev := (sp ->> 'device')::uuid; t := sp ->> 'bridge';
       else
         return jsonb_build_object('ok', false, 'company', co, 'error', 'Open ' || co || ' in Tally (in any Windows login with FinCom Bridge), then post again. Nothing was queued.');
       end if;

@@ -1584,14 +1584,15 @@ they were (616 rows, no keys), so More → Restore a deleted statement can put i
 
 ## 301: a posting is never pinned to a FinCom Bridge that has gone quiet (branch next-fix-stale-bridge-1229, 29-Dec-2026)
 
-**301** (`server/tally-cloud/migration-301-post-not-stale-bridge.sql`, md5 `195e2643e2e3566c24aeb93fdda025ad`; 300 left for the ML branch). After 185
+**301** (`server/tally-cloud/migration-301-post-not-stale-bridge.sql`, md5 `8546ad9d713c7c68e7945aaeec52c037`; 300 left for the ML branch). After 185
 and 288: replaces only the body `tally_post_enqueue_to__inner` (guard: md5 of prosrc `7094a7cc62d4d48783e9f27dc28a3b8d`, 185's text
-renamed by 288, or 301's `85f29aa3485f68f550e74e9147724e3f`); 288's wrapper untouched. New `tally_bridge_heard(device, bridge, within)`
+renamed by 288, or 301's `56c73f98b0d2b7ad4591369e675520a6`); 288's wrapper untouched. New `tally_bridge_heard(device, bridge, within)`
 (service_role only). Staging 29-Dec 15:25 IST: 100 bank lines were pinned (the `elsif lk` branch) to the poster's saved own
 bridge, last heard 17-Dec, and sat 'waiting' with 0 attempts. Now, when a posting names no bridge, the poster's linked bridge
 with the company open, or their newest own "go-" bridge with it open, comes first only when heard within 10 minutes; else, as
 before, the bridge serving the company now (142, data location checked); else the linked bridge (142's pick-up rule hands it to
-any bridge that may take it; when it comes back it takes it itself); else queued for no computer (185). Kept pinned rather than
+any bridge that may take it; when it comes back it takes it itself); else queued for no computer (185); else the poster's
+silent own bridge, as before (never a refusal where it was queued before). Kept pinned rather than
 unrouted on purpose (review FIX 6): an unrouted posting is taken only by a bridge that proves the link's data location, so a
 poster's own bridge whose Tally shows "Data:" would no longer take its own postings when back. Who may post, the data-location
 check and the pick-up rules are unchanged; no row is changed. Add-only, one transaction, lock_timeout 3 s, safe twice,
