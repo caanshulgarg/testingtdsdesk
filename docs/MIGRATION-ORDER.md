@@ -1533,6 +1533,15 @@ function's own SET statement_timeout does not cap the calling statement). Guards
 command 295's or 296's. Add-only, one transaction, lock_timeout 3 s, safe twice. Staging after: 1 open alert (ml_client,
 Posterity), fn_http_errors '(call not logged)' resolved. Tested: `tests/run_migration296.py`.
 
+## 297: GST bulk fix examples, task gst_fix (branch next-bulkfix-1229, 29-Dec-2026)
+
+**297** (`server/tally-cloud/migration-297-ml-gst-fix.sql`, md5 `ac180b5a5486f99136b4bc39da0be0cd`; **written, not run**). After 246 and 253 (with or without 288).
+ml_examples.task may also be 'gst_fix' (the check made again with one more value); the examples' function (288's
+ml_examples_add__inner when 288 is run, else ml_examples_add) gets 253's text with 'gst_fix' added, nothing else. Guard: the
+function's source md5 b29e5b29d765a211a1d821b5376eb799 (253's) or this migration's comment '(migration 297)'. Add-only, one
+transaction, lock_timeout 5 s, safe twice. Until run, gst_fix examples are skipped; the page's own learning works without it.
+Tested: `tests/run_migration297.py`.
+
 ## 298: Daily Check never asks the client the same thing twice (branch next-asks-norepeat-1229, 29-Dec-2026)
 
 **298** (`server/assistant-night/migration-298-asks-norepeat.sql`, md5 `86ba859898019925760ba93ed62da1da`; **not run anywhere**; 294-296 are on staging, 297 is the bulk-fix branch's). After 206 and 207

@@ -17,8 +17,9 @@ export function posMatches(q) {
 }
 // (an entry in a month whose GSTR-1 or 3B is filed: asked, with a reason, GSTLock.gate in src/js/47)
 const gate = (ids, what, go) => (typeof GSTLock === "object" ? GSTLock.gate(S.gstReg || "", GSTLock.months(ids), ["r1", "r3b"], what, go) : go());
-// what else an entry's correction holds besides its place of supply: the B2C summary mark and the HSN/SAC typed here
-const otherFix = (f) => { const o = {}; if (f && f.b2cs) o.b2cs = f.b2cs; if (f && f.hsn) o.hsn = f.hsn; return o; };
+// what else an entry's correction holds besides its place of supply: the B2C summary mark, the HSN/SAC typed here and the
+// tax type set by the bulk fix (BulkFix.jsx)
+const otherFix = (f) => { const o = {}; if (f && f.b2cs) o.b2cs = f.b2cs; if (f && f.hsn) o.hsn = f.hsn; if (f && f.tax) o.tax = f.tax; if (f && f.noAuto) o.noAuto = true; return o; };
 export function posSave(ids, code, sure) {
   const b = S.books; if (!b || !/^\d{2}$/.test(String(code || ""))) return;
   if (!sure) return gate(ids, "place of supply " + code, () => posSave(ids, code, true));
@@ -82,7 +83,7 @@ export function PosFixed({ rows }) {
   return <div className="pos-fixed" data-pos-fixed={rows.length}>
     <h4>Places of supply set in FinCom ({rows.length})</h4>
     <p className="note">Not in Tally: kept in FinCom with the client's books and used in the return. If the place of supply is later entered in Tally, Tally's is used.</p>
-    <ul>{rows.map((r) => <li key={r.id} data-pos-fixed-row={r.id}>{r.no || "—"} · {r.party || "—"} · <b>{r.pos}</b>{" "}
-      <button type="button" className="linkbtn pos-btn" data-pos-clear={r.id} onClick={() => posClear([r.id])}>Clear</button></li>)}</ul>
+    <ul>{rows.map((r) => { const ov = (((S.books || {}).gstPosFix || {})[r.id] || {}).over; return <li key={r.id} data-pos-fixed-row={r.id}>{r.no || "—"} · {r.party || "—"} · <b>{r.pos}</b>{ov ? <small className="nr" data-pos-over={ov}> Tally still says {GSTR.posName(ov)} — fixed in FinCom's return</small> : null}{" "}
+      <button type="button" className="linkbtn pos-btn" data-pos-clear={r.id} onClick={() => posClear([r.id])}>Clear</button></li>; })}</ul>
   </div>;
 }

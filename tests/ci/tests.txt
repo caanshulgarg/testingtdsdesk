@@ -903,3 +903,7 @@ run_hang_bank_saving.py              300  TDSDESK_SITE=../app/dist-test
 run_asks_norepeat.mjs                 60
 run_migration298.py                  120
 run_asks_group_ui.py                 180  TDSDESK_SITE=../app/dist-test
+# next-bulkfix-1229: GST bulk fix in FinCom (tax type and place of supply), its rules and learning; the screen; migration 297
+run_gst_bulkfix.mjs                   60
+run_gst_bulkfix.py                   300  TDSDESK_SITE=../app/dist-test
+run_migration297.py                  180

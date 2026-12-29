@@ -43,6 +43,7 @@ const CENSUS = {
   "app/src/parts/StuckJobs.jsx": [2, "/jobs/cancel: say; /jobs: gated (here), quiet"],
   "app/src/lib/tallyConnect.js": [3, "/cloudlink x2, /ports/use: msg() is Bridge.say"],
   "app/src/lib/bridgeFollow.js": [1, "/cloudlink follow: quiet (background)"],
+  "app/src/screens/gst/BulkFix.jsx": [1, "/fix (GST bulk fix, Also in Tally: the place of supply): its answer's own words, a throw through Bridge.say, the row Waiting"],
   "app/src/screens/Tally.jsx": [1, "For support's log tail: msg"],
   // (a3f6ed2e0, 08-Dec-2026: the client's ledger list asked of the bridge again by itself)
   "app/src/lib/autoMasters.js": [1, "/ledgers/refresh (autoMasters): say (fail(..., Bridge.say(e)))"],

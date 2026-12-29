@@ -151,7 +151,7 @@ export function hsnSaveLedger(l, code, over, sac) {
   if (!S.books || !l || !code) return;
   gate(ledgerVs(l), "HSN/SAC " + code + (sac ? " / " + sac : "") + " for " + l, (amend) => {
     const b = S.books; b.map = Object.assign({}, b.map || {});
-    if (over && over.length) { const fx = (b.gstPosFix = Object.assign({}, b.gstPosFix || {})); over.forEach((id) => { if (!fx[id] || !fx[id].hsn) return; const o = Object.assign({}, fx[id]); delete o.hsn; if (o.pos || o.b2cs) fx[id] = o; else delete fx[id]; }); }
+    if (over && over.length) { const fx = (b.gstPosFix = Object.assign({}, b.gstPosFix || {})); over.forEach((id) => { if (!fx[id] || !fx[id].hsn) return; const o = Object.assign({}, fx[id]); delete o.hsn; if (o.pos || o.b2cs || o.tax || o.noAuto) fx[id] = o; else delete fx[id]; }); }
     b.map[l] = Object.assign({ n: 0 }, b.map[l] || {}, { hsnFix: Object.assign(stamp(code, amend), sac ? { sac: String(sac) } : {}) });
     b.mapV = (b.mapV || 0) + 1; saveBooks(); render();
   });
@@ -177,7 +177,7 @@ export function hsnClearEntries(ids) {
   if (!S.books || !S.books.gstPosFix) return;
   gate(byIds(ids), "HSN/SAC cleared", () => {
     const b = S.books, fx = (b.gstPosFix = Object.assign({}, b.gstPosFix));
-    ids.forEach((id) => { if (!fx[id] || !fx[id].hsn) return; const o = Object.assign({}, fx[id]); delete o.hsn; if (o.pos || o.b2cs) fx[id] = o; else delete fx[id]; });
+    ids.forEach((id) => { if (!fx[id] || !fx[id].hsn) return; const o = Object.assign({}, fx[id]); delete o.hsn; if (o.pos || o.b2cs || o.tax || o.noAuto) fx[id] = o; else delete fx[id]; });
     saveBooks(); render();
   });
 }

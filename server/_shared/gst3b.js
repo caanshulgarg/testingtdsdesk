@@ -19,7 +19,7 @@
 // No AI here: M2B.aiLinks only reads the pairs the gst-2b-match function already stored for the year.
 // GST3B_SRC: this file's and names.js's text (this value left out), hashed (tests/run_gst_cloud.js keeps it so): a 3B the
 // cloud worked out carries it, and the 3B page uses the cloud's only when its own is the same (app/src/screens/gst/cloud3b.js)
-const GST3B_SRC = "see1673d2d6362d24";
+const GST3B_SRC = "s5c941015e2a5a6a5";
 function num(v){ if (typeof v === "number") return isFinite(v) ? v : 0; const n = parseFloat(String(v == null ? "" : v).replace(/[^0-9.\-]/g, "")); return isFinite(n) ? n : 0; }
 function r2(n){ return Math.round((n + Number.EPSILON) * 100) / 100; }
 const INR = new Intl.NumberFormat("en-IN", {minimumFractionDigits:2, maximumFractionDigits:2});
@@ -1915,14 +1915,40 @@ const GSTR = {
   posCode(p){ const x = String(p == null ? "" : p).trim(); if (/^\d{1,2}$/.test(x)) return x.padStart(2, "0"); if (/^\d{2}\b/.test(x)) return x.slice(0, 2); return STATE_CODES[x.toUpperCase().replace(/&/g, "AND").replace(/\s+/g, " ")] || ""; },
   posName(c){ return (typeof GST_STATES === "object" && GST_STATES[c]) || (Object.keys(STATE_CODES).find(k => STATE_CODES[k] === c) || c || ""); },
   posFix(id){ const f = ((S.books || {}).gstPosFix || {})[id]; return f && /^\d{2}$/.test(String(f.pos || "")) ? f : null; },
+  // (bulk fix, next-bulkfix-1229: a correction made over Tally's place of supply keeps over: the code Tally had; it holds
+  // only while Tally still says that, so a place of supply changed in Tally since is Tally's again)
   posOfSale(o){
-    const fix = this.posFix(o.id), tally = o.sum && fix ? "" : this.posCode(o.pos), own = String(o.own || ""), g = String(o.gstin || "").toUpperCase();
+    const fix = this.posFix(o.id), tally = fix && (o.sum || (fix.over && this.posCode(o.pos) === fix.over)) ? "" : this.posCode(o.pos), own = String(o.own || ""), g = String(o.gstin || "").toUpperCase();
     const gs = /^\d{2}[A-Z0-9]{13}$/.test(g) && !/^(97|99)/.test(g) ? g.slice(0, 2) : "";
     const i = Math.abs(num(o.igst)) > 0.005, cs = Math.abs(num(o.cgst)) + Math.abs(num(o.sgst)) > 0.005;
     const known = tally || (fix && fix.pos) || gs, from = tally ? "tally" : fix ? "fincom" : "";
     const code = known && from ? known : cs && !i && own ? own : known, why = from || (cs && !i && own ? "tax" : gs ? "gstin" : "");
     const bad = !!(own && known && !o.zero && (cs && !i ? known !== own : i && !cs ? known === own : false));
     return {code, from: why, bad};
+  },
+  // bulk fix (next-bulkfix-1229): FinCom's own correction of a sale's tax type, b.gstPosFix[id].tax = {to: "igst" | "cs",
+  // was: [IGST, CGST, SGST] as Tally had them, alt, pos, gstin: the entry's alter id, place of supply and party GSTIN (its own, else the
+  // party's) at fix time}: the return takes CGST + SGST as IGST of the same total, or IGST as CGST + SGST half each; Tally is not changed.
+  // Only while the entry is still what was fixed (tax, alter id, place of supply, GSTIN): one changed since is checked
+  // afresh, never given a correction made for what it was.
+  // Odd paise (to "cs"): split per rate line, halves on the absolute value (the sign put back, so a full credit note nets
+  // its invoice to 0 / 0); a line's odd paisa goes to CGST on the invoice's 1st, 3rd, ... odd line and to SGST on the 2nd,
+  // 4th, ..., so the invoice's CGST and SGST (the sums of its lines) differ by 1 paisa at most. Same rule in
+  // app/src/lib/gstFixLearn.js taxAfter
+  taxFix(v, L){
+    const f = (((S.books || {}).gstPosFix || {})[v.id] || {}).tax, t = L.tax;
+    if (!f || !/^(igst|cs)$/.test(f.to) || !Array.isArray(f.was) || [t.IGST, t.CGST, t.SGST].some((x, i) => Math.abs(num(x) - num(f.was[i])) > 0.005)
+      || (f.alt && String(v.alt || "") !== String(f.alt)) || (f.pos != null && String(v.pos || "") !== String(f.pos)) || (f.gstin != null && String(v.gstin || ((S.books || {}).gstins || {})[v.party] || "").toUpperCase() !== String(f.gstin).toUpperCase())) return L;
+    let odd = 0;
+    const sw = (i, c, s) => { const a = r2(num(i) + num(c) + num(s)); if (f.to === "igst") return [a, 0, 0];
+      const p = Math.round(Math.abs(a) * 100), h = Math.floor(p / 2), sg = a < 0 ? -1 : 1, big = (h + p % 2) / 100 * sg || 0, small = h / 100 * sg || 0;
+      return p % 2 && odd++ % 2 ? [0, small, big] : [0, big, small]; };
+    const parts = (L.parts || []).map(p => { const [i, c, s] = sw(p.igst, p.cgst, p.sgst); return Object.assign({}, p, {igst: i, cgst: c, sgst: s}); });
+    const sum = k => r2(parts.reduce((a, p) => a + p[k], 0));
+    // the invoice: the sum of its lines when they add up to its tax (they do: GSTR.parts shares the tax out), else split alone
+    const [I, C, G] = parts.length && Math.abs(sum("igst") + sum("cgst") + sum("sgst") - (num(t.IGST) + num(t.CGST) + num(t.SGST))) < 0.005
+      ? [sum("igst"), sum("cgst"), sum("sgst")] : (odd = 0, sw(t.IGST, t.CGST, t.SGST));
+    return Object.assign({}, L, {tax: Object.assign({}, t, {IGST: I, CGST: C, SGST: G}), parts});
   },
   // one row per invoice and rate, from the sales side
   outward(ym, reg){
@@ -1937,7 +1963,7 @@ const GSTR = {
     if (!Books.isSale(v)) return null;
     if (ym && !this.inP(v.date, ym)) return null;
     if (reg && this.regOf(v) !== reg) return null;
-    const L = Books.lines(v);
+    const L0 = Books.lines(v), L = this.taxFix(v, L0), tf = ((b.gstPosFix || {})[v.id] || {}).tax;
     const tax = r2(L.tax.CGST + L.tax.SGST + L.tax.IGST);
     if (!L.taxable && !tax) return null;
     const note = /CREDIT NOTE/i.test(v.type) ? "credit" : /DEBIT NOTE/i.test(v.type) ? "debit" : "";
@@ -1966,7 +1992,7 @@ const GSTR = {
       cls, rcm: Books.isRcm(v), hsn: (parts[0] && parts[0].hsn) || (v.hsn || [])[0] || "", supply: (parts[0] && parts[0].supply) || v.supply || "", eco: "", tcs: 0, parts, mixed: new Set(parts.map(q => q.rate)).size > 1,
       kind: note ? (note === "credit" ? "CDNR" : "DBNR") : cls === "export" ? "EXP" : (cls === "sez" && gstin) ? "B2B" : cls === "sez" ? "EXP" : (cls === "exempt" || cls === "nil" || cls === "nongst") ? "NIL" : gstin ? "B2B" : b2cl && !sum ? "B2CL" : "B2C", b2cSum: sum,
       taxable: L.taxable, cgst: L.tax.CGST, sgst: L.tax.SGST, igst: L.tax.IGST, cess: L.tax.CESS,
-      rate, total: L.total, note, type: v.type, src: v.src === "bridge" ? "bridge" : "daybook"}, (sum || bnote) && (gstin0 || gstinL) ? {sumGstin: gstin0 || gstinL} : null, bnote ? {b2cNote: bnote} : null);
+      rate, total: L.total, note, type: v.type, src: v.src === "bridge" ? "bridge" : "daybook"}, tf ? (L !== L0 ? {taxFixed: tf.to, taxTally: L0.tax} : {taxStale: tf.to}) : null, (sum || bnote) && (gstin0 || gstinL) ? {sumGstin: gstin0 || gstinL} : null, bnote ? {b2cNote: bnote} : null);
   },
   // next-gst-b2cs-summary (the owner, a CA, 11-Nov-2026): a sales entry that books many B2C sales at once (one entry for a
   // payment gateway's or a marketplace's collections, "2026-27/155 to 2026-27/182") is a B2C summary: reported in B2CS (by
