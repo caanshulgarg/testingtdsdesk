@@ -29,6 +29,10 @@ model's neighbours (learn_meaning, its own child process; files from install.sh,
 client's 8th night a challenger is served only if it beats the linear model on both top-1 and accuracy at 98% (choose);
 the rollback applies to whichever is served (finish). 29-Dec-2026 (the owner's "ok"): or the meaning one on top-1 alone, 5+
 points better on the same 50+ holdout lines and never where a >= 98% bucket exists (on_top1); the app's bar reads the served one's top-1. --no-ab / --no-shadow turn the extra measuring off.
+29-Dec-2026 (the owner: "improve it"): a payee the linear model never saw gets the ledger of the client's own books its
+narration names (book_match; never above 97.9%: the >= 98% gate needs the payee booked 3+ times), and a fourth model,
+the blend of the linear and meaning ones (blend_eval: weight chosen on the window before the holdout; served 2+ points
+better on 50+ lines, blend_ok), which keeps the linear model's >= 98% lines as they are, so the bucket is the same.
 Phase 3: before training (and the shared model), clean_labels drops parking labels (suspense, misc, unclassified, to be
 identified, a Suspense A/c ledger) and older decisions on an item, merges near-duplicate spellings into the Tally ledger,
 and weighs examples a bill / invoice / TDS link or Tally's read-back confirms (ml_bank_line_links, 257) KNOWN_W times;
@@ -198,6 +202,42 @@ class TooLarge(Exception):
     pass
 
 
+# 29-Dec-2026: 16% of the holdout's lines went to a ledger the model had seen under 3 times, mostly a party's own ledger
+# opened for a new payee; a third of those the narration spells out. BOOKS (set in learn: the client's own live Tally
+# ledgers, never another client's) lets the linear model answer them (Model.score); None: off
+BOOKS = None
+NAME_W = 0.7               # the share a books match takes for a line none of whose keys the model has seen
+LEGAL = set("private limited pvt ltd llp the co company india and ms".split())
+
+
+def books_index(books):
+    """the client's own ledger names for book_match: lower-case letters and digits run together, legal words dropped, kept
+    at 5+ characters and not digits only (AC, K9, Car never match), by their first 5; two ledgers the same that way: neither"""
+    seen, ix = Counter(), {}
+    ks = [("".join(w for w in re.findall(r"[a-z0-9]+", str(l).lower()) if w not in LEGAL), l) for l in books]
+    seen.update(k for k, _ in ks)
+    for k, l in ks:
+        if len(k) >= 5 and not k.isdigit() and seen[k] == 1: ix.setdefault(k[:5], []).append((k, l))
+    return ix
+
+
+def book_match(f, ix):
+    """the one ledger of the client's books whose name a piece of the narration (between separators) or the party's name
+    spells out, letters only: the ledger's name inside the piece, or the piece (6+ letters, a name the bank cut short) the
+    start of the ledger's; the longest match wins, a tie between two ledgers: None (never a guess)"""
+    if not ix: return None
+    best = {}
+    for seg in re.split(r"[/\\|*:;,()\[\]_\-\t]+|\s{2,}", (str(f.get("narr") or "") + "/" + str(f.get("name") or "")).lower()):
+        sk = re.sub(r"[^a-z0-9]", "", seg)
+        for j in range(len(sk) - 4):
+            for k, l in ix.get(sk[j:j + 5], ()):
+                if sk.startswith(k, j) or (j == 0 and len(sk) >= 6 and k.startswith(sk)):
+                    best[l] = max(best.get(l, 0), min(len(k), len(sk) - j))
+    if not best: return None
+    top = sorted(best.values(), reverse=True)
+    return None if len(top) > 1 and top[0] == top[1] else max(best, key=best.get)
+
+
 KINDS = ("pk", "nk", "cp", "h", "ct")
 
 
@@ -246,7 +286,9 @@ class Model:
         self.lr = SGDClassifier(loss="modified_huber", alpha=1e-5, max_iter=60, tol=1e-3, learning_rate="adaptive", eta0=0.005, n_iter_no_change=2,
                                 random_state=0).fit(X, y, sample_weight=w)
         del X
-        self.classes = list(self.lr.classes_)
+        self.k = len(self.lr.classes_)
+        self.bix = BOOKS   # the books' ledgers it never trained on: extra classes, only ever a books match's answer
+        self.classes = list(self.lr.classes_) + (sorted({l for v in BOOKS.values() for _, l in v} - set(self.lr.classes_)) if BOOKS else [])
         self.hist, self.mem = {}, {}
         for f, pr, l in zip(F, prs, y):   # in date order: [last ledger, times in a row, {ledger: times}] per exact key
             if pkey(f) and l != OTHER: self.hist.setdefault(pkey(f) + "|" + (f.get("dir") or "in"), Counter())[l] += 1
@@ -269,7 +311,8 @@ class Model:
         d1 = D[r, j1].copy(); D[r, j1] = -np.inf; d2 = D.max(axis=1); D[r, j1] = d1
         gap = (d1 - d2) / (np.abs(d1) + np.abs(d2) + 1e-9)   # scale-free: margins grow with the lines trained on
         D -= d1[:, None]; np.exp(D, out=D); D /= D.sum(axis=1, keepdims=True)   # softmax of the margins
-        P = D
+        P = D if len(self.classes) == D.shape[1] else np.hstack([D, np.zeros((len(D), len(self.classes) - D.shape[1]))])
+        named = np.zeros(len(F))
         idx = {c: i for i, c in enumerate(self.classes)}
         ks = [keys(f, pr) for f, pr in zip(F, prs)]
         for i, f in enumerate(F):
@@ -286,13 +329,16 @@ class Model:
                 if run >= 3 and last != OTHER and not (key[:3] == "ct:" and 2 * cnt[last] < sum(cnt.values())):
                     w = 0.95 if run == sum(cnt.values()) else 0.7
                     P[i] *= 1 - w; P[i, idx[last]] += w
+            if self.bix and not any(k in self.mem for k in ks[i].values()):   # a payee never seen: the ledger its narration names
+                b = book_match(f, self.bix)
+                if b in idx: P[i] *= 1 - NAME_W; P[i, idx[b]] += NAME_W; named[i] = 1
         if OTHER in idx:   # OTHER is never an answer: its share goes to the real ledgers
             P[:, idx[OTHER]] = 0
             s = P.sum(axis=1, keepdims=True); P = np.divide(P, s, out=P, where=s > 0)
         # Z: margin gap; the weakest share any seen key gave the top ledger (1 if none), keys short of it, keys seen; then per
         # kind of key: seen, share, its run (if the top ledger was its last), log times booked to the top ledger, and elsewhere
-        Z = np.zeros((len(F), 4 + 5 * len(KINDS)))
-        Z[:, 0], Z[:, 1] = gap, 1
+        Z = np.zeros((len(F), 5 + 5 * len(KINDS)))   # the last column: a books match chose the answer
+        Z[:, 0], Z[:, 1], Z[:, -1] = gap, 1, named
         best = np.array(self.classes, dtype=object)[P.argmax(axis=1)] if len(F) else []
         for i, (k, b) in enumerate(zip(ks, best)):
             for j, t in enumerate(KINDS):
@@ -304,8 +350,8 @@ class Model:
                     Z[i, 1] = min(Z[i, 1], sh); Z[i, 2] += sh < 1; Z[i, 3] += 1
         return P, Z
 
-    def proba(self, F):
-        P, Z = self.score(F)   # the top certainty becomes how often it was right (never 98% uncalibrated); the others scale with it
+    def proba(self, F, PZ=None):
+        P, Z = PZ or self.score(F)   # the top certainty becomes how often it was right (never 98% uncalibrated); the others scale with it
         top = P.max(axis=1)
         c = self.cal.predict(Z) if self.cal is not None else np.minimum(top, TARGET - 0.001)
         P *= np.divide(c, top, out=np.zeros_like(top), where=top > 0)[:, None]
@@ -418,7 +464,7 @@ def evaluate(F, y, cut):
     t, cov = cover98(pc, ok1)
     return {"holdout": len(ok1), "repeat_n": int(rep.sum()), "repeat_top1": float(ok1[rep].mean()) if rep.any() else None,
             "all_top1": float(ok1.mean()), "all_top3": float(ok3.mean()), "threshold98": t, "coverage98": float(cov), "at98": at98(pc, p, ok1, cal),
-            "cal": Calibrator(np.vstack(Zs[-1:] + [Z]), np.concatenate(oks[-1:] + [ok1])), "wins": wins, "cal_h": cal}
+            "cal": Calibrator(np.vstack(Zs[-1:] + [Z]), np.concatenate(oks[-1:] + [ok1])), "wins": wins, "cal_h": cal, "pc": pc}
 
 
 def at98(pc, p, ok1, cal):
@@ -464,8 +510,11 @@ def read_client(cur, firm, client):
     return prev, used, rows, cur.fetchall(), streak, nights
 
 
-def learn(prev, rows, lines, version):
-    """One client, from what read_client gave: (metrics, learned items, predictions). Touches no database."""
+def learn(prev, rows, lines, version, books=()):
+    """One client, from what read_client gave (books: its own live Tally ledgers, for book_match): (metrics, learned items,
+    predictions). Touches no database."""
+    global BOOKS
+    BOOKS = books_index(books) or None
     try:
         return _learn(prev, rows, lines, version)
     except TooLarge as e:
@@ -585,7 +634,11 @@ def _learn(prev, rows, lines, version):
     else:
         m["error"] = "not evaluated: one ledger only in the first 80% by date"
     m["status"] = "ok"
-    cal, wins, _ = m.pop("cal", None), m.pop("wins", None), m.pop("cal_h", None)
+    cal, wins, _, pc = m.pop("cal", None), m.pop("wins", None), m.pop("cal_h", None), m.pop("pc", None)
+    # for the blend (learn_meaning): the linear model's raw top 3 on the window before the holdout and on the holdout, and
+    # the holdout's calibrated certainty (its >= 98% lines are kept as they are)
+    lin = {"w2": next(((t, p) for a, b, t, p in (wins or []) if a == int(cut * 0.8) and b == cut), None),
+           "ho": (wins[-1][2], wins[-1][3], pc) if wins and pc is not None else None, "open": []}
     models = {"linear": {"all_top1": m.get("all_top1"), "all_top3": m.get("all_top3"), "at98": m.get("at98"), "seconds": round(time.time() - t0, 1) if wins else None}}
     tr = None
     if MODELS_ON and wins and not big:   # shadow: the boosted trees, measured on the same holdout
@@ -619,17 +672,21 @@ def _learn(prev, rows, lines, version):
     H = Hist(F, y) if tr else None
     for i in range(0, len(lines), CHUNK):
         G = [l[1] or {} for l in lines[i:i + CHUNK]]
-        for (ref, _), p in zip(lines[i:i + CHUNK], mdl.proba(G)):
+        P, Z = mdl.score(G)
+        o = np.argsort(-P, axis=1)[:, :3]
+        lin["open"] += [(cls[a], b) for a, b in zip(o, np.take_along_axis(P, o, axis=1))]   # raw, before calibration
+        if tr: tin = (cls[o], np.take_along_axis(P, o, axis=1))
+        for (ref, _), p in zip(lines[i:i + CHUNK], mdl.proba(G, (P, Z))):
             o = [j for j in np.argsort(-p) if cls[j] != OTHER][:3]
             preds.append((ref, str(cls[o[0]]), float(p[o[0]]), [{"ledger": str(cls[j]), "p": round(float(p[j]), 4)} for j in o], open_line))
         if tr:
-            P = mdl.score(G)[0]; o = np.argsort(-P, axis=1)[:, :3]
-            tpreds += [(ref,) + x + (open_line,) for (ref, _), x in zip(lines[i:i + CHUNK], tr.predict(G, cls[o], np.take_along_axis(P, o, axis=1), H))]
+            tpreds += [(ref,) + x + (open_line,) for (ref, _), x in zip(lines[i:i + CHUNK], tr.predict(G, tin[0], tin[1], H))]
     m.update(predictions=len(preds), model={"version": version, "patterns": pats, "ledgers": len(mdl.classes), "unseen": unseen,
                                             "all_top1": m.get("all_top1"), "open_lines": open_line,
                                             "at98": m.get("at98"), "ab": m.get("ab"), "ab_weight": m.get("ab_weight"), "shadow": m.get("shadow"),
                                             "same_holdout": m.get("same_holdout")})
-    m["models"], m["_tpreds"] = models, tpreds
+    lin["open"] = [(a, b, p[2]) for (a, b), p in zip(lin["open"], preds)]   # with the served certainty: >= 98% lines are kept
+    m["models"], m["_tpreds"], m["_lin"] = models, tpreds, lin
     return m, learned, preds
 
 
@@ -697,6 +754,7 @@ CHANNELS = ("", "upi", "neft", "rtgs", "imps", "ach", "card", "cash", "cheque", 
 MODELS_ON = True           # measure the trees and the meaning model every night (shadow)
 SHADOW_MAX_LINES = 15000   # a client with more lines: no A/B, no challengers tonight (the linear model alone keeps it inside its time box)
 SERVE_AFTER = 7            # nights of shadow numbers a client needs before a challenger may be served (from night 8)
+BLEND_WS, BLEND_TOP1 = (0.25, 0.5, 0.75), 0.02   # the blend's meaning weights tried (on the window before the holdout); served 2+ points better
 SWITCH_TOP1, SWITCH_MIN = 0.05, 50   # on_top1: the meaning model served 5+ points better on 50+ holdout lines (below 50, 5 points is 2 lines: chance)
 
 
@@ -884,9 +942,37 @@ def knn(E, y, dirs, Q, qdirs):
     return out
 
 
-def learn_meaning(rows, lines, key, emb_dir=None):
+def blend_pick(ltop, lp, mlab, msh, a):
+    """the blend of one line: (1 - a) x the linear model's raw share + a x the meaning model's vote, over their top 3s
+    (OTHER never an answer): (ledger, score, [(ledger, score)] best 3); nothing to say: (None, 0, [])"""
+    s = {}
+    for l, x in zip(ltop, lp):
+        if l != OTHER: s[l] = s.get(l, 0) + (1 - a) * float(x)
+    for l, x in zip(mlab, msh): s[l] = s.get(l, 0) + a * float(x)
+    r = sorted(s.items(), key=lambda kv: -kv[1])[:3]
+    return (r[0][0], r[0][1], r) if r else (None, 0.0, [])
+
+
+def blend_eval(lin, y, c2, cut, w2, ho):
+    """the blend on the meaning model's windows: its weight chosen on 64-80% (w2: neighbours from before 64%; the linear
+    model's top 3 by one trained before 64%), measured on the holdout, where a line the linear model put at >= 98% keeps
+    its answer (so the >= 98% bucket is the linear one's, line for line): (metrics with 'weight', or None)"""
+    if not lin or lin.get("w2") is None or lin.get("ho") is None or len(lin["w2"][0]) != cut - c2 or len(lin["ho"][0]) != len(y) - cut: return None
+    hit = lambda a, T, Q, V, Y: sum(blend_pick(t, q, v[0], v[1], a)[0] == l for t, q, v, l in zip(T, Q, V, Y))
+    a = max(BLEND_WS, key=lambda a: (hit(a, lin["w2"][0], lin["w2"][1], w2, y[c2:cut]), -a))
+    ht, hp, pc = lin["ho"]
+    picks = [(t[0], [t[0]]) if c >= TARGET else (lambda b: (b[0], [x for x, _ in b[2]]))(blend_pick(t, q, v[0], v[1], a)) for t, q, v, c in zip(ht, hp, ho, pc)]
+    ok1 = np.array([p[0] == l for p, l in zip(picks, y[cut:])]); ok3 = np.array([l in p[1] or (c >= TARGET and l in t) for p, l, t, c in zip(picks, y[cut:], ht, pc)])
+    at = np.asarray(pc) >= TARGET
+    return {"status": "ok", "weight": a, "holdout": len(ok1), "all_top1": float(ok1.mean()), "all_top3": float(ok3.mean()),
+            "at98": {"n": int(at.sum()), "coverage": round(float(at.mean()), 4), "accuracy": round(float(ok1[at].mean()), 4) if at.any() else None}}
+
+
+def learn_meaning(rows, lines, key, emb_dir=None, lin=None):
     """the meaning model, shadow, in its own child process: (metrics, predictions). The same holdout as the linear model's
-    (the last 20% by date), t fitted on 64-80% with neighbours from before 64%; model files missing: skipped."""
+    (the last 20% by date), t fitted on 64-80% with neighbours from before 64%; model files missing: skipped. With lin (the
+    linear model's raw top 3s, _learn), the blend too: metrics['blend'] (blend_eval) and metrics['_bpreds'], one per line
+    as the linear model's suggestions (None: a line the linear model has at >= 98%, kept as it is; else capped at 97.9%)."""
     t0 = time.time()
     if not os.path.exists(os.path.join(emb_dir or EMB_DIR, "model.onnx")):
         return {"status": "shadow_skipped: no model files (paste install.sh again)"}, []
@@ -910,10 +996,19 @@ def learn_meaning(rows, lines, key, emb_dir=None):
         at = np.array([x[2] and bool(x[1]) and x[1][0] >= t for x in ho])
         m.update(holdout=len(ho), all_top1=float(ok1.mean()), all_top3=float(ok3.mean()),
                  at98={"n": int(at.sum()), "coverage": round(float(at.mean()), 4), "accuracy": round(float(ok1[at].mean()), 4) if at.any() else None})
+        bl = blend_eval(lin, y, c2, cut, [x[:2] for x in cal], [x[:2] for x in ho])
+        if bl: m["blend"] = bl
     else:
         t = np.inf
-    preds = []
-    for (ref, _), (cs, ss, g) in zip(lines, knn(E, y, dirs, Q, [(l[1] or {}).get("dir") or "in" for l in lines])):
+    preds, mo = [], knn(E, y, dirs, Q, [(l[1] or {}).get("dir") or "in" for l in lines])
+    if m.get("blend") and len(lin.get("open") or ()) == len(lines):
+        bp = []
+        for (ref, _), (lt, lp, c), (cs, ss, _) in zip(lines, lin["open"], mo):
+            if c >= TARGET: bp.append(None); continue
+            _, _, r = blend_pick(lt, lp, cs, ss, m["blend"]["weight"])
+            bp.append((ref, str(r[0][0]), min(float(r[0][1]), TASK_CAP), [{"ledger": str(l), "p": round(min(float(x), TASK_CAP), 4)} for l, x in r], open_line) if r else None)
+        m["_bpreds"] = bp
+    for (ref, _), (cs, ss, g) in zip(lines, mo):
         if not cs: continue
         p = max(ss[0], TARGET) if g and ss[0] >= t else min(ss[0], TARGET - 0.001)
         preds.append((ref, str(cs[0]), float(p), [{"ledger": str(c), "p": round(float(p) if i == 0 else min(x, TARGET - 0.001), 4)} for i, (c, x) in enumerate(zip(cs, ss))], open_line))
@@ -924,7 +1019,8 @@ def learn_meaning(rows, lines, key, emb_dir=None):
 def choose(models, nights, prev=None):
     """the model a client is served: the linear one for its first SERVE_AFTER nights of shadow numbers; then the one whose
     >= 98% bucket is >= 98% right and covers the most lines (a tie: top-1), and only if it beats the linear one on BOTH
-    top-1 and accuracy at 98%; else the meaning one where on_top1 allows it; else the linear one"""
+    top-1 and accuracy at 98%; else of the meaning one where on_top1 allows it and the blend where blend_ok does, the
+    higher top-1; else the linear one"""
     if nights < SERVE_AFTER: return "linear"
     lin = models.get("linear") or {}
     acc = lambda x: (x.get("at98") or {}).get("accuracy")
@@ -935,7 +1031,20 @@ def choose(models, nights, prev=None):
         if not (x["all_top1"] > (lin.get("all_top1") or 0) and acc(x) > (acc(lin) or 0)): continue
         k = ((x["at98"].get("coverage") or 0), x["all_top1"])
         if best is None or k > best[0]: best = (k, name)
-    return best[1] if best else on_top1(models, prev)
+    if best: return best[1]
+    alt = [(models["meaning"]["all_top1"], "meaning")] if on_top1(models, prev) == "meaning" else []
+    if blend_ok(models, prev): alt.append((models["blend"]["all_top1"], "blend"))
+    return max(alt)[1] if alt else "linear"
+
+
+def blend_ok(models, prev):
+    """the blend may be served: BLEND_TOP1 or more better than the linear model on the same holdout of SWITCH_MIN+ lines (once
+    served, kept while it is still better). Its >= 98% bucket is the linear one's, line for line (blend_eval), so a client's
+    bucket and auto-fill stay as they are; its other suggestions are capped at 97.9%"""
+    lin, x, last = models.get("linear") or {}, models.get("blend") or {}, (prev or {}).get("served") or prev or {}
+    if x.get("status") != "ok" or x.get("all_top1") is None or lin.get("all_top1") is None: return False
+    if (x.get("holdout") or 0) < SWITCH_MIN or x.get("holdout") != lin.get("holdout"): return False
+    return x["all_top1"] - lin["all_top1"] >= (1e-9 if last.get("name") == "blend" else BLEND_TOP1 - 1e-9)
 
 
 def on_top1(models, prev):
@@ -957,14 +1066,19 @@ def finish(prev, streak, nights, m, learned, preds, tpreds=(), mm=None, mpreds=(
     is written over the last good suggestions. Returns (metrics, learned, predictions)."""
     if m.get("status") != "ok": return m, learned, preds
     models = m.pop("models", None) or {"linear": {"all_top1": m.get("all_top1"), "at98": m.get("at98")}}
-    tpreds = m.pop("_tpreds", tpreds)
-    if mm is not None: models["meaning"] = mm
+    tpreds = m.pop("_tpreds", tpreds); m.pop("_lin", None)
+    bpreds = []
+    if mm is not None:
+        mm = dict(mm); bl, bpreds = mm.pop("blend", None), mm.pop("_bpreds", None) or []
+        models["meaning"] = mm
+        if bl: models["blend"] = bl
     models["linear"].setdefault("holdout", m.get("holdout"))   # on_top1: the meaning one's must be the same lines
     served = choose(models, nights, prev) if MODELS_ON else "linear"
-    cand = {"linear": preds, "trees": list(tpreds), "meaning": list(mpreds)}
+    cand = {"linear": preds, "trees": list(tpreds), "meaning": list(mpreds),
+            "blend": [lp if b is None else b for b, lp in zip(bpreds, preds)] if len(bpreds) == len(preds) else []}   # None: the linear one's, kept
     if not cand[served]: served = "linear"   # a challenger with nothing to say tonight is never served empty
     preds = cand[served]
-    if served != "linear":   # never auto-filled from a challenger until its threshold is recalibrated on the refit model it serves
+    if served not in ("linear", "blend"):   # (the blend capped its own, but for the linear model's >= 98% lines) never auto-filled from a challenger until its threshold is recalibrated on the refit model it serves
         preds = [(ref, l, min(p, TASK_CAP), [dict(x, p=min(x.get("p", 0), TASK_CAP)) for x in top], op) for ref, l, p, top, op in preds]
     sm = models.get(served) or {}
     if served != "linear":   # the app's bar (all_top1) and shows judge the model whose suggestions are written; the linear one's stay in models
@@ -1658,13 +1772,14 @@ def main(argv=None):
                         skept[(firm, client)] = ({l: h for l, h in heads.items() if h}, Counter(r[1] for r in rows if heads.get(r[1])), [(r, f) for r, f in lines], err_ if st_ == "skipped" else None)
                     log.info("client %s: already learnt tonight (%s)", client, st_)
                     continue
-                m, learned, preds = run_child(learn, (prev, rows, lines, version), a.client_mb, a.client_seconds)
-                mm, mpreds = None, []
+                pk = set(parking)   # its own live books only (book_match): never another client's ledgers
+                m, learned, preds = run_child(learn, (prev, rows, lines, version, [l for l in ledgers if l not in pk]), a.client_mb, a.client_seconds)
+                mm, mpreds, lin = None, [], m.pop("_lin", None)
                 if (m.get("model") or {}).get("shadow"): log.info("client %s: %s", client, m["model"]["shadow"])
                 if MODELS_ON and m.get("status") == "ok" and not (m.get("model") or {}).get("shadow"):   # the meaning model, shadow, in its own child (its memory apart)
                     t1 = time.time()
                     try:
-                        mm, mpreds = run_child(learn_meaning, (rows, lines, "%s|%s" % (firm, client)), a.client_mb, a.client_seconds)
+                        mm, mpreds = run_child(learn_meaning, (rows, lines, "%s|%s" % (firm, client), None, lin), a.client_mb, a.client_seconds)
                     except MemoryError:
                         mm = {"status": "shadow_skipped: memory"}
                     except Exception as e:   # never fails the client: its numbers say why
