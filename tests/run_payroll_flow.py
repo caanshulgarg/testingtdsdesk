@@ -93,7 +93,7 @@ process.stdout.write(JSON.stringify(out));
 W = json.loads(subprocess.run(["node", "--input-type=module", "-e", WORDS], cwd=HERE, capture_output=True, text=True, check=True).stdout)
 ok(W["missing"].startswith("Tally refused it. Employee “Zed Madeup” is not in Tally's payroll. In Tally create the employee (Gateway of Tally › Create › Payroll Masters: Employee), then press Post again.") and "incomplete" not in W["missing"],
    "a cost centre Tally's payroll lacks: “Employee … is not in Tally's payroll”, never “reply incomplete” (%s)" % W["missing"][:90])
-ok(W["outside"].startswith("Tally refused it. Tally said: Cost Centre 'Zed Madeup' does not exist. “Zed Madeup” was not in the voucher FinCom sent") and "leaving them out again does not help" and "create the employee" not in W["outside"] and "incomplete" not in W["outside"],
+ok(W["outside"].startswith("Tally refused it. Tally said: Cost Centre 'Zed Madeup' does not exist. “Zed Madeup” was not in the voucher FinCom sent") and "leaving them out again does not help" in W["outside"] and "create the employee" not in W["outside"] and "incomplete" not in W["outside"],
    "a name Tally gave that was not in the voucher sent: said so, never “create the employee” (04202ce2c) (%s)" % W["outside"][:90])
 ok(W["noctx"].startswith("Tally refused it.") and "incomplete" not in W["noctx"], "without FinCom's read of the employees: still Tally refused (%s)" % W["noctx"][:80])
 # (next-fix-payroll-xml) Tally's "Cost Centre 'X' does not exist!" for an employee Tally HAS names no pay head: Tally's words, never "PF"
