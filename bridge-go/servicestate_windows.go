@@ -253,7 +253,7 @@ func serviceStateAtStart() (bool, string) {
 	if needCopy || needSettings || earlierFrom {
 		rd, done, err := ownerReader()
 		if err != nil {
-			return false, "its earlier settings and files are read with the rights of the Windows user it works for, who is not signed in to this computer now; it starts once that user signs in"
+			return false, "its earlier settings and files are read with the rights of the Windows user it works for, who is not signed in to this computer now (" + err.Error() + "); it starts once that user signs in"
 		}
 		defer done()
 		home := Home

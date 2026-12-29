@@ -365,7 +365,10 @@ jobs:
           . "$env:RUNNER_TEMP\fc.ps1"
           $fc = "$env:ProgramData\FinCom"; $rec = "$fc\recorder"
           Check (Test-Path $rec) "the recorder folder is there ($rec)"
-          Check (@(Get-ChildItem $rec -Force -ErrorAction SilentlyContinue).Count -eq 0) 'the recorder folder is empty before the check (so a refused delete is the permissions, not "not empty")'
+          # 2.5.16: the install makes failed.txt in it for every user (folders.go), so the folder is not empty; a refused
+          # delete is told to be the permissions by its words below (access denied, not "not empty")
+          $other = @(Get-ChildItem $rec -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'failed.txt' })
+          Check ($other.Count -eq 0) "nothing but failed.txt is in the recorder folder before the check ($($other.Name -join ', '))"
           @'
           $fc = Join-Path $env:ProgramData 'FinCom'; $rec = Join-Path $fc 'recorder'
           $r = [ordered]@{}
@@ -389,7 +392,7 @@ jobs:
           Check ($r.create -eq 'done') "fctest made a file in recorder ($($r.create))"
           Check ($r.append -eq 'done') "fctest appended to it ($($r.append))"
           Check (((Get-Content "$rec\fctest-check.txt") -join '|') -eq 'FCR1|first|FCR1|second') 'the file holds both lines'
-          Check ($r.deleteFolder -like 'refused*') "fctest cannot delete the recorder folder ($($r.deleteFolder))"
+          Check ($r.deleteFolder -like 'refused*' -and $r.deleteFolder -match 'denied') "fctest may not delete the recorder folder: access denied, not only not empty ($($r.deleteFolder))"
           Check ($r.renameFolder -like 'refused*') "fctest cannot rename the recorder folder ($($r.renameFolder))"
           Check ($r.subfolder -like 'refused*' -and -not (Test-Path "$rec\sub")) "fctest cannot make a subfolder in it ($($r.subfolder))"
           Check ($r.writeAddon -like 'refused*') "fctest cannot write in addon ($($r.writeAddon))"
@@ -427,6 +430,16 @@ jobs:
             New-Item -ItemType Directory -Force "$out\$n" | Out-Null
             Get-ChildItem $from[$n] -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '\.(log|txt)$|\.log\.\d$' } | Copy-Item -Destination "$out\$n" -ErrorAction SilentlyContinue
           }
+          # the service's own folder (2.5.16: its log is there), what it said in Windows' event log while its folder was
+          # not ready (it writes nothing else then), and the Windows sessions it looked for its owner in
+          New-Item -ItemType Directory -Force "$out\service-state" | Out-Null
+          Get-ChildItem "$env:ProgramData\FinCom Bridge\state\*\*" -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '\.log$|\.log\.\d$' } | Copy-Item -Destination "$out\service-state" -ErrorAction SilentlyContinue
+          # the bridge registers no event source: filtered by name (a FilterHashtable with its name throws), the text from the insertion strings
+          try { Get-WinEvent -LogName Application -MaxEvents 5000 -ErrorAction Stop | Where-Object { $_.ProviderName -eq 'FinComBridge' } | ForEach-Object { $m = $_.Message; if (-not $m) { $m = ($_.Properties | ForEach-Object Value) -join ' ' }; "$($_.TimeCreated) $m" } | Set-Content "$out\service-state\eventlog.txt" } catch { "event log: $_" | Set-Content "$out\service-state\eventlog.txt" }
+          try { Get-WinEvent -LogName System -MaxEvents 3000 -ErrorAction Stop | Where-Object { $_.ProviderName -eq 'Service Control Manager' -and $_.Message -match 'FinCom' } | ForEach-Object { "$($_.TimeCreated) $($_.Message)" } | Add-Content "$out\service-state\eventlog.txt" } catch { "system log: $_" | Add-Content "$out\service-state\eventlog.txt" }
+          try { cmd.exe /c "qwinsta 2>&1" | Set-Content "$out\service-state\sessions.txt" } catch { "qwinsta: $_" | Set-Content "$out\service-state\sessions.txt" }
+          $global:LASTEXITCODE = 0 # a diagnostic never fails the step
+          Get-Content "$out\service-state\eventlog.txt", "$out\service-state\sessions.txt" -ErrorAction SilentlyContinue | Write-Host
           Get-ChildItem $out -Recurse -File | ForEach-Object { Write-Host $_.FullName }
       - uses: actions/upload-artifact@v4
         if: always()

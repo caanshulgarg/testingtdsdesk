@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,32 +44,41 @@ func platProgramPath(p string) bool {
 
 // the owner's token from a session the owner is signed in to (active first), checked to be the owner's own SID
 func ownerSessionToken() (windows.Token, error) {
-	want := serviceOwnerSid()
+	name, want := platServiceOwner()
 	if want == "" {
 		return 0, errors.New("the Windows user this bridge works for is not recorded")
 	}
+	// the owner as the install recorded it: at the service's start no settings are loaded yet, so ownerName() would
+	// be SYSTEM itself and no session would ever be the owner's (servicestate_windows.go serviceStateAtStart)
+	if name == "" {
+		name = ownerName()
+	}
 	var tries []sessInfo
 	for _, s := range sessions() {
-		if s.id != 0 && s.state == windows.WTSActive && sameUser(s.user, ownerName()) {
+		if s.id != 0 && s.state == windows.WTSActive && sameUser(s.user, name) {
 			tries = append(tries, s)
 		}
 	}
 	for _, s := range sessions() {
-		if s.id != 0 && s.state == windows.WTSDisconnected && sameUser(s.user, ownerName()) {
+		if s.id != 0 && s.state == windows.WTSDisconnected && sameUser(s.user, name) {
 			tries = append(tries, s)
 		}
 	}
+	why := "no session of " + name // what was found, for the service's event-log line
 	for _, s := range tries {
 		var tok windows.Token
-		if windows.WTSQueryUserToken(uint32(s.id), &tok) != nil {
+		if err := windows.WTSQueryUserToken(uint32(s.id), &tok); err != nil {
+			why = fmt.Sprintf("session %d: %v", s.id, err)
 			continue
 		}
-		if u, err := tok.GetTokenUser(); err == nil && u.User.Sid.String() == want {
+		u, err := tok.GetTokenUser()
+		if err == nil && u.User.Sid.String() == want {
 			return tok, nil
 		}
+		why = fmt.Sprintf("session %d is not %s", s.id, want)
 		tok.Close()
 	}
-	return 0, errors.New("not signed in")
+	return 0, errors.New("not signed in (" + why + ")")
 }
 
 // the run handed to FinComBridge.exe fvu-run in the owner's session, with the owner's rights and environment

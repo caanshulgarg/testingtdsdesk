@@ -52,9 +52,12 @@ func (c *sharedCache) get() bool {
 	return c.v
 }
 
+// Windows' own word on a computer several people use (a Windows Server always is); a hook for the tests
+var platSharedFn = platSharedComputer
+
 // Windows says several people use this computer, or a Tally of another login runs on it now
 func sharedComputerNow() bool {
-	if platSharedComputer() {
+	if platSharedFn() {
 		return true
 	}
 	ok, procs, _ := netState()
