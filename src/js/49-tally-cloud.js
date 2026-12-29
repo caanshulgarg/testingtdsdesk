@@ -896,14 +896,19 @@ const TCloud = {
     const liveFor = (r) => (r && !r.online && own.find(x => x.online && x.id !== r.id && sameLogin(x, r))) || null;
     const pr = pick && t.find(r => r.id === pick), pl = liveFor(pr);
     if (pr) return pl ? pl.id : pick;
+    const loc = this.localRow(), me = this.me();
+    // final review M3: this browser's own proven bridge counts as the member's only on a computer key the member made (an
+    // owner may post through any); on another's key it first gets a key of its own (autoOwn)
+    const locOk = loc && t.some(r => r.id === loc.id) && this.hasOpen(loc, company) && !this.linkedTo(loc).some(u => u !== me) && this.mayLinkSelf(loc);
+    // next-fix-conn-guarantee-1229 (R4): the person's own Tally, live on this browser's bridge with the company open (the
+    // green on their screen), goes before a link to another bridge (a shared server: another login's Tally with the same
+    // company); the bridge still posts only into the linked company's GUID (linkguid.go), the link moves to it (linkIfLocal)
+    if (locOk && loc.online) return loc.id;
     const mine = this.myBridge(), linked = mine && t.find(r => r.id === mine), ll = liveFor(linked);
     if (ll) return ll.id;
     if (linked && (this.hasOpen(linked, company) || !own.length)) return linked.id;
     if (own.length) return own[0].id;
-    const loc = this.localRow(), me = this.me();
-    // final review M3: this browser's own proven bridge counts as the member's only on a computer key the member made (an
-    // owner may post through any); on another's key it first gets a key of its own (autoOwn)
-    if (loc && t.some(r => r.id === loc.id) && this.hasOpen(loc, company) && !this.linkedTo(loc).some(u => u !== me) && this.mayLinkSelf(loc)) return loc.id;
+    if (locOk) return loc.id;
     return "";
   },
   // final review M3: a member links HIMSELF only to a bridge on a computer key he made (migration 54); an owner links anyone
@@ -1601,7 +1606,10 @@ const TStale = {
     if (this.t) return;
     this.t = setTimeout(() => { this.t = 0; if (this.retry()) this.soon(); }, 10000);
   },
-  clock(now){ const x = this.by.light; return this.live(x) && x.okAt ? Math.min(now, x.okAt) : now; },
+  // next-fix-conn-guarantee-1229 (the owner: no false red): also while the computers were not read for over 45 s (the tab
+  // hidden, the computer asleep: reads pause), the state is judged as of the last good read until the next read comes,
+  // so a page shown again never flashes "offline" for a bridge that beat all along
+  clock(now){ const x = this.by.light; return x && x.okAt && (this.live(x) || now - x.okAt > 45000) ? Math.min(now, x.okAt) : now; },
   now(keys){
     const bad = (keys ? keys.map(k => this.by[k]) : Object.values(this.by)).filter(x => this.live(x));
     if (!bad.length) return null;

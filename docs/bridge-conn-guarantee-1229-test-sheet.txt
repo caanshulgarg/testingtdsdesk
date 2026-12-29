@@ -1,0 +1,17 @@
+FinCom Bridge (combined release after 2.5.42) - test sheet part for next-fix-conn-guarantee-1229: the Tally connection checklist (docs/TALLY-ACCEPTANCE.md).
+Pre-approved by the owner after one independent review. No new request to Tally; tally.ini never written.
+
+Fingerprint: (filled in when the setup is built)
+
+A1. Close TallyPrime. Open FinCom on this computer (Tally page). Start TallyPrime with its company loading at start:
+    FinCom shows Connected (green) within about 10 s of the company appearing in Tally (was up to 35 s).
+A2. With Tally open on one company, open a second company in Tally: the green for it comes at the next light look
+    (up to 10 minutes; Check again on the Tally page asks at once). Close a company: it turns grey/red the same way.
+A3. Leave the FinCom tab in the background 10 minutes, come back: no red flash; the sign stays green.
+A4. Pull the network cable for 2 minutes: FinCom shows the computer offline after about 2 minutes; plug it back:
+    green again within about 30 s, with nobody touching the computer.
+A5. Queue a posting of 30 bills; while it goes the tray tooltip says "keep Tally and <company> open until it finishes",
+    and FinCom shows the same at the foot of the page. Close the company in Tally mid-way: FinCom says how many are left
+    and that they go by themselves once the company is open again; open it: the rest goes, nothing twice.
+A6. Shared server: two logins with the same company open, the person's own Tally green on their screen: their posting goes
+    to their own Tally (the tray of that login shows it), not the other login's.

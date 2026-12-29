@@ -36,6 +36,9 @@ func trayTip(st M) string {
 		parts = append(parts, "switching to the main bridge")
 	case str(st["posting"]) != "":
 		parts = append(parts, str(st["posting"])) // a posting going on: its one line ("Waiting for Tally: ..."); also while paused
+		if len([]rune(strings.Join(parts, " - "))) > 127 {
+			parts = []string{head, str(st["posting"])} // 2.5.43: the posting's whole line (keep Tally open) before the mode
+		}
 	case obj(st["readStopped"]) != nil:
 		parts = append(parts, "Reading stopped: "+str(obj(st["readStopped"])["reason"]))
 	case truthy(st["paused"]):

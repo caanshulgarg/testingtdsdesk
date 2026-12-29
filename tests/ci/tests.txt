@@ -935,3 +935,4 @@ run_bank_audit_fixes2.js             120
 run_payroll_flow.py                  180  TDSDESK_SITE=../app/dist-test
 run_payroll_one_press.py             240  TDSDESK_SITE=../app/dist-test
 run_freeze_speed.py                  300  TDSDESK_SITE=../app/dist-test
+run_conn_guarantee.mjs                120

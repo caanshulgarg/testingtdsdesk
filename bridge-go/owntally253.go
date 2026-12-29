@@ -280,10 +280,13 @@ func askAfreshBg() {
 				writeLog(fmt.Sprint("Tally list asked afresh: ", r))
 			}
 		}()
-		openCompaniesAsk(bgListTC(nil), true) // 2.5.8 review 2: gives way to typing in Tally too, after the lock is taken
-		select {
-		case beatNow <- struct{}{}:
-		default:
+		l, _ := openCompaniesAsk(bgListTC(nil), true) // 2.5.8 review 2: gives way to typing in Tally too, after the lock is taken
+		beatSoon()
+		// 2.5.43 (quickask2543.go): a Tally just started, its company not loaded yet: asked again within 20 s
+		if _, found := quickAsksWhileEmpty(l, func() []M { x, _ := openCompaniesAsk(bgListTC(nil), true); return x },
+			func(d time.Duration) bool { sleepOrStop(d); return !stopping() }); found {
+			writeLog("Company list: Tally names a company now (it had just started); FinCom is told at once")
+			beatSoon()
 		}
 	}()
 }

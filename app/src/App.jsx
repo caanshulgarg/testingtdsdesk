@@ -8,6 +8,7 @@ import Side from "./Side.jsx";
 import TopBar from "./TopBar.jsx";
 import Switcher from "./Switcher.jsx";
 import WhyNotes from "./parts/WhyNotes.jsx";
+import PostingNotice from "./parts/PostingNotice.jsx";
 import { AssistantLauncher } from "./parts/AssistantLauncher.jsx";
 // the Assistant's panel: loaded the first time it opens, then kept (so it can slide out)
 const Assistant = lazy(() => import("./parts/Assistant.jsx"));
@@ -69,6 +70,7 @@ export default function App() {
       {nl && <Guard name="the new look" v={v} quiet><Suspense fallback={null}><NewLook /></Suspense></Guard>}
       <Guard name="the firm's details" v={v} quiet><FirmSetupSlot /></Guard>
       <WhyNotes />
+      <Guard name="the posting line" v={v} quiet><PostingNotice /></Guard>
       <Guard name="the assistant" v={v} quiet><AssistantSlot /></Guard>
       <Guard name="the check before filing" v={v} quiet><PreFileSlot /></Guard>
       <Guard name="announcements" v={v} quiet><Suspense fallback={null}><Announce /></Suspense></Guard>
