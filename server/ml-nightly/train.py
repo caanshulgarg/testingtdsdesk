@@ -225,7 +225,7 @@ def books_index(books):
 # a bank account or OD ledger by its name (ml_client_heads gives no group; shortcut: by name, read the Tally group once
 # ml_client_heads returns it): a bank's name in every narration would name it on every line; charges and interest stay
 BANK_ACC = re.compile(r"\b(bank|hdfc|icici|axis|kotak|sbi|idfc|indusind|federal|canara|pnb|baroda|yes bank|rbl|au small)\b|\b(o/?d|cc|current a/?c|current account|savings? a/?c|savings? account)\b", re.I)
-BANK_KEEP = re.compile(r"charge|interest|commission|\bfees?\b|deposit|\bfd\b|loan", re.I)
+BANK_KEEP = re.compile(r"charge|interest|commission|\bfees?\b|deposit|\bfd\b|loan|life|insurance|lombard|ergo|prudential|electric|traders", re.I)
 
 
 def book_ledgers(ledgers, parking=()):
@@ -371,6 +371,7 @@ class Model:
         P, Z = PZ or self.score(F)   # the top certainty becomes how often it was right (never 98% uncalibrated); the others scale with it
         top = P.max(axis=1)
         c = self.cal.predict(Z) if self.cal is not None else np.minimum(top, TARGET - 0.001)
+        c = np.maximum(c, 1e-4)   # a certainty of 0 would zero every share and lose the order (top 3 by class order); 1e-4 lifts nothing toward 98%
         P *= np.divide(c, top, out=np.zeros_like(top), where=top > 0)[:, None]
         return P
 

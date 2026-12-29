@@ -151,4 +151,17 @@ ok(e0["at98"]["n"] > 0 and e0["at98"] == e1["at98"] and e0["cal_h"].t == e1["cal
    "evaluate: with the books, the same >= 98%% bucket line for line (%s), top-1 %.3f -> %.3f" % (e1["at98"], e0["all_top1"], e1["all_top1"]))
 train.BOOKS, train.BORN = None, {}
 
+# 11. a calibrated certainty of 0 never wipes the ranking (top-3 fell back to class order: the books answer lost)
+class Zero:
+    def predict(self, Z): return np.zeros(len(Z))
+train.BOOKS, train.BORN = train.books_index(books), {}
+m11 = train.Model().fit(F, y); m11.cal = Zero()
+P11 = m11.proba(new); c11 = np.array(m11.classes)
+ok(c11[P11[0].argmax()] == "Aryan Khanna" and 0 < P11[0].max() <= 1e-4, "proba: certainty 0: the books answer stays first, at a floor of 0.0001 (%s %.6f)" % (c11[P11[0].argmax()], P11[0].max()))
+train.BOOKS = None
+
+# 12. bank-named businesses stay matchable: only the bank account / OD ledgers are out
+ok(train.book_ledgers(["Axis Electricals", "SBI Life Insurance", "ICICI Lombard General Insurance", "HDFC Ergo", "ICICI Prudential", "Union Traders", "HDFC Bank", "Kotak OD"])
+   == ["Axis Electricals", "SBI Life Insurance", "ICICI Lombard General Insurance", "HDFC Ergo", "ICICI Prudential", "Union Traders"], "book_ledgers: insurers, electricals, traders with a bank's name stay")
+
 print("\nall passed" if not fails else "\nFAILED: %d" % len(fails)); raise SystemExit(1 if fails else 0)
