@@ -1483,3 +1483,14 @@ one transaction, lock_timeout 3 s, safe twice, SECURITY DEFINER search_path publ
 ml_worker only. Review additions: `tally_calc_version` replaced (152's text, md5-guarded, plus order-free hashes of each voucher's GST fields and gst_alter_id and each line's ledger, amount, HSN and rate; CALC_V 292.1, so every kept result moves to a new version once and is worked out again on its next ask; 7R about 50 ms -> 157 ms); gst_run_post waits 120 s; assistant-night-a/b claim night_due(1) every 2 minutes (command md5-guarded). Deploy gst-run from the same branch with it (the handler keeps the entries made once, so a cut-off run
 resumes). **Apply:** 1. review; 2. `sbq.sh server/tally-cloud/migration-292-night-batches.sql`; 3. the next morning:
 `select * from public.fn_health_report(24, 5);`. Tested: `tests/run_migration292.py`.
+
+## 293: assistant-night's calls logged (branch next-fix-night-mem-1229, 29-Dec-2026)
+
+**293** (`server/assistant-night/migration-293-night-post-log.sql`, md5 `0d89f58a8012096d7c49e73ee51b81d8`). After 206 and
+292. assistant-night's jobs called net.http_post straight from the job, so its 546s (Leads Brand Connect, 28-Dec) showed in
+fn_http_errors with no function name. New `night_post(n)` (SECURITY DEFINER, executable by nobody but the job's owner):
+the same request per client night_due(n) claims, each logged in net_call_log as fn 'assistant-night'. Jobs
+assistant-night-a/b keep their schedules and now run `select public.night_post(1)` (guarded: 292's command by md5, or
+293's). assistant-night-remind unchanged. Add-only, one transaction, lock_timeout 3 s, safe twice. Deploy assistant-night
+from the same branch (nightchecks reads the books once a run). **Apply:** `sbq.sh server/assistant-night/migration-293-night-post-log.sql`;
+next morning `select fn, what, status, code from public.fn_http_errors where fn = 'assistant-night';`.
