@@ -219,12 +219,12 @@ function BridgeKeep() {
 
 // More: Restore, the removals (each asks for the client's name and keeps a copy Restore puts back), the bridge's settings
 function MoreMenu({ b, n }) {
-  const [trash, setTrash] = useState(null);
-  useEffect(() => { let on = true; Trash.list(S.coId).then((l) => { if (on) setTrash(l.filter((x) => x.kind === "books" || x.kind === "wipe")); }, () => {}); return () => { on = false; }; }, [S.coId, (b.trashLog || []).length]);
+  const [trash, setTrash] = useState(null), [opened, setOpened] = useState(0);
+  useEffect(() => { let on = true; Trash.list(S.coId).then((l) => { if (on) setTrash(l.filter((x) => x.kind === "books" || x.kind === "wipe")); }, () => {}); return () => { on = false; }; }, [S.coId, (b.trashLog || []).length, opened]);
   const bridge = typeof Bridge === "object" && Bridge.on();
   if (!n && !booksHasAny(b) && !(trash && trash.length) && !bridge) return null;
-  return <details className="bk-menu" data-more="books"><summary className="btn small">More</summary><div className="bk-menu-list">
-    {trash && trash.slice(0, 5).map((x, i) => <button key={x.id} data-i={i} data-restore="" onClick={(ev) => doAct("trashRestore", ev.currentTarget)}>Restore<small>{Trash.say(x)}</small></button>)}
+  return <details className="bk-menu" data-more="books" onToggle={(ev) => ev.currentTarget.open && setOpened((k) => k + 1)}><summary className="btn small">More</summary><div className="bk-menu-list">
+    {trash && trash.slice(0, 5).map((x, i) => <button key={x.id} data-i={i} data-id={x.id} data-restore="" onClick={(ev) => doAct("trashRestore", ev.currentTarget)}>Restore<small>{Trash.say(x)}</small></button>)}
     {n > 0 && <button className="danger" onClick={() => doAct("booksClear")}>Remove what is here<small>The day book read from Tally, on this page only</small></button>}
     {booksHasAny(b) && <button className="danger" onClick={() => doAct("booksWipe")}>Remove Tally data and all GST work<small>The day book, masters, balances and every piece of GST work here</small></button>}
     <BridgeKeep />

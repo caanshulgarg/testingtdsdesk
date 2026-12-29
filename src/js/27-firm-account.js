@@ -1806,8 +1806,9 @@ function doAct(act, t){
       // server, so it can be put back on any computer
       const cid = S.coId, i = num(t && t.dataset && t.dataset.i);
       Trash.list(cid).then(async all => {
-        const list = all.filter(x => x.kind === "books" || x.kind === "wipe"), x = list[i] || list[0];
-        if (!x){ toast("Nothing removed here to restore."); return; }
+        // the one shown (by id: since 299 the list is shared by the firm's computers, so its order can change before the press)
+        const list = all.filter(x => x.kind === "books" || x.kind === "wipe"), want = t && t.dataset && t.dataset.id, x = want ? list.find(z => z.id === want) : (list[i] || list[0]);
+        if (!x){ toast(want ? "That one was already restored (on another computer?)." : "Nothing removed here to restore."); render(); return; }
         let data; try { data = await Trash.take(x); } catch (e){ toast("Could not restore it: " + ((e && e.message) || e)); return; }
         if (!data){ toast("Nothing kept to restore for that removal."); return; }
         Object.assign(S.books, data);

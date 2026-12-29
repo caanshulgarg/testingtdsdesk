@@ -74,7 +74,8 @@ def computer(br, who):
 
 def more(pg, sel='#app [data-more="books"]'):
     pg.evaluate("render()"); pg.wait_for_timeout(800)
-    pg.evaluate("document.querySelector('%s').open = true" % sel.replace("'", "\\'")); pg.wait_for_timeout(200)
+    # closed first, then opened as a person would: the books' More reads the list again when it opens (the list is shared since 299)
+    pg.evaluate("(s) => { const d = document.querySelector(s); d.open = false; setTimeout(() => { d.open = true; }, 50); }", sel); pg.wait_for_timeout(600)
 
 def confirm(pg, why):
     pg.fill("#cbxWhy", why); pg.fill("#cbxName", "Testing AAD"); pg.click('[data-cbx="yes"]'); pg.wait_for_timeout(1200)
@@ -111,6 +112,10 @@ with sync_playwright() as p:
     w = TRASH[-1]
     ok(w["kind"] == "wipe" and w["reason"] == "start again" and "twoB" in (w["data"] or {}) and b.evaluate("!S.books.twoB || !Object.keys(S.books.twoB).length"), "3. Tally data and GST work: on the server with the 2B copies")
     a.evaluate("S.books.vouchers = []; S.books.twoB = {}; window.__bk = S.books; render()")
+    # A's menu, still open since step 1, shows the books' removal B already restored: pressing it puts back nothing (before
+    # next-fix-trash-1229 it took the newest in the list, the wipe, though the button named the books)
+    a.click('#app [data-more="books"] button[data-restore]'); a.wait_for_timeout(1200)
+    ok(a.evaluate("S.books.vouchers.length") == 0 and a.evaluate("Object.keys(S.books.twoB || {}).length") == 0, "3. a stale Restore button restores nothing, not another removal")
     more(a); a.click('#app [data-more="books"] button[data-restore]'); a.wait_for_timeout(1500)
     ok(a.evaluate("S.books.vouchers.length") == 12 and a.evaluate("Object.keys(S.books.twoB || {}).length") == 1, "3. A puts them back from the server: the entries and the 2B")
 
