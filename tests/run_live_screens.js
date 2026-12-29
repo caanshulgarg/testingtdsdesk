@@ -31,6 +31,8 @@ const sent = [];
 let sock = null;
 class WS { constructor(u){ this.url = u; this.readyState = 1; sock = this; setTimeout(() => this.onopen && this.onopen(), 0); } send(t){ sent.push(JSON.parse(t)); } close(){ this.readyState = 3; this.closed = true; if (this.onclose) this.onclose(); } }
 const ctx = {console, JSON, Object, Array, Map, Set, String, Number, Math, Date: FakeDate, Error, RegExp, Promise, setTimeout, clearTimeout, setInterval: () => 0, clearInterval(){}, WebSocket: WS,
+  // (8df558b44, next-fix-clients-fast: AlertHub.waitingRows keeps its answer for one drawing, perRender; here worked out each time)
+  perRender: (o, k, fn) => fn(),
   render(){}, renderTop(){}, quietChanged(){}, pollOk: () => true, SLOW_MS: 300000, num: v => Number(v) || 0, istDay: () => "", fmtTime: () => ""};
 vm.createContext(ctx);
 const api = [];
