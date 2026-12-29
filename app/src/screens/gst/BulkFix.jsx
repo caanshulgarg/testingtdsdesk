@@ -12,7 +12,8 @@
 // FinComFixVoucher (bridge /fix): no new kind of Tally request. Never a filed month, an e-invoice or a late credit note
 // (lib/gstFixLearn.js classify). Each fix is one labelled example (ml_examples, task gst_fix); a party fixed before gets
 // "Same fix as last time" ticked for its new invoices, and FinCom applies it by itself only at 98% and with the owner's
-// switch on (co.mlAutofill), saying so, with Undo.
+// switch for GST on (co.gstAutofix, off by default), saying so, with Undo; an automatic fix undone is never
+// made by itself again on that entry (noAuto).
 import { useEffect, useMemo, useState } from "react";
 import { Panel } from "../../parts/DetailDrawer.jsx";
 import { classify, taxText, taxAfter, learnt, learntChoice, autoOk, example, eid, stateOfGstin } from "../../lib/gstFixLearn.js";
@@ -56,7 +57,7 @@ const tallyTax = (r) => (r.taxTally ? { igst: r.taxTally.IGST, cgst: r.taxTally.
 function change(x, a) {
   const r = x.r, t = tallyTax(r);
   if (!a) return x.k.cls === "manual" ? [null, x.k.why] : [taxText(t, r.rate) + " · state " + stName(r.posCode), null];
-  return a.kind === "tax" ? [taxText(t, r.rate), taxText(taxAfter(t, a.to), r.rate)] : ["Place of supply " + stName(a.over || r.posCode), "Place of supply " + stName(a.pos)];
+  return a.kind === "tax" ? [taxText(t, r.rate), taxText(taxAfter(t, a.to, r.parts), r.rate)] : ["Place of supply " + stName(a.over || r.posCode), "Place of supply " + stName(a.pos)];
 }
 const Change = ({ x, a }) => { const [bf, af] = change(x, a); return af == null || !bf ? <span className="bf-ch">{bf || af}</span>
   : <span className="bf-chg"><span className="bf-before">{bf}</span><span className="bf-arrow" aria-label="becomes">→</span><span className="bf-after">{af}</span></span>; };
@@ -66,15 +67,32 @@ const Tag = ({ x }) => <>{x.same ? <span className="bf-tag ok" data-bf-same="" t
 // ---- writing the fixes (FinCom's own correction, synced with the books) and taking them back
 const who = () => (typeof Cloud === "object" && Cloud.st && Cloud.st.email) || "";
 const send = (list) => { if (list.length && typeof window.mlRecord === "function") window.mlRecord(list); };
-export function applyFixes(items, auto) {
+// a fix or an undo in a month whose GSTR-1 or 3B is filed: asked, with the reason, as PosPick does (GSTLock.gate, src/js/47)
+const gate = (ids, what, go) => (typeof GSTLock === "object" ? GSTLock.gate(S.gstReg || "", GSTLock.months(ids), ["r1", "r3b"], what, go) : go());
+// the keys of a place of supply set on an entry (by "Set place of supply" or a bulk fix): kept as prev under a bulk fix
+// made over it, and put back by its Undo
+const POS_KEYS = ["pos", "over", "by", "at", "eid", "auto", "prev"];
+const keep = (o) => o.pos || o.b2cs || o.hsn || o.tax || o.noAuto;
+// done(results) once made; FinCom's own (auto) never asks: a filed month's rows are manual (useRows), never auto
+export function applyFixes(items, auto, done) {
+  const run = () => { const res = applyNow(items, auto); if (done) done(res); return res; };
+  return auto ? run() : gate(items.map((p) => p.x.r.id), "tax type or place of supply fixed in FinCom", run);
+}
+function applyNow(items, auto) {
   const b = S.books; if (!b || !items.length) return [];
   const fx = (b.gstPosFix = Object.assign({}, b.gstPosFix || {})), at = new Date().toISOString(), by = auto ? "FinCom (learnt)" : who(), out = [], ex = [];
   items.forEach(({ x, a, suggested }) => {
     const r = x.r;
     if (!x.v) { out.push({ id: r.id, no: r.no, party: r.party, status: "failed", why: "No longer in the books: read the books again." }); return; }
     const e = eid(r.id), cur = Object.assign({}, fx[r.id] || {}), t = tallyTax(r);
-    if (a.kind === "tax") cur.tax = Object.assign({ to: a.to, was: [r2(t.igst), r2(t.cgst), r2(t.sgst)], alt: x.v.alt || "", by, at, eid: e }, auto ? { auto: true } : {});
-    else Object.assign(cur, { pos: a.pos, over: a.over || "", by, at, eid: e }, auto ? { auto: true } : {});
+    // the entry as it was fixed (gst3b.js GSTR.taxFix uses the fix only while it is still so)
+    const gstin = String(x.v.gstin || (b.gstins || {})[x.v.party] || "").toUpperCase();
+    if (a.kind === "tax") cur.tax = Object.assign({ to: a.to, was: [r2(t.igst), r2(t.cgst), r2(t.sgst)], alt: x.v.alt || "", pos: x.v.pos || "", gstin, by, at, eid: e }, auto ? { auto: true } : {});
+    else {
+      const prev = cur.pos ? Object.fromEntries(POS_KEYS.filter((k) => cur[k] != null).map((k) => [k, cur[k]])) : null;
+      POS_KEYS.forEach((k) => delete cur[k]);
+      Object.assign(cur, { pos: a.pos, over: a.over || "", by, at, eid: e }, auto ? { auto: true } : {}, prev ? { prev } : {});
+    }
     fx[r.id] = cur;
     const label = a.kind === "tax" ? "tax:" + a.to : "pos:" + a.pos;
     out.push({ id: r.id, no: r.no, party: r.party, kind: a.kind, now: change(x, a)[1], status: "fixed", eid: e, auto: !!auto, tallyOk: a.kind === "pos" && x.v.src === "bridge" && !!x.v.alt });
@@ -84,17 +102,24 @@ export function applyFixes(items, auto) {
   saveBooks(); render(); send(ex);
   return out;
 }
-export function undoFixes(rows) {
+// done() once taken back. A place of supply fixed over an earlier one gets the earlier one back (prev). FinCom's own fix
+// undone: the entry is marked noAuto (never fixed by itself again; gstFixLearn.js autoOk) and the undo is an example too
+export function undoFixes(rows, done) {
   const b = S.books; if (!b || !b.gstPosFix || !rows.length) return;
-  const fx = (b.gstPosFix = Object.assign({}, b.gstPosFix)), ex = [];
-  rows.forEach((x) => {
-    const cur = Object.assign({}, fx[x.id] || {}), was = x.kind === "tax" ? cur.tax : cur.over != null ? cur : null;
-    if (!was || (x.eid && was.eid !== x.eid)) return;   // changed since by another fix: that one stays
-    if (x.kind === "tax") delete cur.tax; else ["pos", "over", "by", "at", "eid", "auto"].forEach((k) => delete cur[k]);
-    if (cur.pos || cur.b2cs || cur.hsn || cur.tax) fx[x.id] = cur; else delete fx[x.id];
-    if (x.eid && !x.auto) ex.push(example({ eid: eid(x.id), cid: b.cid, id: x.id, event: "undo", undoes: x.eid, label: x.kind === "tax" ? "tax:" + was.to : "pos:" + was.pos, party: x.party }));
+  gate(rows.map((x) => x.id), "a GST fix undone", () => {
+    const fx = (b.gstPosFix = Object.assign({}, b.gstPosFix)), ex = [];
+    rows.forEach((x) => {
+      const cur = Object.assign({}, fx[x.id] || {}), was = x.kind === "tax" ? cur.tax : cur.over != null ? cur : null;
+      if (!was || (x.eid && was.eid !== x.eid)) return;   // changed since by another fix: that one stays
+      if (x.kind === "tax") delete cur.tax;
+      else { const p = cur.prev; POS_KEYS.forEach((k) => delete cur[k]); if (p) Object.assign(cur, p); }
+      if (x.auto) cur.noAuto = true;
+      if (keep(cur)) fx[x.id] = cur; else delete fx[x.id];
+      if (x.eid) ex.push(example({ eid: eid(x.id), cid: b.cid, id: x.id, event: "undo", undoes: x.eid, label: x.kind === "tax" ? "tax:" + was.to : "pos:" + was.pos, suggested: x.auto ? (x.kind === "tax" ? "tax:" + was.to : "pos:" + was.pos) : "", by: x.auto ? "history" : "rule", party: x.party }));
+    });
+    saveBooks(); render(); send(ex);
+    if (done) done();
   });
-  saveBooks(); render(); send(ex);
 }
 
 // "Also in Tally": the place of supply by the approved FinComFixVoucher (bridge /fix), one entry at a time; FinCom's own fix
@@ -132,17 +157,17 @@ export function TaxFix({ c, ym, reg, late, openDoc }) {
   const plan = sel.map((x) => ({ x, a: actOf(x, pickOf(x), posOf(x)), suggested: x.same ? (x.same.pick === "tax" ? "tax:" + x.k.taxTo : "pos:" + (x.k.posTo || x.same.pos)) : x.k.cls === "auto" ? (x.k.kind === "tax" ? "tax:" + x.k.to : "pos:" + x.k.pos) : "" }));
   const go = plan.filter((p) => p.a), left = plan.filter((p) => !p.a), tallyN = go.filter((p) => p.a.kind === "pos" && p.x.v && p.x.v.src === "bridge" && p.x.v.alt).length;
   const close = () => { setStep(""); setSeen(false); };
-  const fix = () => {
-    const res = applyFixes(go, false), before = rows.length;
+  const fix = () => applyFixes(go, false, (res) => {
+    const before = rows.length;
     left.forEach((p) => res.push({ id: p.x.r.id, no: p.x.r.no, party: p.x.r.party, status: "left", why: p.x.k.posTo === "" && pickOf(p.x) === "pos" ? "No state picked: left in the list." : "Left for you to check in Tally: still in the list." }));
     S.gstBulk = { ym, reg, before, rows: res, at: Date.now() };
     setTk({}); close(); render();
     if (inTally && tallyN) { res.forEach((x) => { if (x.tallyOk) x.tally = { status: "wait", why: "Waiting for Tally" }; }); render(); alsoInTally(res, () => render()); }
-  };
+  });
   // FinCom by itself: a party fixed alike 98%+ of the time, the owner's switch on, never a manual row; once per session
   useEffect(() => {
     const co = typeof CO === "function" ? CO() : null;
-    const todo = rows.filter((x) => x.k.cls !== "manual" && !tried.has(x.r.id) && autoOk(co, x.L, x.k)).map((x) => ({ x, a: actOf(x, x.same.pick, x.same.pos) })).filter((p) => p.a);
+    const todo = rows.filter((x) => x.k.cls !== "manual" && !tried.has(x.r.id) && autoOk(co, x.L, x.k, (S.books.gstPosFix || {})[x.r.id])).map((x) => ({ x, a: actOf(x, x.same.pick, x.same.pos) })).filter((p) => p.a);
     if (!todo.length) return;
     todo.forEach((p) => tried.add(p.x.r.id));
     const res = applyFixes(todo, true);
@@ -232,7 +257,7 @@ export function BulkResults({ ym, reg, nowN }) {
   if (!g || g.ym !== ym || g.reg !== reg) return null;
   const rows = g.rows, fixed = rows.filter((x) => x.status === "fixed" && !x.undone), failed = rows.filter((x) => x.status === "failed" || (x.tally && x.tally.status === "failed"));
   const waiting = rows.filter((x) => x.tally && x.tally.status === "wait"), shown = only ? failed : rows;
-  const undo = (list) => { undoFixes(list); list.forEach((x) => { x.undone = true; }); render(); };
+  const undo = (list) => undoFixes(list, () => { list.forEach((x) => { x.undone = true; }); render(); });
   return <div className="bf-res" data-bf-results="" data-bf-fixed={fixed.length}>
     <div className="bf-banner" role="status"><b>✓ {plural(fixed.length, "invoice")} {g.auto ? "fixed by FinCom from what you did before" : "fixed in FinCom"}.</b>
       <span>The check ran again: Tax type does not match the place of supply <b>{g.before} → {nowN}</b>. Tally still shows the old tax on these; the return uses FinCom's fix.</span><span className="sp" />

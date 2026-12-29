@@ -19,7 +19,7 @@
 // No AI here: M2B.aiLinks only reads the pairs the gst-2b-match function already stored for the year.
 // GST3B_SRC: this file's and names.js's text (this value left out), hashed (tests/run_gst_cloud.js keeps it so): a 3B the
 // cloud worked out carries it, and the 3B page uses the cloud's only when its own is the same (app/src/screens/gst/cloud3b.js)
-const GST3B_SRC = "see1673d2d6362d24";
+const GST3B_SRC = "s5c941015e2a5a6a5";
 function num(v){ if (typeof v === "number") return isFinite(v) ? v : 0; const n = parseFloat(String(v == null ? "" : v).replace(/[^0-9.\-]/g, "")); return isFinite(n) ? n : 0; }
 function r2(n){ return Math.round((n + Number.EPSILON) * 100) / 100; }
 const INR = new Intl.NumberFormat("en-IN", {minimumFractionDigits:2, maximumFractionDigits:2});
@@ -1927,16 +1927,28 @@ const GSTR = {
     return {code, from: why, bad};
   },
   // bulk fix (next-bulkfix-1229): FinCom's own correction of a sale's tax type, b.gstPosFix[id].tax = {to: "igst" | "cs",
-  // was: [IGST, CGST, SGST] as Tally had them}: the return takes CGST + SGST as IGST of the same total, or IGST as CGST +
-  // SGST half each; Tally is not changed. Only while Tally's tax is still what was fixed: an entry changed since is
-  // checked afresh, never given a correction made for what it was
+  // was: [IGST, CGST, SGST] as Tally had them, alt, pos, gstin: the entry's alter id, place of supply and party GSTIN (its own, else the
+  // party's) at fix time}: the return takes CGST + SGST as IGST of the same total, or IGST as CGST + SGST half each; Tally is not changed.
+  // Only while the entry is still what was fixed (tax, alter id, place of supply, GSTIN): one changed since is checked
+  // afresh, never given a correction made for what it was.
+  // Odd paise (to "cs"): split per rate line, halves on the absolute value (the sign put back, so a full credit note nets
+  // its invoice to 0 / 0); a line's odd paisa goes to CGST on the invoice's 1st, 3rd, ... odd line and to SGST on the 2nd,
+  // 4th, ..., so the invoice's CGST and SGST (the sums of its lines) differ by 1 paisa at most. Same rule in
+  // app/src/lib/gstFixLearn.js taxAfter
   taxFix(v, L){
     const f = (((S.books || {}).gstPosFix || {})[v.id] || {}).tax, t = L.tax;
-    if (!f || !/^(igst|cs)$/.test(f.to) || !Array.isArray(f.was) || [t.IGST, t.CGST, t.SGST].some((x, i) => Math.abs(num(x) - num(f.was[i])) > 0.005)) return L;
-    const sw = (i, c, s) => { const a = r2(num(i) + num(c) + num(s)), h = r2(a / 2); return f.to === "igst" ? [a, 0, 0] : [0, h, r2(a - h)]; };
-    const [I, C, G] = sw(t.IGST, t.CGST, t.SGST);
-    return Object.assign({}, L, {tax: Object.assign({}, t, {IGST: I, CGST: C, SGST: G}),
-      parts: (L.parts || []).map(p => { const [i, c, s] = sw(p.igst, p.cgst, p.sgst); return Object.assign({}, p, {igst: i, cgst: c, sgst: s}); })});
+    if (!f || !/^(igst|cs)$/.test(f.to) || !Array.isArray(f.was) || [t.IGST, t.CGST, t.SGST].some((x, i) => Math.abs(num(x) - num(f.was[i])) > 0.005)
+      || (f.alt && String(v.alt || "") !== String(f.alt)) || (f.pos != null && String(v.pos || "") !== String(f.pos)) || (f.gstin != null && String(v.gstin || ((S.books || {}).gstins || {})[v.party] || "").toUpperCase() !== String(f.gstin).toUpperCase())) return L;
+    let odd = 0;
+    const sw = (i, c, s) => { const a = r2(num(i) + num(c) + num(s)); if (f.to === "igst") return [a, 0, 0];
+      const p = Math.round(Math.abs(a) * 100), h = Math.floor(p / 2), sg = a < 0 ? -1 : 1, big = (h + p % 2) / 100 * sg || 0, small = h / 100 * sg || 0;
+      return p % 2 && odd++ % 2 ? [0, small, big] : [0, big, small]; };
+    const parts = (L.parts || []).map(p => { const [i, c, s] = sw(p.igst, p.cgst, p.sgst); return Object.assign({}, p, {igst: i, cgst: c, sgst: s}); });
+    const sum = k => r2(parts.reduce((a, p) => a + p[k], 0));
+    // the invoice: the sum of its lines when they add up to its tax (they do: GSTR.parts shares the tax out), else split alone
+    const [I, C, G] = parts.length && Math.abs(sum("igst") + sum("cgst") + sum("sgst") - (num(t.IGST) + num(t.CGST) + num(t.SGST))) < 0.005
+      ? [sum("igst"), sum("cgst"), sum("sgst")] : (odd = 0, sw(t.IGST, t.CGST, t.SGST));
+    return Object.assign({}, L, {tax: Object.assign({}, t, {IGST: I, CGST: C, SGST: G}), parts});
   },
   // one row per invoice and rate, from the sales side
   outward(ym, reg){

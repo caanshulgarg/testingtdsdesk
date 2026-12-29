@@ -19,7 +19,7 @@ export function posMatches(q) {
 const gate = (ids, what, go) => (typeof GSTLock === "object" ? GSTLock.gate(S.gstReg || "", GSTLock.months(ids), ["r1", "r3b"], what, go) : go());
 // what else an entry's correction holds besides its place of supply: the B2C summary mark, the HSN/SAC typed here and the
 // tax type set by the bulk fix (BulkFix.jsx)
-const otherFix = (f) => { const o = {}; if (f && f.b2cs) o.b2cs = f.b2cs; if (f && f.hsn) o.hsn = f.hsn; if (f && f.tax) o.tax = f.tax; return o; };
+const otherFix = (f) => { const o = {}; if (f && f.b2cs) o.b2cs = f.b2cs; if (f && f.hsn) o.hsn = f.hsn; if (f && f.tax) o.tax = f.tax; if (f && f.noAuto) o.noAuto = true; return o; };
 export function posSave(ids, code, sure) {
   const b = S.books; if (!b || !/^\d{2}$/.test(String(code || ""))) return;
   if (!sure) return gate(ids, "place of supply " + code, () => posSave(ids, code, true));

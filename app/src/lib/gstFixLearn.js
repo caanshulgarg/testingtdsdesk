@@ -12,8 +12,8 @@
 //             all ticked, per row if need be).
 //   learnt(fixes, byId, party): the fixes people made before for the party (b.gstPosFix: tax, or a place of supply set over
 //     Tally's), the commonest and how sure it is (Laplace: (n + 1) / (all + 2); 48 alike and none other is 98%).
-//   gstLearntPos: the place of supply learnt for a party with no GSTIN, only at 98%+ and with the owner's switch on (co.
-//     mlAutofill), for FinCom's own new sales (src/js/25 isInterState).
+//   gstLearntPos: the place of supply learnt for a party with no GSTIN, only at 98%+ and with the owner's GST switch on
+//     (co.gstAutofix, off by default; not the bank's mlAutofill), for FinCom's own new sales (src/js/25 isInterState).
 //   example(...): one labelled example for ml_examples (task gst_fix, migration 297): per client; the shared model never
 //     reads it (server/ml-nightly/train.py reads only its own tasks).
 export const SURE = 0.98;
@@ -52,10 +52,17 @@ export function taxText(t, rate) {
   if (C + S > 0.005 && I <= 0.005) return "CGST " + (rt ? rt / 2 + "% " : "") + inr(C) + " + SGST " + (rt ? rt / 2 + "% " : "") + inr(S);
   return (I ? "IGST " + inr(I) + " + " : "") + "CGST " + inr(C) + " + SGST " + inr(S);
 }
-// the tax after the fix, as the return will take it (gst3b.js GSTR.taxFix: the same total)
-export function taxAfter(t, to) {
-  const a = r2(n(t.igst) + n(t.cgst) + n(t.sgst)), h = r2(a / 2);
-  return to === "igst" ? { igst: a, cgst: 0, sgst: 0 } : { igst: 0, cgst: h, sgst: r2(a - h) };
+// the tax after the fix, as the return will take it (gst3b.js GSTR.taxFix: the same total, the same split): to "cs" per
+// rate line (parts, when given), halves on the absolute value, a line's odd paisa to CGST on the 1st, 3rd, ... odd line and
+// to SGST on the 2nd, 4th, ...; the invoice is the sum of its lines
+export function taxAfter(t, to, parts) {
+  const tot = (x) => r2(n(x.igst) + n(x.cgst) + n(x.sgst));
+  if (to === "igst") return { igst: tot(t), cgst: 0, sgst: 0 };
+  let odd = 0;
+  const sw = (a) => { const p = Math.round(Math.abs(a) * 100), h = Math.floor(p / 2), sg = a < 0 ? -1 : 1, big = ((h + (p % 2)) / 100) * sg || 0, small = (h / 100) * sg || 0;
+    return p % 2 && odd++ % 2 ? [small, big] : [big, small]; };
+  const L = parts && parts.length && Math.abs(parts.reduce((a, p) => a + tot(p), 0) - tot(t)) < 0.005 ? parts.map((p) => sw(tot(p))) : [sw(tot(t))];
+  return { igst: 0, cgst: r2(L.reduce((a, x) => a + x[0], 0)), sgst: r2(L.reduce((a, x) => a + x[1], 0)) };
 }
 
 // what was fixed for one entry, as a key: "tax:igst", "tax:cs", "pos:27"; "" for none. FinCom's own (learnt) fixes are not
@@ -82,13 +89,14 @@ export function learntChoice(L, c) {
   if (c.cls === "choice") return !c.posTo || c.posTo === st ? { pick: "pos", pos: st } : null;
   return c.kind === "pos" && c.pos === st ? { pick: "pos", pos: st } : null;
 }
-// may FinCom apply it by itself: the owner's switch on, 98% sure, and it fits the row
-export const autoOk = (co, L, c) => !!(co && co.mlAutofill && L && L.p >= SURE && learntChoice(L, c));
+// may FinCom apply it by itself: the owner's GST switch on (co.gstAutofix), 98% sure, it fits the row, and the entry's
+// own record (f: b.gstPosFix[id]) does not say an automatic fix of it was undone (noAuto)
+export const autoOk = (co, L, c, f) => !!(co && co.gstAutofix && L && L.p >= SURE && !(f && f.noAuto) && learntChoice(L, c));
 
 // the place of supply learnt for a party with no GSTIN (prevention: FinCom's own new sales use it), only when sure
 export function learntPos(fixes, byId, party, co) {
   const L = learnt(fixes, byId, party);
-  return co && co.mlAutofill && L && L.p >= SURE && L.key.startsWith("pos:") ? L.key.slice(4) : "";
+  return co && co.gstAutofix && L && L.p >= SURE && L.key.startsWith("pos:") ? L.key.slice(4) : "";
 }
 
 // one labelled example (ml_examples, migration 297: task gst_fix). label: what was done; suggested: what FinCom offered

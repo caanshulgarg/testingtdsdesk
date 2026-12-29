@@ -12,7 +12,10 @@ Fixture books (tests/fixtures/books, registration 07), sales of Mar-2026 copied 
     labelled examples (task gst_fix) go to the learning sender; Undo one, Undo all;
   - a fixed entry changed in Tally since: the fix is not used, the entry is listed again, said so;
   - learning: a party fixed before gets "Same fix as last time", ticked, on its next invoice; at 98% and with the owner's
-    switch on (co.mlAutofill) FinCom applies it by itself, says so, and the example is not a person's; with it off, never;
+    GST switch on (co.gstAutofix; the bank's co.mlAutofill does not count) FinCom applies it by itself, says so, and the
+    example is not a person's; with it off, never; that fix undone: the entry is marked noAuto, the undo is an example;
+  - each fix keeps the entry's alter id, place of supply and GSTIN; a filed month: Fix and Undo ask first (GSTLock.gate);
+    a bulk place of supply over an earlier "Set place of supply": Undo puts the earlier one back;
   - a phone (iPhone 13): cards in place of the table, nothing wider than the screen.
 SHOTS=<dir>: screenshots of each step (computer 1440x900 and iPhone 13 at 2x).
 Runs on the React build: app/dist-test (cd app && npm run legacy && npm run build:test), or TDSDESK_SITE."""
@@ -128,6 +131,19 @@ try:
         ok(len(ml) == 5 and all(x["task"] == "gst_fix" and x["is_human"] and x["item_ref"].startswith("entry:bf-case-") for x in ml), "5 labelled examples, task gst_fix, people's (%s)" % [x["label"] for x in ml])
         ok(sorted(x["label"] for x in ml) == ["pos:07", "pos:29", "tax:cs", "tax:igst", "tax:igst"], "labels: what was done")
         shot(pg, "desktop-4-results")
+        t1 = fx["bf-case-B1-TAX"]["tax"]
+        ok(t1.get("alt") == 100 or t1.get("alt") == "100", "the fix keeps the entry's alter id (%s)" % t1.get("alt"))
+        ok(t1.get("pos") == "" and t1.get("gstin") == "09AAJFQ3158R1Z1", "and its place of supply and party GSTIN at fix time (%s)" % {k: t1.get(k) for k in ("pos", "gstin")})
+        # a filed month: Undo asks first (GSTLock.gate, as Set place of supply does); No leaves the fix
+        GATE = """(yes) => { window.__asked = []; GSTLock.__why = GSTLock.__why || GSTLock.why; GSTLock.__ask = GSTLock.__ask || GSTLock.ask;
+          GSTLock.why = () => 'GSTR-1 of Mar-2026 is filed'; GSTLock.ask = (reg, m, f, what) => { window.__asked.push(what); return Promise.resolve(yes); }; }"""
+        UNGATE = "() => { GSTLock.why = GSTLock.__why; GSTLock.ask = GSTLock.__ask; }"
+        pg.evaluate(GATE, False)
+        pg.click('#app [data-bf-undo="bf-case-B1-TAX"]'); pg.wait_for_timeout(500)
+        asked = pg.evaluate("() => window.__asked")
+        ok(len(asked) == 1 and "undone" in asked[0] and "tax" in (pg.evaluate("() => S.books.gstPosFix['bf-case-B1-TAX'] || {}")) and pg.locator('#app [data-bf-res="bf-case-B1-TAX"][data-bf-st="fixed"]').count() == 1,
+           "a filed month: Undo asks (%s); No: the fix stays, the row still Fixed" % asked)
+        pg.evaluate(UNGATE)
         # undo one, then all
         pg.click('#app [data-bf-undo="bf-case-B1-TAX"]'); pg.wait_for_timeout(500)
         ok("tax" not in (pg.evaluate("() => S.books.gstPosFix['bf-case-B1-TAX'] || {}")) and pg.evaluate(BADN, [YM, REG]) == 2, "Undo B1: its fix gone, the check counts 2")
@@ -135,6 +151,25 @@ try:
         ok(len(u) == 1 and u[0]["undoes"] == next(x["eid"] for x in ml if x["item_ref"] == "entry:bf-case-B1-TAX"), "the undo is an example naming the one it takes back")
         pg.click("#app [data-bf-undo-all]"); pg.wait_for_timeout(500)
         ok(pg.evaluate(BADN, [YM, REG]) == 6 and not pg.evaluate("() => Object.keys(S.books.gstPosFix || {}).filter(k => k.startsWith('bf-case-')).length"), "Undo all: every fix gone, 6 again")
+        # a filed month: Fix asks first; No writes nothing
+        pg.evaluate("() => { S.gstBulk = null; render(); }"); pg.wait_for_timeout(300)
+        pg.evaluate(GATE, False)
+        pg.check('#app [data-bf-tick="bf-case-B1-TAX"]'); pg.click("#app [data-bf-fix]"); pg.wait_for_timeout(500)
+        pg.check("[data-bf-seen]"); pg.click("[data-bf-go]"); pg.wait_for_timeout(500)
+        asked = pg.evaluate("() => window.__asked")
+        ok(len(asked) == 1 and "tax type" in asked[0] and not pg.evaluate("() => (S.books.gstPosFix || {})['bf-case-B1-TAX']"), "a filed month: Fix asks (%s); No: nothing written" % asked)
+        pg.evaluate(UNGATE); pg.evaluate("() => { S.gstBulk = null; render(); }"); pg.wait_for_timeout(300)
+        # a bulk fix of the place of supply over an earlier "Set place of supply": its Undo puts the earlier one back
+        pg.evaluate("() => { S.books.gstPosFix = Object.assign({}, S.books.gstPosFix, {'bf-case-B3-POS': {pos: '27', by: 'x@y.z', at: 't0'}}); render(); }"); pg.wait_for_timeout(300)
+        pg.evaluate("() => { const g = document.querySelector('#app [data-fix-group=\"%s\"] [data-fix-toggle]'); g.click(); g.click(); }" % BAD); pg.wait_for_timeout(500)
+        pg.check('#app [data-bf-tick="bf-case-B3-POS"]'); pg.click("#app [data-bf-fix]"); pg.wait_for_timeout(500)
+        pg.check("[data-bf-seen]"); pg.click("[data-bf-go]"); pg.wait_for_timeout(600)
+        f3 = pg.evaluate("() => S.books.gstPosFix['bf-case-B3-POS']")
+        ok(f3 and f3.get("pos") == "07" and f3.get("over") == "09" and (f3.get("prev") or {}).get("pos") == "27", "bulk place of supply 07 over the earlier 27 (kept as prev) (%s)" % f3)
+        pg.click('#app [data-bf-undo="bf-case-B3-POS"]'); pg.wait_for_timeout(500)
+        f3 = pg.evaluate("() => S.books.gstPosFix['bf-case-B3-POS']")
+        ok(f3 == {"pos": "27", "by": "x@y.z", "at": "t0"}, "Undo: the earlier place of supply 27 back as it was, not deleted (%s)" % f3)
+        pg.evaluate("() => { delete S.books.gstPosFix['bf-case-B3-POS']; S.books.gstPosFix = Object.assign({}, S.books.gstPosFix); S.gstBulk = null; render(); }"); pg.wait_for_timeout(300)
         # changed in Tally since: the fix is not used
         pg.evaluate("() => { S.gstBulk = null; S.books.gstPosFix = Object.assign({}, S.books.gstPosFix, {'bf-case-B1-TAX': {tax: {to: 'igst', was: [0, 1, 1]}}}); render(); }"); pg.wait_for_timeout(400)
         R = pg.evaluate(ROWS, [YM, REG])
@@ -149,19 +184,28 @@ try:
         AUTO = """(on) => { const b = S.books, fx = {}, vs = [];
           for (let i = 0; i < 48; i++) { vs.push({id: 'bf-old-' + i, date: '20250410', type: 'Journal', party: 'Walk-in Pune', ent: []}); fx['bf-old-' + i] = {tax: {to: 'igst', was: [0, 1, 1]}}; }
           const v = JSON.parse(JSON.stringify(b.vouchers.find(x => x.id === 'bf-case-C1-ASK'))); Object.assign(v, {id: 'bf-case-C1-' + (on ? 'on' : 'off'), no: 'C1-' + (on ? 'ON' : 'OFF'), alt: 300});
-          b.vouchers = b.vouchers.filter(x => !/^bf-old-|^bf-case-C1b/.test(x.id)).concat(vs, [v]); b.gstPosFix = fx; CO().mlAutofill = on; window.__ml = []; S.gstBulk = null; render(); return v.id; }"""
+          b.vouchers = b.vouchers.filter(x => !/^bf-old-|^bf-case-C1b/.test(x.id)).concat(vs, [v]); b.gstPosFix = fx; CO().gstAutofix = on; CO().mlAutofill = true; window.__ml = []; S.gstBulk = null; render(); return v.id; }"""
         vid = pg.evaluate(AUTO, False); pg.wait_for_timeout(300); pg.evaluate("() => { const g = document.querySelector('#app [data-fix-group=\"%s\"] [data-fix-toggle]'); g.click(); g.click(); }" % BAD); pg.wait_for_timeout(600)
-        ok(not (pg.evaluate("(id) => (S.books.gstPosFix[id] || {}).tax", vid)), "98% sure but the owner's switch off: offered, never applied by itself")
+        ok(not (pg.evaluate("(id) => (S.books.gstPosFix[id] || {}).tax", vid)), "98% sure, the bank's switch on but the GST switch off: offered, never applied by itself")
         vid = pg.evaluate(AUTO, True); pg.wait_for_timeout(300); pg.evaluate("() => { const g = document.querySelector('#app [data-fix-group=\"%s\"] [data-fix-toggle]'); g.click(); g.click(); }" % BAD); pg.wait_for_timeout(800)
         t = pg.evaluate("(id) => (S.books.gstPosFix[id] || {}).tax || null", vid)
         ml = pg.evaluate("() => window.__ml")
         ok(t and t["to"] == "igst" and t.get("auto") and any(x["item_ref"] == "entry:" + vid and x["is_human"] is False for x in ml), "98%% and the switch on: FinCom applies it by itself, marked, its example not a person's (%s)" % (t,))
         ok("fixed by FinCom from what you did before" in pg.evaluate("() => (document.querySelector('#app [data-bf-results]') || {}).innerText || ''"), "and says so, with Undo")
-        pg.evaluate("() => { CO().mlAutofill = false; }")
+        aeid = t["eid"]
+        pg.click('#app [data-bf-undo="%s"]' % vid); pg.wait_for_timeout(500)
+        fv = pg.evaluate("(id) => S.books.gstPosFix[id] || null", vid)
+        u = pg.evaluate("() => window.__ml.filter(x => x.event === 'undo')")
+        ok(fv == {"noAuto": True}, "an automatic fix undone: the fix gone, the entry marked never to be fixed by itself again (%s)" % fv)
+        ok(len(u) == 1 and u[0]["undoes"] == aeid and u[0]["is_human"], "and the undo is recorded as an example naming FinCom's fix (%s)" % u)
+        pg.evaluate("() => { S.gstBulk = null; render(); }"); pg.wait_for_timeout(200)
+        pg.evaluate("() => { const g = document.querySelector('#app [data-fix-group=\"%s\"] [data-fix-toggle]'); g.click(); g.click(); }" % BAD); pg.wait_for_timeout(600)
+        ok(not pg.evaluate("(id) => (S.books.gstPosFix[id] || {}).tax", vid), "the list opened again: not fixed by itself again")
+        pg.evaluate("() => { CO().gstAutofix = false; CO().mlAutofill = false; }")
         # prevention: FinCom's own new sale for the party uses the learnt place of supply (98%, the switch)
         pv = pg.evaluate("""() => { const b = S.books, fx = {}; for (let i = 0; i < 48; i++) fx['bf-old-' + i] = {pos: '27', over: '07'}; b.gstPosFix = fx;
-          const co = CO(); co.mlAutofill = true; const on = window.gstLearntPos('Walk-in Pune', co); co.mlAutofill = false; return [on, window.gstLearntPos('Walk-in Pune', co)]; }""")
-        ok(pv == ["27", ""], "FinCom's new sales for the party: the learnt place of supply 27, only with the switch on (%s)" % pv)
+          const co = CO(); co.gstAutofix = true; const on = window.gstLearntPos('Walk-in Pune', co); co.gstAutofix = false; co.mlAutofill = true; const ml = window.gstLearntPos('Walk-in Pune', co); co.mlAutofill = false; return [on, ml]; }""")
+        ok(pv == ["27", ""], "FinCom's new sales for the party: the learnt place of supply 27, only with the GST switch on (not the bank's) (%s)" % pv)
         br.close()
 
         # ---- a phone
