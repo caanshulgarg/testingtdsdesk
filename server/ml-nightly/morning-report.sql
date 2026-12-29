@@ -10,7 +10,7 @@
 -- ledger, or an older decision on a line later corrected) and spellings merged into the Tally ledger; known_matches:
 -- examples a bill / invoice / TDS link or Tally's read-back confirms, weighed x2; weight_off/on: the same holdout without
 -- and with that weight.
--- models: the three models on the same holdout (linear: the current one; trees; meaning), top-1 / at98 coverage /
+-- models: the three models on the same holdout (linear: the current one; trees; meaning; blend, 29-Dec-2026), top-1 / at98 coverage /
 -- at98 accuracy each, and served_model: the one whose suggestions staff see (the linear one for the first 7 nights).
 -- A night the job could not reach the database (train.py --nightly: retried hourly to 06:30 IST) has no client rows: its
 -- ml_runs row says 'database unreachable since HH:MM'; the last section, "last night", says so in one plain line.
@@ -42,7 +42,7 @@ select m.firm_id, m.client_id, m.status, m.examples, m.holdout,
        (select string_agg(format('%s: top-1 %s%%, at98 %s%% of lines, %s%% right%s', k,
                                  coalesce(round((v ->> 'all_top1')::numeric * 100, 1)::text, '-'), coalesce(round((v -> 'at98' ->> 'coverage')::numeric * 100, 1)::text, '-'),
                                  coalesce(round((v -> 'at98' ->> 'accuracy')::numeric * 100, 1)::text, '-'),
-                                 case when coalesce(v ->> 'status', 'ok') <> 'ok' then ' (' || (v ->> 'status') || ')' else '' end), ' | ' order by array_position(array['linear', 'trees', 'meaning'], k))
+                                 case when coalesce(v ->> 'status', 'ok') <> 'ok' then ' (' || (v ->> 'status') || ')' else '' end), ' | ' order by array_position(array['linear', 'trees', 'meaning', 'blend'], k))
           from jsonb_each(coalesce(m.model -> 'models', '{}')) e(k, v)) as models,
        m.predictions,
        (select count(*) from public.ml_predictions p

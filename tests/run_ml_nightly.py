@@ -409,9 +409,9 @@ print(m["status"], m.get("error"), m["peak_mb"], m.get("all_top1"))
     mem = subprocess.run([os.environ.get("FINCOM_ML_PY") or sys.executable, "-c", """
 import sys; sys.path.insert(0, %r); import train
 real = train.learn
-def learn(prev, rows, lines, version):
+def learn(prev, rows, lines, version, *books):
     if any(str(r[4]).startswith("mem-") for r in rows): raise MemoryError("demo: out of memory")
-    return real(prev, rows, lines, version)
+    return real(prev, rows, lines, version, *books)
 train.learn = learn
 sys.exit(train.main([]))
 """ % os.path.dirname(JOB)], capture_output=True, text=True, timeout=900, env=dict(os.environ, FINCOM_ML_DSN="postgresql://ml_worker:demo@127.0.0.1:%d/postgres" % db.port))
