@@ -909,3 +909,15 @@ run_gst_bulkfix.py                   300  TDSDESK_SITE=../app/dist-test
 run_migration297.py                  180
 # FINCOM-APP-STAGING-22: Ask FinCom's drafted entries on a client with 12,000 ledgers: no drawing of the card works every ledger out again
 run_hang_asst_entries.py             180  TDSDESK_SITE=../app/dist-test
+# next-fix-oldtests-1229 (29-Dec-2026): older tests brought up to the app as it is now (each commit names the change it follows)
+run_bank_audit_fixes.js              120
+run_audit_auto_ist.js                120
+run_audit_tally_pages.mjs            120
+run_audit_sync_tally.js              120
+run_map_flipflop.js                  120
+run_bank_no_table.js                 180
+run_bank_none_left.py                120
+run_check_again.py                   180
+run_corp_nav.py                      120
+run_daybook_kind.py                  120
+run_books_split.py                   120
