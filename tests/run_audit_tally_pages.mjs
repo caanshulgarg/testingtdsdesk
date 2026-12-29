@@ -27,6 +27,10 @@ let cfg = { url: "http://127.0.0.1:9103", key: "", bridgeId: "go-abc123" };
 G.Bridge = { cfg: () => cfg, on: () => !!cfg.key, blocked: () => false, urlPort: (u) => Number((String(u).match(/:(\d+)/) || [])[1] || 0), st: { state: "off" } };
 G.TCloud = { pane: { devices: [], companies: [], links: [] }, on: () => true, me: () => "u1" };
 const tick = () => new Promise((r) => setTimeout(r, 5));   // (mineState keeps its answer for the task that asks)
+// (569d20732, 23-Nov-2026) lib/tallyConnect.js brings src/js/99-screen-parts.js, which puts the screens' methods on the
+// legacy program's objects: here empty ones, as no part of this test calls those methods
+"ASST ClosedP FC GST2B GSTAPI GSTMark GSTRegs LedPage Ledgers Payroll PostFlags PreFile Rec SUP TCS27EQ TDS TDS24Q TDS26Q TDSCH TDSDrift TDSFiled TDSLdc TDSReg TDSTally TDSTie TaxLed Trash ZohoB"
+  .split(" ").forEach((n) => { if (!(n in G)) G[n] = {}; });
 const imp = (f) => import(pathToFileURL(path.join(APP, f)).href);
 const OB = await imp("lib/ownBridge.js");
 const TC = await imp("lib/tallyConnect.js");
