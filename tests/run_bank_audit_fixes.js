@@ -78,7 +78,7 @@ function bankWorld(o){
     D: () => ({entries: o.entries || {}}), tallyLedgerName: n => n, fpHash: v => "h" + v, toTallyDate: d => String(d).replace(/-/g, ""), xesc: v => String(v),
     ledNm: v => String(v || "").trim(), BankDB: {set: async () => {}, get: async () => null}, BANK_GROUPS: /bank accounts|bank od|cash-in-hand/i}, o.stubs || {})};
 }
-const SUGGEST = ["suggestAll", "suggestRow", "matchBill", "openBills", "openSalesInvoices", "matchSalesInvoice", "partyKey", "findRule", "bankAside", "bankClaims", "bankLinks", "bankUnlink", "applyRule", "dropOwnBank"];
+const SUGGEST = ["suggestAll", "suggestRow", "matchBill", "openBills", "openSalesInvoices", "matchSalesInvoice", "partyKey", "findRule", "bankAside", "bankPostLocked", "bankInTally", "bankHasReceipt", "bankClaims", "bankLinks", "bankUnlink", "applyRule", "dropOwnBank"];
 const line = (o) => Object.assign({date: "2026-06-10", narr: "", debit: 0, credit: 0, balance: null, state: "attention", ledger: "", userSet: false, splits: [], fp: "fp" + Math.random()}, o);
 
 console.log("2. one bill or invoice to one line");
@@ -117,7 +117,7 @@ console.log("2. one bill or invoice to one line");
 console.log("3. a rule or a person's ledger leaves the old bill, invoice, TDS and split");
 {
   const w = bankWorld({});
-  const {x} = load(["applyRule", "ruleLedger", "ruleLabel", "bankUnlink", "bankVoucherXml", "bankSalesOf", "bankSalesAlloc", "OWN_BANK", "setLedgerFor", "setRowLedger", "rowSnapshot", "applyToVisible", "sameParty", "partyKey", "entries", "markSalesReceived"], w.stubs);
+  const {x} = load(["applyRule", "ruleLedger", "ruleLabel", "bankUnlink", "bankVoucherXml", "bankSalesOf", "bankSalesAlloc", "OWN_BANK", "setLedgerFor", "setRowLedger", "rowSnapshot", "applyToVisible", "sameParty", "partyKey", "entries", "markSalesReceived", "bankSalaryCc"], w.stubs);
   const r = line({id: "st1-0", debit: 116000, narr: "NEFT SHARMA TRADERS", dec: {name: "SHARMA TRADERS", mode: "NEFT"}, ledger: "Sharma Traders", billId: "e1", billRef: "ST/1", tdsAtPay: 2000, tdsLedger: "TDS Payable", state: "ready"});
   const rule = {id: "rl1", name: "sharma", when: {}, then: {action: "set", ledger: "Sharma Traders", splits: [{ledger: "Freight", amt: "10000", pct: ""}], ready: true}};
   x.applyRule(rule, r, w.co, null);
@@ -236,7 +236,9 @@ function part7(){
   const {x} = load(["uploadStatements", "bankFileAway", "bankAccIs", "countStates", "bankAside"], {S, B: () => S.bank, CO: id => co, BankDB: db, toast: m => { reads.push("toast:" + m); }, render(){}, bankHeal: async () => false,
     fileHash: async () => "h1", readStatement: async f => { reads.push("read:" + f.name); await wait; return parsed; }, checkBalances: () => ({bad: 0, fixed: 0}), uid: p => p + "N",
     bankTake: async () => take, charge: async (k, n) => { charged.push(n); return true; }, FileStore: {put(){}}, CloudDocs: {add(){}}, suggestAll(){ reads.push("suggest"); }, matchTallyBook(){}, saveBank(){ reads.push("saveBank"); },
-    bankLinks: () => ({b: [], s: []}), bankFlush(){}, bridgeLive: () => false, curStmt: () => null, bankErr: e => String(e && (e.message || e.code)), bankReport: () => "", choiceGuess(){}, Store: {saveCompany(){}}, bankOpenHeld: async () => {}});
+    bankLinks: () => ({b: [], s: []}), bankFlush(){}, bridgeLive: () => false, curStmt: () => null, bankErr: e => String(e && (e.message || e.code)), bankReport: () => "", choiceGuess(){}, Store: {saveCompany(){}}, bankOpenHeld: async () => {},
+    // (dd38da0c8, 04-Dec-2026: the account decisions in a lazy part, loaded first; 1229: the firm account asked for the file)
+    bankSameBank: () => false, bankUpFresh: async () => {}, bankCloudFresh: {}, upTurn: async () => {}, bankDrawSoft(){}, unsentMark(){}});
   const f1 = {name: "april-may.pdf", size: 1}, f2 = {name: "april-may.pdf", size: 1};
   const run1 = x.uploadStatements([f1]);
   setTimeout(async () => {
@@ -261,12 +263,13 @@ function part8(){
   console.log("8. one save per statement");
   const writes = [], timers = [];
   const db = {set: async (k, v) => { writes.push([k, v.length]); }};
-  const b = {cid: "c1", cur: "A", rows: [1, 2, 3], stmts: [{id: "A"}, {id: "B"}]};
+  // (243aa4af4, 14-Dec-2026: lines are saved only for the statement they were read for, b.rowsOf)
+  const b = {cid: "c1", cur: "A", rowsOf: "A", rows: [1, 2, 3], stmts: [{id: "A"}, {id: "B"}]};
   const S = {bank: b};
-  const {x, ctx} = load(["bankSaveTimer", "BANK_REV", "saveBank", "bankFlush", "countStates", "bankLinks", "bankAside"], {S, B: () => S.bank, BankDB: db,
+  const {x, ctx} = load(["bankSaveTimer", "BANK_REV", "saveBank", "bankFlush", "countStates", "bankLinks", "bankAside"], {S, B: () => S.bank, BankDB: db, unsentMark(){},
     setTimeout: (f) => { timers.push(f); return timers.length; }, clearTimeout(){}});
   x.saveBank({rows: true});
-  b.cur = "B"; b.rows = [9];
+  b.cur = b.rowsOf = "B"; b.rows = [9];
   x.saveBank({rows: true});
   ok(writes.some(w => w[0] === "stmt:c1:A" && w[1] === 3), "a save on statement B writes A's waiting save first (" + JSON.stringify(writes) + ")");
   ok(b.stmts[0].links && Array.isArray(b.stmts[0].links.b), "A's record keeps its lines' links to bills and invoices");
