@@ -1614,7 +1614,7 @@ postings being sent), or whose bridge has been silent 12 hours with no other, is
 
 ## 302: a posting goes whenever a bridge has the linked company open, however many days later (branch next-fix-post-always-1229, 29-Dec-2026)
 
-**302** (`server/tally-cloud/migration-302-post-always.sql`, md5 `f7eda056ecad196ba9bafa98c0dc0831`; **not yet run**; undo:
+**302** (`server/tally-cloud/migration-302-post-always.sql`, md5 `f7eda056ecad196ba9bafa98c0dc0831`; **run on staging 29-Dec-2026 13:15 UTC**, without its begin/commit lines, as migration `302_post_always`; undo:
 `rollback-302-post-always.sql`, staging's seven bodies before 302). After 301 (and 142, 185, 228, 248, 289, whose texts it changes).
 The owner, 29-Dec-2026: "It should post whenever we try to post irrespective of days of opening of bridge..it should work smoothly".
 Staging 29-Dec: job 904939ad (100 bank lines) sat 'waiting', 0 attempts: the one live bridge with the company open (same firm, same
