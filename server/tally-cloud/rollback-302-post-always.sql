@@ -7,9 +7,9 @@ do $guard$
 declare g record; src text;
 begin
   for g in select * from (values
-      ('public.tally_post_place(uuid,text,uuid,text)', '9ebb685cc314dad66168b788034a5a12'),
+      ('public.tally_post_place(uuid,text,uuid,text)', 'dd771b962eeba39d032fd3a8d066f4ac'),
       ('public.tally_post_pickable_ok(uuid,uuid,text)', 'ffe4609b088e3576683724cfcd788a5b'),
-      ('public.tally_post_serving_bridge(uuid,text,text,uuid)', 'a30c232efcd58174a3eb50a041f99266'),
+      ('public.tally_post_serving_bridge(uuid,text,text,uuid)', '4b20c8596df6005fb9b4b697adf4d3fe'),
       ('public.tally_post_unrouted_ok(uuid,uuid,text)', '08b4373ebee72efc40c01cd1edb0fa3b'),
       ('public.tally_post_take_for(uuid,text,boolean,uuid[])', '3150c753377a780e6eeef8cf53773fdb'),
       ('public.tally_post_take_for(uuid,text,boolean)', '2ae75076a704c0d92c4b83ddd955ac26'),

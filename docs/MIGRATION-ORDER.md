@@ -1614,13 +1614,13 @@ postings being sent), or whose bridge has been silent 12 hours with no other, is
 
 ## 302: a posting goes whenever a bridge has the linked company open, however many days later (branch next-fix-post-always-1229, 29-Dec-2026)
 
-**302** (`server/tally-cloud/migration-302-post-always.sql`, md5 `42df86e41d841f72b0d1a41f0ae8821a`; **not yet run**; undo:
+**302** (`server/tally-cloud/migration-302-post-always.sql`, md5 `f7eda056ecad196ba9bafa98c0dc0831`; **not yet run**; undo:
 `rollback-302-post-always.sql`, staging's seven bodies before 302). After 301 (and 142, 185, 228, 248, 289, whose texts it changes).
 The owner, 29-Dec-2026: "It should post whenever we try to post irrespective of days of opening of bridge..it should work smoothly".
 Staging 29-Dec: job 904939ad (100 bank lines) sat 'waiting', 0 attempts: the one live bridge with the company open (same firm, same
 server NWS144, the link's GUID open) sends Tally's folder as "Data:", so the link's data location was never proved there. Now
 `tally_post_place` (248's rule) also says 'ok' when the bridge sends exactly "Data:" (never a blank, %VAR%, D:, \Data or no folder)
-AND it is a bridge of the same firm, on the computer the link's location was read on (a `tally_link_places` row with that location,
+(or "Data:\\") AND it is a bridge of the same firm, on the computer the link's location was read on (a `tally_link_places` row with that location,
 else `tally_links.computer`), with the link's company name open under the link's GUID and no other GUID under that name. A bridge
 with a different real folder stays refused ('copy'/'unconfirmed'). `tally_post_pickable_ok`, `tally_post_serving_bridge` (routing,
 301; a bridge that reads the link's very location first) and `tally_post_unrouted_ok` ask `tally_post_place(...) = 'ok'`, so

@@ -43,9 +43,9 @@ do $guard$
 declare g record; src text;
 begin
   for g in select * from (values
-      ('public.tally_post_place(uuid,text,uuid,text)', '43059e9c70a9e835a4d21261c7c02e17', '9ebb685cc314dad66168b788034a5a12'),
+      ('public.tally_post_place(uuid,text,uuid,text)', '43059e9c70a9e835a4d21261c7c02e17', 'dd771b962eeba39d032fd3a8d066f4ac'),
       ('public.tally_post_pickable_ok(uuid,uuid,text)', '060edde087ef41fdd47c9193b7d17e83', 'ffe4609b088e3576683724cfcd788a5b'),
-      ('public.tally_post_serving_bridge(uuid,text,text,uuid)', '6ebd57ca83845004ccdea456e0a71f7a', 'a30c232efcd58174a3eb50a041f99266'),
+      ('public.tally_post_serving_bridge(uuid,text,text,uuid)', '6ebd57ca83845004ccdea456e0a71f7a', '4b20c8596df6005fb9b4b697adf4d3fe'),
       ('public.tally_post_unrouted_ok(uuid,uuid,text)', 'f9e076e12cf8aa31350d067dc595c259', '08b4373ebee72efc40c01cd1edb0fa3b'),
       ('public.tally_post_take_for(uuid,text,boolean,uuid[])', 'f36f9bb13f2ca8f908b6e28ccd71f9be', '3150c753377a780e6eeef8cf53773fdb'),
       ('public.tally_post_take_for(uuid,text,boolean)', '0bd617763831e39909967606669a98ee', '2ae75076a704c0d92c4b83ddd955ac26'),
@@ -98,7 +98,7 @@ returns text language sql stable security definer set search_path = public, pg_t
     -- firm, the computer the link's location was read on, the link's company name open with the link's GUID and no other
     -- GUID under it
     when (select v ->> 'loc' from x) is null
-     and lower(btrim(coalesce((select d.info -> 'bridges' -> p_bridge ->> 'dataFolder' from tally_devices d where d.id = p_device), ''))) = 'data:'
+     and rtrim(lower(btrim(coalesce((select d.info -> 'bridges' -> p_bridge ->> 'dataFolder' from tally_devices d where d.id = p_device), ''))), '\') = 'data:'
      and (select guid from l) <> ''
      and lower(btrim(coalesce((select v ->> 'computer' from x), ''))) <> ''
      and lower(btrim(coalesce((select v ->> 'computer' from x), ''))) = lower(coalesce((select loc_computer from l), ''))
@@ -144,8 +144,8 @@ returns jsonb language sql stable security definer set search_path = public, pg_
      -- review 1 (142): never a copy of the company elsewhere; 302: the place by tally_post_place, as pick-up asks
      and tally_post_place(p_firm, p_company, d.id, k.key) = 'ok'
    -- 302: a bridge that reads the link's very location first, then (as before) the link's computer key, the newest beat
-   order by ((tally_link_loc(d.id, k.key, p_company) ->> 'loc') is not distinct from (select l.data_loc from tally_links l join tally_companies tc on tc.firm_id = l.firm_id and tc.book_id = l.book_id
-              where l.firm_id = p_firm and tc.company = p_company and l.state = 'linked')) desc,
+   order by coalesce((tally_link_loc(d.id, k.key, p_company) ->> 'loc') = (select l.data_loc from tally_links l join tally_companies tc on tc.firm_id = l.firm_id and tc.book_id = l.book_id
+              where l.firm_id = p_firm and tc.company = p_company and l.state = 'linked'), false) desc,
             (d.id = p_pref) desc nulls last, k.value ->> 'at' desc nulls last, k.key limit 1
 $function$;
 revoke all on function public.tally_post_serving_bridge(uuid, text, text, uuid) from public, anon, authenticated;
