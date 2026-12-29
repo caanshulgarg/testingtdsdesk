@@ -1494,3 +1494,17 @@ assistant-night-a/b keep their schedules and now run `select public.night_post(1
 293's). assistant-night-remind unchanged. Add-only, one transaction, lock_timeout 3 s, safe twice. Deploy assistant-night
 from the same branch (nightchecks reads the books once a run). **Apply:** `sbq.sh server/assistant-night/migration-293-night-post-log.sql`;
 next morning `select fn, what, status, code from public.fn_http_errors where fn = 'assistant-night';`.
+
+## 295: job alerts (branch next-job-alerts-1229, 29-Dec-2026)
+
+**295** (`server/tally-cloud/migration-295-job-alerts.sql`, md5 `739434022eaa32f39136203aa3cc1505`). After 292 (fn_http_errors).
+The owner's rule: a job still failing after 3 tries is raised for Claude to fix. New table `job_alerts` (source, key, first/last
+failure, tries, short error with secrets hidden, status open -> handled -> resolved; one live row per source and key) and
+`job_alerts_scan()` (job `job-alerts-scan`, every 15 minutes, about 0.2 s): pg_cron jobs with 3+ failed runs in a row, night_runs
+failed after 3 tries (or running over 3 h), gst_calc_queue attempts >= 3, fn_http_errors 3+ per function and action in 24 h,
+ml_runs latest failed / stuck / none in 30 h, ml_client 3 nights failed or rolled back, tax_sources not ok for 3 days,
+tax_documents new/failed after 3 attempts, tally_post_jobs not done after 3 attempts (read only). Healthy again: resolved;
+handled and still failing 24 h later: open again; a source it cannot read raises its own alert. `job_alerts_open()` for
+service_role only. Add-only, reads the jobs' records only, one transaction, lock_timeout 3 s, safe twice. Applied on staging
+29-Dec-2026. **Read:** `select * from public.job_alerts_open();` **Handled:** `update public.job_alerts set status = 'handled',
+handled_at = now(), note = '...' where id = N and status = 'open';`. Tested: `tests/run_migration295.py`.

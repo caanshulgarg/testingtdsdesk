@@ -143,10 +143,10 @@ begin
   ok := ok || 'job_alerts_scan'::text;
 
   insert into public.job_alerts as a (source, key, first_failed_at, last_failed_at, tries, last_error)
-  select distinct on (x.source, x.key) x.source, left(x.key, 200), coalesce(x.first_at, now()), coalesce(x.last_at, now()), coalesce(x.tries, 0),
+  select distinct on (x.source, left(x.key, 200)) x.source, left(x.key, 200), coalesce(x.first_at, now()), coalesce(x.last_at, now()), coalesce(x.tries, 0),
          -- no secrets: tokens, bearer headers and key=value secrets hidden; short
          left(regexp_replace(coalesce(x.err, ''), '(eyJ[A-Za-z0-9_-]{8,}[A-Za-z0-9._-]*|bearer\s+\S+|(api[_-]?key|token|secret|password|apikey)\s*[=:]\s*\S+)', '[hidden]', 'gi'), 240)
-    from pg_temp.job_alerts_now x order by x.source, x.key, x.last_at desc nulls last
+    from pg_temp.job_alerts_now x order by x.source, left(x.key, 200), x.last_at desc nulls last
   on conflict (source, key) where status <> 'resolved' do update
      set last_failed_at = greatest(a.last_failed_at, excluded.last_failed_at), tries = excluded.tries, last_error = excluded.last_error, updated_at = now(),
          status = case when a.status = 'handled' and a.handled_at < now() - interval '24 hours' then 'open' else a.status end
