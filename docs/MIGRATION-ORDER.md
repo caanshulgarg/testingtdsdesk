@@ -1506,3 +1506,29 @@ logged as 'warm', 546s in fn_http_errors). Attempts cap unchanged (3 unfinished 
 gst-share-sweep (209) does not count warm's calls. Guards: the job's command 153's (md5) or 294's; gst_run_post must be 292's.
 Add-only, one transaction, lock_timeout 3 s, safe twice. Staging, first 16 minutes: queue 31 -> 27, GST 3B months kept 3 ->
 72, 34 calls all 200, no errors. **Undo:** `select cron.unschedule('gst-run-warm');`. Tested: `tests/run_migration294.py`.
+
+## 295: job alerts (branch next-job-alerts-1229, 29-Dec-2026)
+
+**295** (`server/tally-cloud/migration-295-job-alerts.sql`, md5 `739434022eaa32f39136203aa3cc1505`). After 292 (fn_http_errors).
+The owner's rule: a job still failing after 3 tries is raised for Claude to fix. New table `job_alerts` (source, key, first/last
+failure, tries, short error with secrets hidden, status open -> handled -> resolved; one live row per source and key) and
+`job_alerts_scan()` (job `job-alerts-scan`, every 15 minutes, about 0.2 s): pg_cron jobs with 3+ failed runs in a row, night_runs
+failed after 3 tries (or running over 3 h), gst_calc_queue attempts >= 3, fn_http_errors 3+ per function and action in 24 h,
+ml_runs latest failed / stuck / none in 30 h, ml_client 3 nights failed or rolled back, tax_sources not ok for 3 days,
+tax_documents new/failed after 3 attempts, tally_post_jobs not done after 3 attempts (read only). Healthy again: resolved;
+handled and still failing 24 h later: open again; a source it cannot read raises its own alert. `job_alerts_open()` for
+service_role only. Add-only, reads the jobs' records only, one transaction, lock_timeout 3 s, safe twice. Applied on staging
+29-Dec-2026. **Read:** `select * from public.job_alerts_open();` **Handled:** `update public.job_alerts set status = 'handled',
+handled_at = now(), note = '...' where id = N and status = 'open';`. Tested: `tests/run_migration295.py`.
+
+## 296: job alerts fixes (branch next-job-alerts-1229, 29-Dec-2026)
+
+**296** (`server/tally-cloud/migration-296-job-alerts-fixes.sql`, md5 `58581271bd72266279ab3131c9cd080b`; **run on staging 29-Dec-2026**). After 295.
+Review of 295; replaces `job_alerts_scan()` only: a pg_cron job with no name no longer stops the scan ('jobid N'); each job's last
+runs (not a 3-day window); fn_http_errors needs 3+ in 24 h and one in the last 2 h; ml_client needs a failed night among the 3
+(rollbacks alone are the guard working); tally_post_jobs skips dismissed, taken/running unless stuck over 2 h, 14 days; more
+secrets hidden (user:pw@ URLs, authorization / x-cron-key / *_key / apikey values, Basic, bare sb_secret_ / sk- keys); reopen on
+least(handled_at, now()). Job job-alerts-scan now `7-59/15 * * * *`, command `set statement_timeout = '60s'; select ...` (a
+function's own SET statement_timeout does not cap the calling statement). Guards: the scan 295's or 296's (md5), the job's
+command 295's or 296's. Add-only, one transaction, lock_timeout 3 s, safe twice. Staging after: 1 open alert (ml_client,
+Posterity), fn_http_errors '(call not logged)' resolved. Tested: `tests/run_migration296.py`.
