@@ -559,7 +559,7 @@ export const CLOUD_OFF = {
 export const NOT_OPEN = "Tally is not open in your Windows login.";
 export function icon() {
   const o = mineState();
-  if (o.state === "ok" && o.cloud) return { icon: "waiting", word: "Needs you", line: CLOUD_OFF[o.cloud] };
+  if (o.state === "ok" && o.cloud) return { icon: "needs", word: "Needs you", line: CLOUD_OFF[o.cloud] };   // (FinCom does not hear it: not connected)
   if (o.state === "away" && o.unpaired) return { icon: "needs", word: "Not connected", line: UNPAIRED };
   if (o.state === "ok") return o.names.size ? { icon: "linked", word: "Connected", line: "Connected to Tally" }
     : o.noCo ? { icon: "waiting", word: "Waiting for Tally", line: "Open a company in your Tally." } : { icon: "needs", word: "Tally not open", line: o.why || NOT_OPEN };
