@@ -43,18 +43,23 @@ func platProgramPath(p string) bool {
 
 // the owner's token from a session the owner is signed in to (active first), checked to be the owner's own SID
 func ownerSessionToken() (windows.Token, error) {
-	want := serviceOwnerSid()
+	name, want := platServiceOwner()
 	if want == "" {
 		return 0, errors.New("the Windows user this bridge works for is not recorded")
 	}
+	// the owner as the install recorded it: at the service's start no settings are loaded yet, so ownerName() would
+	// be SYSTEM itself and no session would ever be the owner's (servicestate_windows.go serviceStateAtStart)
+	if name == "" {
+		name = ownerName()
+	}
 	var tries []sessInfo
 	for _, s := range sessions() {
-		if s.id != 0 && s.state == windows.WTSActive && sameUser(s.user, ownerName()) {
+		if s.id != 0 && s.state == windows.WTSActive && sameUser(s.user, name) {
 			tries = append(tries, s)
 		}
 	}
 	for _, s := range sessions() {
-		if s.id != 0 && s.state == windows.WTSDisconnected && sameUser(s.user, ownerName()) {
+		if s.id != 0 && s.state == windows.WTSDisconnected && sameUser(s.user, name) {
 			tries = append(tries, s)
 		}
 	}
