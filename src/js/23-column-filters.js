@@ -511,13 +511,15 @@ async function deleteStatement(sid, quiet){
   return true;
 }
 // a deleted statement back in the list, as it was (from the server, so from any computer; or this browser's own copy)
-async function restoreStatement(i){
+// want: the id of the one shown (the list is shared by the firm's computers since 299: its order can change before the press)
+async function restoreStatement(i, want){
   const b = B(), list = await Trash.list(b.cid, "statement");
   // statements deleted before 02-Oct-2026 were kept only in this browser
   const old = ((await BankDB.get("stmtsTrash:" + b.cid)) || []).map((x, j) => ({old: j, x}));
-  const pick = list[i || 0] || null;
+  const pick = want ? list.find(z => z.id === want) || null : list[i || 0] || null;
+  if (want && !pick){ b.stmtsTrash = null; render(); return toast("That statement was already restored (on another computer?)."); }
   let x = null;
-  if (pick) x = await Trash.take(pick);
+  if (pick) try { x = await Trash.take(pick); } catch (e){ b.stmtsTrash = null; render(); return toast("Could not restore it: " + ((e && e.message) || e)); }
   else if (old.length){ const o = old[0]; x = o.x; const rest = (await BankDB.get("stmtsTrash:" + b.cid)) || []; rest.splice(o.old, 1); await BankDB.set("stmtsTrash:" + b.cid, rest); }
   if (!x || !x.st) return toast("Nothing deleted here to restore.");
   if (x.rows && x.rows.length && !(await BankDB.get("stmt:" + b.cid + ":" + x.st.id))) await BankDB.set("stmt:" + b.cid + ":" + x.st.id, x.rows);
@@ -869,7 +871,7 @@ function bankClick(t){
     case "bankBulkRestore": bulkAction("restore"); return true;
     case "bankBulkLedger": { const inp = document.querySelector("[data-bulkled]"); bulkLedgerFrom(inp); return true; }
     case "bankDelStmt": closeMenus(); if (b.cur) deleteStatement(b.cur); return true;
-    case "bankRestoreStmt": closeMenus(); restoreStatement(0); return true;
+    case "bankRestoreStmt": closeMenus(); restoreStatement(0, ((B().stmtsTrash || [])[0] || {}).id); return true;
     case "bankClearStmt": closeMenus(); clearStatement(); return true;
     case "bankDelAll": deleteAllStatements(); return true;
     case "bankClearRules": clearRules(); return true;
