@@ -88,9 +88,14 @@ async def main():
         await ctx.route("https://*.sentry.io/**", lambda r: r.fulfill(status=200, body="{}"))
         await ctx.route("http://127.0.0.1:*/**", lambda r: r.abort("connectionrefused"))
         pg = await ctx.new_page(); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:200]))
+        # the day's audit and the month's MIS on their own (Audit.maybeRun, MIS.maybeRun) write their result into the books
+        # between this test's reads of the books in memory and as saved (seen: "audit" in the saved books only): kept from
+        # starting on every page load, so each comparison is of the save under test alone
+        QUIET = "() => { Audit.maybeRun = () => {}; if (typeof MIS === 'object') MIS.maybeRun = () => {}; Audit.auto = null; if (typeof MIS === 'object') MIS.auto = null; }"
         async def boot():
             await pg.goto(base + "#/clients")
             await pg.wait_for_function(SYNCED, timeout=60000, polling=100)
+            await pg.evaluate(QUIET)
             await asyncio.sleep(1.0)
         async def reload():
             await pg.evaluate("() => { location.hash = '#/clients'; }"); await asyncio.sleep(0.3)
@@ -98,6 +103,7 @@ async def main():
             try: await pg.wait_for_function(READY, timeout=60000, polling=100)
             except Exception:
                 print("  (not synced after the reload: %s; errors %s)" % (await pg.evaluate("() => [location.hash, typeof Cloud === 'object' && Cloud.st && Cloud.st.lastSync, !!document.querySelector('[data-boot-part]'), document.body.innerText.slice(0, 200)]"), errs[:3])); raise
+            await pg.evaluate(QUIET)
             await asyncio.sleep(1.0)
         await boot()
         W = await pg.evaluate("async () => (await IDBStore.ready()).name")
@@ -228,10 +234,6 @@ async def main():
             ("an entry replaced by index", "S.books.vouchers[3] = Object.assign({}, S.books.vouchers[3], {narr: 'changed'});"),
             ("the books wiped", "booksWipe(S.books);"),
         ]
-        # the day's audit and the month's MIS on their own (Audit.maybeRun, MIS.maybeRun) write their result into the books
-        # between this test's reads of the books in memory and as saved (seen: "audit" in the saved books only): kept from
-        # starting here, so each comparison is of the save under test alone
-        await E("() => { Audit.maybeRun = () => {}; if (typeof MIS === 'object') MIS.maybeRun = () => {}; if (Audit.auto) Audit.auto = null; }")
         await E(SEED, [cid, await E(MAKE, [cid, 50])])
         for name, js in kinds:
             res = await E("async (js) => { try { const r = new Function(js)(); if (r && r.then) await r; await saveBooks(); return 'ok'; } catch (e) { return String(e); } }", js)
