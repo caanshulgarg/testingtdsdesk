@@ -414,7 +414,8 @@ func installCmd(args []string) int {
 		return installFailed(2, "The Windows user signed in to this session could not be found ("+err.Error()+").", "Sign in to Windows as the person who uses Tally and run the setup again.")
 	}
 	installLog(fmt.Sprintf("Install: FinCom Bridge %s for %s (%s), %s mode, folder %s", BridgeVersion, o.name, o.sid, mode, o.home))
-	fresh := !exists(o.home) // no earlier folder of the owner's: nothing for the service to copy (below)
+	old := platServiceOldHome(o.sid) // the folder the service copies from once (o.home is not it when the service runs this)
+	fresh := old == "" || !exists(old)
 	_ = os.MkdirAll(o.home, 0o755)
 	clearPairOpen(regPairStore{registry.LOCAL_MACHINE})                   // 2.4.6: an earlier install's first-start ask never outlives this install (pairopen.go)
 	notePairToken(regPairStore{registry.LOCAL_MACHINE}, args, installLog) // 2.5.41: the setup's one-time link, before the bridge starts (pairtoken.go)
@@ -429,8 +430,8 @@ func installCmd(args []string) int {
 	}
 	o.cfgDir = d
 	if fresh {
-		// the folder made just above is empty: noted as copied, so the service's first start does not wait for its owner
-		// to sign in only to read it with the owner's rights (copyServiceHome, serviceStateAtStart)
+		// the owner's earlier folder did not exist: nothing to copy, noted now, so the service's first start does not wait
+		// for its owner to sign in only to read the empty folder made above (copyServiceHome, serviceStateAtStart)
 		_ = copyServiceHome(osTree{}, "", d, installLog)
 	}
 	home := d

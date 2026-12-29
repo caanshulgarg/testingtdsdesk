@@ -32,7 +32,7 @@ func newSnapCache[T any](fill func() (T, bool)) *snapCache[T] {
 	return &snapCache[T]{fill: fill, now: time.Now}
 }
 
-// the value held when it is younger than snapTTL and was taken after notBefore; else read afresh (once, under the
+// the value held when it is younger than snapTTL and its read started strictly after notBefore; else read afresh (once, under the
 // lock: callers arriving meanwhile take that read). A failed read is not kept
 func (c *snapCache[T]) get(notBefore time.Time) (T, bool) {
 	c.mu.Lock()

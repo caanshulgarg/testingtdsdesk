@@ -430,9 +430,10 @@ jobs:
           # the service's own folder (2.5.16: its log is there), what it said in Windows' event log while its folder was
           # not ready (it writes nothing else then), and the Windows sessions it looked for its owner in
           New-Item -ItemType Directory -Force "$out\service-state" | Out-Null
-          Get-ChildItem "$env:ProgramData\FinCom Bridge\state" -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '\.(log|txt)$|\.log\.\d$' } | Copy-Item -Destination "$out\service-state" -ErrorAction SilentlyContinue
-          Get-WinEvent -LogName Application -MaxEvents 2000 -ErrorAction SilentlyContinue | Where-Object { $_.ProviderName -eq 'FinComBridge' } | ForEach-Object { "$($_.TimeCreated) $($_.Message)" } | Set-Content "$out\service-state\eventlog.txt"
-          & qwinsta.exe 2>&1 | Set-Content "$out\service-state\sessions.txt"
+          Get-ChildItem "$env:ProgramData\FinCom Bridge\state\*\*" -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '\.log$|\.log\.\d$' } | Copy-Item -Destination "$out\service-state" -ErrorAction SilentlyContinue
+          Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'FinComBridge' } -ErrorAction SilentlyContinue | ForEach-Object { $m = $_.Message; if (-not $m) { $m = ($_.Properties | ForEach-Object Value) -join ' ' }; "$($_.TimeCreated) $m" } | Set-Content "$out\service-state\eventlog.txt"
+          try { cmd.exe /c "qwinsta 2>&1" | Set-Content "$out\service-state\sessions.txt" } catch { "qwinsta: $_" | Set-Content "$out\service-state\sessions.txt" }
+          $global:LASTEXITCODE = 0 # a diagnostic never fails the step
           Get-Content "$out\service-state\eventlog.txt", "$out\service-state\sessions.txt" -ErrorAction SilentlyContinue | Write-Host
           Get-ChildItem $out -Recurse -File | ForEach-Object { Write-Host $_.FullName }
       - uses: actions/upload-artifact@v4
