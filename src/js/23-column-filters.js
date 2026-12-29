@@ -517,7 +517,7 @@ async function restoreStatement(i, want){
   // statements deleted before 02-Oct-2026 were kept only in this browser
   const old = ((await BankDB.get("stmtsTrash:" + b.cid)) || []).map((x, j) => ({old: j, x}));
   const pick = want ? list.find(z => z.id === want) || null : list[i || 0] || null;
-  if (want && !pick){ b.stmtsTrash = null; render(); return toast("That statement was already restored (on another computer?)."); }
+  if (want && !pick){ b.stmtsTrash = null; render(); return toast("That statement is no longer in the list (restored on another computer, or the server did not answer). Try More again."); }
   let x = null;
   if (pick) try { x = await Trash.take(pick); } catch (e){ b.stmtsTrash = null; render(); return toast("Could not restore it: " + ((e && e.message) || e)); }
   else if (old.length){ const o = old[0]; x = o.x; const rest = (await BankDB.get("stmtsTrash:" + b.cid)) || []; rest.splice(o.old, 1); await BankDB.set("stmtsTrash:" + b.cid, rest); }
@@ -526,8 +526,9 @@ async function restoreStatement(i, want){
   if (!b.stmts.some(s => s.id === x.st.id)) b.stmts.push(x.st);
   (x.keys || []).forEach(k => { if (!b.keys[k]) b.keys[k] = x.st.id; });
   b.stmtsTrash = null;
-  saveBank({stmts: true, keys: true});
-  toast("Statement restored."); await openStatement(x.st.id);
+  // (its own client's bank, b: another client may have been opened while the server answered)
+  saveBank({stmts: true, keys: true}, b);
+  toast("Statement restored."); if (B() === b) await openStatement(x.st.id);
 }
 async function clearStatement(){
   const b = B(), st = curStmt();

@@ -128,9 +128,41 @@ with sync_playwright() as p:
     ok(st["kind"] == "statement" and st["reason"] == "wrong account" and len(st["data"]["rows"]) == 6 and a.evaluate("B().stmts.length") == 0, "4. a statement deleted on A: on the server with its 6 rows")
     b.evaluate("const b = B(); b.loading = false; b.stmts = []; b.cur = null; b.rows = []; b.keys = {}; b.stmtsTrash = null; render()"); b.wait_for_timeout(1200)
     b.evaluate("render()"); b.wait_for_timeout(300)
-    ok("wrong account" in b.evaluate("Array.from(document.querySelectorAll('details.bk-menu button')).map(x => x.textContent).join(' | ')"), "4. B's bank More menu offers it, with the reason")
+    # (no statement left on B: the bank's empty-state More, data-bank-empty-more, offers it)
+    b.evaluate("document.querySelectorAll('details.bk-menu, [data-bank-empty-more]').forEach(d => { d.open = true; })"); b.wait_for_timeout(300)
+    ok("wrong account" in b.evaluate("Array.from(document.querySelectorAll('details.bk-menu button, [data-bank-empty-more] button')).map(x => x.textContent).join(' | ')"), "4. B's bank More menu offers it, with the reason")
     b.evaluate("restoreStatement(0)"); b.wait_for_timeout(1500)
     ok(b.evaluate("B().stmts.map(s => s.id).join()") == "s1" and b.evaluate("(B().rows || []).length") == 6, "4. B restores the statement with its 6 rows")
+
+    # 4b. the restore goes back to the cloud records: B deletes s1 again, the delete is sent (its mark "gone"), B restores it;
+    # the next sync sends bank_stmt s1 as not deleted (other computers list it again) and no bank part as deleted
+    K = "bank_stmt|%s|%s:s1" % (CID, CID)
+    b.evaluate("() => { deleteStatement('s1'); }"); b.wait_for_timeout(400); confirm(b, "again")
+    b.evaluate("(k) => { const m = Cloud.marks(); m[k] = 'gone'; Cloud.setMarks(m); const d = Cloud.dels(); delete d[k]; Cloud.setDels(d); }", K)
+    b.evaluate("restoreStatement(0, B().stmtsTrash && B().stmtsTrash[0] && B().stmtsTrash[0].id)"); b.wait_for_timeout(1500)
+    ch = b.evaluate("(cid) => cloudChanges().changes.filter(r => r.client_id === cid && /^bank_/.test(r.kind)).map(r => r.kind + ':' + r.id + ':' + !!r.deleted)", CID)
+    ok(("bank_stmt:%s:s1:false" % CID) in ch and not any(x.endswith(":true") for x in ch), "4b. restored: the next sync sends bank_stmt s1 as not deleted, nothing as deleted (%s)" % ch)
+
+    # 4c. another client opened while the server answers: the statement goes back to its own client, the other is untouched
+    SLOW = "() => { if (!window.__slow){ window.__slow = 1; const f = Cloud.api; Cloud.api = async (p, o) => { if (/trash_restore/.test(p)) await new Promise(r => setTimeout(r, 900)); return f(p, o); }; } }"
+    b.evaluate(SLOW)
+    b.evaluate("() => { deleteStatement('s1'); }"); b.wait_for_timeout(400); confirm(b, "switch test")
+    b.evaluate("""(cid) => { const id = Trash.list(cid, 'statement').then(l => { window.__p = restoreStatement(0, l[0].id); setTimeout(() => {
+      window.__mine = S.bank; S.bank = Object.assign({}, S.bank, {cid: 'co_other', stmts: [], keys: {}, cur: null, rows: [], rowsOf: null, sel: new Set(), sticky: new Set()}); }, 300); }); }""", CID)
+    b.wait_for_timeout(2500)
+    ok(b.evaluate("S.bank.cid === 'co_other' && !S.bank.stmts.length && !S.bank.cur") and b.evaluate("(cid) => BankDB.get('stmts:' + cid).then(l => (l || []).map(s => s.id).join())", CID) == "s1",
+       "4c. another client opened during the restore: s1 saved under its own client, the open one untouched")
+    b.evaluate("S.bank = window.__mine; render()"); b.wait_for_timeout(300)
+
+    # 4d. the same for the books: removed books put back while another client is opened go to their own client
+    a.evaluate(SLOW)
+    a.evaluate("(cid) => Trash.put(cid, 'books', 'switch books', {vouchers: [{id: 'q1', date: '20250401', type: 'Sales', ent: []}]}, 'switch')", CID)
+    a.evaluate("S.tab = 'books'; S.booksTab = 'import'; S.books = window.__bk; render()"); more(a)
+    a.click('#app [data-more="books"] button[data-restore]:has-text("switch books")'); a.wait_for_timeout(300)
+    a.evaluate("window.__other = S.books = {loading: false, cid: 'co_other', vouchers: [], challans: [], alloc: {}, meta: null, twoB: {}, gstins: {}}")
+    a.wait_for_timeout(2000)
+    ok(a.evaluate("window.__other.vouchers.length") == 0 and a.evaluate("window.__bk.vouchers.some(v => v.id === 'q1')"), "4d. books restored during a client switch go to their own client, not the open one")
+    a.evaluate("S.books = window.__bk; render()"); a.wait_for_timeout(300)
 
     # 5. no server table yet: kept in this browser, and it says so
     STATE["missing"] = True

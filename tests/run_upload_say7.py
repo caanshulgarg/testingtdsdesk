@@ -126,7 +126,7 @@ def p10_remove_back(br):
     st = pg.evaluate(STM, "cMain")
     ok(st == ["a1:icici-sep.pdf"], "removed: its lines leave (%s)" % st)
     pg.evaluate("() => { S.nlBankTab = 'stmts'; render(); }"); pg.wait_for_timeout(1500)
-    more = pg.evaluate("() => { const d = document.querySelector('[data-nl-stmts] [data-bank-empty-more]'); return d && d.offsetParent ? [...d.querySelectorAll('button')].map(b => b.textContent) : null; }")
+    more = pg.evaluate("() => { const d = document.querySelector('[data-nl-stmts] [data-bank-empty-more]'); return d && d.offsetParent ? [...d.querySelectorAll('button')].map(b => b.childNodes[0].textContent) : null; }")
     ok(more and "Restore a deleted statement" in more, "the new look's Statements tab (with the September statement in it) shows More › Restore a deleted statement (%s)" % more)
     ctx.close()
 

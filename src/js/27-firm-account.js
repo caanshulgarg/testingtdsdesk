@@ -1804,16 +1804,18 @@ function doAct(act, t){
     case "trashRestore": {
       // the newest removal of the books or of Tally data and GST work, or the one picked (data-i) in More; from the
       // server, so it can be put back on any computer
-      const cid = S.coId, i = num(t && t.dataset && t.dataset.i);
+      // bk: this client's books, kept: another client may be opened while the server answers
+      const cid = S.coId, bk = S.books, i = num(t && t.dataset && t.dataset.i);
+      if (!bk || bk.cid !== cid){ toast("The books are still opening: try again in a moment."); break; }
       Trash.list(cid).then(async all => {
         // the one shown (by id: since 299 the list is shared by the firm's computers, so its order can change before the press)
         const list = all.filter(x => x.kind === "books" || x.kind === "wipe"), want = t && t.dataset && t.dataset.id, x = want ? list.find(z => z.id === want) : (list[i] || list[0]);
-        if (!x){ toast(want ? "That one was already restored (on another computer?)." : "Nothing removed here to restore."); render(); return; }
+        if (!x){ toast(want ? "That one is no longer in the list (restored on another computer, or the server did not answer). Try More again." : "Nothing removed here to restore."); render(); return; }
         let data; try { data = await Trash.take(x); } catch (e){ toast("Could not restore it: " + ((e && e.message) || e)); return; }
         if (!data){ toast("Nothing kept to restore for that removal."); return; }
-        Object.assign(S.books, data);
-        S.books.trashLog = (S.books.trashLog || []).concat([{kind: "restore:" + x.kind, id: x.id, at: new Date().toISOString(), by: whoAmI()}]);
-        GST2B._memo = null; GSTR._carry = null; await saveBooks(); toast("Restored: " + x.label + "."); render();
+        Object.assign(bk, data);
+        bk.trashLog = (bk.trashLog || []).concat([{kind: "restore:" + x.kind, id: x.id, at: new Date().toISOString(), by: whoAmI()}]);
+        GST2B._memo = null; GSTR._carry = null; await saveBooks(null, bk); toast("Restored: " + x.label + "."); render();
       }); break;
     }
     case "booksWipe": {
