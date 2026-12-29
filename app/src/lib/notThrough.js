@@ -57,7 +57,9 @@ export function problem(g, cid, now = Date.now(), names) {
     }
     // (next-fix-stale-bridge-1229) never taken for 15 minutes while no bridge can or will take it (postStuck: cannot_take,
     // gone): stuck now, said plainly, with Send again (sendAgainQueued: the old posting taken back first, never twice)
-    if (g.state === "queued" && main !== "stuck") {
+    // (only a posting FinCom has no other word on: not_sent_yet, no words, as BANK-03 above; one held for an Admin or
+    // paused keeps its own reason)
+    if (g.state === "queued" && main !== "stuck" && r.sub === "not_sent_yet" && !String(g.tally_words || "").trim()) {
       let w = null;
       try { w = waitingOn(g, now); } catch (e) { /* not known: as before */ }
       if (w && (w.why === "cannot_take" || w.why === "gone")) {

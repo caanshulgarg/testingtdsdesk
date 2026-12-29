@@ -102,7 +102,8 @@ export function stuckOf(job, devs, now = Date.now(), label = () => "") {
     return { ...base, why: "silent", line: "No word from FinCom Bridge on " + pc + " since " + whenWords(now - quiet) + ". FinCom puts this posting back by itself and the bridge looks in Tally before sending any of it again: nothing is sent twice." };
   }
   let why = "queued", line = safe + " once FinCom Bridge on " + pc + " has " + co + " open in Tally.";
-  const live = job.status === "waiting" && !base.once && base.age > TAKE_MS && job.company ? liveWith(devs, job.company, now) : false;
+  const fresh = job.status === "waiting" && !base.once && base.age > TAKE_MS && !job.access_held_at && !job.checking;
+  const live = fresh && job.company ? liveWith(devs, job.company, now) : false;
   if (live) {
     // a bridge heard now has it open and did not take it in 15 minutes: it cannot (142's checks: the linked company's GUID
     // and data location); said plainly, never "by itself"
@@ -110,7 +111,7 @@ export function stuckOf(job, devs, now = Date.now(), label = () => "") {
     line = "FinCom Bridge has " + co + " open on " + pc + " but has not taken " + (n === 1 ? "this entry" : "these " + n + " entries") + " in " + ageWords(base.age)
       + ": FinCom cannot confirm the company open there is the one linked to this client (a copy in another data folder, or its Tally does not show the data folder), so nothing is sent there."
       + " Open " + co + " from its linked data folder in that Tally, or link the company again on the Tally page, then press Send again.";
-  } else if (job.status === "waiting" && !base.once && base.age > TAKE_MS && b && !b.online && now - b.at > GONE_MS) {
+  } else if (fresh && b && !b.online && now - b.at > GONE_MS) {
     why = "gone";
     line = "FinCom Bridge on " + pc + " has been off since " + whenWords(b.at) + " and no other FinCom Bridge of the firm has " + co + " open, so nothing will post "
       + (n === 1 ? "this entry" : "these " + n + " entries") + " by itself. Open Tally and " + co + " with FinCom Bridge on a computer of the firm, then press Send again.";
