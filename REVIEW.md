@@ -180,7 +180,7 @@ No caller does this today: `evaluate` deletes the model and `same_holdout` disca
 `mdl.rule_hits`).
 
 ### N3 (NIT): `_own` ends up in `skept` lines
-`train.py:1923` then 1940. It is not used by the shared model today. Strip it, or tag only the copy passed to `learn` /
+`train.py:1923` then 1946. It is not used by the shared model today. Strip it, or tag only the copy passed to `learn` /
 `learn_meaning`, so a future shared feature can't pick up a client's ledger name.
 
 ### N4 (NIT): acct_named matches years and other 4-digit runs in ledger names
