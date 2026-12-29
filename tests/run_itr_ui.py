@@ -15,6 +15,10 @@ os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 from playwright.sync_api import sync_playwright
 SITE = os.environ.get("TDSDESK_SITE", os.path.join(HERE, "..", "app", "dist-test"))
+# (ENV) the official schemas are the department's, not in git (tools/itr-schemas.sh fetches them into app/public/itr-schema
+# before the build): a checkout without them is skipped, said; with them, the build must carry them (checked below)
+if not os.path.exists(os.path.join(HERE, "..", "app", "public", "itr-schema", "ITR-3_2026_Main_V1.1.json")):
+    print("SKIP: the official ITR schemas are not in app/public/itr-schema: run tools/itr-schemas.sh, then the build"); sys.exit(0)
 PORT = int(os.environ.get("ITR_PORT") or 8391)
 SHOTS = os.environ.get("ITR_SHOTS", "")
 OUT = os.environ.get("TDSDESK_OUT", os.path.join(HERE, "out"))

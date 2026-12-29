@@ -11,7 +11,8 @@ import { makeJson } from "../app/src/lib/itr/json.js";
 import { coverage } from "../app/src/lib/itr/forms.js";
 import { validator } from "../app/src/lib/itr/validate.js";
 import { demo } from "./itr_demo.mjs";
-import { ajvFor, schemaOf, FILES, SCHEMA_DIR } from "./itr_validate.mjs";
+import { schemasOrSkip, ajvFor, schemaOf, FILES, SCHEMA_DIR } from "./itr_validate.mjs";
+schemasOrSkip();
 
 let fails = 0;
 const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
