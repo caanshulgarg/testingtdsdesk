@@ -199,6 +199,11 @@ try:
             if k: pg.evaluate("(cid) => { S.bank = null; Route.apply('#/c/' + cid + '/dash'); }", cid); pg.wait_for_timeout(2000)
             pg.evaluate("() => { window.__lf = []; window.__rc.n = 0; }")
             pg.click('#side button[data-side="Purchase"]')
+        # (4a153c21a) the posting pages' "Didn't go through" tab is a part loaded the first time one is drawn, which draws
+        # the page once more when it comes: loaded first here, as after any earlier visit, so only Purchase's own drawings count
+        pg.evaluate("() => new Promise((r) => { const t0 = Date.now(), go = () => document.querySelector('#side button[data-side=\"Purchase\"]') ? r() : Date.now() - t0 > 5000 ? r() : setTimeout(go, 50); go(); })")
+        pg.click('#side button[data-side="Purchase"]'); pg.wait_for_timeout(4000)
+        pg.evaluate("(cid) => { Route.apply('#/c/' + cid + '/dash'); }", cid); pg.wait_for_timeout(2000)
         pg.evaluate("() => { S.bank = null; }")
         for _ in range(10):   # the page quiet first (the client's books and ledgers read after it opened draw it too)
             pg.evaluate("() => { window.__rc.n = 0; }"); pg.wait_for_timeout(1500)
@@ -217,7 +222,10 @@ try:
         pg.click('#app [role=tab]:has-text("Ready to post")'); pg.wait_for_timeout(1500)
         STUB = """() => { window.ensureTallyCompany = async () => 'ZZ MADE UP CO'; window.bankSentHeal = async () => ({n: 0, rows: []});
           window.bankGoneAsk = async (b, ids) => ids; window.bankLedgerReady = () => 'ICICI Bank'; window.dupCopy = async () => null;
-          Bridge.st.allowImport = true; const b = B(); b.ledgers.live = true; b.ledgers.importedAt = new Date().toISOString(); window.__sent = 0; window.__saves = 0;
+          Bridge.st.allowImport = true; const b = B(); b.ledgers.live = true;
+          // (since 5528af5e1 the press itself settles the Tally company and the bank account's ledger first, a person's
+          // confirmation each: given here as the owner would, once)
+          const co = CO(b.cid); choiceConfirm(co, 'postTo', 'ZZ MADE UP CO'); choiceConfirm(co, 'bank:' + curStmt().acctId, 'ICICI Bank'); b.ledgers.importedAt = new Date().toISOString(); window.__sent = 0; window.__saves = 0;
           if (!window.__sf){ window.__sf = Store.saveFirm; Store.saveFirm = function(){ window.__saves++; return window.__sf.apply(this, arguments); }; }
           Bridge.post = (req, prog) => new Promise(res => { let i = 0; const n = req.vouchers.length; const t = setInterval(() => { i += 100; prog({total: n, done: Math.min(i, n)});
             if (i >= n){ clearInterval(t); window.__sent = n; res({results: req.vouchers.map((v, k) => ({id: v.id, ok: true, verified: true, guid: 'g-' + v.id, vchNumber: String(k + 1)}))}); } }, 40); });

@@ -12,7 +12,7 @@ const fs = require("fs"), vm = require("vm"), path = require("path");
 const HTML = process.env.TDSDESK_HTML || path.join(__dirname, "..", "site-test", "index.html");
 const s = fs.readFileSync(HTML, "utf8");
 const i0 = s.indexOf('<script id="app-main">') + '<script id="app-main">'.length, JS = s.slice(i0, s.indexOf("</script>", i0));
-const decl = []; { const re = /\n(?:async function|function|const|let|var|class) ([A-Za-z_$][\w$]*)/g; let m; while ((m = re.exec(JS))) decl.push({name: m[1], at: m.index}); }
+const decl = []; { const re = /\n(?:(?:async function|function)\*? ?|(?:const|let|var|class) )([A-Za-z_$][\w$]*)/g; let m; while ((m = re.exec(JS))) decl.push({name: m[1], at: m.index}); }
 const SHARED = ["NORM_CACHE", "normName", "normNameRaw", "gramsOf", "nameSim", "num", "r2", "MONTHS3", "toDateObj", "fmtDate", "INR"];
 let fails = 0;
 const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
@@ -34,9 +34,9 @@ function world(o){
   const leds = [{name: "Sharma Traders", group: "Sundry Creditors"}, {name: "Freight", group: "Indirect Expenses"}, {name: "Repairs", group: "Indirect Expenses"},
     {name: "TDS Payable", group: "Duties & Taxes"}, {name: "HDFC Bank", group: "Bank Accounts"}];
   const map = new Map(leds.map(l => [l.name.toLowerCase(), l])); map.norm = new Map();
-  const b = Object.assign({cid: "c1", cur: "st1", stmts: [{id: "st1", acctId: "a1"}], rows: [], rules: [], newLed: [], salesRef: [], sel: new Set(), sticky: new Set(), hist: {rows: {}}, histVer: 0, keys: {},
+  const b = Object.assign({cid: "c1", cur: "st1", stmts: [{id: "st1", acctId: "a1", acct: "50100012344455"}], rows: [], rules: [], newLed: [], salesRef: [], sel: new Set(), sticky: new Set(), hist: {rows: {}}, histVer: 0, keys: {},
     ledgers: {live: true, importedAt: new Date().toISOString(), list: leds}}, o.b || {});
-  const co = Object.assign({id: "c1", name: "Test Client", tdsLedgers: {}, bankAccounts: [{id: "a1", ledger: "HDFC Bank"}], bankAuto: true, billwise: true}, o.co || {});
+  const co = Object.assign({id: "c1", name: "Test Client", tdsLedgers: {}, bankAccounts: [{id: "a1", ledger: "HDFC Bank", acct: "50100012344455"}], bankAuto: true, billwise: true}, o.co || {});
   return {b, co, stubs: Object.assign({S: {bank: b, firm: {bankRules: []}, companies: {c1: co}}, B: () => b, CO: () => co, curStmt: () => b.stmts.find(z => z.id === b.cur),
     knownLedgers: () => map, exactLedger: n => { const l = map.get(String(n || "").trim().toLowerCase()); return l ? l.name : null; }, hasLedgerList: () => true,
     stdLedger: (c, k) => k === "tds" ? "TDS Payable" : null, bankLedgers: () => ({tds: "TDS Payable"}), patternFor: () => null, historyFor: () => null,
@@ -61,8 +61,11 @@ async function main(){
       syncLedgersFromTally: async () => {}, bankLedgerReady: () => "HDFC Bank", bankLedgerWhy: () => "", tallyVia: () => "bridge", bridgeVer: v => v === "1.12.3" ? 2 : 1,
       syncBankBookFromTally: async () => {}, addDays: d => d, lsGet: () => "1", wideCheckKey: () => "k", dropOwnBank(){}, suggestLedgers: () => [], entries: n => n + " entries",
       postingLine: () => "", refreshBusy(){}, bankAfterCheck(){}, postReleased: () => [], postTaken: () => true, postAlready: () => false, bankPosted: (cid, r) => { r.state = "intally"; },
-      plainMsg: m => String(m || ""), bankAlreadyLine: () => "", ledgerMasterXml: () => "", Cloud: {st: {}}, logPosting(){}});
-    const {x} = load(["postBankToTally", "bankVoucherXml", "bankSalesOf", "bankSalesAlloc", "OWN_BANK", "bankLineProblem"], stubs);
+      plainMsg: m => String(m || ""), bankAlreadyLine: () => "", ledgerMasterXml: () => "", Cloud: {st: {}}, logPosting(){},
+      // since 5528af5e1 the press runs in PostRun with the lazy bank-decide part (96-bank-decide.js, in the one-file build:
+      // loaded below, by name) and (bank audit BANK-02) FinCom's posting register read first: here it is read, nothing in it
+      bankRegHold: function* (){ return true; }, curStmt: () => w.b.stmts[0]});
+    const {x} = load(["postBankToTally", "postBankRun", "PostRun", "needPart", "bankAnswer", "bankSalaryCc", "BookSync", "postWaitCancel", "postWaitSay", "bankLedIs", "billAnswer", "bankLedWhy", "bankStmtDiffers", "bankSameBank", "bankNoNot", "bankWhichSay", "bankNoLabel", "bankNoSay", "bankAccSay", "bankAccNo", "bankBalSeen", "bankBalIdx", "bankTagBal", "bankFpBal", "bankGuard1", "bankWords", "bankEnd4", "bankNoFits", "bankNoFull", "bankForms", "bankNoCmp", "bankNo0", "bankKnow", "bankStmtCheck", "bankDigits", "bankPlacesOf", "BANK_MK", "BANK_RUN", "bankStNo", "bankStmtOk", "choiceDerive", "choiceAcc", "choiceSplit", "choiceLegacy", "choiceRec", "choiceGet", "bankLedsOf", "bankLedgerDecide", "bankStmtWhy", "bankVoucherXml", "bankSalesOf", "bankSalesAlloc", "OWN_BANK", "bankLineProblem"], stubs);
     await x.postBankToTally();
     const ids = sent ? sent.vouchers.map(v => v.id) : [];
     ok(sent && ids.join() === "st1-0", "the line that adds up is posted, the two that do not are not sent (sent: " + (sent ? ids.join() : "nothing; " + toasts.join(" | ")) + ")");
@@ -90,7 +93,7 @@ async function main(){
     const st = line({id: "st1-0", debit: 116000, narr: "NEFT SHARMA TRADERS", dec: {name: "SHARMA TRADERS", key: "name:sharmatraders", mode: "NEFT"}, ledger: "Sharma Traders", ruleId: "rlGone",
       splits: [{ledger: "Freight", amt: 10000}, {ledger: "Sharma Traders", amt: 106000}], state: "suggested"});
     const w2 = world({entries, b: {rows: [st]}});
-    const {x: x2} = load(["suggestAll", "suggestRow", "matchBill", "openBills", "openSalesInvoices", "matchSalesInvoice", "partyKey", "findRule", "bankAside", "bankClaims", "bankLinks", "bankUnlink", "applyRule", "dropOwnBank"], w2.stubs);
+    const {x: x2} = load(["suggestAll", "bankHasReceipt", "bankInTally", "bankPostLocked", "suggestRow", "matchBill", "openBills", "openSalesInvoices", "matchSalesInvoice", "partyKey", "findRule", "bankAside", "bankClaims", "bankLinks", "bankUnlink", "applyRule", "dropOwnBank"], w2.stubs);
     x2.suggestAll(w2.b.rows);
     ok(!(st.splits.length && st.tdsAtPay), "suggested again, the line has not both the old split and the bill's TDS at payment (splits " + st.splits.length + ", TDS " + st.tdsAtPay + ")");
   }
@@ -102,7 +105,7 @@ async function main(){
     // the page opened afresh: it read the client's records before the statement was written
     const nb = {cid: "cX", cur: "stOld", stmts: [{id: "stOld", acctId: "a1"}], keys: {k0: "stOld"}, rows: []};
     const S = {bank: nb, files: {}};
-    const {x} = load(["bankFileAway", "countStates", "bankAside"], {S, B: () => S.bank, BankDB: db, FileStore: {put(){}}, CloudDocs: {add(){}}});
+    const {x} = load(["bankFileAway", "unsentMark", "countStates", "bankAside"], {S, B: () => S.bank, BankDB: db, FileStore: {put(){}}, CloudDocs: {add(){}}});
     await x.bankFileAway("cX", {id: "stN", acctId: "a1"}, [line({id: "stN-0", debit: 1})], {k1: "stN"}, {name: "may.pdf"});
     ok(nb.stmts.some(s => s.id === "stN") && nb.keys.k1 === "stN" && nb.keys.k0 === "stOld", "the page open now has the statement and its fingerprints (" + nb.stmts.map(s => s.id) + ")");
     ok((mem["stmts:cX"] || []).some(s => s.id === "stN") && (mem["stmt:cX:stN"] || []).length === 1, "and it is written under the client");
