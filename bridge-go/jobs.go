@@ -332,6 +332,9 @@ func newPostJob(pl M) (M, error) {
 	if truthy(pl["fromCloud"]) {
 		payload["fromCloud"] = true // 2.5.15 item 1: FinCom is asked before each part is sent
 	}
+	if q := str(pl["queuedAt"]); q != "" {
+		payload["queuedAt"] = q // next-bridge-late-recheck: when FinCom queued it (latecheck.go)
+	}
 	// 2.5.33: taken over from another computer: only the entries FinCom names go (handoverOnly), each looked for in Tally
 	// first (2.5.19's route, every date of them: resentDatesFor); the first computer's results kept as they are
 	var kept []any
@@ -994,6 +997,7 @@ func jobWorker(dir string) {
 	var again []func() bool // 2.5.40: parts whose read back was not answered, asked once more at the run's end
 	ctr := &runCounter{}    // 2.5.40: Tally's voucher counter through this run (post.go)
 	lost, lostRound := 0, 0 // 2.5.40 (independent review, item 4): entries sent alone in a row with no answer
+	lateSeen := map[string]*lateRead{} // next-bridge-late-recheck (latecheck.go): this run's looks, by date
 	for i := 0; pq.left(); {
 		K = i + pq.parts()
 		if cancelled() || stopping() {
@@ -1041,6 +1045,37 @@ func jobWorker(dir string) {
 				}
 				var gone []M
 				for _, it := range pending {
+					if !keep[str(it["id"])] {
+						gone = append(gone, it)
+					}
+				}
+				pq.drop(gone)
+				results = append(results, rs...)
+				save()
+				continue
+			}
+		}
+		// next-bridge-late-recheck (latecheck.go): a posting older than 30 minutes looks in Tally for what it still has to
+		// send (entries keyed in by hand while it waited); found: reported already in Tally, not sent; Tally not answering
+		// the look: nothing is sent, the posting waits and asks again
+		if lateJob(pl, p, fromCloud) {
+			left, rs, err := lateLook(port, company, pq.pending(), lateSeen)
+			if err != nil {
+				setStatus("waiting", lateWaitWords+" ("+err.Error()+"); asked again shortly")
+				if !pause(waitPause(round)) {
+					cancelled()
+					return
+				}
+				round++
+				continue
+			}
+			if len(rs) > 0 {
+				keep := map[string]bool{}
+				for _, it := range left {
+					keep[str(it["id"])] = true
+				}
+				var gone []M
+				for _, it := range pq.pending() {
 					if !keep[str(it["id"])] {
 						gone = append(gone, it)
 					}

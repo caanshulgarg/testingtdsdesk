@@ -828,6 +828,15 @@ func newStandCloud(t *testing.T) *standCloud {
 						j[k] = v
 					}
 				}
+				if _, named := j["queuedAt"]; !named && j != nil {
+					// next-bridge-late-recheck: FinCom's queue says when each posting was queued; a test job naming no time
+					// was queued just now
+					k := M{"queuedAt": time.Now().UTC().Format(time.RFC3339Nano)}
+					for f, v := range j {
+						k[f] = v
+					}
+					j = k
+				}
 				out["job"] = j
 				c.takeJobs = c.takeJobs[1:]
 			}

@@ -147,6 +147,11 @@ func sameVoucher(p, e vchKey) bool {
 	if !sameAmount(p, e) {
 		return false
 	}
+	// next-bridge-late-recheck: an entry in Tally carrying ANOTHER FinCom id is another FinCom entry, never this one (two
+	// bank lines alike, one of them posted earlier)
+	if p.tag != "" && e.tag != "" && e.tag != p.tag {
+		return false
+	}
 	// the bill: FinCom's own tag, or any of its numbers (voucher number, reference, bill allocation) among Tally's
 	if p.tag != "" && e.tag == p.tag {
 		return true
@@ -317,13 +322,8 @@ func dupCheckWith(port int, company string, id any, x string, cache map[string]d
 		}
 		if hit != nil {
 			e := *hit
-			msg := "Already in Tally (voucher no. " + e.number + ", " + ddmmyyyy(e.date) + ")"
-			if e.number == "" {
-				msg = "Already in Tally (voucher without a number, " + ddmmyyyy(e.date) + ")"
-			}
 			writeLog("  duplicate check " + what + ": NOT POSTED, its FinCom id is in Tally already: " + e.vtype + " no. " + e.number + " of " + ddmmyyyy(e.date) + " (GUID " + e.guid + ")")
-			return M{"id": id, "kind": "voucher", "ok": false, "already": true, "sameId": true, "company": company, "port": port, "message": msg,
-				"guid": e.guid, "vchNo": e.number, "vchNumber": e.number, "vchType": e.vtype, "masterId": e.masterID, "vchDate": e.date, "optional": e.optional}
+			return alreadyResult(id, company, port, e, true)
 		}
 	}
 	ck := p.date + "|" + foldName(party)
@@ -343,14 +343,23 @@ func dupCheckWith(port int, company string, id any, x string, cache map[string]d
 		if !sameVoucher(p, e) {
 			continue
 		}
-		d := e.date
-		msg := "Already in Tally (voucher no. " + e.number + ", " + ddmmyyyy(d) + ")"
-		if e.number == "" {
-			msg = "Already in Tally (voucher without a number, " + ddmmyyyy(d) + ")"
-		}
-		writeLog("  duplicate check " + what + ": NOT POSTED, already in Tally as " + e.vtype + " no. " + e.number + " of " + ddmmyyyy(d) + " (GUID " + e.guid + ")")
-		return M{"id": id, "kind": "voucher", "ok": false, "already": true, "company": company, "port": port, "message": msg,
-			"guid": e.guid, "vchNo": e.number, "vchNumber": e.number, "vchType": e.vtype, "masterId": e.masterID, "vchDate": d, "optional": e.optional}
+		writeLog("  duplicate check " + what + ": NOT POSTED, already in Tally as " + e.vtype + " no. " + e.number + " of " + ddmmyyyy(e.date) + " (GUID " + e.guid + ")")
+		return alreadyResult(id, company, port, e, false)
 	}
 	return nil
+}
+
+// an entry found in Tally already (e): its result instead of posting, "Already in Tally (voucher no. X, dd-mm-yyyy)";
+// sameId: found by FinCom's own id in the narration
+func alreadyResult(id any, company string, port int, e vchKey, sameId bool) M {
+	msg := "Already in Tally (voucher no. " + e.number + ", " + ddmmyyyy(e.date) + ")"
+	if e.number == "" {
+		msg = "Already in Tally (voucher without a number, " + ddmmyyyy(e.date) + ")"
+	}
+	r := M{"id": id, "kind": "voucher", "ok": false, "already": true, "company": company, "port": port, "message": msg,
+		"guid": e.guid, "vchNo": e.number, "vchNumber": e.number, "vchType": e.vtype, "masterId": e.masterID, "vchDate": e.date, "optional": e.optional}
+	if sameId {
+		r["sameId"] = true
+	}
+	return r
 }
