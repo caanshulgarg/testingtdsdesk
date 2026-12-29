@@ -53,7 +53,9 @@ export function tallyIconState(co, real) {
     // next-fix-tally-mine-1229: the connection is THIS person's own Tally (FCOwn.forCo), before the cloud's words of the
     // company, which come from whichever bridge last saw it (another login's Tally closed is never this person's red);
     // a company's own problem (two places, posting stopped, entries waiting) keeps its Needs you
-    const m0 = kind !== "needs" && F && F.forCo ? F.forCo(company) : null, mine = m0 && !(m0.icon === "needs" && cs && (cs.hook === "blocked" || cs.hook === "ask")) ? m0 : null;
+    const m0 = kind !== "needs" && F && F.forCo ? F.forCo(company) : null, leaveNow = cs ? cs.hook === "blocked" || cs.hook === "ask" : typeof Bridge === "object" && Bridge.leaveOff && Bridge.leaveOff();
+    // (the browser's leave not given: its own words and Allow, as before)
+    const mine = m0 && !(m0.icon === "needs" && leaveNow) ? m0 : null;
     if (mine) { const last = mine.icon === "linked" ? lastEntry(co, k) : "";
       return o(mine.icon, mine.word, mine.icon === "needs" && cs ? stepSay(cs) : mine.line + (last ? " · last entry " + clock(last) : ""), mine.icon === "needs" ? "own" : ""); }
     if (tl) return Object.assign(o(tl.icon, tl.word, tl.line, "tell"), { tell: tl.tell });

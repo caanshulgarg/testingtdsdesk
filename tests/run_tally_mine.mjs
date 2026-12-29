@@ -84,6 +84,22 @@ ok(OB.ownBridge().id === MONU.bid, "6. Monu's own, not the saved one (" + OB.own
 i = OB.icon();
 ok(i.icon === "linked", "6. green (" + i.icon + ")");
 
+console.log("== 8. review: their Tally open but not usable: Needs you, no port on the sign");
+const dz = dev("dev-z", "zeeshan", ZEE.bid, 9104, ago(0.3), [], false); dz.info.beat.tallyWhy = "not answering"; dz.info.beat.ports[0].reason = "not answering"; dz.info.beat.ports[0].error = "not answering on 127.0.0.1:9004";
+setDevs(dev("dev-m", "monu", MONU.bid, 9101, ago(0.3), [CO1], true), dz);
+here(ZEE, MONU);
+await tick();
+i = OB.icon();
+ok(i.icon === "needs" && i.word === "Needs you" && /can’t use it/.test(i.line) && !/\d{4}/.test(i.line), "8. red Needs you, its line without a port (" + i.word + " — " + i.line + ")");
+
+console.log("== 9. review: a bridge that cannot tell whose session asks (sameSession unknown) on a shared computer");
+setDevs(dev("dev-m", "monu", MONU.bid, 9101, ago(0.3), [CO1], true), dev("dev-z", "zeeshan", ZEE.bid, 9104, ago(0.3), [], false));
+OB.LOCALB.list = [{ bridge: true, version: "2.5.41", sameSession: "unknown", bridgePort: 9101, port: 9101 }];
+for (const k of Object.keys(store)) delete store[k];
+await tick();
+c = forCo(CO1);
+ok(OB.ownBridge() && OB.ownBridge().how === "unsure" && c && c.icon === "waiting", "9. its client is never green (" + JSON.stringify(c) + ")");
+
 console.log("== 7. a laptop: no bridge of theirs answers here");
 for (const k of Object.keys(store)) delete store[k];
 OB.LOCALB.list = []; OB.LOCALB.perm = "granted"; cfg = { url: "http://127.0.0.1:9100", key: "", bridgeId: "" };

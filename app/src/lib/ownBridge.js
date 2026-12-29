@@ -562,16 +562,22 @@ export function icon() {
   if (o.state === "ok" && o.cloud) return { icon: "needs", word: "Needs you", line: CLOUD_OFF[o.cloud] };   // (FinCom does not hear it: not connected)
   if (o.state === "away" && o.unpaired) return { icon: "needs", word: "Not connected", line: UNPAIRED };
   if (o.state === "ok") return o.names.size ? { icon: "linked", word: "Connected", line: "Connected to Tally" }
-    : o.noCo ? { icon: "waiting", word: "Waiting for Tally", line: "Open a company in your Tally." } : { icon: "needs", word: "Tally not open", line: o.why || NOT_OPEN };
+    : o.noCo ? { icon: "waiting", word: "Waiting for Tally", line: "Open a company in your Tally." } : notUp(o);
   if (o.state === "away") return { icon: "needs", word: "Not connected", line: AWAY + "." };
   return noOwn(o);
 }
+// their Tally not answering FinCom: not open, or open and not usable (the bridge's reason, with its ports, is on the Tally
+// page: never a port on the sign)
+export const UNUSABLE = "Tally is open but FinCom can’t use it. The Tally page says why.";
+const notUp = (o) => (/^Tally is open but/.test(o.why || "") ? { icon: "needs", word: "Needs you", line: UNUSABLE } : { icon: "needs", word: "Tally not open", line: NOT_OPEN });
 // a client's sign from this person's own Tally (null: no own bridge known here, or FinCom's cloud does not hear it: the
 // client's own words as before): open in their Tally green; their Tally open, this company not: amber; else red
 export function forCo(company) {
   const o = mineState();
   if (!o.own || (o.state !== "ok" && o.state !== "away") || (o.state === "ok" && o.cloud)) return null;
-  if (o.state === "ok" && localOpen(company, o) === "yes") return { icon: "linked", word: "Linked", line: "Connected to Tally" };
+  // (a bridge that cannot tell whose Windows session asks, how "unsure", on a computer other logins' bridges share: never
+  // green for a client: review 1; a plain PC as before)
+  if (o.state === "ok" && localOpen(company, o) === "yes") return o.unsure && shared(o.own, bridgesOf()) ? { icon: "waiting", word: "Waiting for Tally", line: "FinCom can’t tell whether this Tally is in your Windows login: open it in your own login’s Tally." } : { icon: "linked", word: "Linked", line: "Connected to Tally" };
   if (o.state === "ok" && (o.names.size || o.noCo)) return { icon: "waiting", word: "Waiting for Tally", line: "Open " + company + " in Tally: " + (o.names.size ? "another company is open in your Tally." : "no company is open in your Tally.") };
   return icon();
 }
