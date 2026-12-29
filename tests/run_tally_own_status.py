@@ -4,9 +4,10 @@ the DATA; on a computer with no bridge the icon is grey "No Tally on this comput
 tells each person of their own bridge only; the "Every bridge" and per-computer lists are gone for everyone).
 Two made-up bridges of one firm, each its own computer key: staff A's (its Tally open with two companies) and the
 owner's (its Tally closed). The owner's browser knows its own bridge (found here before: remembered).
-  1. The firm's pages, before the Tally page was ever opened: the top bar's icon is not green and says nothing of
-     "Connected"; tallyStatus is "Tally not open" (the bridge and Tally parts are the owner's own); Settings likewise.
-  2. A client linked to a company open only in A's Tally: the icon is grey, "Linked — Last entry from Tally received <date time>";
+  1. The firm's pages, before the Tally page was ever opened: the top bar's icon is red (their own Tally not open:
+     next-fix-tally-mine-1229) and says nothing of "Connected"; tallyStatus is "Tally not open" (the bridge and Tally parts are the owner's own); Settings likewise.
+  2. A client linked to a company open only in A's Tally: the icon is the owner's own Tally's (closed: red; open with
+     another company: amber), the client's chip "Linked — Last entry from Tally received <date time>";
      no "Connected", "Tally open" or "reading" in its words, the Clients list's chip or the Tally page's row.
   3. The bell: nothing about A's computer (not answering, changes waiting); the owner's own computer's is said.
   4. The Tally page: no "Every bridge FinCom has heard from", no "Computers with Tally: N connected", for the owner
@@ -98,8 +99,9 @@ def main():
         o = E("() => { const o = FCOwn.state(); return {state: o.state, how: (o.own || {}).how, id: (o.own || {}).id, n: o.names ? o.names.size : -1, place: FCOwn.place()}; }")
         ok(o["state"] == "ok" and o["id"] == "go-o" and o["n"] == 0 and o["place"] == "pc", "the owner's own bridge is the remembered one, its Tally with no company; this is a Tally computer (%s)" % o)
         i = icon(pg)
-        ok(i and i["state"] in ("waiting", "none") and not BAD.search(i["label"]) and not green(i["dot"]), "1. Dashboard: the icon is not green, nothing of Connected (%s)" % i)
-        ok(i and i["state"] == "waiting" and re.search(r"Open your Tally|Open TallyPrime in this Windows login|Open TallyPrime on this computer", i["label"]), "1. it says to open the owner's own Tally (%s)" % (i or {}).get("label"))
+        # (next-fix-tally-mine-1229, the owner: their own Tally not open: red)
+        ok(i and i["state"] == "needs" and not BAD.search(i["label"]) and not green(i["dot"]), "1. Dashboard: the icon is red, nothing of Connected (%s)" % i)
+        ok(i and i["state"] == "needs" and re.search(r"Open your Tally|Open TallyPrime in this Windows login|Open TallyPrime on this computer", i["label"]), "1. it says to open the owner's own Tally (%s)" % (i or {}).get("label"))
         t = E("() => { const t = tallyStatus(null); return {state: t.state, label: t.label, say: t.say, parts: t.parts}; }")
         ok(t["state"] == "closed" and t["label"] == "Tally not open" and t["parts"]["tally"] == "closed" and t["parts"]["bridge"] == "online" and not BAD.search(t["label"] + t["say"]),
            "1. tallyStatus: the owner's own bridge online, own Tally closed, never A's (%s)" % t)
@@ -114,8 +116,9 @@ def main():
 
         print("== 2. a client whose company is open only in A's Tally")
         client(pg, CA); i = icon(pg)
-        ok(i and i["state"] == "none" and grey(i["dot"]) and re.fullmatch(r"Tally: Linked — " + FAR + r".*", i["label"]) and not BAD.search(i["label"]),
-           "2/M2. the icon is grey: Linked — Last entry from Tally received <date time> (%s)" % i)
+        # (next-fix-tally-mine-1229: the sign is the person's own Tally, closed: red, its words their own Tally's, never A's)
+        ok(i and i["state"] == "needs" and re.search(r"Tally not open|Open TallyPrime", i["label"]) and not BAD.search(i["label"]),
+           "2/M2. the icon is red: their own Tally not open, nothing of A's (%s)" % i)
         w = E("(c) => { const w = LinkWord(CO(c)); return {kind: w.kind, word: w.word, line: w.line, text: w.text}; }", CA)
         ok(w["kind"] == "linked" and re.match(FAR, w["line"]) and not BAD.search(w["text"]), "2. the client's one word: Linked, the data's line (%s)" % w)
         cs = E("(n) => { const s = FCOwn && window.LinkRec ? null : null; const m = Object.assign({}, (typeof tallyStatus === 'function' ? tallyStatus(CO()) : {})); return {label: m.label, say: m.say}; }", ALPHA)
@@ -136,8 +139,9 @@ def main():
             for role in ("staff", "owner"):
                 scene(pg, store(**kw), role=role); client(pg, CA); i = icon(pg)
                 w = E("(c) => { const s = LinkWord(CO(c), undefined, 1), r = LinkWord(CO(c)); return {kind: s.kind, level: s.level, line: s.line, real: r.kind}; }", CA)
-                ok(i and i["state"] == "none" and grey(i["dot"]) and re.search(FAR, i["label"]) and not BAD.search(i["label"]) and w["kind"] == "linked" and re.match(FAR, w["line"]),
-                   "M4. A's Tally %s, %s: grey, the data's line (%s | %s)" % (label, role, (i or {}).get("label"), w))
+                # (next-fix-tally-mine-1229: red for THIS person's own Tally closed, its words theirs, nothing of A's Tally)
+                ok(i and i["state"] == "needs" and re.search(r"Tally not open|Open TallyPrime", i["label"]) and not BAD.search(i["label"]) and "paused" not in i["label"].lower() and w["kind"] == "linked" and re.match(FAR, w["line"]),
+                   "M4. A's Tally %s, %s: the icon their own Tally's (red, not open), the chip the data's line (%s | %s)" % (label, role, (i or {}).get("label"), w))
                 ok(w["real"] in ("waiting", "needs"), "M4. …while posting's own words still know the real state (%s)" % w["real"])
             home(pg, "clients")
             chips = E("() => [...document.querySelectorAll('[data-tally-chip-at=clients]')].map((e) => e.className + ' | ' + e.innerText + ' | ' + e.title)")
@@ -196,7 +200,8 @@ def main():
         client(pg, CE); i = icon(pg)
         ok(i and i["state"] == "linked" and green(i["dot"]) and "Linked — Connected to Tally" in i["label"], "5. the client open in the owner's own Tally: green, Connected to Tally (%s)" % i)
         client(pg, CA); i = icon(pg)
-        ok(i and i["state"] == "none" and re.search(FAR, i["label"]) and not BAD.search(i["label"]), "5. the client open only in A's Tally: still the neutral line (%s)" % i)
+        # (next-fix-tally-mine-1229: their own Tally open with another company: amber, open this one in your Tally)
+        ok(i and i["state"] == "waiting" and re.search(r"Open ALPHA TRADERS LTD in Tally: another company is open in your Tally", i["label"]) and not re.search(r"PC-STAFF|staffa", i["label"]), "5. the client open only in A's Tally: amber, open it in your own Tally (%s)" % i)
         pg.context.close()
 
         print("== 6. a computer with no bridge at all")

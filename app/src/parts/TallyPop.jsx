@@ -170,7 +170,7 @@ function Actions({ co, s, run, busy }) {
   if (s.cause === "stopped") return isOwner() && l && l.stop && typeof TCloud === "object"
     ? row(btn("resume", "Resume reading", async () => { await TCloud.readResume(l.stop.all ? null : { device: { id: l.stop.deviceId }, computer: l.stop.computer || l.computer }); return "Reading from Tally starts again within a minute."; }, true)) : OWNER_ONLY;
   if (s.cause === "paused") return row(update());
-  if (s.cause === "port" || s.cause === "notanswering") return <>{s.cause === "port" && !s.step && <p className="note" data-tally-pop-how="">The steps are on the Tally page.</p>}{row(check(true))}</>;
+  if (s.cause === "port" || s.cause === "notanswering" || s.cause === "own") return <>{s.cause === "port" && !s.step && <p className="note" data-tally-pop-how="">The steps are on the Tally page.</p>}{row(check(true))}</>;
   return null;   // entries waiting for a person: on the Tally page (the link below)
 }
 
@@ -219,7 +219,7 @@ export default function TallyPop({ co, nOpen, close, back }) {
     {/* next-tally-connect-steps: this login's step not done: its words above, and the way to the six steps */}
     {/* next-tally-basics: the steps' Check again here too, where the actions above have none (the manual "Tally is open, check now") */}
     {s.step && !((leave() || s.leave) && leaveLine(s)) && <p className="tally-pop-acts"><button type="button" className="btn small" data-tally-pop-steps={s.step.n} onClick={() => { close(); goTallyPage(); }}>{globalThis.FCStepsLabel ? globalThis.FCStepsLabel() : "See the 6 steps"}</button>
-      {!(s.icon === "waiting" || s.cause === "port" || s.cause === "notanswering" || (!co && s.icon !== "none" && s.icon !== "linked")) && <button type="button" className="btn small" data-tally-pop-recheck="" disabled={busy}
+      {!(s.icon === "waiting" || s.cause === "port" || s.cause === "notanswering" || s.cause === "own" || (!co && s.icon !== "none" && s.icon !== "linked")) && <button type="button" className="btn small" data-tally-pop-recheck="" disabled={busy}
         onClick={() => run(async () => { await checkAll(); return checkedSay(tallyIconState(co).word); }, "Checking…")}>{busy === "Checking…" ? "Checking…" : "Check again"}</button>}</p>}
     {busy && <p className="note" data-tally-pop-busy="">{busy === true ? "Working…" : busy}</p>}
     {shown && <p className={"note tally-pop-msg" + (shown.ok ? "" : " bad")} data-tally-pop-msg="" role="status">{shown.text}</p>}

@@ -553,13 +553,35 @@ export const CLOUD_OFF = {
   refused: "FinCom Bridge runs here, but FinCom’s cloud does not accept its computer key any more (for example after the firm’s data was reset), so nothing it reads reaches FinCom. Press Connect this computer: FinCom gives it a new key.",
   nobeat: "FinCom Bridge runs here, but FinCom’s cloud has not heard from it for over 3 minutes, so what it reads does not reach FinCom and postings from other computers do not come to it. Check this computer’s internet; if it stays, press Connect this computer.",
 };
+// next-fix-tally-mine-1229 (the owner: "if monu has opened fincom and tally and connected it then it should show green ..
+// if zeeshan has opened fincom but he has not opened tally then it should show red"): this person's own bridge known
+// and their Tally not open, or their bridge not heard: red (was amber / grey); Tally open with no company: amber
+export const NOT_OPEN = "Tally is not open in your Windows login.";
 export function icon() {
   const o = mineState();
-  if (o.state === "ok" && o.cloud) return { icon: "waiting", word: "Needs you", line: CLOUD_OFF[o.cloud] };
-  if (o.state === "away" && o.unpaired) return { icon: "none", word: "Not connected", line: UNPAIRED };
+  if (o.state === "ok" && o.cloud) return { icon: "needs", word: "Needs you", line: CLOUD_OFF[o.cloud] };   // (FinCom does not hear it: not connected)
+  if (o.state === "away" && o.unpaired) return { icon: "needs", word: "Not connected", line: UNPAIRED };
   if (o.state === "ok") return o.names.size ? { icon: "linked", word: "Connected", line: "Connected to Tally" }
-    : { icon: "waiting", word: "Waiting for Tally", line: o.noCo ? "Open a company in your Tally." : "Open your Tally to connect." };
-  if (o.state === "away") return { icon: "none", word: "Not connected", line: AWAY + "." };
+    : o.noCo ? { icon: "waiting", word: "Waiting for Tally", line: "Open a company in your Tally." } : notUp(o);
+  if (o.state === "away") return { icon: "needs", word: "Not connected", line: AWAY + "." };
+  return noOwn(o);
+}
+// their Tally not answering FinCom: not open, or open and not usable (the bridge's reason, with its ports, is on the Tally
+// page: never a port on the sign)
+export const UNUSABLE = "Tally is open but FinCom can’t use it. The Tally page says why.";
+const notUp = (o) => (/^Tally is open but/.test(o.why || "") ? { icon: "needs", word: "Needs you", line: UNUSABLE } : { icon: "needs", word: "Tally not open", line: NOT_OPEN });
+// a client's sign from this person's own Tally (null: no own bridge known here, or FinCom's cloud does not hear it: the
+// client's own words as before): open in their Tally green; their Tally open, this company not: amber; else red
+export function forCo(company) {
+  const o = mineState();
+  if (!o.own || (o.state !== "ok" && o.state !== "away") || (o.state === "ok" && o.cloud)) return null;
+  // (a bridge that cannot tell whose Windows session asks, how "unsure", on a computer other logins' bridges share: never
+  // green for a client: review 1; a plain PC as before)
+  if (o.state === "ok" && localOpen(company, o) === "yes") return o.unsure && shared(o.own, bridgesOf()) ? { icon: "waiting", word: "Waiting for Tally", line: "FinCom can’t tell whether this Tally is in your Windows login: open it in your own login’s Tally." } : { icon: "linked", word: "Linked", line: "Connected to Tally" };
+  if (o.state === "ok" && (o.names.size || o.noCo)) return { icon: "waiting", word: "Waiting for Tally", line: "Open " + company + " in Tally: " + (o.names.size ? "another company is open in your Tally." : "no company is open in your Tally.") };
+  return icon();
+}
+function noOwn(o) {
   // (this computer not looked at yet: "Not connected on this computer", not "no Tally" yet; "Checking" only while it looks)
   // (review of round 1, L1: the browser not let in, or a bridge kept from before sign-out: not "No Tally", which step 1 belies)
   return o.state === "checking" ? { icon: "none", word: "Checking", line: "Checking your Tally…" } : { icon: "none", word: LOCALB.list !== null && !o.kept && !blocked() ? NO_TALLY : NOT_HERE, line: "" };
@@ -586,7 +608,7 @@ export const sees = (devId) => { try { if (S.account && S.account.me && S.accoun
 // (k: the link as its asker already has it; tallyLine, src/js/49, gives its own: tallyLinkOf asks tallyLine)
 export const line = (co, k) => { try { return farLine(lastEntry(co, k || (typeof tallyLinkOf === "function" ? tallyLinkOf(co) : null))); } catch (e) { return farLine(""); } };
 if (typeof window === "object") {
-  window.FCOwn = { state: mineState, bridge: mineBridge, place: placeOf, has, icon, sees, line, LOCALB, refused: refusedNow, hereCloud, cannotLook, known, ownKnown, blocked, pub:() => (LOCALB.pubPage != null ? !!LOCALB.pubPage : pubPage()) };
+  window.FCOwn = { state: mineState, bridge: mineBridge, place: placeOf, has, icon, forCo, sees, line, LOCALB, refused: refusedNow, hereCloud, cannotLook, known, ownKnown, blocked, pub:() => (LOCALB.pubPage != null ? !!LOCALB.pubPage : pubPage()) };
   // the look on this computer, once for this tab: after the firm's computers are first read (their bridges' ports are
   // asked too), or 6 s; the page is drawn with the answer (look), and now with what is remembered
   let n = 0;
