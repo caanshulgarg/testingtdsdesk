@@ -45,7 +45,7 @@ export default function StuckPostAsk({ co }) {
   if (!cid) return null;
   setTimeout(() => { load(cid); }, 0);
   const now = Date.now(), devs = tallyDevs();
-  const xs = (A.by[cid] || []).map((j) => stuckOf(j, devs, now, label)).filter((x) => x && x.why !== "sending" && x.entries > 0);
+  const xs = (A.by[cid] || []).map((j) => stuckOf(j, devs, now, label)).filter((x) => x && x.why !== "sending" && x.why !== "cannot_take" && x.why !== "gone" && x.entries > 0);   // (those two: under Didn't go through, with Send again)
   if (!xs.length) return null;
   return <>{xs.map((x) => <div key={x.id} className={"bk-alert" + (x.ask ? "" : " calm")} data-stuck-post={x.id} data-stuck-why={x.why} style={{ margin: "0 0 8px" }}>
     <p style={{ margin: "0 0 6px" }}><b>{x.head}</b> {x.confirmed ? confirmedLine(x) : x.line}</p>

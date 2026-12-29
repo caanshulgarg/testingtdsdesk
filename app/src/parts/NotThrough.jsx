@@ -203,7 +203,7 @@ export function ntAgain(it) {
   const p = it.p, st = p.reg.state, cid = S.coId;
   if (st === "needs_review") return settle() ? { label: ACT_WORDS.retake, run: () => PostReg.release(cid, stub(it), p.main === "exception") } : null;
   // (bank audit BANK-03) queued for over a day with no word: the old posting taken back first, then sent once (never blind)
-  if (st === "queued" && p.sub === "not_sent_long") { const r0 = ntAgain(Object.assign({}, it, { p: Object.assign({}, p, { reg: Object.assign({}, p.reg, { state: "refused" }) }) }));
+  if (st === "queued" && (p.sub === "not_sent_long" || p.sub === "not_taken")) { const r0 = ntAgain(Object.assign({}, it, { p: Object.assign({}, p, { reg: Object.assign({}, p.reg, { state: "refused" }) }) }));
     return r0 ? { label: r0.label, run: () => sendAgainQueued(p.reg, cid, async () => { if (typeof CloudJobs === "object") { try { await CloudJobs.load(true); } catch (e) { /* the send's own checks */ } } return r0.run(); }) } : null; }
   if (st !== "refused") return null;   // queued or sent: FinCom puts it back by itself (said in the fix)
   if (it.kind === "bank" && fn("postBankToTally")) return { label: ACT_WORDS.resend, run: () => { sendNow([it.id]); return postBankToTally([it.id]); } };
@@ -422,15 +422,6 @@ function twinOf(it) {
   const t = s ? regTwins(s.rows, g) : [];
   return t.length ? { n: t.length, type: t[0].vch_type, no: t[0].vch_no, date: t[0].vch_date } : null;
 }
-// the computer a record's posting went from, by its FinCom label ("Computer K7R"; never a Windows name)
-function pcOf(g) {
-  try {
-    const job = g && g.job_id && typeof CloudJobs === "object" ? (CloudJobs.list || []).find((j) => j && j.id === g.job_id) : null;
-    const id = job && (job.device_id || job.target_device);
-    const w = waitingOn(g);
-    return (id && typeof PcName === "object" && PcName.label ? PcName.label(id) : "") || w.pc || "";
-  } catch (e) { return ""; }
-}
 const sentWords = (g) => { const t = g && (g.sent_at || g.queued_at); return t ? day(String(t).slice(0, 10)) : ""; };
 const quickClose = async (it, note) => {
   const o = await closeIds([String(it.p.reg.fincom_id)], "duplicate", note + " (" + meName() + ", " + nowWords() + ")", false);
@@ -552,7 +543,7 @@ function rowOf(it, page, own) {
     tag: it.kind === "journal" ? "journal" : "", main, subWords: subWords(sub, p.words), todo, eta, primary, second, menu, dupNote, dupLedgers,
     tick: own && closable(it) && (k === "safe" || k === "held"),
     search: [p.words, g.tally_words, it.party].join(" "),
-    details: [["Tally's words", String(g.tally_words || "").trim() || p.raw || ""], ["What happened", p.words], ["Sent", [sentWords(g), pcOf(g) ? "from " + pcOf(g) : ""].filter(Boolean).join(" ")],
+    details: [["Tally's words", String(g.tally_words || "").trim() || p.raw || ""], ["What happened", p.words], ["Sent", sentWords(g)],
       ["Posting", g.job_id ? String(g.job_id) : ""], ["FinCom id", String(g.fincom_id || "")], v && v.verdict === "possible" ? ["Alike in Tally", (v.n || 1) + ": " + vchWords({ type: v.vch_type, no: v.vch_no, date: v.vch_date })] : null],
     rowAttrs: { "data-nt-row": it.id, "data-nt-kind": it.kind, "data-nt-main": main, "data-nt-sub": p.sub, "data-nt-orig": p.main },
     tickAttrs: { "data-nt-tick": it.id }, todoAttrs: { "data-nt-fix": "" }

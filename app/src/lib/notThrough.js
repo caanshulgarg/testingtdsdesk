@@ -55,6 +55,18 @@ export function problem(g, cid, now = Date.now(), names) {
         fix: "Press Send again: FinCom first takes back the old posting (only if no Tally computer has taken it meanwhile), then sends this entry once, so it is never sent twice. Or open Tally with the company and FinCom Bridge on a computer of the firm.",
         action: "resend" };
     }
+    // (next-fix-stale-bridge-1229) never taken for 15 minutes while no bridge can or will take it (postStuck: cannot_take,
+    // gone): stuck now, said plainly, with Send again (sendAgainQueued: the old posting taken back first, never twice)
+    // (only a posting FinCom has no other word on: not_sent_yet, no words, as BANK-03 above; one held for an Admin or
+    // paused keeps its own reason)
+    if (g.state === "queued" && main !== "stuck" && r.sub === "not_sent_yet" && !String(g.tally_words || "").trim()) {
+      let w = null;
+      try { w = waitingOn(g, now); } catch (e) { /* not known: as before */ }
+      if (w && (w.why === "cannot_take" || w.why === "gone")) {
+        main = "stuck";
+        r = { sub: "not_taken", words: w.line, fix: "Press Send again: FinCom first takes back the old posting (only if no Tally computer has taken it meanwhile), then sends this entry once, so it is never sent twice.", action: "resend" };
+      }
+    }
   }
   const p = { main, sub: r.sub, words: r.words, fix: r.fix, action: r.action || "", name: r.name || "", raw: r.raw || "",
     closed: !!g.closed_at, closedAs: g.closed_as || "", closedNote: g.closed_note || "", closedAt: g.closed_at || "", reg: g,
@@ -70,21 +82,21 @@ export function tabOf(g, cid) { if (!HOLDS.done) { HOLDS.n++; if (HOLDS.n % 200 
 // the words of each waiting reason, short (the grey line under Ready to post)
 const WAIT_SHORT = { bridge_off: "FinCom Bridge or Tally was not running", tally_closed: "Tally was closed", company_not_open: "the company was not open in Tally",
   posting_off: "posting was switched off in FinCom Bridge", still_waiting: "no computer of the firm had Tally open", not_sent_yet: "", being_sent: "" };
-const label = (id) => { try { return id && typeof PcName === "object" && PcName.label ? PcName.label(id) : ""; } catch (e) { return ""; } };
-// the computer a waiting posting waits on, by its FinCom label only ("Computer K7R"; never a Windows name), and since when
+// why a waiting posting waits, since when, and when its bridge was last heard (heard: 0 when not known). pc: always ""
+// (the owner: no computer names on pages; the words say "the Tally computer")
 export function waitingOn(g, now = Date.now(), jobs, devs) {
   const list = jobs || (typeof CloudJobs === "object" && CloudJobs.list) || [];
   const job = g && g.job_id ? list.find((j) => j && j.id === g.job_id) : null;
-  let pc = "", why = "", since = 0;
+  let why = "", since = 0, heard = 0, line = "";
   if (job) {
     try {
-      const x = stuckOf(job, devs || tallyDevs(), now, label);
-      if (x) { why = x.why; since = x.since; if (x.computer && !/^the Tally computer$/.test(x.computer)) pc = x.computer; }
+      const x = stuckOf(job, devs || tallyDevs(), now, null, list);
+      if (x) { why = x.why; since = x.since; heard = x.heard || 0; line = x.line || ""; }
       else since = waitingSince(job);
     } catch (e) { /* the record's own times */ }
   }
   if (!since) since = ms(g && (g.queued_at || g.sent_at || g.changed_at));
-  return { pc, why, since };
+  return { pc: "", why, since, heard, line };
 }
 // one grey line for an entry that waits (it stays under Ready to post): "" when it does not wait
 export function waitLine(g, cid, co, now = Date.now(), jobs, devs) {
@@ -96,14 +108,15 @@ export function waitLine(g, cid, co, now = Date.now(), jobs, devs) {
   if (g.state === "queued" || g.state === "sent") {
     // (next-fix-popup, "No entry should remain silent") the time of day, and why it waits when FinCom knows it
     const at = w.since ? clockWords(w.since, now).replace(/ today$/, "") : day, since = at ? " since " + at : "";
-    if (w.why === "off" && w.pc) return "Waiting: FinCom Bridge on " + w.pc + " is off" + since + " — posts by itself when it is back with " + both.replace(/ are open$/, " open") + ".";
+    // its bridge off: since its last beat (not the queue time), and only that it goes once the bridge is back
+    if (w.why === "off" && w.heard) return "Waiting: FinCom Bridge on the Tally computer is off since " + clockWords(w.heard, now).replace(/ today$/, "") + " — it is sent once FinCom Bridge is back there with " + both.replace(/ are open$/, " open") + ".";
     const why = WAIT_SHORT[p.sub] || (g.state === "sent" && w.since && now - w.since > 3600000 ? "Tally has not answered" : "");
-    if (why) return "Waiting for Tally: " + why + (w.pc ? " on " + w.pc : "") + since + " — posts by itself when " + both + (w.pc ? "" : " on a computer of the firm with FinCom Bridge") + ".";
-    return "Waiting for Tally" + (w.pc ? " on " + w.pc : "") + since + " — posts by itself when " + both + (w.pc ? "" : " on a computer of the firm with FinCom Bridge") + ".";
+    if (why) return "Waiting for Tally: " + why + since + " — posts by itself when " + both + " on a computer of the firm with FinCom Bridge.";
+    return "Waiting for Tally" + since + " — posts by itself when " + both + " on a computer of the firm with FinCom Bridge.";
   }
   // refused or in review for a reason that is a wait (the bridge off, Tally or the company closed): sent again by Post
   const why = WAIT_SHORT[p.sub] || "Tally could not be reached";
-  return "Not posted" + (day ? " on " + day : "") + ": " + why + (w.pc ? " on " + w.pc : "") + ". It stays here; Post sends it when " + both + ".";
+  return "Not posted" + (day ? " on " + day : "") + ": " + why + ". It stays here; Post sends it when " + both + ".";
 }
 
 // (next-held-eta, 19-Dec-2026; the owner: "Can we give time also when the held entry will be posted after fixing") one line
@@ -128,7 +141,7 @@ export function heldEta(g, p, rk, ck, now = Date.now(), jobs, devs) {
     const list = jobs || (typeof CloudJobs === "object" && CloudJobs.list) || [], job = g.job_id ? list.find((j) => j && j.id === g.job_id) : null;
     let b = null;
     try { b = job ? bridgeBeat(job, devs || tallyDevs(), now) : null; } catch (e) { /* not known: the time */ }
-    if (b && !b.online) { off = true; when = "when FinCom Bridge" + (label(b.dev) ? " on " + label(b.dev) : "") + " is back online"; }
+    if (b && !b.online) { off = true; when = "when FinCom Bridge on the Tally computer is back online"; }
     else {
       const last = ck ? ms(ck.given_up_at || ck.checked_at || ck.last_try_at || ck.asked_at) : 0;
       when = "about " + clockWords(Math.max(ms(rk.next_at), last ? last + LOOK_MS : 0, now) + READ_MS, now);

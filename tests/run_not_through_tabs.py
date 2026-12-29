@@ -170,8 +170,8 @@ with sync_playwright() as p:
     ok(tabs["s1-3"] == "ready" and tabs["s1-6"] == "ready" and tabs["s1-5"] == "closed" and all(tabs["s1-%d" % i] == "gone" for i in (0, 1, 2, 4, 7, 8)) and ready == 5,
        "Ready to post keeps the waits (Tally closed, queued) and not the 6 nor the closed one (ready %d)" % ready)
     lines = E("Array.from(document.querySelectorAll('#app [data-nt-wait]')).map(x => x.innerText)")
-    ok(len(lines) == 2 and any(re.match(r"Waiting: FinCom Bridge on Computer K7R is off since \d+:\d\d [AP]M on 16-Dec", l) for l in lines) and any(l.startswith("Not posted on 16-Dec: Tally was closed on Computer K7R") for l in lines) and not any(re.search("SECRET|asha|PC-", l) for l in lines),
-       "the two waits' grey lines, by the FinCom label (%s)" % lines)
+    ok(len(lines) == 2 and any(re.match(r"Waiting: FinCom Bridge on the Tally computer is off since 1:30 PM on 16-Dec", l) for l in lines) and any(l.startswith("Not posted on 16-Dec: Tally was closed.") for l in lines) and not any(re.search("SECRET|asha|PC-|K7R", l) for l in lines),
+       "the two waits' grey lines: no computer name or label; off since the bridge's last beat (%s)" % lines)
     shot(pg, "bank-ready-waiting-line.png")
     # (review 8) Post leaves the lines under the tab and the closed one out, quietly; their own Send again lets one through
     ids = E("FCGone.bankPostIds(B()).sort()")
@@ -418,7 +418,7 @@ with sync_playwright() as p:
     sc = E("salesCounts()")
     ok(count(pg) == 2 and sc["ready"] == 2 and sc["done"] == 0, "Sales: 2 under the tab (GSTIN not taken, duplicate number held), Ready 2 (the bridge-off wait and one clean), none counted In Tally (%s, %s)" % (count(pg), sc))
     lines = E("Array.from(document.querySelectorAll('#app [data-nt-wait]')).map(x => x.innerText)")
-    ok(len(lines) == 1 and "Computer K7R" in lines[0], "the wait's grey line (%s)" % lines)
+    ok(len(lines) == 1 and "K7R" not in lines[0] and lines[0], "the wait's grey line, no computer label (%s)" % lines)
     ok(E("postRegHeld(S.coId, S.sales.list[0])") is True and E("postRegHeld(S.coId, S.sales.list[1])") is False, "Post leaves out the one under the tab, sends the wait")
     open_tab(pg)
     r = dict((x[0], (x[1], x[2])) for x in ntrows(pg))
@@ -490,7 +490,7 @@ with sync_playwright() as p:
     back_ready(pg)
     lines = E("Array.from(document.querySelectorAll('#app [data-post-ready] [data-nt-wait]')).map(x => x.innerText)")
     pb2 = txt(pg, '#app [data-post-ready] [data-post-row="pb2"] [data-nt-wait]')
-    ok(pb2.startswith("Not posted on 16-Dec: Tally was closed on Computer K7R") and all("Computer K7R" in l for l in lines), "the bill that waits (and the queued entry) have their grey line under Ready to post (%s)" % lines)
+    ok(pb2.startswith("Not posted on 16-Dec: Tally was closed.") and lines and not any("K7R" in l for l in lines), "the bill that waits (and the queued entry) have their grey line under Ready to post (%s)" % lines)
     shot(pg, "purchase-ready-waiting-line.png")
     errs = E("postTabRows(S.coId, 'errors').shown.map(x => x.id)")
     ok("pb1" not in errs and "jv-demo-1" not in errs, "not under Errors too (%s)" % errs)

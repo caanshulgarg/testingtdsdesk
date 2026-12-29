@@ -922,3 +922,5 @@ run_corp_nav.py                      120
 run_daybook_kind.py                  120
 run_books_split.py                   120
 run_live_screens.js                  120
+# next-fix-stale-bridge-1229 (migration 301): a posting is never pinned to a silent FinCom Bridge
+run_migration301.py                  240
