@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,17 +64,21 @@ func ownerSessionToken() (windows.Token, error) {
 			tries = append(tries, s)
 		}
 	}
+	why := "no session of " + name // what was found, for the service's event-log line
 	for _, s := range tries {
 		var tok windows.Token
-		if windows.WTSQueryUserToken(uint32(s.id), &tok) != nil {
+		if err := windows.WTSQueryUserToken(uint32(s.id), &tok); err != nil {
+			why = fmt.Sprintf("session %d: %v", s.id, err)
 			continue
 		}
-		if u, err := tok.GetTokenUser(); err == nil && u.User.Sid.String() == want {
+		u, err := tok.GetTokenUser()
+		if err == nil && u.User.Sid.String() == want {
 			return tok, nil
 		}
+		why = fmt.Sprintf("session %d is not %s", s.id, want)
 		tok.Close()
 	}
-	return 0, errors.New("not signed in")
+	return 0, errors.New("not signed in (" + why + ")")
 }
 
 // the run handed to FinComBridge.exe fvu-run in the owner's session, with the owner's rights and environment
