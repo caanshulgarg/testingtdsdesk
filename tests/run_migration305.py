@@ -40,7 +40,7 @@ ok(text and not re.search(r"\b(drop|truncate|delete\s+from|alter\s+table|create\
 ok(sorted(re.findall(r"create or replace function public\.(\w+)\(", code)) == ["tally_check_gone_lines", "tally_check_heads"], "two bodies: tally_check_gone_lines (new), tally_check_heads")
 ok("c72a9b39fb12869dbcc47b225d09989d" in text, "md5 guard on staging's body (222's)")
 ok(code.count("security definer") == 2 and code.count("set search_path = public, pg_temp") == 2, "security definer, search_path public, pg_temp")
-for fn in ("tally_check_gone_lines(uuid, text)", "tally_check_heads(uuid, date, jsonb, text)"):
+for fn in ("tally_check_gone_lines(uuid, date, text)", "tally_check_heads(uuid, date, jsonb, text)"):
     ok(("revoke execute on function public.%s from public, anon, authenticated;" % fn) in code and ("grant execute on function public.%s to postgres, service_role;" % fn) in code, "%s: service_role only" % fn)
 ok(not re.search(r"supabase\.co|https?://|qbocskai", text.lower()), "names no real database")
 for n_, body in re.findall(r"create or replace function public\.(\w+)\(.*?\$function\$(.*?)\$function\$", text, re.S):
@@ -64,14 +64,14 @@ def V(guid, alter, d, no):
 def LNS(vs): return [x for v in vs for x in [[v["guid"], "Made-up Glass", 118.0, "", None, []], [v["guid"], "Purchase", -118.0, "", None, []]]]
 REAL = {"lines": [], "vouchers": [{"guid": "x", "no": "9", "type": "Purchase"}]}
 n_line = [0]
-def line(k, d, guid, event="altered", resolved=None, body=None, payload=None, state="fetching", ago="1 day", mid=None):
+def line(k, d, guid, event="altered", resolved=None, body=None, payload=None, state="fetching", ago="1 day", mid=None, read=None):
     """a recorder line; resolved: the line_id it answers (a ':resolved' row)"""
     n_line[0] += 1
     lid = (resolved + ":resolved") if resolved else "ln305-%d" % n_line[0]
     db.sql("set session_replication_role = replica; insert into tally_recorder_lines (firm_id, client_id, book_id, device_id, line_id, event, received_at, state, vch_date, object_guid, master_id, company_guid, body, payload) "
-           "values (%s, %s, %s, %s, %s, %s, now() - interval %s, %s, %s, %s, %s, %s, %s, %s); set session_replication_role = origin"
+           "values (%s, %s, %s, %s, %s, %s, now() - interval %s, %s, %s, %s, %s, %s, %s, %s || jsonb_build_object('received_at', to_char((now() - interval %s) at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'))); set session_replication_role = origin"
            % (q(F), q("c%d" % k), q(BK[k]), q(DA), q(lid), q(event), q(ago), q(state), q(d.isoformat()), q(guid), q(mid), q(CG[k]),
-              "'{}'::jsonb" if body is None else js(body), js(payload if payload is not None else {"xmlBytes": 716})))
+              "'{}'::jsonb" if body is None else js(body), js(payload if payload is not None else {"xmlBytes": 716}), q(read or ago)))
     return lid
 def book(k, day, mids, lock=False):
     db.sql("insert into tally_books (book_id, firm_id, client_id, company, from_date) values (%s, %s, %s, %s, %s)" % (q(BK[k]), q(F), q("c%d" % k), q("MADE UP CO %d" % k), q(FY.isoformat())))
@@ -107,7 +107,7 @@ try:
     ok(done(k, d1) == "true", "the day is done on that list (%s)" % r)
     ok(states(k) == ["stale"], "every line of it closed 'stale' (%s)" % states(k))
     w = db.rows("select distinct held_why from tally_recorder_lines where book_id = %s" % q(BK[k]))
-    ok(len(w) == 1 and w[0]["held_why"].startswith("Tally returned this entry empty twice and its day no longer lists it: deleted in Tally"), "with plain words (%s)" % w)
+    ok(len(w) == 1 and w[0]["held_why"].startswith("Tally no longer lists this entry on ") and "deleted in Tally" in w[0]["held_why"], "with plain words (%s)" % w)
     ok(db.one("select count(*) from tally_fetch_log where book_id = %s and via = 'check' and what = 'deleted' and guid = %s" % (q(BK[k]), q(G(k, 63091)))) == "1", "shown as a deletion found in Tally (fetch log 'check', 'deleted')")
     ok(db.one("select (deleted_at is not null)::text from tally_vouchers where book_id = %s and guid = %s" % (q(BK[k]), q(G(k, 63091)))) == "true", "soft-deleted (the row kept, deleted_at set), as every deletion found in Tally")
     print("== 2. Tally's entry came after the first empty answer")
@@ -148,16 +148,35 @@ try:
     up = db.one("select coalesce(upload_words, '-') from tally_check_days where book_id = %s" % q(BK[k]))
     ok(live(k, d7) == ["63090", "63091", "63092"] and "fetching" in states(k) and "stale" not in states(k), "kept, lines not closed (%s, %s)" % (live(k, d7), states(k)))
     ok("month is locked" in (up or ""), "the day waits for the unlock, 222's words (%s)" % up)
+    print("== 9. an entry moved to another date (its line of the new date)")
+    k = 8; d8 = D(30); a, b = ix(k, d8)
+    db.sql("update tally_recorder_lines set vch_date = %s where book_id = %s and line_id = %s" % (q(D(20).isoformat()), q(BK[k]), q(b)))
+    line(k, d8, G(k, 63091), resolved=a, ago="19 hours"); line(k, d8, G(k, 63091), resolved=b, ago="2 hours")
+    twice(k, d8, [63090, 63092])
+    ok(live(k, d8) == ["63090", "63091", "63092"] and "stale" not in states(k), "kept (%s)" % live(k, d8))
+    print("== 10. a change line after the empty answers; one answer resent")
+    k = 9; d9 = D(29); a, b = ix(k, d9)
+    line(k, d9, G(k, 63091), resolved=a, ago="19 hours"); line(k, d9, G(k, 63091), resolved=b, ago="18 hours")
+    line(k, d9, G(k, 63091), ago="3 hours", mid="63091")
+    twice(k, d9, [63090, 63092])
+    ok(live(k, d9) == ["63090", "63091", "63092"], "a newer change line: kept (%s)" % live(k, d9))
+    db.sql("update tally_recorder_lines set state = 'stale' where book_id = %s and line_id like 'ln305-%%' and received_at > now() - interval '4 hours'" % q(BK[k]))
+    line(k, d9, G(k, 63091), resolved=a, ago="2 hours", read="2 hours"); line(k, d9, G(k, 63091), resolved=a, ago="1 hour", read="2 hours")
+    db.sql("update tally_recorder_lines set received_at = now() - interval '3 hours' where book_id = %s and line_id like 'ln305-%%' and state = 'fetching'" % q(BK[k]))
+    db.sql("update tally_recorder_lines set state = 'stale' where book_id = %s and line_id like '%%:resolved' and received_at < now() - interval '10 hours'" % q(BK[k]))
+    db.sql("update tally_check_days set done_at = null where book_id = %s" % q(BK[k]))
+    twice(k, d9, [63090, 63092])
+    ok(live(k, d9) == ["63090", "63091", "63092"], "one answer sent twice (read once by the bridge): kept (%s)" % live(k, d9))
     print("== 8. again, twice, the guard")
     r = heads(1, d1, [63090, 63092])
     ok(live(1, d1) == ["63090", "63092"] and r == {"ok": True, "mine": False}, "heads again on the done day: nothing (%s)" % r)
     if not RED:
         h = db.one("select md5(prosrc) from pg_proc where oid = 'public.tally_check_heads(uuid,date,jsonb,text)'::regprocedure")
         ok(h in text, "the body on the stand is 305's (%s)" % h)
-        ok(db.one("select has_function_privilege('authenticated', 'public.tally_check_gone_lines(uuid,text)', 'execute')::text") == "false"
-           and db.one("select has_function_privilege('service_role', 'public.tally_check_gone_lines(uuid,text)', 'execute')::text") == "true", "the helper: service_role only")
+        ok(db.one("select has_function_privilege('authenticated', 'public.tally_check_gone_lines(uuid,date,text)', 'execute')::text") == "false"
+           and db.one("select has_function_privilege('service_role', 'public.tally_check_gone_lines(uuid,date,text)', 'execute')::text") == "true", "the helper: service_role only")
         r = st.psql_text(open(R305).read()); ok(r.returncode == 0 and db.one("select md5(prosrc) from pg_proc where oid = 'public.tally_check_heads(uuid,date,jsonb,text)'::regprocedure") == "c72a9b39fb12869dbcc47b225d09989d"
-                                                 and db.one("select to_regprocedure('public.tally_check_gone_lines(uuid,text)')::text") is None, "the rollback puts 222's body back (%s)" % r.stderr[-200:])
+                                                 and db.one("select to_regprocedure('public.tally_check_gone_lines(uuid,date,text)')::text") is None, "the rollback puts 222's body back (%s)" % r.stderr[-200:])
         r = st.psql_text(text); ok(r.returncode == 0, "305 again after the rollback (%s)" % r.stderr[-200:])
         db.sql("create or replace function public.tally_check_heads(p_book uuid, p_day date, p_heads jsonb, p_via text) returns jsonb language sql security definer set search_path = public, pg_temp as $f$ select '{}'::jsonb $f$")
         r = st.psql_text(text)

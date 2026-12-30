@@ -1,5 +1,5 @@
 -- rollback-305-check-gone-empty.sql: puts back 222's tally_check_heads (4 arguments; md5 c72a9b39fb12869dbcc47b225d09989d) and
--- drops tally_check_gone_lines. Only over 305's own body (md5 1fd81a991e57d6a899230b3bdfbc9645). Lines 305 closed stay closed ('stale'),
+-- drops tally_check_gone_lines. Only over 305's own body (md5 9cb151d6941d8c9327f042c24f8f5a3b). Lines 305 closed stay closed ('stale'),
 -- and entries it removed stay removed (a later Day Book or list brings an entry back if Tally still has it).
 begin;
 set local lock_timeout = '3s';
@@ -8,7 +8,7 @@ do $g$
 declare m text;
 begin
   select md5(prosrc) into m from pg_proc where oid = to_regprocedure('public.tally_check_heads(uuid,date,jsonb,text)');
-  if m is distinct from '1fd81a991e57d6a899230b3bdfbc9645' and m is distinct from 'c72a9b39fb12869dbcc47b225d09989d' then
+  if m is distinct from '9cb151d6941d8c9327f042c24f8f5a3b' and m is distinct from 'c72a9b39fb12869dbcc47b225d09989d' then
     raise exception 'rollback 305: tally_check_heads is not 305''s body (md5 %), nothing changed', m;
   end if;
 end $g$;
@@ -75,6 +75,6 @@ revoke all on function public.tally_check_heads(uuid, date, jsonb, text) from pu
 revoke execute on function public.tally_check_heads(uuid, date, jsonb, text) from public, anon, authenticated;
 grant execute on function public.tally_check_heads(uuid, date, jsonb, text) to postgres, service_role;
 
-drop function if exists public.tally_check_gone_lines(uuid, text);
+drop function if exists public.tally_check_gone_lines(uuid, date, text);
 
 commit;
