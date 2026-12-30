@@ -85,6 +85,9 @@ m, _, preds = train.finish({"all_top1": 1.5}, 0, 0, *train.learn({"all_top1": 1.
 ok(m["status"] == "ok" and "too few to judge (12 holdout lines" in (m["model"].get("too_few") or ""), "2: a client's 12 holdout lines: kept, noted (%s)" % m["model"].get("too_few"))
 m, _, _ = train.finish({"all_top1": 1.5}, 0, 0, *train.learn({"all_top1": 1.5}, rr(200), [("x", {"narr": "UPI/P1/9", "dir": "out"})], "v"))
 ok(m["status"] == "rolled_back" and "too_few" not in m["model"], "   on 40 holdout lines: rolled back as before (%s)" % m.get("error"))
+# past the rollback limit (streak 3), a drop on too few lines is still noted
+m, _, _ = train.finish({"all_top1": 1.5}, train.ROLLBACK_MAX, 0, *train.learn({"all_top1": 1.5}, rr(60), [("x", {"narr": "UPI/P1/9", "dir": "out"})], "v"))
+ok(m["status"] == "ok" and "too few to judge" in (m["model"].get("too_few") or ""), "   past the %d-night limit on 12 lines: kept, still noted (%s)" % (train.ROLLBACK_MAX, m["model"].get("too_few")))
 # a task
 tr = lambda n: [({"party": "Party %d" % (i % 4), "narr": "bill %d" % i, "date": "2026-%02d-%02d" % (1 + i // 28 % 12, 1 + i % 28)}, "Ledger %d" % (i % 4), "tally_history", D0, "t%d" % i) for i in range(n)]
 m, _ = train.learn_task("payroll_head", tr(70), [], "v", prev={"all_top1": 1.5})

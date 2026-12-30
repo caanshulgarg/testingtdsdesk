@@ -1310,7 +1310,9 @@ def finish(prev, streak, nights, m, learned, preds, tpreds=(), mm=None, mpreds=(
     jm = {"all_top1": judge.get("all_top1"), "at98": judge.get("at98"), "holdout": m.get("holdout")}
     why = rollback_why(last, jm, streak) if ROLLBACK_ON else None
     if jm.get("too_few"): m["model"]["too_few"] = jm["too_few"]
-    late = ROLLBACK_ON and not why and streak >= ROLLBACK_MAX and rollback_why(last, dict(jm))
+    lj = dict(jm)
+    late = ROLLBACK_ON and not why and streak >= ROLLBACK_MAX and rollback_why(last, lj)
+    if lj.get("too_few"): m["model"].setdefault("too_few", lj["too_few"])   # past the limit, on too few lines: noted too (review 4)
     if late:   # kept past the limit although worse: flagged as drift
         m.update(drift=True, drift_why="; ".join(x for x in (m.get("drift_why"), "kept past the %d-night rollback limit: %s" % (ROLLBACK_MAX, late)) if x))
     if why:   # the last good model's suggestions stay (nothing is written over them); this night's numbers are recorded
