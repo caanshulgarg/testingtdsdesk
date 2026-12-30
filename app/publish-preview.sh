@@ -64,7 +64,12 @@ new=$(build_of "$dist/build.json")
 main_checkout
 cd "$tmp"
 [ "$folder" != review ] || last_good_save "$new" "publish"
+# 30-Dec-2026 (bridge 2.5.47, review finding 5): a build without the bridge's files (no FINCOM_SHIP_BRIDGE=1) keeps the
+# folder's FinCom Bridge downloads and signed update list as they are; else the bridges get "not found" and stop updating
+keepb=""
+if [ ! -e "$dist/assets/bridge-go" ] && [ -d "$folder/assets/bridge-go" ]; then keepb=$(mktemp -d); cp -a "$folder/assets/bridge-go" "$keepb/"; fi
 replace_folder "$dist" "$folder"
+if [ -n "$keepb" ]; then mkdir -p "$folder/assets"; cp -a "$keepb/bridge-go" "$folder/assets/"; rm -rf "${keepb:?}"; echo "FinCom Bridge's files at $folder/assets/bridge-go kept as they were (this build does not ship the bridge)."; fi
 [ "$folder" != review ] || last_good_put
 folders="$folder"; [ "$folder" != review ] || folders="review review-prev"
 finish "$folders" "Preview: React FinCom from branch $branch ($sha) at $folder/ (build $new)" "Published; staging.fincom.live/$folder/ shows it in about a minute."

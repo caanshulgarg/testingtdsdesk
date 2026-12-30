@@ -28,6 +28,14 @@ fi
 if [ -f next/assets/bridge-go/latest.json.sig ]; then
   python3 "$here_dir/../tools/bridge_list_sign.py" verify next/assets/bridge-go || die "next/'s bridge update list is not signed well (publish again with FINCOM_SIGN_BRIDGE_LIST=1): stopped."
 fi
+# 30-Dec-2026 (bridge 2.5.47): an unsigned list never replaces review/'s (no bridge would update itself), and a next/
+# without the bridge's files never removes review/'s (the bridges would get "not found")
+if [ -f next/assets/bridge-go/latest.json ] && [ ! -f next/assets/bridge-go/latest.json.sig ] && [ "${FINCOM_BRIDGE_UNSIGNED_OK:-}" != 1 ]; then
+  die "next/'s bridge update list has no signature, so no bridge would update itself: stopped (publish next again with FINCOM_SHIP_BRIDGE=1 FINCOM_SIGN_BRIDGE_LIST=1, or FINCOM_BRIDGE_UNSIGNED_OK=1)."
+fi
+if [ ! -e next/assets/bridge-go ] && [ -d review/assets/bridge-go ]; then
+  die "next/ has no FinCom Bridge files but review/ has: promoting would remove the bridges' downloads and update list. Publish next with FINCOM_SHIP_BRIDGE=1: stopped."
+fi
 last_good_save "$nb" "promote"
 replace_folder next review
 last_good_put

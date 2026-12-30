@@ -17,7 +17,7 @@ func TestShippedListSignedWithBuiltInKey(t *testing.T) {
 	dir := filepath.Join("..", "assets-test", "bridge-go")
 	body, err := os.ReadFile(filepath.Join(dir, "latest.json"))
 	if err != nil {
-		t.Skip("no update list kept: " + err.Error())
+		t.Fatal("no update list kept: " + err.Error()) // 2.5.47 review: a checkout without it never passes quietly
 	}
 	sig, err := os.ReadFile(filepath.Join(dir, "latest.json.sig"))
 	if err != nil {

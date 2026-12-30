@@ -6,6 +6,11 @@ package main
 // signed. These tests walk the whole self-update through checkForUpdate with a made-up key and made-up versions, and
 // check that the list shipped with this version names it, matches its program byte for byte and is signed.
 import (
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -37,6 +42,9 @@ func TestR2547Version(t *testing.T) {
 // 2.5.46's files stay downloadable (a computer that still needs a manual install of 2.5.46 is not stranded)
 func TestR2547ShippedList(t *testing.T) {
 	dir := filepath.Join("..", "assets-test", "bridge-go")
+	if !exists(filepath.Join(dir, "latest.json")) {
+		t.Fatal("no " + filepath.Join(dir, "latest.json"))
+	}
 	man := parseObj(readText(filepath.Join(dir, "latest.json")))
 	b, s := obj(man["bridge"]), obj(man["setup"])
 	if str(b["version"]) != BridgeVersion || str(s["version"]) != BridgeVersion || bridgeManifestRefuses(man, b) != "" {
@@ -99,15 +107,17 @@ func TestR2547SameOrOlderIgnored(t *testing.T) {
 
 // a list whose signature is not FinCom's, or that has none: refused before any download
 func TestR2547BadOrNoSignatureRefused(t *testing.T) {
+	other, _ := rsa.GenerateKey(rand.Reader, 2048)
 	for _, sig := range []string{"bad", "none"} {
 		u := newUpdServer(t, "9.9.9", "")
+		var otherSig string
 		var gets atomic.Int32
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case strings.HasSuffix(r.URL.Path, "/latest.json"):
-				w.Write([]byte(`{"bridge":{"version":"9.9.9","url":"` + "http://" + r.Host + `/u/FinComBridge-9.9.9.exe","sha256":"` + strings.Repeat("0", 64) + `"}}`))
+				w.Write([]byte(`{"bridge":{"version":"9.9.9","url":"` + "http://" + r.Host + `/u/FinComBridge-9.9.9.exe","sha256":"` + strings.Repeat("0", 64) + `"}}`)) // the bytes otherSig signs
 			case strings.HasSuffix(r.URL.Path, "/latest.json.sig") && sig == "bad":
-				w.Write([]byte(strings.Repeat("QUJD", 85) + "QUI=")) // base64, the key's length, not FinCom's signature
+				w.Write([]byte(otherSig)) // the right length and shape, made by another key
 			case strings.HasSuffix(r.URL.Path, ".exe"):
 				gets.Add(1)
 				w.Write([]byte("MZ"))
@@ -116,6 +126,10 @@ func TestR2547BadOrNoSignatureRefused(t *testing.T) {
 			}
 		}))
 		t.Cleanup(srv.Close)
+		list := []byte(`{"bridge":{"version":"9.9.9","url":"` + srv.URL + `/u/FinComBridge-9.9.9.exe","sha256":"` + strings.Repeat("0", 64) + `"}}`)
+		h := sha256.Sum256(list)
+		raw, _ := rsa.SignPKCS1v15(rand.Reader, other, crypto.SHA256, h[:])
+		otherSig = base64.StdEncoding.EncodeToString(raw)
 		c := releaseBridge(t, u)
 		setCfg("UpdateUrl", srv.URL+"/u/")
 		beatWith(c, M{"release": M{"newest": true, "allowed": true}})
