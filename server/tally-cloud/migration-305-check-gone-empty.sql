@@ -36,7 +36,7 @@ begin
   end if;
 end $g$;
 
--- an entry's lines still being brought, when Tally itself said twice it is not there (else null): tally_check_heads only
+-- an entry's lines still being brought, when Tally twice sent nothing FinCom could take for it and nothing came since (else null): tally_check_heads only
 create or replace function public.tally_check_gone_lines(p_book uuid, p_day date, p_guid text)
  returns bigint[]
  language plpgsql
