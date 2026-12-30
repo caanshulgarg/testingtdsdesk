@@ -1,0 +1,11 @@
+FinCom Bridge 2.5.47 - test sheet (self-update), after 2.5.46's. Made-up companies only.
+Fingerprint: (filled in when the setup is built)
+
+1. On a computer with bridge 2.5.46 (or older) running and idle, after 2.5.47's signed list is published and the gate
+   names 2.5.47: within 6 hours (or 2 minutes after the bridge starts again) the tray shows 2.5.47 and FinCom's Tally
+   page shows 2.5.47 for that login. The bridge log says "Update: putting FinCom Bridge 2.5.47 in place of ...".
+2. Start a 100-entry posting, then press tray > Check for updates: the update waits ("starts again as soon as the work
+   with Tally now has finished") and the posting completes; then the bridge starts again on 2.5.47.
+3. A computer with several Windows logins: one login's bridge updates at a time (10 minutes apart at least); the others
+   keep working meanwhile.
+4. The 2.5.46 setup is still downloadable: https://staging.fincom.live/review/assets/bridge-go/FinComBridge-Setup-2.5.46.exe

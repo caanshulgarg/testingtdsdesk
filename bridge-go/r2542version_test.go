@@ -9,7 +9,7 @@ import (
 )
 
 func TestR2542Version(t *testing.T) {
-	if BridgeVersion != "2.5.46" /* 2.5.46 (r2546version_test.go) */ || !newerVersion("2.5.42", "2.5.41") || newerVersion("2.5.41", "2.5.42") {
+	if BridgeVersion != "2.5.47" /* 2.5.47 (r2547version_test.go); 2.5.46 (r2546version_test.go) */ || !newerVersion("2.5.42", "2.5.41") || newerVersion("2.5.41", "2.5.42") {
 		t.Fatalf("version %s", BridgeVersion)
 	}
 	// the allow-list's requests as 2.5.41's, none added or removed
