@@ -5,8 +5,8 @@ was off (assistant-night's postings sweep, server/assistant-night/postsweep.js; 
   2. its button is Send again, and it queues the same posting again (tally_post_enqueue with the posting's id, no
      payload: the existing Retry); the row then waits for Tally;
   3. a posting failed for another reason keeps Post again;
-  4. Home names the client: "N entries for <client> were not posted: Tally could not be reached for over 6 hours." and its
-     link opens that client's Post to Tally › Errors; a dismissed posting is not counted;
+  4. Home says nothing of them (the owner, 30-Dec-2026: "don't show these as errors.. when someone wants to post it only
+     then"): they show on the client's Post to Tally › Errors;
   5. no computer or Windows user on either page.
 Offline, made-up company and postings. Run on the React build:
 TDSDESK_SITE=../app/dist-test python3 run_post_send_again.py"""
@@ -50,20 +50,18 @@ with sync_playwright() as p:
     pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(2500); pg.evaluate(OPEN); pg.wait_for_timeout(800)
     cid = pg.evaluate(SETUP, [CO, WORDS, J1, J2, J3]); pg.wait_for_timeout(300)
 
-    print("4. Home: the client named, with its link")
+    print("4. Home: quiet (the owner, 30-Dec-2026: shown only where someone posts for that client)")
     pg.evaluate("() => { S.coId = null; navHome('today'); render(); }"); pg.wait_for_timeout(1200)
-    home = pg.locator("[data-home-off-failed]")
-    ht = home.first.inner_text() if home.count() else ""
-    ok(home.count() == 1, "one line for the client (%d)" % home.count())
-    ok(ht.startswith("3 entries for " + CO + " were not posted: Tally could not be reached for over 6 hours."), "the line: %r" % ht)
-    ok("See them and send again" in ht, "its link: %r" % ht)
-    ok(not named(pg.evaluate(TXT)), "no computer or login on Home (%s)" % named(pg.evaluate(TXT)))
-    pg.locator("[data-home-off-failed-go]").first.click(); pg.wait_for_timeout(1800); pg.evaluate("render()"); pg.wait_for_timeout(600)
-    ok(pg.evaluate("() => S.coId") == cid and pg.evaluate("(c) => (S.postTabs || {})[c]", cid) == "errors", "the link opens the client's Post to Tally › Errors")
+    ht = pg.evaluate(TXT)
+    ok(pg.locator("[data-home-off-failed]").count() == 0 and "were not posted" not in ht and "See them and send again" not in ht, "no banner of old failed postings on Home")
+    ok(not named(ht), "no computer or login on Home (%s)" % named(ht))
+    pg.evaluate("(c) => openCompany(c).then(() => { S.postTabs = Object.assign({}, S.postTabs, { [c]: 'errors' }); goStep('post', 'bills'); })", cid); pg.wait_for_timeout(1800); pg.evaluate("render()"); pg.wait_for_timeout(600)
+    ok(pg.evaluate("() => S.coId") == cid, "the client's Post to Tally › Errors")
 
     print("1. Post to Tally: the plain words, never Tally said")
     txt = pg.evaluate(TXT)
-    ok(WORDS in txt, "the sweep's words on the row")
+    # (the Problem table: the reason in its own column, the fix in What to do)
+    ok(WORDS.split(" Send it again")[0] in txt, "the sweep's words on the row")
     ok("Tally said: FinCom Bridge" not in txt, "never \"Tally said\"")
     ok(pg.evaluate("(w) => postReasonFor(w).id", WORDS) == "bridgeoff", "the reasons table knows the words")
     ok(not named(txt), "no computer or login on Post to Tally (%s)" % named(txt))
@@ -90,9 +88,7 @@ with sync_playwright() as p:
     ok(any(c[0] == "tally_post_enqueue" and c[1].get("p_id") == J1 and c[1].get("p_payload") == {} for c in rpc), "the same posting queued again by its id (%s)" % rpc)
     ok(any("Queued again" in t for t in pg.evaluate("() => window.__t")), "said: %s" % pg.evaluate("() => window.__t"))
     pg.evaluate("render()"); pg.wait_for_timeout(600)
-    ok(pg.locator("#app [data-send-again]").count() == 0 and WORDS not in pg.evaluate(TXT), "after Send again: no Send again left, the words gone")
-    pg.evaluate("() => { S.coId = null; navHome('today'); render(); }"); pg.wait_for_timeout(1000)
-    ok(pg.locator("[data-home-off-failed]").count() == 0, "Home's line gone once it was sent again")
+    ok(pg.locator("#app [data-send-again]").count() == 0 and WORDS.split(" Send it again")[0] not in pg.evaluate(TXT), "after Send again: no Send again left, the words gone")
     ok(not errors, "no page errors (%s)" % errors[:2])
     br.close()
 srv.shutdown()
