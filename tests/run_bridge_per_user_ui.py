@@ -235,7 +235,7 @@ with sync_playwright() as p:
     # (the login's number: each key's paired login by when the key was made, never moving: anshul's key is NW144's first)
     # (clientbooks, 30-Dec-2026: the card in plain words, no codes: no bridge id, no "Windows login X", no "Computer Y")
     rt = txt('#app [data-id-refused="d0000000-0000-4000-8000-0000000000a9"]')
-    ok(rt.startswith("A FinCom Bridge was refused") and "another person\u2019s login" in rt and not re.search(r"Windows login|Computer [A-Z0-9]{3,}|%s" % re.escape(BA), rt),
+    ok(rt.startswith("A FinCom Bridge was refused") and "another person\u2019s login" in rt and not re.search(r"Windows login [A-Z0-9]{3,}|Computer [A-Z0-9]{3,}|%s" % re.escape(BA), rt),
        "4. the refused computer key's own line: plain words, no codes (%s)" % rt[:160])
     pg.click('#app [data-computer="%s"] [data-release-identity="%s"]' % (DA, BA)); pg.wait_for_timeout(300)
     pg.fill("#releaseWhy", "durgesh copied the settings"); pg.click('#confirmBox [data-cbx="yes"]'); pg.wait_for_timeout(600)
