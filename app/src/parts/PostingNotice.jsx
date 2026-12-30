@@ -1,7 +1,8 @@
 // next-fix-conn-guarantee-1229: the posting line of lib/postingNotice.js, at the foot of every page for the person whose
-// FinCom Bridge posts (or who queued it). "Got it" hides a stopped posting's line on this browser; a posting going on
-// always shows.
+// FinCom Bridge posts (or who queued it). A stopped posting's line only on its own client's pages; "Got it" or x closes a
+// line on this browser for good (next-fix-stop-toast-1230: it comes back only when that posting stops again elsewhere).
 import { useState } from "react";
+import { X } from "lucide-react";
 import { postingNotices } from "../lib/postingNotice.js";
 
 const HIDE = "tdsdesk:postnotice-hidden";
@@ -14,16 +15,18 @@ export default function PostingNotice() {
     if (typeof CloudJobs === "object" && typeof TCloud === "object" && TCloud.on()) {
       if (!CloudJobs.list && !CloudJobs.at) CloudJobs.load(false); // once: kept fresh by the live connection (CloudJobs.changed)
       const ob = globalThis.FCOwn && FCOwn.bridge && FCOwn.bridge();
-      const hid = hidden();
-      list = postingNotices(CloudJobs.list, { user: TCloud.me(), bridge: (ob && ob.id) || "" }, Date.now()).filter((x) => x.kind === "going" || !hid.includes(x.id));
+      const client = S.view === "company" ? S.coId || "" : "";
+      list = postingNotices(CloudJobs.list, { user: TCloud.me(), bridge: (ob && ob.id) || "", client, hidden: hidden() }, Date.now());
     }
   } catch (e) { list = []; }
   if (!list.length) return null;
-  const hide = (id) => { try { localStorage.setItem(HIDE, JSON.stringify(hidden().concat(id).slice(-50))); } catch (e) { /* */ } redo((n) => n + 1); };
-  return <div className="posting-notice" role="status" data-posting-notice="" style={{ position: "fixed", left: 12, bottom: 12, maxWidth: 520, zIndex: 50, display: "grid", gap: 6 }}>
-    {list.slice(0, 2).map((x) => <div key={x.id} className={"note " + (x.kind === "going" ? "ok" : "warn")} data-posting-notice-kind={x.kind}
-      style={{ background: "var(--card, #fff)", border: "1px solid var(--line, #ddd)", borderRadius: 8, padding: "8px 12px", boxShadow: "0 2px 8px rgba(0,0,0,.12)" }}>
-      {x.text}{x.kind === "stopped" && <> <button className="linkbtn" data-posting-notice-hide="" onClick={() => hide(x.id)}>Got it</button></>}
+  const hide = (key) => { try { localStorage.setItem(HIDE, JSON.stringify(hidden().concat(key).slice(-50))); } catch (e) { /* */ } redo((n) => n + 1); };
+  return <div className="posting-notice" role="status" data-posting-notice="" style={{ position: "fixed", left: 12, right: 12, bottom: 12, maxWidth: 520, zIndex: 50, display: "grid", gap: 6 }}>
+    {list.slice(0, 2).map((x) => <div key={x.key} className={"note " + (x.kind === "going" ? "ok" : "warn")} data-posting-notice-kind={x.kind}
+      style={{ background: "var(--card, #fff)", border: "1px solid var(--line, #ddd)", borderRadius: 8, padding: "8px 36px 8px 12px", boxShadow: "0 2px 8px rgba(0,0,0,.12)", position: "relative" }}>
+      {x.text}{x.kind === "stopped" && <> <button className="linkbtn" data-posting-notice-hide="" onClick={() => hide(x.key)}>Got it</button></>}
+      <button type="button" data-posting-notice-close="" aria-label="Close" title="Close" onClick={() => hide(x.key)}
+        style={{ position: "absolute", top: 4, right: 4, width: 28, height: 28, display: "grid", placeItems: "center", background: "none", border: 0, cursor: "pointer", color: "var(--muted, #666)" }}><X size={16} aria-hidden="true" /></button>
     </div>)}
   </div>;
 }
