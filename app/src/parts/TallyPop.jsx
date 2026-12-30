@@ -29,7 +29,8 @@ import { errWords, slowClock, SLOW_MS } from "./TallyBtn.jsx";   // next-buttons
 import { noAnswer, readWhere } from "../lib/readFollow.js";
 import { TellFix } from "./TallyTell.jsx";   // Tally tell (migration 221): the sentence's one button
 import { book as tellBook } from "../lib/tallyTell.js";
-import { AllowSteps } from "./LocalAllow.jsx";   // fix round 1 of the check run: the steps by hand, as the Tally page's
+import { AllowSteps } from "./LocalAllow.jsx";
+import { OwnOld } from "./BridgeUp.jsx";   // bridgeup: this login's bridge old, said here too   // fix round 1 of the check run: the steps by hand, as the Tally page's
 // next-bell-tally: "Open Tally page" for a control only Advanced has: the row's "More settings" to it (as lib/linkStatus.js)
 const TWO = { to: "support", at: "[data-tco-two-places]" }, ACTIVITY = { to: "activity" };
 
@@ -76,15 +77,28 @@ function LeaveAct({ co, run, busy, line, dl = true }) {
     {dl && !known() && <div data-tally-pop-dl-alt=""><p className="note" style={{ margin: "6px 0 2px" }}>If FinCom Bridge is not installed on this computer:</p><Download alt /></div>}
   </>;
 }
-function Download({ alt }) {
+// the setup on this site: {version, href, file} (null while read or when absent; undefined while reading)
+function useSet() {
   const [m, setM] = useState(undefined);
   useEffect(() => { let on = true; fetch("assets/bridge-go/latest.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => on && setM(j)).catch(() => on && setM(null)); return () => { on = false; }; }, []);
   const set = m && m.setup, file = set && set.url ? set.url.split("/").pop() : "";
-  if (!file) return <p className="note">{m === undefined ? "Reading…" : "The FinCom Bridge setup is not on this site yet."}</p>;
-  if (alt) return <p><a className="linkbtn" data-tally-pop-download="" href={"assets/bridge-go/" + file + "?v=" + String(set.sha256 || "").slice(0, 12)} download={file}>Download FinCom Bridge</a></p>;
-  return <p><a className="btn small primary" data-tally-pop-download="" href={"assets/bridge-go/" + file + "?v=" + String(set.sha256 || "").slice(0, 12)} download={file}>Download FinCom for Tally</a>
-    <span className="note" style={{ display: "block", marginTop: 4 }}>Install it on the computer that has Tally.</span></p>;
+  return m === undefined ? undefined : file ? { version: String(set.version || ""), file, href: "assets/bridge-go/" + file + "?v=" + String(set.sha256 || "").slice(0, 12) } : null;
 }
+// bridgeup (the owner's approved design, 30-Dec-2026): no bridge on this computer: the Download first, how to start one
+// already installed, and Check again
+function Download({ alt, co, run, busy }) {
+  const set = useSet();
+  if (!set) return <p className="note">{set === undefined ? "Reading…" : "The FinCom Bridge setup is not on this site yet."}</p>;
+  if (alt) return <p><a className="linkbtn" data-tally-pop-download="" href={set.href} download={set.file}>Download FinCom Bridge</a></p>;
+  return <div data-tally-pop-dl="">
+    <p style={{ margin: "6px 0 4px" }}><a className="btn small primary" data-tally-pop-download="" href={set.href} download={set.file}>{"Download FinCom Bridge " + set.version}</a></p>
+    <p className="note" style={{ margin: "0 0 6px" }}>Installs just for you, no administrator needed. Already installed? Open <b>FinCom Bridge</b> from the Start menu.</p>
+    {run && <p className="tally-pop-acts"><button type="button" className="btn small" data-tally-pop-act="check" disabled={!!busy}
+      onClick={() => run(async () => { await checkAll(); return checkedSay(tallyIconState(co).word); }, "Checking…")}>{busy === "Checking…" ? "Checking…" : "Check again"}</button></p>}
+  </div>;
+}
+// this login's bridge old (amber) or too old to work (red), short: never instead of the state's own action
+function PopOld() { const set = useSet(); return set ? <OwnOld set={set} compact /> : null; }
 
 // Link to Tally company: the companies seen that are no client's, the same GSTIN (then the same name) first
 function LinkPick({ co, run, busy }) {
@@ -111,7 +125,7 @@ function LinkPick({ co, run, busy }) {
   const sel = pick || (rows[0] && score(rows[0]) > 0 && !own.elsewhere(rows[0]) && !askFirst(rows[0], null, co.name) ? rows[0].company : "");
   if (!mayLink()) return <p className="note" data-tally-pop-owner="">An owner or staff member of the firm links it.</p>;
   if (!rows.length && leave()) return <LeaveAct co={co} run={run} busy={busy} line="" />;
-  if (!rows.length) return tallyDevs().length ? <p className="note" data-tally-pop-none="">{own.noCo ? NO_CO : "No Tally company to link yet: open the company in Tally; it shows here within a minute."}</p> : <Download />;
+  if (!rows.length) return tallyDevs().length ? <p className="note" data-tally-pop-none="">{own.noCo ? NO_CO : "No Tally company to link yet: open the company in Tally; it shows here within a minute."}</p> : <Download co={co} run={run} busy={busy} />;
   return <div className="tally-pop-link" data-tally-pop-link="">
     <label className="note" htmlFor="tallyPopPick">Link to Tally company</label>
     <select id="tallyPopPick" data-tally-pop-pick="" value={sel} title={sel} onChange={(e) => setPick(e.target.value)}>
@@ -157,13 +171,13 @@ function Actions({ co, s, run, busy }) {
   // next-fix-pop-match: s.leave: the Tally page's step 1 (the browser's leave refused) in a browser with no bridge of its
   // own: its one next step (Check again, the steps by hand under Show me how); the Download is on the Tally page
   if ((leave() || s.leave) && leaveLine(s) && (s.icon === "none" || s.icon === "waiting") && !s.far && !(co && unl)) return <LeaveAct co={co} run={run} busy={busy} line={s.line} dl={!s.leave} />;
-  if (!co) return s.icon === "none" ? <Download /> : s.icon === "linked" ? null : row(check(true));
+  if (!co) return s.icon === "none" ? <Download co={co} run={run} busy={busy} /> : s.icon === "linked" ? null : row(check(true));
   // Tally tell: the cloud's sentence (the line above) and its one button; Check again when it waits for Tally
   if (s.cause === "tell") { const f = s.tell && s.tell.cause && s.tell.cause.fix;
     return f ? <p className="tally-pop-acts" data-tally-pop-tell-fix={f}><TellFix fix={f} cid={co.id} b={s.tell} /></p> : s.icon === "waiting" ? row(check(true)) : null; }
   if (s.icon === "linked" || s.far) return row(update());   // (far: linked, read in another's Tally: Update now all the same)
   if (s.icon === "waiting") return row(check(true));
-  if (s.icon === "none") return s.p && (s.p.kind === "unlinked" || s.p.state === "unlinked") ? <LinkPick co={co} run={run} busy={busy} /> : <Download />;
+  if (s.icon === "none") return s.p && (s.p.kind === "unlinked" || s.p.state === "unlinked") ? <LinkPick co={co} run={run} busy={busy} /> : <Download co={co} run={run} busy={busy} />;
   const w = s.p || {}, b = w.button || {}, l = typeof tallyLine === "function" ? tallyLine(co) : null;
   if (s.cause === "posting") return row(btn("allow", "Allow posting", async () => ((await b.act()) ? "Posting to Tally is allowed again." : "Not changed: please try again."), true));
   if (s.cause === "two") return <Places co={co} run={run} busy={busy} />;
@@ -215,11 +229,12 @@ export default function TallyPop({ co, nOpen, close, back }) {
     {co && s.cause !== "tell" && (() => { const b = tellBook(co.id, s.company), c = b && b.cause; return c && c.words && (c.code === "days_waiting" || c.code === "slow_day") ? <p className="note" data-tally-pop-tell={c.code}>{c.words}</p> : null; })()}
     {/* next-fix-clientremove (the owner: "no visibility of which client it's linked to"): the company linked, and where */}
     {co && (s.icon !== "none" || s.far) && s.company && <p className="tally-pop-co" data-tally-pop-company="">{"Tally company: "}<b>{s.company}</b></p>}
+    <PopOld />
     <Actions co={co} s={s} run={run} busy={busy} />
     {/* next-tally-connect-steps: this login's step not done: its words above, and the way to the six steps */}
     {/* next-tally-basics: the steps' Check again here too, where the actions above have none (the manual "Tally is open, check now") */}
     {s.step && !((leave() || s.leave) && leaveLine(s)) && <p className="tally-pop-acts"><button type="button" className="btn small" data-tally-pop-steps={s.step.n} onClick={() => { close(); goTallyPage(); }}>{globalThis.FCStepsLabel ? globalThis.FCStepsLabel() : "See the 6 steps"}</button>
-      {!(s.icon === "waiting" || s.cause === "port" || s.cause === "notanswering" || s.cause === "own" || (!co && s.icon !== "none" && s.icon !== "linked")) && <button type="button" className="btn small" data-tally-pop-recheck="" disabled={busy}
+      {!(s.icon === "waiting" || s.icon === "none" || s.cause === "port" || s.cause === "notanswering" || s.cause === "own" || (!co && s.icon !== "none" && s.icon !== "linked")) && <button type="button" className="btn small" data-tally-pop-recheck="" disabled={busy}
         onClick={() => run(async () => { await checkAll(); return checkedSay(tallyIconState(co).word); }, "Checking…")}>{busy === "Checking…" ? "Checking…" : "Check again"}</button>}</p>}
     {busy && <p className="note" data-tally-pop-busy="">{busy === true ? "Working…" : busy}</p>}
     {shown && <p className={"note tally-pop-msg" + (shown.ok ? "" : " bad")} data-tally-pop-msg="" role="status">{shown.text}</p>}

@@ -1,0 +1,29 @@
+/* bridgeup (30-Dec-2026, the owner's approved design): this login's bridge old (amber; red only too old to work), the
+   office's bridges by login (parts/BridgeUp.jsx) */
+#app .tpg-dl-note, .tpg-dl-note { color: var(--text-secondary); font-size: 13.5px; }
+.bup-have { color: var(--ok); font-weight: 600; font-size: 13.5px; }
+.bup-old { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; justify-content: space-between; margin: 0 0 10px; padding: 12px 14px;
+  border: 1px solid color-mix(in oklab, var(--warn) 45%, var(--border)); border-radius: var(--radius-control, 10px); background: var(--warn-soft); color: var(--foreground); font-size: 14px; }
+.bup-old b { color: color-mix(in oklab, var(--warn) 70%, var(--foreground)); }
+.bup-old.bad { border-color: color-mix(in oklab, var(--bad) 45%, var(--border)); background: var(--bad-soft); }
+.bup-old.bad b { color: var(--bad); }
+.bup-old-text { flex: 1 1 320px; min-width: 0; }
+.bup-old .bup-old-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; background: var(--surface); border-color: color-mix(in oklab, var(--warn) 60%, var(--border)); color: color-mix(in oklab, var(--warn) 70%, var(--foreground)); font-weight: 600; text-decoration: none; }
+.bup-old.bad .bup-old-btn { border-color: color-mix(in oklab, var(--bad) 60%, var(--border)); color: var(--bad); }
+.bup-old.compact { margin: 8px 0; padding: 10px 12px; font-size: 13.5px; }
+.bup-old.compact .bup-old-text { flex-basis: 100%; }
+.bup-office { margin: 10px 0; }
+.bup-office-head { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; }
+.bup-office-head .bup-toggle { margin-left: auto; }
+.bup-tag { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600; background: var(--surface-muted); color: var(--text-secondary); white-space: nowrap; }
+.bup-tag.ok { background: var(--ok-soft); color: var(--ok); }
+.bup-tag.old { background: var(--warn-soft); color: color-mix(in oklab, var(--warn) 75%, var(--foreground)); }
+.bup-tag.bad { background: var(--bad-soft); color: var(--bad); }
+.bup-help { margin: 8px 0 10px; }
+.bup-table { width: 100%; }
+.bup-you { margin-left: 6px; padding: 1px 6px; border-radius: 6px; font-size: 12px; background: var(--info-soft); color: var(--info); }
+.bup-name-btn { margin-left: 8px; font-size: 12.5px; }
+.bup-name-ed { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.bup-name-ed input { width: 12em; max-width: 100%; }
+@media (max-width: 600px) { .bup-heard { display: none; } .bup-office-head .bup-toggle { margin-left: 0; } }
+#app [data-tally-pop-dl] a.btn, .tally-pop [data-tally-pop-dl] a.btn { text-decoration: none; }

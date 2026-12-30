@@ -11,7 +11,8 @@
 // Nothing new is asked of the bridge or of Tally: the ports are what the bridge's beats, its /status (sessions) and the
 // look on 127.0.0.1 already said (lib/ownBridge.js, the same reads every Tally word comes from).
 import { useState, useEffect, Suspense } from "react";
-import TallyHome, { CloudBooks, useSetup } from "../screens/Tally.jsx";
+import TallyHome, { CloudBooks, useSetup, DownloadHead, setupOf } from "../screens/Tally.jsx";
+import { Office } from "../parts/BridgeUp.jsx";   // bridgeup: the office's bridges by login
 import { ConnectCard, CompaniesCard, BooksLines, oneState } from "../parts/TallyOnePage.jsx";
 import { PostingWait } from "../parts/StuckJobs.jsx";
 import SyncActivity from "../screens/TallySync.jsx";
@@ -185,8 +186,12 @@ function OnePage({ own, line }) {
     {/* a posting this computer's bridge holds (Stop posting): never folded away, nothing ends in silence */}
     <PostingWait beat={((own.own || {}).beat) || null} hook="panel" />
     {subAdmin() && <Suspense fallback={null}><HeldPosts /></Suspense>}
-    {subUser() ? <>{x.connected && <><CompaniesCard /><BooksLines /></>}<p className="note" data-su-admin-only="tally">Tally computers and FinCom Bridge are set up by an Admin.</p></> : <>
+    {/* bridgeup (the owner, 30-Dec-2026: "download bridge should be upfront"): the Download always at the top, with the
+        amber line when this login's bridge is old; the office's bridges by login under the page's card, for everyone */}
+    {!subUser() && <DownloadHead set={setupOf(m)} m={m} />}
+    {subUser() ? <>{x.connected && <><CompaniesCard /><BooksLines /></>}{set && <Office latest={set.version} />}<p className="note" data-su-admin-only="tally">Tally computers and FinCom Bridge are set up by an Admin.</p></> : <>
     {cx.ready ? <TallyConnect /> : cx.waiting ? <p className="note" data-tcx-wait="">Reading…</p> : x.connected ? <><CompaniesCard /><BooksLines /></> : <ConnectCard m={m} />}
+    {set && <Office latest={set.version} />}
     <AdvFold>
       <p className="nl-status" data-nl-tally-status={own.state} role="status"><Pill w={line.w === "Done" ? "Done · connected" : line.w === "Problem" ? "Problem" : "New · not connected"} /> <span>{line.text}</span></p>
       <TallyHome inFold afterSimple={typeof TCloud === "object" && !TCloud.on() ? <Steps /> : null} advanced={<ThisComputer />} />
