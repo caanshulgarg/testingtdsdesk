@@ -3,12 +3,11 @@ Tally, then accounting, then GST and TDS). In the built app (TDSDESK_SITE, defau
 then signed in with FinCom's cloud stood in for (tests/run_tally_firstlink.py's SETUP), made-up clients and the made-up
 books of tests/fixtures/books; FinCom Bridge on this computer is never there (every request to 127.0.0.1 refused).
 Every name is invented.
-  1. One Tally page. Not connected: ONE card "Connect Tally in 3 steps" (Download FinCom Bridge, Run it, Open Tally),
-     Download FinCom Bridge the one primary button above the fold, nothing else there but "Advanced (for support)"
-     (closed; the six steps, the clients' table, this computer's ports are inside it); the page short (no 1,900 px);
-     each step ticks by itself (Download pressed: 1; the bridge found and connecting: 2). Connected (the firm's bridge heard
-     now): the companies seen in Tally with a tick box each and "Add N as clients" (one click adds and links them), then a
-     books line a client. The boxes elsewhere lead to this page ("Open the Tally page"), not "step 3 of 6".
+  1. One Tally page (Clients' books, 30-Dec-2026). Not connected: ONE red top line "Your Tally: not connected" with
+     Download FinCom Bridge, the clients' list, and "For support" (closed; the six steps, this computer's ports are inside
+     it); the page short (no 1,900 px); a bridge asking for its code: the code box in the top card. Connected (the firm's
+     bridge heard now): the companies seen in Tally with a tick box each and "Add N as clients" (one click adds and links
+     them), then the client in the list. The boxes elsewhere lead to this page ("Open the Tally page"), not "step 3 of 6".
   2. Pre-check before posting: the ledgers an entry needs that FinCom's copy of Tally lacks ("Tally doesn't have: X, Y",
      "Create them in Tally and post": a LEDGER master by the existing Import, with its group); a group FinCom cannot tell:
      listed, nothing sent; the copy empty or unknown: nothing held back. (Payroll's employees: tests/run_payroll_flow.py.)
@@ -76,50 +75,44 @@ def main():
         pg.goto("http://localhost:%d/" % PORT); pg.wait_for_timeout(1500); E(READY); settle(1200)
         E("() => { S.firm.firmName = 'Made Up & Co'; Store.saveFirm(); navHome('today'); }"); settle(800)
 
+        # (Clients' books, v4 approved 30-Dec-2026: the 3-step card became the red top line "Your Tally: not connected" with
+        # Download FinCom Bridge, and the clients' list is always there; the six steps stay inside For support)
         def s1a():
             print("== 1. the Tally page, not connected (signed out)")
             tally()
-            ok(n("#app [data-t1]") == 1 and "Connect Tally in 3 steps" in txt("#app [data-t1]"), "one card: Connect Tally in 3 steps")
-            steps = E("() => [...document.querySelectorAll('#app [data-t1] [data-t1-step] .t1-title')].map((x) => x.innerText.trim())")
-            ok(steps == ["Download FinCom Bridge", "Run it", "Open Tally"], "the 3 steps: Download FinCom Bridge, Run it, Open Tally (%s)" % steps)
-            prim = E(PRIMS)
-            ok(prim == ["Download FinCom Bridge"], "Download FinCom Bridge is the one primary button above the fold (%s)" % prim)
-            ok(n("#app [data-tsm-guide]") == 0 and n("#app [data-firstlink]") == 0 and n("#app [data-nl-steps]") == 0 and n("#app [data-tsm-top]") == 0,
-               "no second step list, no other card on the main view")
-            ok(n("#app [data-for-support][data-support-toggle], #app [data-for-support] [data-support-toggle]") == 1 and n("#app [data-for-support] [data-support-body], #app [data-ux2-adv-body]") == 0, "Advanced (for support): one, closed")
+            ok(E("() => (document.querySelector('#app [data-cb-you]') || {}).getAttribute && document.querySelector('#app [data-cb-you]').getAttribute('data-cb-you')") == "bad"
+               and "Your Tally: not connected" in txt("#app [data-cb-you]"), "one top line: Your Tally: not connected")
+            ok(n("#app [data-cb-you] [data-tpg-download]") == 1, "Download FinCom Bridge in it")
+            ok(E(PRIMS) == [], "no other primary button above the fold (%s)" % E(PRIMS))
+            ok(n("#app [data-cb-list]") == 1, "the clients' list is there")
+            ok(n("#app [data-tsm-guide]") == 0 and n("#app [data-firstlink]") == 0 and n("#app [data-nl-steps]") == 0 and n("#app [data-tsm-top]") == 0 and n("#app [data-t1]") == 0,
+               "no step list, no other card on the main view")
+            ok(n("#app [data-for-support][data-support-toggle], #app [data-for-support] [data-support-toggle]") == 1 and n("#app [data-for-support] [data-support-body], #app [data-ux2-adv-body]") == 0, "For support: one, closed")
             h = E("() => document.documentElement.scrollHeight")
             ok(h <= 1000, "the page is short: %d px (was about 1,900)" % h)
             shot("tally-connect-signedout")
         tryit("1a", s1a)
 
         def s1b():
-            print("== 1. signed in, no computer heard: the same one card; its steps tick by themselves")
+            print("== 1. signed in, no computer heard: the same top line; the code box when a bridge asks")
             E(FLT.FRESH); E(FLT.SETUP, [[], []]); E("() => { try { localStorage.removeItem('fincom:ux2:dlAt'); } catch (e) {} navHome('today'); }"); settle(600)
             tally()
             main = E(MAIN)
-            ok(n("#app [data-t1]") == 1 and E(PRIMS) == ["Download FinCom Bridge"], "one card, Download the one primary (%s)" % E(PRIMS))
+            ok(E("() => document.querySelector('#app [data-cb-you]').getAttribute('data-cb-you')") == "bad" and n("#app [data-cb-you] [data-tpg-download]") == 1, "red top line with Download")
             bad = [w for w in ["Windows login", "own port", "on port", "step 1 of 6", "6 steps"] + NAMES if w in main]
             ok(not bad, "plain words on the main view (%s)" % bad)
             h = E("() => document.documentElement.scrollHeight")
             ok(h <= 1000, "short page signed in too: %d px" % h)
             shot("tally-connect", full=True)
-            ok(E("() => document.querySelector('#app [data-t1-step=\"1\"]').hasAttribute('data-t1-done')") is False, "step 1 not ticked before the Download")
-            with pg.expect_download(timeout=10000) as dl: pg.click("#app [data-t1-download]")
-            settle(600)
-            ok(E("() => document.querySelector('#app [data-t1-step=\"1\"]').hasAttribute('data-t1-done') && document.querySelector('#app [data-t1-step=\"2\"]').getAttribute('aria-current') === 'step'"),
-               "Download pressed: step 1 ticks, step 2 is the one to do")
-            ok("Looking for FinCom Bridge" in txt("#app [data-t1-wait]"), "and it says what it waits for (%s)" % txt("#app [data-t1-wait]"))
-            E("() => { window.FCFirstLink.FL.st = 'linking'; render(); return true; }"); settle(400)
-            ok(E("() => document.querySelector('#app [data-t1-step=\"2\"]').hasAttribute('data-t1-done')") and n("#app [data-t1-linking]") == 1,
-               "the bridge found and connecting: step 2 ticks (%s)" % txt("#app [data-t1-step='2']"))
+            with pg.expect_download(timeout=10000) as dl: pg.click("#app [data-cb-you] [data-tpg-download]")
+            settle(400)
+            ok(dl.value.suggested_filename.startswith("FinComBridge-Setup"), "Download gives the setup (%s)" % dl.value.suggested_filename)
             E("() => { window.FCFirstLink.FL.st = 'code'; window.FCFirstLink.FL.found = {version: '2.5.25', bridgeId: 'go-made-up'}; render(); return true; }"); settle(400)
-            ok(n("#app [data-t1-step='2'] [data-fl-code]") == 1, "a bridge that asks for its code: the code box in step 2")
+            ok(n("#app [data-cb-you] [data-fl-code]") == 1, "a bridge that asks for its code: the code box in the top card")
             E("() => { window.FCFirstLink.reset(); render(); return true; }"); settle(300)
-            pg.click("#app [data-t1-check]"); pg.wait_for_selector("#app [data-t1-checked]", timeout=15000)
-            ok(bool(txt("#app [data-t1-checked]")), "Check again says what it found (%s)" % txt("#app [data-t1-checked]")[:120])
             pg.click("#app [data-support-toggle]"); settle(1500)
             ok(n("#app [data-for-support] [data-tsm-guide]") == 1 and n("#app [data-for-support] [data-nl-this]") == 1 and n("#app [data-for-support] [data-firstlink]") == 0,
-               "Advanced (for support): the six steps and this computer, inside; no second Connect this computer")
+               "For support: the six steps and this computer, inside; no second Connect this computer")
             pg.click("#app [data-support-toggle]"); settle(300)
         tryit("1b", s1b)
 
@@ -128,8 +121,6 @@ def main():
             cos = [dict(c, company=nm) for c, nm in zip(FLT.cos(), CO_NAMES)]
             E(FLT.SETUP, [[FLT.dev(opened=CO_NAMES)], cos]); settle(300)
             tally(); settle(1500)
-            st = E("() => { const a = document.querySelector('#app [data-ux2-tally]'); return a ? a.getAttribute('data-ux2-tally') : ''; }")
-            ok(st == "connected" and n("#app [data-t1-download]") == 0, "connected: no connect card (%s, %d)" % (st, n("#app [data-t1-download]")))
             cos = E("() => [...document.querySelectorAll('#app [data-t1-co]')].map((x) => x.getAttribute('data-t1-co'))")
             ok(len(cos) == 2 and n("#app [data-t1-pick]:checked") == 2, "the 2 companies seen in Tally, each ticked (%s)" % cos)
             ok(txt("#app [data-t1-add]") == "Add 2 as clients" and E(PRIMS) == ["Add 2 as clients"], "Add 2 as clients, the one primary (%s)" % E(PRIMS))
@@ -145,8 +136,8 @@ def main():
             ok(E("() => document.querySelector('#app [data-t1-added]').getAttribute('data-t1-added')") == "ok" and len(links) >= 1 and len(names) == 1,
                "one click: the client made and linked (%s; %s; %s)" % (txt("#app [data-t1-added]"), links, names))
             ok(n("#app [data-t1-co][data-t1-linked]") == 1 and txt("#app [data-t1-add]") == "Add 1 as client", "the company shows its client; the other still offered")
-            pg.wait_for_selector("#app [data-t1-books]", timeout=15000)
-            ok(n("#app [data-t1-book]") == 1 and ("Reading from Tally" in txt("#app [data-t1-book]") or "Up to date" in txt("#app [data-t1-book]")), "a books line for the client (%s)" % txt("#app [data-t1-book]"))
+            pg.wait_for_selector("#app [data-cb-row][data-cb-books='tally']", timeout=15000)
+            ok(n("#app [data-cb-row][data-cb-books='tally']") == 1, "the client is in the list, its books in Tally (%s)" % txt("#app [data-cb-row]"))
             shot("tally-books")
             # the owner (16-Dec): "I am not able to click any company": a linked company opens its client
             cid = E("() => document.querySelector('#app [data-t1-open]').getAttribute('data-t1-open')")

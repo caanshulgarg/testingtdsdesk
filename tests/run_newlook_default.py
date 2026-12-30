@@ -196,7 +196,7 @@ with sync_playwright() as p:
     pg.evaluate("() => goSettings(null)"); pg.wait_for_timeout(900)
     if pg.locator("#app [data-set-integrations]").count():
         pg.click("#app [data-set-integrations]"); pg.wait_for_timeout(1200)
-    ok(pg.evaluate("() => S.homeTab") == "integrations" and "Tally" in pg.evaluate(LIT), "Settings › Integrations opens its page, Tally lit (%s)" % pg.evaluate(LIT))
+    ok(pg.evaluate("() => S.homeTab") == "integrations" and "Clients' books" in pg.evaluate(LIT), "Settings › Integrations opens its page, Clients' books (the Tally item) lit (%s)" % pg.evaluate(LIT))
     ctx.close()
     ctx, pg = page(br)
     old = payroll(pg, "classic")

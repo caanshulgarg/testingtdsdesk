@@ -116,7 +116,7 @@ def main():
             pg.wait_for_timeout(6000)
             cdp = ctx.new_cdp_session(pg)
             slow = lambda on: cdp.send("Emulation.setCPUThrottlingRate", {"rate": CPU if on else 1})
-            side = lambda w: pg.click("#side [data-side='%s']" % w)
+            side = lambda w: pg.click('#side [data-side="%s"]' % ("Clients' books" if w == "Tally" else w))   # (the sidebar's Tally item: Clients' books, 30-Dec-2026)
             def restyled(sel):
                 path = os.path.join(tmp, "probe.json")
                 br.start_tracing(page=pg, path=path, categories=["devtools.timeline"])

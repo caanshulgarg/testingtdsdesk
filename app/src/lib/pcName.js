@@ -318,7 +318,7 @@ const PcName = {
   loginNames: new Map(), namesFirm: "",
   loadNames(force) {
     const f = this.firm(), T = globalThis.TCloud;
-    if (!f || (!force && this.namesFirm === f) || !T || !T.rpc || !(T.on && T.on())) return Promise.resolve(this.loginNames);
+    if (!f || (!force && (this.namesFirm === f || Date.now() < (this.namesRetry || 0))) || !T || !T.rpc || !(T.on && T.on())) return Promise.resolve(this.loginNames);
     this.namesFirm = f;
     let ask; try { ask = Promise.resolve(T.rpc("tally_login_names", {})); } catch (e) { ask = Promise.reject(e); }
     return ask.then((rows) => {
@@ -326,7 +326,11 @@ const PcName = {
       this.loginNames = new Map([].concat(rows || []).filter((r) => r && r.code && r.name).map((r) => [String(r.code), String(r.name)]));
       soonDraw();
       return this.loginNames;
-    }, () => this.loginNames);
+    }, () => {
+      // a failed read is asked again (a minute later: never a storm from each drawing), not marked loaded for the firm
+      if (this.namesFirm === f) { this.namesFirm = ""; this.namesRetry = Date.now() + 60000; }
+      return this.loginNames;
+    });
   },
   // a holder a bridge's sentence bounds: "your login" for this person's own (its full form; its short form only in this
   // browser's own bridge's words), else "another login"

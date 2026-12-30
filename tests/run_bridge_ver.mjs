@@ -41,6 +41,11 @@ ok(rows[1].state === "tooold" && rows[2].state === "old", "then too old, then ol
 const n = officeCount(rows);
 ok(n.ok === 2 && n.old === 2 && n.tooold === 1, "count: 2 up to date, 2 old, 1 too old (" + JSON.stringify(n) + ")");
 ok(JSON.stringify(officeCount([])) === JSON.stringify({ ok: 0, old: 0, tooold: 0 }), "no bridges: all zero");
+// two logins the owner gave the same name: two rows when keyed by the login (keyOf), one when keyed by the label only
+const twin = [B("p", "2.5.46", 1), B("q", "2.5.20", 2)], same = () => "Front desk";
+ok(officeRows(twin, "2.5.46", same, now).length === 1, "keyed by label (as before): the two merge");
+const kr = officeRows(twin, "2.5.46", same, now, (b) => "lg-" + b.user);
+ok(kr.length === 2 && kr.every((r) => r.label === "Front desk") && officeCount(kr).old === 1, "keyed by the login: two rows, both named, one old (" + kr.length + ")");
 
 console.log("== login names (migration 303)");
 const dev = { id: "k1", name: "OFFICE \u00b7 ravi", created_at: "2026-01-01T00:00:00Z", info: { computer: "OFFICE", bridges: { "go-1": { computer: "OFFICE", user: "OFFICE\\ravi" } } } };
@@ -56,6 +61,22 @@ ok(cleanName("  Front   desk ") === "Front desk", "a name trimmed, spaces joined
 ok(cleanName("x".repeat(30)) === "x".repeat(30) && cleanName("x".repeat(31)) === null, "at most 30 characters");
 ok(cleanName("<b>Monu</b>") === null && cleanName("a\"b") === null && cleanName("a\u0007b") === null && cleanName("a\u202eb") === null, "plain words only (no HTML, quotes, control characters)");
 ok(cleanName("") === "", "empty: removes the name");
+
+console.log("== login names: a failed read is asked again");
+{
+  let asks = 0, fail = true;
+  Object.assign(TCloud, { on: () => true, rpc: () => { asks++; return fail ? Promise.reject(new Error("offline")) : Promise.resolve([{ code: "AB123", name: "Monu" }]); } });
+  PcName.namesFirm = ""; PcName.namesRetry = 0;
+  await PcName.loadNames();
+  ok(asks === 1 && PcName.namesFirm === "", "a failed read does not mark the firm loaded (" + PcName.namesFirm + ")");
+  await PcName.loadNames();
+  ok(asks === 1, "not asked again at once (no storm from each drawing)");
+  PcName.namesRetry = 0; fail = false;
+  await PcName.loadNames();
+  ok(asks === 2 && PcName.namesFirm === "firm-test" && PcName.loginNames.get("AB123") === "Monu", "asked again later: the names come, the firm marked loaded");
+  await PcName.loadNames();
+  ok(asks === 2, "once loaded: not asked again");
+}
 
 console.log(fails ? fails + " FAILED" : "all passed");
 process.exit(fails ? 1 : 0);

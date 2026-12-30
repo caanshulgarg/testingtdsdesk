@@ -240,7 +240,7 @@ def part_d(br):
         pg.goto("http://localhost:%d/#/today" % (PORT + 1), wait_until="domcontentloaded", timeout=120000)
         pg.wait_for_function(spec["READY"], timeout=120000)
         pg.wait_for_function("() => typeof LinkRec === 'object' && LinkRec.ready() && typeof TLight === 'object' && (TLight.st.devs || []).length > 0", timeout=90000)
-        pg.click("#side [data-side='Tally']"); pg.wait_for_timeout(12000)
+        pg.click("#side [data-side=\"Clients' books\"]"); pg.wait_for_timeout(12000)
         pg.evaluate(WATCH)
         cdp = ctx.new_cdp_session(pg)
         for k in range(TRIES):

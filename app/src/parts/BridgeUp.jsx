@@ -37,6 +37,8 @@ const labelOf = (b) => {
   const P = globalThis.PcName; if (!P || !b.dev) return "";
   try { return b.user ? P.login(b.dev.id, b.user) : P.label(b.dev.id); } catch (e) { return ""; }
 };
+// a login's own key (two logins given the same name by the owner stay two rows); none known: its label
+const keyOf = (b) => { const P = globalThis.PcName; try { return P && P.lcode && b.user && b.dev ? P.lcode(b.user, b.dev.id) : ""; } catch (e) { return ""; } };
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function NameCell({ r }) {
@@ -65,7 +67,7 @@ function NameCell({ r }) {
 // the office: "FinCom Bridge in the office · N up to date · M old" folded; opened, each login. Everyone sees it (versions only)
 export function Office({ latest }) {
   const [open, setOpen] = useState(false);
-  let rows = []; try { rows = officeRows(bridgesOf(), latest, labelOf); } catch (e) { rows = []; }
+  let rows = []; try { rows = officeRows(bridgesOf(), latest, labelOf, Date.now(), keyOf); } catch (e) { rows = []; }
   if (!rows.length || !latest) return null;
   const n = officeCount(rows);
   const tags = <>{n.ok > 0 && <span className="bup-tag ok">{n.ok + " up to date"}</span>}{n.old > 0 && <span className="bup-tag old">{n.old + " old"}</span>}
