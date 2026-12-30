@@ -174,6 +174,7 @@ func TestR2547ApplyFailureKeepsOldRunning(t *testing.T) {
 
 // never in the middle of a posting or a request at Tally: the start again waits for the request in flight to finish
 func TestR2547NoRestartWhileRequestInFlight(t *testing.T) {
+	r254Bridge(t) // its own folder for the log
 	resetEarlier()
 	setInflight(4242, true)
 	var restarted atomic.Bool
