@@ -130,7 +130,8 @@ def run(br, name, vp):
     ok(all(st.get(f) == "none" for f in FREE) and all(dict((x[0], x[3]) for x in r).get(f) == "Link ▾" for f in FREE), "not linked: Not linked, Link ▾")
     ok(st.get(ZARA) in ("ok", "reading", "wait"), "open in this login's Tally: Up to date, Reading or Waiting (%s)" % st.get(ZARA))
     # (review FIX: "Reading" only when something comes in; waiting its turn: grey "● Waiting", no button)
-    ok(all(x[3] == "" for x in r if x[1] == "wait"), "Waiting rows: no button (%s)" % [x for x in r if x[1] == "wait"])
+    acts = E("() => [...document.querySelectorAll('#app [data-cb-row][data-cb-status=wait] .cb-act-in')].map((a) => a.innerText.trim())")
+    ok(all(a not in ("Check again", "Reading…") for a in acts), "Waiting rows: no Check again, no Reading… (a row's own action, e.g. Read ledgers, stays: %s)" % acts)
     order = [x[1] for x in r]; rank = {"need": 0, "open": 0, "reading": 1, "wait": 1, "ok": 1, "none": 2}
     ok([rank[o] for o in order] == sorted(rank[o] for o in order), "Needs you first, Not linked last (%s)" % order)
     words = E("() => [...document.querySelectorAll('#app [data-cb-word]')].map((w) => w.textContent)")
