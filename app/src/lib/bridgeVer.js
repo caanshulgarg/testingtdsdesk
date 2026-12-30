@@ -42,4 +42,4 @@ export const officeCount = (rows) => {
 export const STATE_WORDS = { ok: "Up to date", old: "Old – update", tooold: "Too old to work – update", "": "—" };
 // a name an owner gives a login: trimmed, spaces joined, at most 30 characters, plain words (the server checks the same,
 // migration 303): null when it is not allowed ("" removes the name)
-export const cleanName = (s) => { const n = String(s == null ? "" : s).replace(/\s+/g, " ").trim(); return n.length <= 30 && !/[<>&"'`\u0000-\u001f\u007f]/.test(n) ? n : null; };
+export const cleanName = (s) => { const n = String(s == null ? "" : s).replace(/\s+/g, " ").trim(); return n.length <= 30 && !/[<>&"'`\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/.test(n) ? n : null; };

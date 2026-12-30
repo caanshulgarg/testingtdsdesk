@@ -54,7 +54,7 @@ PcName.loginNames = new Map();
 ok(PcName.login("k1", "OFFICE\\ravi") === plain, "the name removed: the code again");
 ok(cleanName("  Front   desk ") === "Front desk", "a name trimmed, spaces joined");
 ok(cleanName("x".repeat(30)) === "x".repeat(30) && cleanName("x".repeat(31)) === null, "at most 30 characters");
-ok(cleanName("<b>Monu</b>") === null && cleanName("a\"b") === null && cleanName("a\u0007b") === null, "plain words only (no HTML, quotes, control characters)");
+ok(cleanName("<b>Monu</b>") === null && cleanName("a\"b") === null && cleanName("a\u0007b") === null && cleanName("a\u202eb") === null, "plain words only (no HTML, quotes, control characters)");
 ok(cleanName("") === "", "empty: removes the name");
 
 console.log(fails ? fails + " FAILED" : "all passed");

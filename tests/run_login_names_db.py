@@ -40,6 +40,7 @@ do $$ begin
   begin perform public.tally_login_name_set('AB3CD', repeat('x', 31)); perform pg_temp.res('FAIL 31 chars taken'); exception when others then perform pg_temp.res('ok 31 chars refused'); end;
   begin perform public.tally_login_name_set('AB3CD', '<b>x</b>'); perform pg_temp.res('FAIL html taken'); exception when others then perform pg_temp.res('ok html refused'); end;
   begin perform public.tally_login_name_set('AB3CD', 'a' || chr(10) || 'b'); perform pg_temp.res('ok newline joined as a space'); exception when others then perform pg_temp.res('ok newline refused'); end;
+  begin perform public.tally_login_name_set('AB3CD', 'a' || chr(8238) || 'b'); perform pg_temp.res('FAIL text-direction char taken'); exception when others then perform pg_temp.res('ok text-direction char refused'); end;
   begin perform public.tally_login_name_set('ab;--', 'x'); perform pg_temp.res('FAIL bad code taken'); exception when others then perform pg_temp.res('ok bad code refused'); end;
   begin insert into public.tally_login_names values ((select firm from t303), 'ZZZZZ', 'direct', null, now()); perform pg_temp.res('FAIL direct insert taken'); exception when others then perform pg_temp.res('ok direct table write refused'); end;
 end $$;
@@ -91,4 +92,4 @@ for x in items:
     print("  " + x)
 bad = [x for x in items if x.startswith("FAIL")]
 print(("%d FAILED" % len(bad)) if bad else "all passed (rolled back: nothing kept)")
-sys.exit(1 if bad or len(items) < 12 else 0)
+sys.exit(1 if bad or len(items) < 15 else 0)

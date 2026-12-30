@@ -320,7 +320,8 @@ const PcName = {
     const f = this.firm(), T = globalThis.TCloud;
     if (!f || (!force && this.namesFirm === f) || !T || !T.rpc || !(T.on && T.on())) return Promise.resolve(this.loginNames);
     this.namesFirm = f;
-    return Promise.resolve(T.rpc("tally_login_names", {})).then((rows) => {
+    let ask; try { ask = Promise.resolve(T.rpc("tally_login_names", {})); } catch (e) { ask = Promise.reject(e); }
+    return ask.then((rows) => {
       if (this.firm() !== f) return this.loginNames;
       this.loginNames = new Map([].concat(rows || []).filter((r) => r && r.code && r.name).map((r) => [String(r.code), String(r.name)]));
       soonDraw();
