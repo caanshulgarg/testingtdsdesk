@@ -1249,7 +1249,7 @@ const TALLY_TABS = [["computers", "Tally"], ["activity", "Sync activity"], ["sen
 const goTab = (id) => { S.tallyTab = id; if (id === "activity") Rec.act.at = 0; render(); window.scrollTo(0, 0); };
 // sourcesSlot: the mount point for 2.4.1's two-data-locations card (SourceCards on next-241), drawn inside Needs you
 // afterSimple: the new look's "This computer" (its ports) and computers, drawn under the steps and the companies
-// noTable: Clients' books (new look) lists the clients above; its For support has no second clients' table
+// noTable: Clients' books (new look) lists the clients above; its For support keeps the steps, not a second clients' table
 export default function TallyHome({ connectStep = null, sourcesSlot = null, afterSimple = null, advanced = null, inFold = false, noTable = false }) {
   const m = useSetup();
   // the page is named in the top bar (one heading, spec I)
@@ -1286,7 +1286,7 @@ export default function TallyHome({ connectStep = null, sourcesSlot = null, afte
     {(S.autoLink || !companyRows().some((r) => r.client)) && <AutoLink />}
     <GuideRefresh />
     {!Bridge.blocked() && <ThisWatch rows={rows} />}
-    {!noTable && <SimpleTally office={inFold ? null : <Office latest={latest} />} latest={latest} installed={gx.done.install} ready={TCloud.pane.devices != null || !!TCloud.pane.err} download={sub ? null : dl} sha={set ? set.sha : ""} checkAgain={checkAgain} connectPanel={panel} />}
+    <SimpleTally noTable={noTable} office={inFold ? null : <Office latest={latest} />} latest={latest} installed={gx.done.install} ready={TCloud.pane.devices != null || !!TCloud.pane.err} download={sub ? null : dl} sha={set ? set.sha : ""} checkAgain={checkAgain} connectPanel={panel} />
     {afterSimple}
     {ctl.err && <p className="bk-alert bad" data-control-err="" style={{ margin: "6px 0 0" }}><Msg text={ctl.err} /></p>}
     {ctl.ok && <p className="note" data-control-ok="" style={{ margin: "6px 0 0" }}>{ctl.ok}</p>}
