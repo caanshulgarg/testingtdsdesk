@@ -1,3 +1,5 @@
+// Clients' books (the owner's approved v4 design, 30-Dec-2026; was "Tally"): the Clients tab is parts/ClientBooks.jsx, the
+// rest below is under For support. Before:
 // The one Tally page in the new look (the owner, 22-Nov-2026: "one very simple Tally page — I can't tell from where to
 // connect; show the 6 steps; show port occupied and port free"; "Tally out of Settings"). Tabs: Tally · Sent to Tally ·
 // Sync activity · Settings.
@@ -11,9 +13,9 @@
 // Nothing new is asked of the bridge or of Tally: the ports are what the bridge's beats, its /status (sessions) and the
 // look on 127.0.0.1 already said (lib/ownBridge.js, the same reads every Tally word comes from).
 import { useState, useEffect, Suspense } from "react";
-import TallyHome, { CloudBooks, useSetup, DownloadHead, setupOf } from "../screens/Tally.jsx";
-import { Office } from "../parts/BridgeUp.jsx";   // bridgeup: the office's bridges by login
-import { ConnectCard, CompaniesCard, BooksLines, oneState } from "../parts/TallyOnePage.jsx";
+import TallyHome, { CloudBooks, useSetup } from "../screens/Tally.jsx";
+import ClientBooks from "../parts/ClientBooks.jsx";   // Clients' books (v4): the page's main view
+import { oneState } from "../parts/TallyOnePage.jsx";
 import { PostingWait } from "../parts/StuckJobs.jsx";
 import SyncActivity from "../screens/TallySync.jsx";
 import { PostLog } from "../screens/Done.jsx";
@@ -34,7 +36,7 @@ const lc = (s) => String(s || "").trim().toLowerCase();
 const short = (u) => String(u || "").split("\\").pop().trim();
 const WEEK = 7 * 864e5;
 const recent = (at) => !!at && Date.now() - Date.parse(at) < WEEK;
-const TABS = [["computers", "Tally"], ["sent", "Sent to Tally"], ["activity", "Sync activity"], ["settings", "Settings"]];
+const TABS = [["computers", "Clients"], ["sent", "Sent to Tally"], ["activity", "Sync activity"], ["settings", "Settings"]];
 const RANK = { free: 0, other: 1, you: 2 };
 export const WHO = { you: "In use by you", other: "In use by another user", free: "Free" };
 
@@ -170,32 +172,30 @@ function AdvFold({ children }) {
   const flip = () => { S.tallyMore = Object.assign({}, S.tallyMore || {}, { support: !open }); S.tallyMoreByHand = true; render(); };
   return <section className="pane tsupport t1-adv" data-for-support="" data-ux2-adv="" data-support-open={open ? "" : undefined} style={{ padding: "8px 16px" }}>
     <button type="button" className="tsupport-toggle" data-more-toggle="support" data-support-toggle="" aria-expanded={open ? "true" : "false"} onClick={flip}>
-      <span className="tsupport-title">Advanced (for support)</span><span className="note tsupport-sub">{open ? "Hide ▾" : "Every step, this computer, the computers, versions, log ▸"}</span></button>
+      <span className="tsupport-title">For support</span><span className="note tsupport-sub">{open ? "Hide ▾" : "Every step, this computer, the computers, versions, log ▸"}</span></button>
     {open && <div data-ux2-adv-body="">{children}</div>}
   </section>;
 }
 function OnePage({ own, line }) {
   const m = useSetup(), set = m && m.setup, x = oneState(set ? set.version : "");
-  // (a focus asked from elsewhere, a client's "Open Tally page" or the bell: S.tallyFocus; the steps asked for by
-  // openConnectTally(4..): S.tallyGuide. Both are the clients' table's: Advanced opens for them; steps 1-3 are the card above)
-  // (opened for that visit only: closed again when the page is left, unless a person opened it)
-  const [auto] = useState(() => { const g = S.tallyGuide || {}; if ((S.tallyFocus || (g.at && (g.step || 0) >= 4 && Date.now() - g.at < 15 * 60000)) && !(S.tallyMore || {}).support) { S.tallyMore = Object.assign({}, S.tallyMore, { support: true }); return true; } return false; });
+  // (the steps asked for by openConnectTally(4..), "Open Companies in Tally": S.tallyGuide, under For support: it opens for
+  // them, for that visit only. A client asked for (S.tallyFocus) opens in place in Clients' books)
+  const [auto] = useState(() => { const g = S.tallyGuide || {}; if (g.at && !g.cid && (g.step || 0) >= 4 && Date.now() - g.at < 15 * 60000 && !(S.tallyMore || {}).support) { S.tallyMore = Object.assign({}, S.tallyMore, { support: true }); return true; } return false; });
   useEffect(() => () => { if (auto && (S.tallyMore || {}).support && !S.tallyMoreByHand) S.tallyMore = Object.assign({}, S.tallyMore, { support: false }); S.tallyMoreByHand = false; }, []);
   const cx = useConnectStatus();
+  // Clients' books (the owner's approved v4 design, 30-Dec-2026: "client list should always be there"): this person's
+  // Tally in one line with the Download, EVERY client with where its books are and one status word, the office's bridges
+  // folded (parts/ClientBooks.jsx). Everything the page had before stays under For support, closed
   return <div className="t1-page" data-ux2-tally={cx.ready ? "tcx" : x.connected ? "connected" : "connect"}>
     {/* a posting this computer's bridge holds (Stop posting): never folded away, nothing ends in silence */}
     <PostingWait beat={((own.own || {}).beat) || null} hook="panel" />
     {subAdmin() && <Suspense fallback={null}><HeldPosts /></Suspense>}
-    {/* bridgeup (the owner, 30-Dec-2026: "download bridge should be upfront"): the Download always at the top, with the
-        amber line when this login's bridge is old; the office's bridges by login under the page's card, for everyone */}
-    {!subUser() && <DownloadHead set={setupOf(m)} m={m} />}
-    {subUser() ? <>{x.connected && <><CompaniesCard /><BooksLines /></>}{set && <Office latest={set.version} />}<p className="note" data-su-admin-only="tally">Tally computers and FinCom Bridge are set up by an Admin.</p></> : <>
-    {cx.ready ? <TallyConnect /> : cx.waiting ? <p className="note" data-tcx-wait="">Reading…</p> : x.connected ? <><CompaniesCard /><BooksLines /></> : <ConnectCard m={m} />}
-    {set && <Office latest={set.version} />}
-    <AdvFold>
+    <ClientBooks sub={subUser()} />
+    {subUser() ? <p className="note" data-su-admin-only="tally">Tally computers and FinCom Bridge are set up by an Admin.</p> : <AdvFold>
+      {cx.ready && <TallyConnect />}
       <p className="nl-status" data-nl-tally-status={own.state} role="status"><Pill w={line.w === "Done" ? "Done · connected" : line.w === "Problem" ? "Problem" : "New · not connected"} /> <span>{line.text}</span></p>
-      <TallyHome inFold afterSimple={typeof TCloud === "object" && !TCloud.on() ? <Steps /> : null} advanced={<ThisComputer />} />
-    </AdvFold></>}
+      <TallyHome inFold noTable afterSimple={typeof TCloud === "object" && !TCloud.on() ? <Steps /> : null} advanced={<ThisComputer />} />
+    </AdvFold>}
   </div>;
 }
 
@@ -208,7 +208,7 @@ export default function NLTally() {
   const go = (k) => () => { S.tallyTab = k; if (k === "activity" && typeof Rec === "object" && Rec.act) Rec.act.at = 0; render(); window.scrollTo(0, 0); };
   const { own, rows, free } = portRows(), line = statusLine(own, rows, free);
   return <div className="nl-tally" data-nl-tally={tab}>
-    <nav className="nl-tabs" aria-label="Tally">{TABS.map(([k, w]) => <button key={k} type="button" className="nl-tab" data-nl-tallytab={k} aria-current={k === tab ? "page" : undefined} onClick={go(k)}>{w}</button>)}</nav>
+    <nav className="nl-tabs" aria-label="Clients' books">{TABS.map(([k, w]) => <button key={k} type="button" className="nl-tab" data-nl-tallytab={k} aria-current={k === tab ? "page" : undefined} onClick={go(k)}>{w}</button>)}</nav>
     {tab === "computers" && <OnePage own={own} line={line} />}
     {tab === "sent" && <PostLog />}
     {tab === "activity" && <SyncActivity />}

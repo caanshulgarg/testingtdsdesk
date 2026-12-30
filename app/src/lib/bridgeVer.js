@@ -22,14 +22,16 @@ export function verState(v, latest) {
 const DAYS30 = 30 * 864e5;
 // the office's bridges, one row a login: bridges = lib/ownBridge.js bridgesOf() ({dev, id, user, at, version}); label(b) =
 // its login's label (PcName.login: "your login", the owner's name for it, else "Windows login 4QX7N"); a login seen on
-// several bridges (an old bridge id kept, a re-pair) is its newest one. Heard in the last 30 days only
-export function officeRows(bridges, latest, label, now = Date.now()) {
+// several bridges (an old bridge id kept, a re-pair) is its newest one. Heard in the last 30 days only. keyOf(b): the login's
+// own key (PcName.lcode), so two logins the owner gave the same name stay two rows (else the label)
+export function officeRows(bridges, latest, label, now = Date.now(), keyOf = null) {
   const by = new Map();
   [].concat(bridges || []).forEach((b) => {
     const t = Date.parse(b && b.at); if (!t || now - t > DAYS30) return;
     const l = String(label(b) || ""); if (!l) return;
-    const r = { key: l, label: l, version: String(b.version || ""), at: b.at, state: verState(b.version, latest), b };
-    const had = by.get(l); if (!had || String(had.at) < String(r.at)) by.set(l, r);
+    const k = String((keyOf && keyOf(b)) || l);
+    const r = { key: k, label: l, version: String(b.version || ""), at: b.at, state: verState(b.version, latest), b };
+    const had = by.get(k); if (!had || String(had.at) < String(r.at)) by.set(k, r);
   });
   const rank = { tooold: 0, old: 1, "": 2, ok: 3 };
   return [...by.values()].sort((a, b) => (b.label === "your login") - (a.label === "your login") || rank[a.state] - rank[b.state] || a.label.localeCompare(b.label));

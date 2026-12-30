@@ -29,8 +29,8 @@ import { errWords, slowClock, SLOW_MS } from "./TallyBtn.jsx";   // next-buttons
 import { noAnswer, readWhere } from "../lib/readFollow.js";
 import { TellFix } from "./TallyTell.jsx";   // Tally tell (migration 221): the sentence's one button
 import { book as tellBook } from "../lib/tallyTell.js";
-import { AllowSteps } from "./LocalAllow.jsx";
-import { OwnOld } from "./BridgeUp.jsx";   // bridgeup: this login's bridge old, said here too   // fix round 1 of the check run: the steps by hand, as the Tally page's
+import { AllowSteps } from "./LocalAllow.jsx";   // fix round 1 of the check run: the steps by hand, as the Tally page's
+import { OwnOld } from "./BridgeUp.jsx";   // bridgeup: this login's bridge old, said here too
 // next-bell-tally: "Open Tally page" for a control only Advanced has: the row's "More settings" to it (as lib/linkStatus.js)
 const TWO = { to: "support", at: "[data-tco-two-places]" }, ACTIVITY = { to: "activity" };
 
@@ -158,7 +158,9 @@ function Places({ co, run, busy }) {
 function Actions({ co, s, run, busy }) {
   const btn = (act, label, fn, primary) => <button type="button" className={"btn small" + (primary ? " primary" : "")} data-tally-pop-act={act} disabled={!!busy} onClick={() => run(fn, act === "check" && "Checking…")}>{label}</button>;
   const row = (...b) => <p className="tally-pop-acts">{b}</p>;
-  const check = (primary) => btn("check", busy === "Checking…" ? "Checking…" : "Check again", async () => { await checkAll(); return checkedSay(tallyIconState(co).word); }, primary);
+  // (their Tally connected, this company not open in it: the check's words end with what to do, "Open X in your Tally")
+  const check = (primary) => btn("check", busy === "Checking…" ? "Checking…" : "Check again", async () => { await checkAll(); const t = tallyIconState(co);
+    return checkedSay(t.word) + (t.cause === "notopen" && co ? " Open " + (t.company || s.company || co.name) + " in your Tally." : ""); }, primary);
   // next-buttons: what Update from Tally really did (reading stopped: nothing asked; no Tally can answer: said at once)
   const update = () => btn("update", "Update from Tally", async () => {
     const st = co && typeof tallyStopFor === "function" ? tallyStopFor(co.id) : null;

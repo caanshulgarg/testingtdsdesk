@@ -536,7 +536,10 @@ function UpdateBtn({ m, label }) {
 }
 // Check again: the bridge is woken through FinCom's cloud (the wake the client pages already send, TWake) and the
 // computers are read again (TCloud.refreshPane); nothing new is asked of Tally
-function checkAgain() {
+// a bridge refused for using another login's link (migration 54/140): plain words, no codes (the bell's alert keeps the
+// details for the owner)
+const REFUSED_WORDS = "A FinCom Bridge was refused: it tried to use a connection that belongs to another person’s login. Install FinCom Bridge again in that person’s own Windows login (Download FinCom Bridge, at the top), or ask the firm’s owner.";
+export function checkAgain() {
   try { if (typeof TWake === "object" && TWake.send) TWake.send({ kind: "wake", what: "active" }); } catch (e) { /* the cloud may not know the wake yet */ }
   return TCloud.refreshPane();
 }
@@ -669,14 +672,14 @@ function guideFor(g) {
   const co = g && g.cid && S.companies ? S.companies[g.cid] : null;
   return co && !co.deleted && typeof tallyLinkOf === "function" && tallyLinkOf(co).state === "unlinked" ? co : null;
 }
-function useGuideRefresh() {
+export function useGuideRefresh() {
   // while the page is open, the computers and companies are read again every 20 seconds, so a step ticks and a company
   // opened in Tally shows in the list without a click (24-Oct-2026: always, not only while a step is not done: "if there
   // is a company open in Tally, it should show always")
   // speed round (27-Oct-2026): the computers' beats (what a step and the open companies come from) every 30 s, and nothing
   // while the tab is hidden; the rest of the page every 5 minutes, and once each time the page is opened (paneOpen)
   useEffect(() => { TCloud.paneOpen(); const t = setInterval(() => {
-    if (!document.querySelector("#app [data-tally-simple], #app [data-tco-list]") || !TCloud.on() || TCloud.pane.busy) return;
+    if (!document.querySelector("#app [data-tally-simple], #app [data-tco-list], #app [data-cb-page]") || !TCloud.on() || TCloud.pane.busy) return;
     const typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
     if (typing) return;
     TCloud.paneTick();
@@ -853,7 +856,7 @@ function needsItems() {
   if (allStopped) items.push(<li key="all" data-need="stopped-all" data-stopped-all="">
     <span>{"Reading stopped on all computers" + (stopAll && stopAll.stopped_by ? " by " + who(stopAll.stopped_by) : "") + ": " + ((stopAll && stopAll.reason) || "no reason given")}</span>
     {owner ? <button className="btn small primary" data-read-resume-all="" onClick={() => TCloud.readResume(null)}>Resume</button> : <span className="note">An owner of the firm can resume it.</span>}</li>);
-  (p.devices || []).filter((d) => !d.revoked && d.info && d.info.idRefused && globalThis.FCOwn && FCOwn.sees(d.id)).forEach((d) => items.push(<li key={"refused-" + d.id} data-need="refused" data-id-refused={d.id}><span>{"A computer’s key: " + pcRefused(d.info.idRefused.bridge, d.info.idRefused.owner || d.info.idRefused.owner_device_id, d.id)}</span></li>));
+  (p.devices || []).filter((d) => !d.revoked && d.info && d.info.idRefused && globalThis.FCOwn && FCOwn.sees(d.id)).forEach((d) => items.push(<li key={"refused-" + d.id} data-need="refused" data-id-refused={d.id}><span>{REFUSED_WORDS}</span></li>));
   return items;
 }
 function NeedsYou({ sources = null }) {
@@ -1246,7 +1249,8 @@ const TALLY_TABS = [["computers", "Tally"], ["activity", "Sync activity"], ["sen
 const goTab = (id) => { S.tallyTab = id; if (id === "activity") Rec.act.at = 0; render(); window.scrollTo(0, 0); };
 // sourcesSlot: the mount point for 2.4.1's two-data-locations card (SourceCards on next-241), drawn inside Needs you
 // afterSimple: the new look's "This computer" (its ports) and computers, drawn under the steps and the companies
-export default function TallyHome({ connectStep = null, sourcesSlot = null, afterSimple = null, advanced = null, inFold = false }) {
+// noTable: Clients' books (new look) lists the clients above; its For support keeps the steps, not a second clients' table
+export default function TallyHome({ connectStep = null, sourcesSlot = null, afterSimple = null, advanced = null, inFold = false, noTable = false }) {
   const m = useSetup();
   // the page is named in the top bar (one heading, spec I)
   if (S.tallyOld) return <OldBridge />;
@@ -1282,7 +1286,7 @@ export default function TallyHome({ connectStep = null, sourcesSlot = null, afte
     {(S.autoLink || !companyRows().some((r) => r.client)) && <AutoLink />}
     <GuideRefresh />
     {!Bridge.blocked() && <ThisWatch rows={rows} />}
-    <SimpleTally office={inFold ? null : <Office latest={latest} />} latest={latest} installed={gx.done.install} ready={TCloud.pane.devices != null || !!TCloud.pane.err} download={sub ? null : dl} sha={set ? set.sha : ""} checkAgain={checkAgain} connectPanel={panel} />
+    <SimpleTally noTable={noTable} office={inFold ? null : <Office latest={latest} />} latest={latest} installed={gx.done.install} ready={TCloud.pane.devices != null || !!TCloud.pane.err} download={sub ? null : dl} sha={set ? set.sha : ""} checkAgain={checkAgain} connectPanel={panel} />
     {afterSimple}
     {ctl.err && <p className="bk-alert bad" data-control-err="" style={{ margin: "6px 0 0" }}><Msg text={ctl.err} /></p>}
     {ctl.ok && <p className="note" data-control-ok="" style={{ margin: "6px 0 0" }}>{ctl.ok}</p>}

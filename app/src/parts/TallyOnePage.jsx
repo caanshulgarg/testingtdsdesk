@@ -114,9 +114,10 @@ export function ConnectCard({ m }) {
 
 // ---------- connected: the companies seen in Tally, ticked, "Add N as clients"
 const ADD = { busy: false, done: 0, of: 0, said: "", bad: false };
-export function CompaniesCard() {
+export function CompaniesCard({ skip } = {}) {
   const [picked, setPicked] = useState(null), [, kick] = useState(0);
   let rows = []; try { rows = companyRows(); } catch (e) { rows = []; }
+  if (skip) rows = rows.filter((r) => !skip.has(r.company));   // (Clients' books: a company a client row already offers to link)
   const name = (cid) => { const c = S.companies && S.companies[cid]; return c && !c.deleted ? c.name : ""; };
   const free = rows.filter((r) => !r.client || !name(r.client));
   const sel = picked || new Set(free.map((r) => r.company));

@@ -34,7 +34,7 @@ import { ackSnap } from "../lib/pickAck.js";
 import { AllowSteps, AllowOpt } from "./LocalAllow.jsx";   // next-fix-local-allow: the browser's leave to reach this computer
 import { askAllow, blocked, vk, BRIDGE } from "../lib/ownBridge.js";   // bridge 2.5.10: what the bridge said of it
 // each connected client's ledger count from FinCom's cloud (tally_ledgers, counted; kept a minute), asked once a minute at most
-function countLedgers(rows) {
+export function countLedgers(rows) {
   rows.forEach((r) => {
     const bk = ledBook(r.cid);
     if (r.kind !== "client" || r.c.w !== YES || ASKED_N.has(r.cid) || !bk || (LEDN[r.cid] && LEDN[r.cid].book === bk.book && Date.now() - LEDN[r.cid].at < 300000)) return;
@@ -58,7 +58,7 @@ import "../../../src/js/99-screen-parts.js";
 const shown = (n) => String(n || "").replace(/\s+/g, " ").trim();
 // next-tally-words: a client named as its Tally company (case and spaces aside): the button says only "Link"
 const sameName = (a, b) => !!shown(a) && shown(a).toLowerCase() === shown(b).toLowerCase();
-const canWrite = () => (S.account && S.account.me ? ["owner", "staff"].includes(S.account.me.role) : true);
+export const canWrite = () => (S.account && S.account.me ? ["owner", "staff"].includes(S.account.me.role) : true);
 // (the new look keeps its own, S.nlTsm, with the steps open unless hidden: the owner, 22-Nov-2026, "show the 6 steps")
 const UI = () => { const nl = typeof window === "object" && window.FCNewLook && window.FCNewLook.on(), k = nl ? "nlTsm" : "tsm"; return (S[k] = S[k] || { filter: "all", q: "", open: !!nl, again: 0, check: 0 }); };
 // a Check again's words, on the top line too: for 3 minutes, and only while the connection is as they saw it
@@ -115,7 +115,7 @@ const TICK = <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
 // next-buttons: the link's result beside the button (linked, or why not); a second click while it links does nothing
 export const linkWords = (ok, co, company) => ok ? "Linked " + co.name + " to “" + shown(company) + "”. Its masters come from Tally now."
   : ok === false ? { text: "Not linked: " + String((typeof TCloud === "object" && TCloud.linkErr) || "FinCom did not take it. Try again in a minute.").replace(/[.\s]+$/, "") + ".", bad: true } : "";
-function ConnectBtn({ r, co, label, hook, primary = true }) {
+export function ConnectBtn({ r, co, label, hook, primary = true }) {
   useSaid();
   const k = "link:" + co.id + ":" + coKey(r.company), busy = busyOf(k);
   if (!canWrite()) return <span className="note">A member of the firm who may make changes links it.</span>;
@@ -436,9 +436,9 @@ export function lastWords(at) {
 }
 // review of 1d3bce162 (M3): a bridge stopped, or back, is said to the owner and to the person whose own bridge it is; nobody else
 const seen1 = (x) => (x && x.dev && globalThis.FCOwn && FCOwn.sees(x.dev.id) ? x : null);
-const bridgeStopped = (dv) => seen1(stopped0(dv)), bridgeBack = (dv) => seen1(back0(dv));
+export const bridgeStopped = (dv) => seen1(stopped0(dv)), bridgeBack = (dv) => seen1(back0(dv));
 // a bridge of the firm heard in the last 3 minutes (the cloud's beats)
-function bridgesUp() { try { return bridgesOf().some((b) => b.at && Date.now() - Date.parse(b.at) < 3 * 60000); } catch (e) { return false; } }
+export function bridgesUp() { try { return bridgesOf().some((b) => b.at && Date.now() - Date.parse(b.at) < 3 * 60000); } catch (e) { return false; } }
 // the companies open now in any Tally FinCom hears (this login's, another login's, another computer's)
 // next-fix-freezes-6 (staging, the Tally page: 3.6 s after a live beat, soonGo's drawing): asked for each row (mastersPage,
 // Again.why), each time every company's row copied (companyRows) and keyed again: rows x companies a drawing. Worked out
@@ -446,7 +446,7 @@ function bridgesUp() { try { return bridgesOf().some((b) => b.at && Date.now() -
 // own copy; outside a drawing afresh, as before
 const OPEN_PR = {};
 const openAnywhereNow = () => new Set(companyRows().filter((r) => r.open).map((r) => coKey(r.company)));
-function openAnywhere() { try { return new Set(typeof perRender === "function" ? perRender(OPEN_PR, "open", openAnywhereNow) : openAnywhereNow()); } catch (e) { return new Set(); } }
+export function openAnywhere() { try { return new Set(typeof perRender === "function" ? perRender(OPEN_PR, "open", openAnywhereNow) : openAnywhereNow()); } catch (e) { return new Set(); } }
 // what a row is: {kind, dot (ok | read | warn | idle | ring), say, why, btn (update | again | connect | link | act), need}
 // next-fix-mastersread: m, the row's Masters state (TallyProgress mastersOf), when known: masters not in FinCom and
 // being read or waiting are said as the Masters cell says them (never "Needs you"); only a read that failed needs you
@@ -510,7 +510,7 @@ const DOT = { ok: "#17803D", read: "#1D5FD1", warn: "#B45309", idle: "#8A9099" }
 function Dot({ k }) { return <span aria-hidden="true" className={"tpt-dot " + k} data-tpt-dot={k} />; }
 // Connect again (the "Open in your Tally now" panel's, moved here): the shared look and Check again, a new read where the
 // company is open; then what is missing in plain words and the step that is stuck; the company open under a close name
-function Again({ row, x, cs, checkAgain, primary = true, label = "Connect again" }) {
+export function Again({ row, x, cs, checkAgain, primary = true, label = "Connect again" }) {
   const [st, setSt] = useState(0), [said, setSaid] = useState("");
   // (next-buttons: never left on "Checking…"; what came of it always said)
   const go = async () => { if (st === 1) return; setSt(1); setSaid("");
@@ -560,7 +560,8 @@ function Details({ row, download, oneDl, main }) {
 // Each part opens inline in that row; nothing is read for it until it is opened
 const SHOW_UPDATE = ["books", "upload", "bring", "masters", "turnon"];
 const OFF_NOTE = "Reading older entries is off for the computer that has this company: an owner can turn it on";
-function MoreRow({ row, linked, e, main, det, running, download, oneDl, onAnswers }) {
+// cb: Clients' books' words (Read again now · Read history · Change company · For support ▸), the same actions
+export function MoreRow({ row, linked, e, main, det, running, download, oneDl, onAnswers, cb = false }) {
   useSaid();
   const [show, setShow] = useState(""), flip = (k) => setShow(show === k ? "" : k), p = e && e.p && !e.p.done ? e.p : null, range = linked ? rangeWords(row.cid) : "";
   const ex = (k) => (show === k ? "true" : "false");
@@ -568,12 +569,13 @@ function MoreRow({ row, linked, e, main, det, running, download, oneDl, onAnswer
     <div className="tpt-light-links">
       {linked && <span className="tpt-range" data-tpt-range="">{"Entries in FinCom: " + (range || "none yet")}</span>}
       {linked && main !== "masters" && <BringMasters row={row} link />}
-      {linked && canWrite() && SHOW_UPDATE.includes(main) && !running && <button type="button" className="linkbtn" data-tpt-update-more={row.cid} onClick={() => runPress(row.cid, row.company, { entries: true }).catch(() => {}).then(() => render())}>Update from Tally</button>}
+      {linked && canWrite() && (cb || SHOW_UPDATE.includes(main)) && !running && <button type="button" className="linkbtn" data-tpt-update-more={row.cid} onClick={() => runPress(row.cid, row.company, { entries: true }).catch(() => {}).then(() => render())}>{cb ? "Read again now" : "Update from Tally"}</button>}
       {linked && canWrite() && <button type="button" className="linkbtn" data-tpg-another-year={row.cid} aria-expanded={ex("year")} onClick={() => flip("year")}>Bring another year</button>}
       {linked && <button type="button" className="linkbtn" data-tpt-daybook={row.cid} aria-expanded={ex("daybook")} onClick={() => flip("daybook")}>Upload a Day Book file</button>}
-      {linked && <button type="button" className="linkbtn" data-tpt-history={row.cid} aria-expanded={ex("history")} onClick={() => flip("history")}>Update history</button>}
+      {linked && <button type="button" className="linkbtn" data-tpt-history={row.cid} aria-expanded={ex("history")} onClick={() => flip("history")}>{cb ? "Read history" : "Update history"}</button>}
+      {cb && linked && canWrite() && <button type="button" className="linkbtn" data-cb-change={row.cid} aria-expanded={ex("change")} onClick={() => flip("change")}>Change company</button>}
       {linked && p && <PullButtons e={e} only={["pause", "resume", "stop"].filter((k) => k !== main)} link company={row.company} />}
-      <button type="button" className="linkbtn" data-tpt-details="" aria-expanded={det ? "true" : "false"} onClick={onAnswers}>{det ? "Hide answers" : "Answers"}</button>
+      <button type="button" className="linkbtn" data-tpt-details="" aria-expanded={det ? "true" : "false"} onClick={onAnswers}>{cb ? (det ? "For support ▾" : "For support ▸") : det ? "Hide answers" : "Answers"}</button>
       {linked && canWrite() && <button type="button" className="linkbtn tpt-unlink" data-tpt-unlink="" title="The client stays; only its link to Tally goes" disabled={busyOf("unlink:" + row.cid)}
         onClick={() => press("unlink:" + row.cid, async () => { if (typeof TCloud === "object") TCloud.linkErr = ""; const ok = await unlink({ company: row.company, client: row.cid });
           return ok ? "Unlinked. The client stays in FinCom." : ok === false ? { text: "Not unlinked: " + String((typeof TCloud === "object" && TCloud.linkErr) || "FinCom did not take it. Try again in a minute").replace(/[.\s]+$/, "") + ".", bad: true } : ""; }, 60000)}>Unlink</button>}
@@ -582,6 +584,7 @@ function MoreRow({ row, linked, e, main, det, running, download, oneDl, onAnswer
     {show === "year" && <div className="tpt-light-part" data-tpt-part="year"><OlderEntries cid={row.cid} say /></div>}
     {show === "daybook" && <div className="tpt-light-part" data-tpt-part="daybook"><DayBookDrop cid={row.cid} /></div>}
     {show === "history" && <div className="tpt-light-part" data-tpt-part="history"><History row={row} /></div>}
+    {show === "change" && <div className="tpt-light-part" data-tpt-part="change"><ChangePick co={row.co} cur={row.company} onClose={() => setShow("")} /></div>}
     {det && <Details row={row} download={download} oneDl={oneDl} main={main} />}
   </div>;
 }
@@ -608,9 +611,10 @@ export function oldReader(row, m, latest = BRIDGE.latest) {
   const w = shown(pcSay(on[0].id, pcCtx())) || "The computer that has it open";
   return w[0].toUpperCase() + w.slice(1) + " runs an old FinCom Bridge (" + ver(on[0]) + "): install the latest to read this company";
 }
-function Row({ row, download, oneDl, seen, cs, x, checkAgain }) {
-  const ui = UI(), [, tick] = useState(0), key = row.cid || row.company;
-  const det = ui.details === "all" || !!(ui.details || {})[key], more = ui.more === key || det;
+// a row's state, its one button and its lines, worked out once for the Tally page's table and for Clients' books
+// (parts/ClientBooks.jsx): the same reads, hooks and buttons in both
+export function useRowBits({ row, seen, cs, x, checkAgain }) {
+  const [, tick] = useState(0);
   // a first sync going: read every 10 seconds (its count, done, or stuck after 3 minutes with the button)
   useEffect(() => { if (!row.l || !row.l.syncing) return; const t = setInterval(() => syncPoll(row.cid), 10000); return () => clearInterval(t); }, [row.cid, row.l && row.l.syncing]);
   const linked = row.kind === "client" && row.c.w === YES, m = linked ? mastersOf(row.cid, row.company) : null, pg = pageOf(row, seen, m);
@@ -675,6 +679,12 @@ function Row({ row, download, oneDl, seen, cs, x, checkAgain }) {
   const ob = pk ? "" : oldReader(row, m);
   const tr = row.cid && !pk ? tellRow(row.cid, row.company) : null;   // (a pick waiting: "Choose the company", not the tell)
   const co = shown(row.company), io = inTally(row, pg, seen);
+  return { tick, linked, m, pg, rw, live, sx, runningRead, label, name, e, p, mm, off, btn, main, note, aw, near, why, held, pk, ob, tr, co, io };
+}
+function Row({ row, download, oneDl, seen, cs, x, checkAgain }) {
+  const ui = UI(), key = row.cid || row.company;
+  const det = ui.details === "all" || !!(ui.details || {})[key], more = ui.more === key || det;
+  const { tick, linked, m, pg, rw, e, main, note, aw, near, why, held, pk, ob, tr, co, io, runningRead, label, name, btn } = useRowBits({ row, seen, cs, x, checkAgain });
   const toggle = () => set(more ? { more: "", details: ui.details === "all" ? "all" : Object.assign({}, ui.details || {}, { [key]: false }) } : { more: key, details: ui.details === "all" ? "all" : {} });
   return <><tr className={"tsm-tr tpt-tr" + (pg.need ? " tpt-need" : "") + (more ? " tpt-open" : "") + (row.focus ? " tsm-focus" : "")} data-tsm-row={name} data-tsm-kind={row.kind} data-tsm-cid={row.cid || undefined}
     data-tpt-kind={pg.kind} data-tsm-need={row.need ? "" : undefined} data-tsm-fine={row.fine ? "" : undefined} data-focus={row.focus ? "" : undefined}>
@@ -802,7 +812,7 @@ function ActLink({ row }) {
 }
 // next-link-choose (review): a linked client away, a close name open here: the list of companies (nothing chosen), never
 // one click (it may be an empty copy, or the company a person just unlinked)
-function NearPick({ row }) {
+export function NearPick({ row }) {
   const [pick, setPick] = useState(false);
   return <>{!pick && <button type="button" className="linkbtn" data-tsm-away-choose={row.cid} onClick={() => setPick(true)}>Choose the Tally company…</button>}
     {pick && <ChangePick co={row.co} cur={row.company} onClose={() => setPick(false)} />}</>;
@@ -1156,11 +1166,11 @@ export function SupportTools({ checkAgain }) {
 // download: the one Download FinCom Bridge (this site's latest.json); connectPanel: step 1's Download, Open it, Type its code
 // reliability (11-Nov-2026): a read of FinCom's cloud that failed (the computers, the summary, the checks, the masters'
 // progress: TStale, src/js/49) is said once above the table, with the time of what is shown; never told as Tally's state
-function StaleNote() {
+export function StaleNote() {
   const st = typeof TStale === "object" ? TStale.now() : null;
   return st ? <p className="note warn" data-tally-stale={st.at || 0} role="status" style={{ margin: "6px 0" }}>{st.words + " \u00b7 " + (st.at ? "showing what FinCom last knew, " + st.as : st.as)}</p> : null;
 }
-export default function SimpleTally({ installed, ready = true, download, sha, checkAgain, connectPanel, latest = "", office = null }) {
+export default function SimpleTally({ installed, ready = true, download, sha, checkAgain, connectPanel, latest = "", office = null, noTable = false }) {
   const ui = UI(), g = S.tallyGuide || {}, now = Date.now();
   const focus = g.cid && g.at && now - g.at < GUIDE_MS ? g.cid : (S.tallyFocus || "");
   // next-tally-own-login: everything above For support is this user's own FinCom Bridge and Tally (ownState), never another
@@ -1206,9 +1216,9 @@ export default function SimpleTally({ installed, ready = true, download, sha, ch
     <Part name="top" v={v}><Top cs={cs} own={own} rows={rows} checkAgain={checkAgain} ready={ready} shown={!!ready && showGuide} beat={beat} /></Part>
     <StaleNote />
     {office}
-    {strip && !(ready && R.extra && cs.mode === "login") && <Part name="strip" v={v}><Strip key={coKey(open.company)} r={open} best={best} more={unlinked.length - 1} /></Part>}
+    {!noTable && strip && !(ready && R.extra && cs.mode === "login") && <Part name="strip" v={v}><Strip key={coKey(open.company)} r={open} best={best} more={unlinked.length - 1} /></Part>}
     {ready && showGuide && <Part name="guided box" v={v}><Guide cs={cs} collapsed={!expanded} forced={forced} asked={!!g.at && (g.step || 0) <= 3 && now - g.at < GUIDE_MS} connectPanel={connectPanel} download={download} checkAgain={checkAgain} /></Part>}
-    {down && ready && R.extra && !rows.length ? <Part name="short" v={v}><ShortCard rows={rows} cs={cs} /></Part>
+    {noTable ? null : down && ready && R.extra && !rows.length ? <Part name="short" v={v}><ShortCard rows={rows} cs={cs} /></Part>
       : <Part name="table" v={v} fallback={() => <PlainTable />}><Table rows={rows} download={download} oneDl={oneDl} cs={cs} x={R.extra} checkAgain={checkAgain} /></Part>}
     {!(typeof window === "object" && window.FCNewLook && window.FCNewLook.on()) && <Part name="computers" v={v}><TellPcs /></Part>}
   </div>;

@@ -137,7 +137,7 @@ with sync_playwright() as p:
     print("2. the menu")
     ctx, pg = page(br, nl=True)
     side = pg.evaluate(SIDE)
-    ok(side[:8] == ["Home", "Bank", "Purchase", "Sales", "Payroll", "GST · TDS · ITR", "Books", "Tally"], "a client's 8 items, Payroll after Sales (%s)" % side)
+    ok(side[:8] == ["Home", "Bank", "Purchase", "Sales", "Payroll", "GST · TDS · ITR", "Books", "Clients' books"], "a client's 8 items, Payroll after Sales (%s)" % side)
     ok(side[8:] == ["Client settings", "All clients", "Help"], "then Client settings, All clients, Help (%s)" % side[8:])
     ok(pg.locator("[data-bank-rail]").count() == 0, "no bank rail: the one menu everywhere")
     go(pg, "goClient('books:gst')", 2000)
@@ -152,7 +152,7 @@ with sync_playwright() as p:
     shot(pg, "desktop-02-menu-books")
     go(pg, "navHome('today')"); side = pg.evaluate(SIDE)
     # (ux wave 1: Daily Check once a client has books)
-    ok(side in (["Home", "Clients", "Due dates", "Daily Check", "Tally", "Settings", "Help"], ["Home", "Clients", "Due dates", "Tally", "Settings", "Help"]), "the firm's items, then Settings and Help (%s)" % side)
+    ok(side in (["Home", "Clients", "Due dates", "Daily Check", "Clients' books", "Settings", "Help"], ["Home", "Clients", "Due dates", "Clients' books", "Settings", "Help"]), "the firm's items, then Settings and Help (%s)" % side)
     shot(pg, "desktop-03-firm-home")
 
     print("3. + New and search")
@@ -386,7 +386,7 @@ with sync_playwright() as p:
     ctx, pg = page(br, 390, 844, nl=True, phone=True)
     pg.evaluate(CLOUD, "owner"); pg.evaluate(GSTS)
     for js, want in (("goSettings(null)", "Settings"), ("goSettings('mail')", None), ("S.nlDueTab = 'due'; navHome('compliance')", "Due dates"), ("navHome('daily')", "Daily Check"),
-                     ("navHome('today')", "Home"), ("navHome('clients')", "Clients"), ("navHome('tally')", "Tally"), ("navHome('help')", "Help"), ("goClient('bank')", None)):
+                     ("navHome('today')", "Home"), ("navHome('clients')", "Clients"), ("navHome('tally')", "Clients' books"), ("navHome('help')", "Help"), ("goClient('bank')", None)):
         go(pg, js, 1500); t = pg.evaluate(TITLE)
         ok(t and t["fits"] and t["lines"] <= 2 and (want is None or t["text"] == want), "phone, signed in: the title fits (%s)" % t)
     go(pg, "navHome('today')", 1500); shot(pg, "phone-11-home-needs-gst")

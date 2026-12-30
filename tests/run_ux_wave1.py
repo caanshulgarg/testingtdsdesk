@@ -89,7 +89,7 @@ def main():
             ok("Add your first client" in hint and "Use Add your first client" not in hint, "the words under it name the same button (%s)" % hint)
             shot("empty-home")
             side = E(SIDE)
-            ok("Integrations" not in side and "Daily Check" not in side and "Meetings" not in side and "Tally" in side, "5. the firm's menu: no Integrations, no Daily Check or Meetings before a client has books (%s)" % side)
+            ok("Integrations" not in side and "Daily Check" not in side and "Meetings" not in side and "Clients' books" in side, "5. the firm's menu: no Integrations, no Daily Check or Meetings before a client has books (%s)" % side)
         tryit("3", s3)
 
         def s1():
@@ -129,9 +129,9 @@ def main():
         def s5():
             print("== 5. a client's Tally keeps the client's menu")
             E("() => goClient('dash')"); settle(800)
-            pg.locator("#side .side-link[data-side='Tally']").first.click(); settle(1500)
+            pg.locator("#side .side-link[data-side=\"Clients' books\"]").first.click(); settle(1500)
             side = E(SIDE)
-            ok(E("[S.view, S.homeTab]") == ["home", "tally"] and "Bank" in side and "Purchase" in side and "Tally*" in side and "Clients" not in side,
+            ok(E("[S.view, S.homeTab]") == ["home", "tally"] and "Bank" in side and "Purchase" in side and "Clients' books*" in side and "Clients" not in side,
                "the Tally page, the client's menu kept, Tally marked (%s)" % side)
             ok(n("#side [data-side-client='change']") == 1, "the client's card as in the client (not 'Back to')")
             E("() => goIntegrations('')"); settle(1000)

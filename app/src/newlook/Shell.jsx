@@ -55,7 +55,7 @@ function tree() {
       { icon: "clients", label: "Clients", on: t === "clients", go: () => navHome("clients"), bar: true },
       { icon: "compliance", label: "Due dates", on: t === "compliance", go: () => { S.nlDueTab = "due"; navHome("compliance"); }, bar: true, title: "Returns and payments due, every client" },
       ...(books || t === "daily" ? [{ icon: "daily", label: "Daily Check", on: t === "daily", go: () => navHome("daily"), title: "What last night's checks found" }] : []),
-      { icon: "integrations", label: "Tally", on: t === "tally" || t === "integrations", go: tallyGo(""), bar: true, title: "Connect Tally and choose each client's company" },
+      { icon: "integrations", label: "Clients' books", on: t === "tally" || t === "integrations", go: tallyGo(""), bar: true, title: "Where each client's books are: Tally, and connecting it" },
       ...[taxLawItem(t === "tax-law")].filter(Boolean),
     ]], ["sep", [
       { icon: "settings", label: "Settings", on: t === "rules", go: () => goSettings(null) },
@@ -72,7 +72,7 @@ function tree() {
     { icon: "payroll", label: "Payroll", on: b === "payroll", go: () => goClient("books:payroll"), title: "Salary: any sheet, or typed in" },
     { icon: "gst", label: "GST · TDS · ITR", on: isReturns(b), go: () => goClient("books:gst"), bar: true, title: "GST, TDS, income tax return and 26AS" },
     { icon: "books", label: "Books", on: inCo && isBooks(b), go: () => goClient("books:reports"), title: "Reports, MIS, statements, audit, look up, letters" },
-    { icon: "integrations", label: "Tally", on: tin, go: tallyGo(open.id), title: "This client's Tally company, and connecting Tally" },
+    { icon: "integrations", label: "Clients' books", on: tin, go: tallyGo(open.id), title: "Where this client's books are, and connecting Tally" },
   ]], ["sep", [
     { icon: "setup", label: "Client settings", on: setup, go: () => { if (!setup) { S.setupList = Date.now(); toggleSetup(); } } },
     { icon: "clients", label: "All clients", on: false, go: () => navHome("clients") },
@@ -152,7 +152,7 @@ const lc = (s) => String(s || "").toLowerCase();
 function pagesOf() {
   const co = coOpen(), out = [
     ["Home", () => navHome("today")], ["Clients", () => navHome("clients")], ["Due dates", () => { S.nlDueTab = "due"; navHome("compliance"); }], ["Daily Check", () => navHome("daily")],
-    ["Tally", tallyGo("")], ["Tally: sent to Tally", () => goTallyPage("sent")], ["Settings", () => goSettings(null)], ["Settings: people", () => goSettings("account")],
+    ["Clients' books", tallyGo("")], ["Tally", tallyGo("")], ["Tally: sent to Tally", () => goTallyPage("sent")], ["Settings", () => goSettings(null)], ["Settings: people", () => goSettings("account")],
     ["Settings: plan and credit", () => goSettings("plan")], ["Help", () => navHome("help")],
     // Integrations as in the menu: only when signed in
     ...(typeof Cloud === "object" && Cloud.on() ? [["Integrations", () => goIntegrations("")], ["GST portal links", () => { S.nlDueTab = "gstapi"; navHome("compliance"); }], ["Settings: email to clients", () => goSettings("mail")]] : [])];
