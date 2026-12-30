@@ -165,7 +165,10 @@ function wrapSuggest() {
     if (s.level !== "none" && !h) return s;
     const x = fillable(Object.assign({}, row, h ? { state: "suggested", ledger: s.ledger, source: "history", userSet: false, billId: null, salesIds: null, splits: [] }
       : { state: "attention", ledger: "", source: "", userSet: false }), b);
-    if (row) { if (x && h) row.mlWas = { ledger: s.ledger, source: s.source, level: s.level, srcLabel: s.label || "", why: s.why, state: "suggested", vtype: vtypeFor(row, s.ledger) }; else delete row.mlWas; }
+    if (row && x && h) {
+      row.mlWas = { ledger: s.ledger, source: s.source, level: s.level, srcLabel: s.label || "", why: s.why, state: "suggested", vtype: row.vtype };
+      try { row.mlWas.vtype = vtypeFor(row, s.ledger); } catch (e) { /* the type stays */ }
+    } else if (row) delete row.mlWas;
     return x ? { ledger: x.ledger, level: "suggest", why: "Learned from your books · " + pct(x.p) + " sure", label: "Filled by FinCom, check", source: "model" } : s;
   };
   g.__mlShow = true; Object.keys(f).forEach((k) => { g[k] = f[k]; });
