@@ -866,8 +866,10 @@ export function NotThroughTab({ page, className, nClass }) {
 // Fix and post pop-up with each entry's reason (a posting that fails now still opens it by itself: popWatch)
 export function NotThroughNote({ page }) {
   const n = ntCount(page);
-  const o = POP.open;   // (the pop-up, or its "N left — Fix now" line, says it already)
-  if (!n || ntOn(page) || (o && o.page === page && hasS() && o.cid === S.coId && !(o.closed && o.hide))) return null;
+  // (the pop-up, or its "N left — Fix now" line while it has rows, says it already)
+  const o = POP.open, mine = o && o.page === page && hasS() && o.cid === S.coId;
+  const left = mine && o.closed && !o.hide ? (o.run ? runFailed(ntList(page, o.cid).rows, o.run) : ntList(page, o.cid).rows).length : 0;
+  if (!n || ntOn(page) || (mine && (!o.closed || left))) return null;
   return <p className="note" role="status" data-nt-note={n} style={{ margin: "6px 0" }}>
     {(n === 1 ? "1 entry" : n + " entries") + " from earlier " + (n === 1 ? "was" : "were") + " not sent to Tally — "}
     <button type="button" className="linkbtn" data-nt-note-go="" onClick={() => fixPopOpen(page)}>Send them now</button></p>;

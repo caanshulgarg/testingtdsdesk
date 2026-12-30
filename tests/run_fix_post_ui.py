@@ -189,6 +189,23 @@ with sync_playwright() as p:
     pg.click(POP + " [data-fp-close]"); pg.wait_for_timeout(300)
     pg.click("#app [data-nt-tab]"); pg.wait_for_timeout(500)
     ok(pg.locator("#app [data-nt-note]").count() == 0, "on Didn't go through itself: no note (the list is the note)")
+    # the night sweep's bell lines (server/assistant-night/postsweep.js: tally_alerts summary, what post_bridge_off /
+    # post_stuck) stay in the table and out of the bell; another summary still shows
+    keys = pg.evaluate("""() => { const t = new Date().toISOString(), row = (id, what, words) => ({id, kind: 'summary', client_id: S.coId, book_id: null, device_id: id, at: t, read_at: null, words, data: {what}});
+      Rec.alertsOf = () => [row('sum-off', 'post_bridge_off', '3 entries for Demo Client were not posted: Tally could not be reached for over 6 hours.'),
+                            row('sum-stuck', 'post_stuck', '2 entries for Demo Client stopped waiting.'), row('sum-day', 'day', "The day's summary.")];
+      Rec.firm = () => 'firm-demo'; TCloud.on = () => true;
+      return AlertHub.all().map(x => x.key); }""")
+    ok("alert:sum-day" in keys and "alert:sum-off" not in keys and "alert:sum-stuck" not in keys, "the bell: the sweep's not-posted lines left out, another summary kept (%s)" % [k for k in keys if k.startswith("alert:")])
+    # a live run whose failure was fixed in the pop-up: once closed (its "left" line has nothing), the older entries' note is back
+    pg.evaluate("() => { S.notThrough = null; render(); }"); pg.wait_for_timeout(400)
+    run(pg, {"11": ["refused", ML]})
+    ok(pg.locator(POP).count() == 1, "a posting failing now still opens its pop-up by itself")
+    ok(pg.locator("#app [data-nt-note]").count() == 0, "while the pop-up is up: no note")
+    pg.evaluate(ANSWER, {"ans": {"11": ["in_tally", ""]}, "kind": None, "vt": None}); pg.wait_for_timeout(1500)
+    pg.keyboard.press("Escape"); pg.wait_for_timeout(800)
+    ok(pg.locator(POP).count() == 0 and pg.locator("#app [data-fp-left]").count() == 0, "closed, nothing left of the run: no left line")
+    ok(pg.locator("#app [data-nt-note]").count() == 1, "the older entries' note is back (%d)" % pg.locator("#app [data-nt-note]").count())
     ctx.close()
 
     ok(not errors, "no page errors %s" % errors[:2])

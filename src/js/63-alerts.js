@@ -272,7 +272,10 @@ const AlertHub = {
       unread.filter(drop).forEach(x => { const ask = x.data.state === "pending"; out.push({key: "ledgers:" + x.id, fp: ask ? "" : AlertClear.fp(["ledgers:" + x.id + ":" + x.data.state]),
         sev: ask ? "bad" : "info", cid: x.client_id || "", text: x.words, fix: "", at: x.at, selfClear: ask, alert: ask ? null : x, drop: ask ? x : null, need: ask ? "Needs your answer: Confirm or Keep" : ""}); });
       // ---- what cannot clear itself: the daily summary, until read
-      unread.filter(x => x.kind === "summary" && !drop(x)).forEach(x => out.push({key: "alert:" + x.id, fp: AlertClear.fp(["alert:" + x.id]), sev: "info", cid: x.client_id || "", text: x.words || "The day's summary.", fix: "", details: x.at ? "At " + fmtDateTime(x.at) : "", at: x.at, selfClear: false, alert: x}));
+      // (the owner, 30-Dec-2026: "don't show these as errors.. when someone wants to post it only then") the night sweep's
+      // not-posted lines (server/assistant-night/postsweep.js) stay in the table; the client's posting page says them
+      const notPosted = x => !!(x.data && /^post_(bridge_off|stuck)$/.test(String(x.data.what || "")));
+      unread.filter(x => x.kind === "summary" && !drop(x) && !notPosted(x)).forEach(x => out.push({key: "alert:" + x.id, fp: AlertClear.fp(["alert:" + x.id]), sev: "info", cid: x.client_id || "", text: x.words || "The day's summary.", fix: "", details: x.at ? "At " + fmtDateTime(x.at) : "", at: x.at, selfClear: false, alert: x}));
       // ---- Tally tell (migration 221): the open 'tell' rows (cleared_at null), the cloud's sentence (app/src/lib/tallyTell.js)
       if (typeof FCTell == "object") out.push(...FCTell.bell(unread));
     }
