@@ -8,6 +8,7 @@
 // Reading and posting are not decided here (src/js/98 tallyServe, postTargetFor: unchanged).
 import { coKey, tallyDevs, lastEntry, farLine } from "./tallyState.js";
 import { soonDraw } from "./soonDraw.js";
+import { TOO_OLD } from "./bridgeVer.js";
 
 const shown = (n) => String(n || "").replace(/\s+/g, " ").trim();
 const OWNKEY = () => ((typeof LocalOwner === "object" && LocalOwner && LocalOwner.P) || "tdsdesk:") + "ownbridge";
@@ -354,7 +355,7 @@ function ownBridgeAny(all) {
 // what this browser's look on 127.0.0.1 says when it found no bridge of this Windows login (null when it found one, or has
 // not looked yet): an older bridge that is this Windows user's (2.5.2 and older say nothing of the session, so FinCom can't
 // tell which login's Tally it serves) | none of this login's answering (other logins' bridges did) | nothing answered at all
-export const NEED_V = "2.5.3";
+export const NEED_V = TOO_OLD;   // (lib/bridgeVer.js: the one rule, with the page's "Too old to work")
 // the newest FinCom Bridge (this site's latest.json, as the Tally page reads it; lib/connectSteps.js keeps it), named
 // when a bridge here is too old
 export const BRIDGE = { latest: "2.5.4" };

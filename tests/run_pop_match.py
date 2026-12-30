@@ -119,7 +119,10 @@ def run(br, look, width):
         for nm, devs in (OFFICE[0], OFFICE[2]):
             scene(devs(), perm)
             openpop(); t, a = popt(), acts()
-            ok(t == "No Tally on this computer Download FinCom for Tally Install it on the computer that has Tally. Open Tally page" and a == ["Download FinCom for Tally", "Open Tally page"],
+            # (bridgeup, 30-Dec-2026, the owner's approved design: the Download with its version, how to start one already
+            # installed, and Check again)
+            ok(t == "No Tally on this computer Download FinCom Bridge " + LA.LATEST["setup"]["version"] + " Installs just for you, no administrator needed. Already installed? Open FinCom Bridge from the Start menu. Check again Open Tally page"
+               and a == ["Download FinCom Bridge " + LA.LATEST["setup"]["version"], "Check again", "Open Tally page"],
                "M3 %s, %s: the pop as before (%s | %s)" % (perm, nm, a, t[:240]))
             pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
     print("== M4. 'denied' with a bridge of its own (paired): the leave's pop as before")

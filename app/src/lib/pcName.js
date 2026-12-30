@@ -41,6 +41,7 @@
 //       once when a key is paired or the key list arrives (made-up shapes only: a real place's login has a key).
 //   (9) the computers' beat sentences are worded when read, for whoever is signed in; signing out drops the lists read
 //       (Cloud.signOut), so the next person's page reads and words them again.
+import { soonDraw } from "./soonDraw.js";
 const lc = (x) => String(x || "").trim().toLowerCase();
 const short = (u) => lc(String(u || "").split("\\").pop().split("@")[0]);
 const norm = (h) => String(h || "").trim().split(".")[0].toLowerCase();
@@ -215,6 +216,7 @@ const PcName = {
   bids(d) { return Object.keys((d.info || {}).bridges || {}).concat(d.main_bridge ? [d.main_bridge] : []); },
   firm() { try { const S0 = globalThis.S, C = globalThis.Cloud, f = (S0 && S0.firm && S0.firm.id) || (C && C.st && C.st.firm); return String(f && typeof f === "object" ? f.id || "" : f || ""); } catch (e) { return ""; } },
   get() {
+    if (this.namesFirm !== this.firm()) this.loadNames();
     const m = this.memo, B = (typeof Bridge === "object" && Bridge.st) || {}, t = Date.now(), q = m.k, O = globalThis.FCOwn, L = O && O.LOCALB ? O.LOCALB.list : null;
     if (q && t - m.at < 2000 && q[0] === (TCloud.pane && TCloud.pane.devices) && q[1] === TLight.st.all && q[2] === TLight.st.devs && q[3] === B.user && q[4] === L) return m;
     const k = [TCloud.pane && TCloud.pane.devices, TLight.st.all, TLight.st.devs, B.user, L];
@@ -307,8 +309,24 @@ const PcName = {
   // its code from the firm and the login alone, longer only where a keyed login has it: never from the other logins shown
   // beside it, so one login reads the same in every box (fix round 2 of check round 2, findings 4, 8, 11; two logins with
   // no key may very rarely read alike: accepted)
-  loginCode(user, id) { const m = this.get(), i = this.lident(user, id); if (!i) return ""; const s = "lg|" + m.firm + "|" + i, c = m.lcc || (m.lcc = new Map());
-    let k = c.get(s); if (k === undefined) { k = lcodeOf(s); c.set(s, k); } return "Windows login " + k; },
+  // bridgeup (migration 303): the name an owner gave the login's code ("Monu") stands for "Windows login <code>"
+  loginCode(user, id) { const k = this.lcode(user, id); return !k ? "" : this.loginNames.get(k) || "Windows login " + k; },
+  lcode(user, id) { const m = this.get(), i = this.lident(user, id); if (!i) return ""; const s = "lg|" + m.firm + "|" + i, c = m.lcc || (m.lcc = new Map());
+    let k = c.get(s); if (k === undefined) { k = lcodeOf(s); c.set(s, k); } return k; },
+  // the firm's login names (migration 303's tally_login_names), read once a firm per tab and after an owner sets one
+  // (none before 303, or signed out: the codes as before)
+  loginNames: new Map(), namesFirm: "",
+  loadNames(force) {
+    const f = this.firm(), T = globalThis.TCloud;
+    if (!f || (!force && this.namesFirm === f) || !T || !T.rpc || !(T.on && T.on())) return Promise.resolve(this.loginNames);
+    this.namesFirm = f;
+    return Promise.resolve(T.rpc("tally_login_names", {})).then((rows) => {
+      if (this.firm() !== f) return this.loginNames;
+      this.loginNames = new Map([].concat(rows || []).filter((r) => r && r.code && r.name).map((r) => [String(r.code), String(r.name)]));
+      soonDraw();
+      return this.loginNames;
+    }, () => this.loginNames);
+  },
   // a holder a bridge's sentence bounds: "your login" for this person's own (its full form; its short form only in this
   // browser's own bridge's words), else "another login"
   who(x) { const m = this.get(), v = lc(x); if (!v || !m.meS) return "another login"; if (/[\\@]/.test(v)) return v === lc(m.me) ? "your login" : "another login"; return this._local && v === m.meS ? "your login" : "another login"; },

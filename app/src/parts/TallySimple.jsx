@@ -1158,7 +1158,7 @@ function StaleNote() {
   const st = typeof TStale === "object" ? TStale.now() : null;
   return st ? <p className="note warn" data-tally-stale={st.at || 0} role="status" style={{ margin: "6px 0" }}>{st.words + " \u00b7 " + (st.at ? "showing what FinCom last knew, " + st.as : st.as)}</p> : null;
 }
-export default function SimpleTally({ installed, ready = true, download, sha, checkAgain, connectPanel, latest = "" }) {
+export default function SimpleTally({ installed, ready = true, download, sha, checkAgain, connectPanel, latest = "", office = null }) {
   const ui = UI(), g = S.tallyGuide || {}, now = Date.now();
   const focus = g.cid && g.at && now - g.at < GUIDE_MS ? g.cid : (S.tallyFocus || "");
   // next-tally-own-login: everything above For support is this user's own FinCom Bridge and Tally (ownState), never another
@@ -1203,6 +1203,7 @@ export default function SimpleTally({ installed, ready = true, download, sha, ch
   return <div className="tsm" data-tally-simple="" data-tsm-dl={dl} data-tsm-own={own.state} data-tsm-own-from={own.from || undefined} data-tsm-own-how={(own.own && own.own.how) || undefined} data-tsm-rows={R.extra ? "done" : "quick"}>
     <Part name="top" v={v}><Top cs={cs} own={own} rows={rows} checkAgain={checkAgain} ready={ready} shown={!!ready && showGuide} beat={beat} /></Part>
     <StaleNote />
+    {office}
     {strip && !(ready && R.extra && cs.mode === "login") && <Part name="strip" v={v}><Strip key={coKey(open.company)} r={open} best={best} more={unlinked.length - 1} /></Part>}
     {ready && showGuide && <Part name="guided box" v={v}><Guide cs={cs} collapsed={!expanded} forced={forced} asked={!!g.at && (g.step || 0) <= 3 && now - g.at < GUIDE_MS} connectPanel={connectPanel} download={download} checkAgain={checkAgain} /></Part>}
     {down && ready && R.extra && !rows.length ? <Part name="short" v={v}><ShortCard rows={rows} cs={cs} /></Part>

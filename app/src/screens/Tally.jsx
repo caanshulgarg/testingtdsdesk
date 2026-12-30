@@ -34,6 +34,7 @@ import { pcCtx, pcLabel, removePc, keyLogin, supportUser, supportLog } from "../
 import PcMap from "../parts/PcMap.jsx";
 import PcLabel from "../parts/PcLabel.jsx";   // next-fix-no-names: which label is which computer (Help & support only)   // next-fix-basics-1: computers named "Computer 2", one numbering
 import AutoLink from "../parts/AutoLink.jsx";
+import { OwnOld, HaveLatest, Office } from "../parts/BridgeUp.jsx";   // bridgeup: the Download upfront, old bridges said
 import { subUser, subAdmin, HeldPosts } from "../subusers/gate.js";   // sub-users (D6): the bridge's download, set-up and computers are an Admin's   // next-autolink: board 2, a new firm's first company (no client linked yet)
 
 const Act = ({ act, className = "btn small", children, disabled }) => <button className={className} disabled={disabled} onClick={() => doAct(act)}>{children}</button>;
@@ -1227,11 +1228,14 @@ export function CloudBooks() {
 // next-tally-progress (the owner: "a single page doing all the things"): "Download FinCom Bridge" always at the top right,
 // with the latest version (setupOf: the same link and fingerprint as everywhere). next-tally-simple2: the dark "Download
 // FinCom Bridge <version>", right-aligned, in every state (signed out too); the page's title is the top bar's "Tally"
-function DownloadHead({ set, m }) {
-  return <div className="tpg-dl-head" data-tpg-dl-head="">
-    <span className="tpg-dl-right">
+// bridgeup (30-Dec-2026, the owner's approved design): always shown, with "✓ You have the latest" when this login's bridge
+// is current, and the amber line under it when it is old (parts/BridgeUp.jsx; an old bridge never stops posting)
+export function DownloadHead({ set, m }) {
+  return <><div className="tpg-dl-head" data-tpg-dl-head="">
+    <span className="tpg-dl-note">For Windows · installs just for you, no administrator needed</span>
+    <span className="tpg-dl-right"><HaveLatest set={set} />
       {set ? <a className="btn tpg-dl-btn" data-tpg-download="" data-tpg-latest={set.version} title="For Windows, no admin needed" href={set.href} download={set.file}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 4v11" /><path d="M7 10l5 5 5-5" /><path d="M5 20h14" /></svg>{"Download FinCom Bridge " + set.version}</a> : <DownloadBtn m={m} primary />}</span>
-  </div>;
+  </div><OwnOld set={set} /></>;
 }
 // the Tally page in the sidebar (02-Oct-2026; the calm page of 15-Oct-2026): the three steps only until a bridge is
 // installed and talking, the computers heard this week, Needs you (or All good), the clients' table, then the one fold,
@@ -1255,7 +1259,7 @@ export default function TallyHome({ connectStep = null, sourcesSlot = null, afte
     {tab === "activity" ? <SyncActivity /> : <PostLog />}</>;
   // signed out: Connect Tally needs the firm account (the link is kept in FinCom’s cloud), so it is not shown and nothing
   // asks to sign in (stay signed in, the owner, 13-Nov-2026); this browser's own bridge connect is under Advanced
-  if (!TCloud.on()) return <><DownloadHead set={setupOf(m)} m={m} />{afterSimple}
+  if (!TCloud.on()) return <>{!inFold && <DownloadHead set={setupOf(m)} m={m} />}{afterSimple}
     <ForSupport flat={inFold}>{advanced}<InstallAgain m={m} rows={rows} /><PageMore rows={rows} latest={latest} m={m} cards={[]} connectStep={connectStep} /></ForSupport></>;
   // next-tally-own-status: a member of staff finds only their own bridge's card under Advanced (heard in the last 7
   // days), never another's. The owner still has each bridge's card there: its settings are the owner's alone (resume
@@ -1274,11 +1278,11 @@ export default function TallyHome({ connectStep = null, sourcesSlot = null, afte
   const sub = subUser(), panel = inFold || sub ? null : <ConnectThisComputer download={<span className="note">Press Download FinCom Bridge, in the step marked “Do this now”.</span>} linked={gx.done.install && Bridge.on()} />;
   return <>
     {!inFold && subAdmin() && <Suspense fallback={null}><HeldPosts /></Suspense>}
-    {sub ? <p className="note" data-su-admin-only="tally">Tally computers and FinCom Bridge are set up by an Admin.</p> : head}
+    {sub ? <p className="note" data-su-admin-only="tally">Tally computers and FinCom Bridge are set up by an Admin.</p> : inFold ? null : head}
     {(S.autoLink || !companyRows().some((r) => r.client)) && <AutoLink />}
     <GuideRefresh />
     {!Bridge.blocked() && <ThisWatch rows={rows} />}
-    <SimpleTally latest={latest} installed={gx.done.install} ready={TCloud.pane.devices != null || !!TCloud.pane.err} download={sub ? null : dl} sha={set ? set.sha : ""} checkAgain={checkAgain} connectPanel={panel} />
+    <SimpleTally office={inFold ? null : <Office latest={latest} />} latest={latest} installed={gx.done.install} ready={TCloud.pane.devices != null || !!TCloud.pane.err} download={sub ? null : dl} sha={set ? set.sha : ""} checkAgain={checkAgain} connectPanel={panel} />
     {afterSimple}
     {ctl.err && <p className="bk-alert bad" data-control-err="" style={{ margin: "6px 0 0" }}><Msg text={ctl.err} /></p>}
     {ctl.ok && <p className="note" data-control-ok="" style={{ margin: "6px 0 0" }}>{ctl.ok}</p>}

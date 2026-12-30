@@ -193,7 +193,7 @@ def main():
         pg.evaluate(SETUP, [dict(store(), devs=[]), "owner", ME, CLIENTS]); pg.evaluate("() => { TLight.st.devs = []; TCloud.pane.devices = []; TallySteady.reset(); render(); }")
         E("() => { S.coId = null; S.view = 'home'; navHome('clients'); }"); pg.wait_for_timeout(1000)
         i = icon(pg); po = pop_open(pg)
-        ok(i["state"] == "none" and HUE["none"](*rgb(i["dot"])) and pg.locator(POP + " [data-tally-pop-download]").count() == 1 and "Download FinCom for Tally" in po["text"],
+        ok(i["state"] == "none" and HUE["none"](*rgb(i["dot"])) and pg.locator(POP + " [data-tally-pop-download]").count() == 1 and "Download FinCom Bridge" in po["text"] and "Already installed?" in po["text"],
            "no FinCom on any computer (the firm's page): grey, Download in the popover (%s)" % i)
         shot(pg, "desktop-popover-no-connection", POP, 12)
         pg.keyboard.press("Escape")
