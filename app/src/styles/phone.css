@@ -228,5 +228,8 @@ header.top .tbar-title h2, html.nl header.top .tbar-title h2, #app h1, #app .set
   /* ---------- GST 3B summary lines wrap instead of being cut (GST-05) ---------- */
   #app [data-phone-scroll] .note, #app .r3b-sum, #app .r3b-sum * { white-space: normal; overflow: visible; text-overflow: clip; }
 }
-/* next-fix-stop-toast-1230: the posting line just over the phone's bottom bar (64 px), never on it */
-@media (max-width: 600px) { body:has(.side:not(.hidden)) .posting-notice { bottom: calc(var(--bottom-banner-h, 0px) + 76px + env(safe-area-inset-bottom)) !important; } }
+/* next-fix-stop-toast-1230: the posting line over the phone's bottom bar (64 px) and the action bar, never on them */
+@media (max-width: 600px) {
+  body:has(.side:not(.hidden)) .posting-notice { bottom: calc(var(--bottom-banner-h, 0px) + 76px + env(safe-area-inset-bottom)) !important; }
+  body:has(.side:not(.hidden)):has(#app .actionbar) .posting-notice { bottom: calc(var(--bottom-banner-h, 0px) + 132px + env(safe-area-inset-bottom)) !important; }
+}
