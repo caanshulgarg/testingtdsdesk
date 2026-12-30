@@ -92,12 +92,13 @@ export function mlFor(r, b) {
   if (!l || (typeof isOwnBank === "function" && isOwnBank(r, l))) return o;
   return { why: "shared", show: { ledger: l, p: x.certainty, alts: [], shared: true } };
 }
-function ownFor(r, b) {
+// hist: a ledger that came only from a history guess (fillable's) does not stop the model's
+function ownFor(r, b, hist) {
   if (!r || !b) return { why: "none", show: null };
   if (!["attention", "suggested", "ready"].includes(r.state) || r.userSet) return { why: "decided", show: null };
   const d = D.get(b.cid), x = d && d.p.get(String(r.fp || r.id));
   if (r.source === "model") return { why: "filled", show: x ? { ledger: r.ledger, p: x.certainty, alts: [] } : null };
-  if (r.ledger) return { why: "rule", show: null };
+  if (r.ledger && !hist) return { why: "rule", show: null };
   if (!d || !d.m) return { why: "none", show: null };
   if (!barOk(d.m) && !proven(d.m)) return { why: "bar", show: null };
   const l = x && exactLedger(x.ledger);
@@ -106,14 +107,20 @@ function ownFor(r, b) {
   const alts = x.top3.map((y) => ({ ledger: y && exactLedger(y.ledger), p: Number(y && y.p) || 0 })).filter((y) => y.ledger && y.ledger !== l).slice(0, 2);
   return { why: "shown", show: { ledger: l, p: x.certainty, alts } };
 }
-// may this line be filled in by itself (the owner's setting on, the line >= 98% sure and the client earned it)
+// a line whose ledger is only a history guess, not yet Ready (the owner, 30-Dec-2026: the model, proven sure, replaces it)
+const histGuess = (r) => r.state === "suggested" && r.source === "history" && !!r.ledger && !r.billId && !(r.salesIds || []).length && !(r.splits || []).length;
+// may this line be filled in by itself (the owner's setting on, the line >= 98% sure and the client earned it): empty, or
+// a history guess the model's pick differs from
 function fillable(r, b) {
-  const co = typeof CO === "function" ? CO(b.cid) : null, d = D.get(b.cid);
-  if (!co || !co.mlAutofill || r.state !== "attention" || r.ledger || r.userSet || !d || !proven(d.m)) return null;
-  const s = ownFor(r, b).show;   // the shared model's is never filled in
-  return s && s.p >= Math.max(SURE, Number(d.m.threshold98) || 0) ? s : null;
+  const co = typeof CO === "function" ? CO(b.cid) : null, d = D.get(b.cid), hist = histGuess(r);
+  if (!co || !co.mlAutofill || !(hist || (r.state === "attention" && !r.ledger)) || r.userSet || !d || !proven(d.m)) return null;
+  const s = ownFor(r, b, hist).show;   // the shared model's is never filled in
+  return s && s.p >= Math.max(SURE, Number(d.m.threshold98) || 0) && s.ledger !== r.ledger ? s : null;
 }
+// the history guess a fill replaced, put back by unfillAll
+const was = (r) => ({ ledger: r.ledger, source: r.source, level: r.level, srcLabel: r.srcLabel, why: r.why, state: r.state, vtype: r.vtype });
 function fill(r, s) {
+  if (r.ledger) r.mlWas = was(r); else delete r.mlWas;
   Object.assign(r, { ledger: s.ledger, source: "model", level: "suggest", srcLabel: "Filled by FinCom, check", why: "Learned from your books · " + pct(s.p) + " sure", state: "suggested", userSet: false });
   try { r.vtype = vtypeFor(r, s.ledger); } catch (e) { /* the type stays */ }
 }
@@ -127,7 +134,7 @@ export function fillAll(b) {
 export function unfillAll(b) {
   let n = 0;
   (b.rows || []).forEach((r) => { if (r.source === "model" && !r.userSet && r.state === "suggested") {
-    Object.assign(r, { ledger: "", source: "", level: "none", srcLabel: "", why: "", state: "attention" }); n++; } });
+    Object.assign(r, r.mlWas || { ledger: "", source: "", level: "none", srcLabel: "", why: "", state: "attention" }); delete r.mlWas; n++; } });
   if (n) try { saveBank({ rows: true }); } catch (e) { /* saved with the next change */ }
   return n;
 }
@@ -152,8 +159,13 @@ function wrapSuggest() {
   if (typeof f !== "function" || f.__mlShow) return;
   const g = function (row) {
     const s = f.apply(this, arguments), b = typeof B === "function" ? B() : null;
-    if (!s || s.level !== "none" || !b) return s;
-    const x = fillable(Object.assign({}, row, { state: "attention", ledger: "", source: "", userSet: false }), b);
+    if (!s || !b) return s;
+    // nothing else, or a history guess only (src/js/22 makes it "suggested"; an "auto" one is Ready and left alone)
+    const h = s.source === "history" && s.level === "suggest";
+    if (s.level !== "none" && !h) return s;
+    const x = fillable(Object.assign({}, row, h ? { state: "suggested", ledger: s.ledger, source: "history", userSet: false, billId: null, salesIds: null, splits: [] }
+      : { state: "attention", ledger: "", source: "", userSet: false }), b);
+    if (row) { if (x && h) row.mlWas = { ledger: s.ledger, source: s.source, level: s.level, srcLabel: s.label || "", why: s.why, state: "suggested", vtype: vtypeFor(row, s.ledger) }; else delete row.mlWas; }
     return x ? { ledger: x.ledger, level: "suggest", why: "Learned from your books · " + pct(x.p) + " sure", label: "Filled by FinCom, check", source: "model" } : s;
   };
   g.__mlShow = true; Object.keys(f).forEach((k) => { g[k] = f[k]; });
