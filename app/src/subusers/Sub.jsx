@@ -324,15 +324,16 @@ function give(a) {
   H.doing["a" + a.id] = true; render();
   api.setClients(p.email, [a.client_id], []).then(() => { toast("Given " + coName(a.client_id) + " to " + first(p) + "."); hide(a); }, err).then(() => { delete H.doing["a" + a.id]; render(); });
 }
-// the bell's items (parts/Bell.jsx, window.FCSubBell): a held posting has no Clear (it stays until Sent or Cancelled)
+// the bell's items (parts/Bell.jsx, window.FCSubBell): a held posting has no Clear (it stays until Sent or Cancelled,
+// "Needs your answer"); an ask too (Give or Dismiss answers it on the server: a Clear only here would hide its next asks)
 export function bellItems() {
   adminLoad();
   const out = (H.held || []).map((j) => ({ key: "su-held:" + j.id, sev: "warn", cid: j.client_id, text: heldText(j), fix: heldWhy(j),
-    acts: [{ label: "Send", hook: "su-held-send", off: !!H.doing[j.id], run: () => heldDo(j, true) }, { label: "Cancel", hook: "su-held-cancel", off: !!H.doing[j.id], run: () => heldDo(j, false) }] }));
+    need: "Needs your answer: Send or Cancel", acts: [{ label: "Send", hook: "su-held-send", off: !!H.doing[j.id], run: () => heldDo(j, true) }, { label: "Cancel", hook: "su-held-cancel", off: !!H.doing[j.id], run: () => heldDo(j, false) }] }));
   (H.asks || []).forEach((a) => {
     const c = askClear(a);
     if (H.off.has(a.id) || (c && AlertClear.cleared(c))) return;
-    out.push({ key: "su-ask:" + a.id, sev: "info", cid: a.client_id, text: nm(who(a.user_id)) + " asks for access to " + coName(a.client_id) + ".", fix: "Asked " + ago(a.asked_at) + ".",
+    out.push({ key: "su-ask:" + a.id, need: "Needs your answer: Give or Dismiss", sev: "info", cid: a.client_id, text: nm(who(a.user_id)) + " asks for access to " + coName(a.client_id) + ".", fix: "Asked " + ago(a.asked_at) + ".",
       acts: [{ label: "Give", hook: "su-ask-give", off: !!H.doing["a" + a.id], run: () => give(a) }, { label: "Dismiss", hook: "su-ask-dismiss", off: !!H.doing["a" + a.id], run: () => dismiss(a) }] });
   });
   return out;

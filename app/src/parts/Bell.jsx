@@ -7,6 +7,8 @@
 // slim line of the pages (ClearBtn, exported). What is cleared is kept per person (AlertClear, src/js/63-alerts.js: the
 // cloud, migration 68; this browser when not signed in) and never shown again; it changes no data. After a Clear, for a
 // few seconds: "Cleared N notifications · Undo" (UndoSnack).
+// 30-Dec-2026 (the owner: "4 notification remained and it did not delete"): every source has a fingerprint now; what
+// has none needs a real answer (the ledger-drop question, a held posting) and says so ("Needs your answer") with its buttons.
 import { lazy, Suspense, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Button from "./Button.jsx";
@@ -50,7 +52,7 @@ function Item({ x }) {
         {(x.acts || []).map((a) => <Button key={a.label} className="btn small" data-alert-act={a.hook || ""} disabled={!!a.off} onClick={a.run}>{a.label}</Button>)}
         {!x.selfClear && x.alert && <button className="linkbtn" data-alert-read="" onClick={() => AlertHub.read(x)}>Mark read</button>}
         {x.details && <button className="linkbtn al-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide details" : "Details"}</button>}
-        <ClearBtn x={x} />
+        {x.fp ? <ClearBtn x={x} /> : <span className="note" data-alert-need="">{x.need || "Needs your answer"}</span>}
       </div>
       {x.details && <div className="al-details note" data-alert-details="" hidden={!open}>{x.details}</div>}
     </div>
@@ -68,8 +70,11 @@ export default function Bell() {
   if (typeof AlertHub !== "object") return null;
   // t70: what happened by itself in the last ten minutes ("Audit ran on its own…", toast(…, {background: true})) is read
   // here (it was the sidebar's foot line)
-  const q = S.quiet && Date.now() - S.quiet.at < 600000 ? S.quiet : null;
-  const list = AlertHub.list().concat(meetAlerts(), window.FCSubBell ? window.FCSubBell() : []), n = list.length + (q ? 1 : 0), worst = list.length ? list[0].sev : q ? "info" : "";
+  const cleared = (x) => typeof AlertClear === "object" && AlertClear.cleared(x);
+  const q = S.quiet && Date.now() - S.quiet.at < 600000 ? Object.assign({ key: "quiet:" + S.quiet.at, fp: "quiet:" + S.quiet.at }, S.quiet) : null;
+  const list = AlertHub.list().concat(meetAlerts(), window.FCSubBell ? window.FCSubBell() : []).filter((x) => !cleared(x));
+  const shownQ = q && !cleared(q) ? q : null, n = list.length + (shownQ ? 1 : 0), worst = list.length ? list[0].sev : shownQ ? "info" : "";
+  const clearable = list.concat(shownQ ? [shownQ] : []).filter((x) => x.fp);
   const close = () => { S.alertsOpen = false; render(); };
   return <span className="bell-wrap">
     <button ref={btn} className={"bell" + (worst ? " al-" + worst : "")} data-bell="" aria-haspopup="dialog" aria-expanded={!!S.alertsOpen}
@@ -83,12 +88,13 @@ export default function Bell() {
       <div ref={panel} className="alerts-panel" role="dialog" aria-label="Alerts" data-alerts-panel="">
         <div className="fm-head"><b>Alerts</b>
           <span className="row" style={{ gap: 6, alignItems: "center" }}>
-            {n > 0 && typeof AlertClear === "object" && <Button className="btn small" data-alerts-clear-all="" title="Clear every notification here: they are not shown again to you"
-              onClick={() => AlertClear.clear(list.filter((x) => x.fp))}>Clear all</Button>}
+            {clearable.length > 0 && <Button className="btn small" data-alerts-clear-all="" title="Clear every notification here: they are not shown again to you"
+              onClick={() => AlertClear.clear(clearable)}>Clear all</Button>}
             <button className="icon" onClick={close} aria-label="Close">✕</button></span></div>
         {typeof Rec === "object" && Rec.alerts && Rec.alerts.msg && Rec.alerts.msg.err && <p className="note bad" data-alerts-msg="" style={{ padding: "8px 14px", margin: 0 }}>{Rec.alerts.msg.err}</p>}
-        {n ? <ul className="al-list">{q && <li className="al-item al-info" data-quiet-note="" data-sev="info"><span className="al-dot" aria-label="Information" title="Information" />
-          <div className="al-body"><div data-alert-text=""><PcText text={q.text} /></div><div className="al-fix note">{fmtTime(q.at)} · happened by itself</div></div></li>}
+        {n ? <ul className="al-list">{shownQ && <li className="al-item al-info" data-quiet-note="" data-sev="info"><span className="al-dot" aria-label="Information" title="Information" />
+          <div className="al-body"><div data-alert-text=""><PcText text={shownQ.text} /></div><div className="al-fix note">{fmtTime(shownQ.at)} · happened by itself</div>
+            <div className="al-acts"><ClearBtn x={shownQ} /></div></div></li>}
           {list.map((x) => <Item key={x.key} x={x} />)}</ul>
           : <p className="note" style={{ padding: "8px 14px" }}>Nothing needs your attention.</p>}
       </div>

@@ -216,7 +216,7 @@ const AlertHub = {
       });
       // ---- 2.4.0 review MEDIUM (next-renumber): entries Tally may have renumbered that FinCom Bridge could not read again
       // (Rec.renumberNeeds: one a company, from every computer's beat): Needs you, the Day Book from that day
-      if (Rec.renumberNeeds) Rec.renumberNeeds().forEach(g => out.push({key: "renumber:" + g.company, sev: "warn", cid: g.cid, selfClear: true, details: g.pc,
+      if (Rec.renumberNeeds) Rec.renumberNeeds().forEach(g => out.push({key: "renumber:" + g.company, fp: AlertClear.fp([].concat(g.days || [g.day]).map(d => "renumber:" + g.company + ":" + d)), sev: "warn", cid: g.cid, selfClear: true, details: g.pc,
         text: g.text.replace(/ \u2014 FinCom brings the days from .*$/, "."),
         fix: "FinCom brings the days from " + fmtDate(g.day) + " from Tally by itself."}));
       // ---- the ledgers a client's entries use that FinCom does not have yet (the owner, 15-Oct-2026: "there should be some
@@ -270,7 +270,7 @@ const AlertHub = {
       // any other state unread: information, Mark read
       const drop = x => x.kind === "summary" && x.data && x.data.what === "ledger_drop";
       unread.filter(drop).forEach(x => { const ask = x.data.state === "pending"; out.push({key: "ledgers:" + x.id, fp: ask ? "" : AlertClear.fp(["ledgers:" + x.id + ":" + x.data.state]),
-        sev: ask ? "bad" : "info", cid: x.client_id || "", text: x.words, fix: "", at: x.at, selfClear: ask, alert: ask ? null : x, drop: ask ? x : null}); });
+        sev: ask ? "bad" : "info", cid: x.client_id || "", text: x.words, fix: "", at: x.at, selfClear: ask, alert: ask ? null : x, drop: ask ? x : null, need: ask ? "Needs your answer: Confirm or Keep" : ""}); });
       // ---- what cannot clear itself: the daily summary, until read
       unread.filter(x => x.kind === "summary" && !drop(x)).forEach(x => out.push({key: "alert:" + x.id, fp: AlertClear.fp(["alert:" + x.id]), sev: "info", cid: x.client_id || "", text: x.words || "The day's summary.", fix: "", details: x.at ? "At " + fmtDateTime(x.at) : "", at: x.at, selfClear: false, alert: x}));
       // ---- Tally tell (migration 221): the open 'tell' rows (cleared_at null), the cloud's sentence (app/src/lib/tallyTell.js)
@@ -288,7 +288,7 @@ const AlertHub = {
     if (!(S.storeKind === "db" || (typeof Cloud === "object" && Cloud.on() && Cloud.st && !Cloud.st.error))){
       const kept = S.storeKind === "local" || S.storeKind === "idb";
       out.push({key: "app:store", fp: kept ? AlertClear.fp(["store:browser:" + AlertClear.device()]) : "", sev: kept ? "info" : "bad", text: kept ? "Your work is saved in this browser only." : "Your work is not being saved.",
-        fix: kept ? "Clearing browser data would remove it. Sign in from Settings to keep it in the firm account." : "It will be lost when this page closes. Sign in from Settings to keep it.", selfClear: true});
+        fix: kept ? "Clearing browser data would remove it. Sign in from Settings to keep it in the firm account." : "It will be lost when this page closes. Sign in from Settings to keep it.", selfClear: true, need: kept ? "" : "Stays until your work is saved"});
     }
     const st = typeof selfTestSummary === "function" ? selfTestSummary() : {state: "none"};
     const stFp = AlertClear.selftestFp(st.state === "fail" ? st.fails : [], st.state === "fail");
@@ -337,6 +337,7 @@ const AlertHub = {
 //                                                                                  low (the episode; a top-up above the warning ends it)> (never the balance)
 //   app:store                    the bell                                        store:browser:<this browser>. "Your work is not being saved" (bad: the work is being
 //                                                                                  lost) has NO fingerprint: it cannot be cleared, and Clear all leaves it
+//   renumber:<company>           the bell                                        renumber:<company>:<day> for each day renumbered from (30-Dec-2026)
 //   app:selftest                 the bell; the alert line                        selftest:<this browser>:<the failed checks>:<when it started failing> (release-240 M2)
 // <this browser>: AlertClear.device(), a random id kept in this browser (localStorage "fincom:device-id"). The credit's
 // episode is this browser's too: another computer that saw it go low at another time shows it once more (never fewer).

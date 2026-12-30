@@ -103,9 +103,10 @@ const Rec = {
         const day = f.slice(0, 4) + "-" + f.slice(4, 6) + "-" + f.slice(6, 8), k = norm(a.company);
         const co = (tl.cos || []).find(c => c.client_id && norm(c.company) === k)
           || Object.values(S.companies || {}).map(c => ({client_id: c.id, company: c.tallyName || c.name})).find(c => !(S.companies[c.client_id] || {}).deleted && norm(c.company) === k);
-        if (!by.has(k)) by.set(k, {key: "renumber|" + a.company, kind: "renumber", cid: co ? co.client_id : "", company: a.company, day, n: 0, more: false, pc: this.pcOf(d), deviceId: d.id, lines: []});
+        if (!by.has(k)) by.set(k, {key: "renumber|" + a.company, kind: "renumber", cid: co ? co.client_id : "", company: a.company, day, n: 0, more: false, pc: this.pcOf(d), deviceId: d.id, lines: [], days: []});
         const g = by.get(k);
         if (day < g.day) g.day = day;
+        if (!g.days.includes(day)) g.days.push(day);   // every day renumbered from: the bell's fingerprint (63-alerts.js)
         g.n += Math.max(0, Number(a.n) || 0); g.more = g.more || a.more === true;
       });
     });

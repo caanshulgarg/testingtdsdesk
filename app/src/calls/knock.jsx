@@ -107,7 +107,7 @@ export function startKnocks() {
   document.addEventListener("visibilitychange", front);
   ["keydown", "pointerdown"].forEach((e) => window.addEventListener(e, touch, { passive: true, capture: true }));
   window.addEventListener("focus", front); window.addEventListener("online", front); window.addEventListener("pageshow", front);
-  window.FinComKnocks = () => st.list.map((k) => ({ key: "knock:" + k.id, sev: "warn", text: knockText(k.name, k.title), fix: k.mine ? "" : "The host isn't online, so you are asked.",
+  window.FinComKnocks = () => st.list.map((k) => ({ key: "knock:" + k.id, need: "Needs your answer: Answer", sev: "warn", text: knockText(k.name, k.title), fix: k.mine ? "" : "The host isn't online, so you are asked.",
     act: { label: "Answer", run: () => { st.hidden.delete(k.id); draw(); } } }));
   refresh();
 }

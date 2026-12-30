@@ -288,6 +288,7 @@ run_migration60.py                    120
 run_migration68.py                    120
 run_migration70.py                    120
 run_alerts_clear.py                   300  TDSDESK_SITE=../app/dist-test
+run_bell_clear_every.py               180  TDSDESK_SITE=../app/dist-test
 run_tally_page_simple.py              300  TDSDESK_SITE=../app/dist-test
 run_tally_page_clean.py               300  TDSDESK_SITE=../app/dist-test
 run_tally_msgs_placement.py           300  TDSDESK_SITE=../app/dist-test
