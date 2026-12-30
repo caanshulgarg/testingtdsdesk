@@ -122,21 +122,26 @@ def run(br, name, vp):
     names = [x[0] for x in r]
     ok(sorted(names) == sorted(CLIENTS), "every client is in the list (%d of %d)" % (len(names), len(CLIENTS)))
     st = {x[0]: x[1] for x in r}
-    ok(all(x[1] in ("ok", "reading", "open", "need", "none") for x in r), "each row says one of the 5 status words")
+    ok(all(x[1] in ("ok", "reading", "open", "need", "none", "wait") for x in r), "each row says one of the status words")
     ok(st.get(BANSAL) == "need" and dict((x[0], x[3]) for x in r).get(BANSAL) == "Pick", "two Tally companies match: Needs you, Pick")
     ok(st.get(KAPOOR) == "ok" and dict((x[0], x[2]) for x in r).get(KAPOOR) == "zoho", "a Zoho Books client: the Z mark, Up to date")
     ok(st.get(GUPTA) == "need" and dict((x[0], x[3]) for x in r).get(GUPTA) == "Sign in again", "a Zoho sign-in ended: Needs you, Sign in again")
     ok(st.get(VERMA) == "open", "a linked company not open in any Tally: Open in Tally (%s)" % st.get(VERMA))
     ok(all(st.get(f) == "none" for f in FREE) and all(dict((x[0], x[3]) for x in r).get(f) == "Link ▾" for f in FREE), "not linked: Not linked, Link ▾")
-    ok(st.get(ZARA) in ("ok", "reading"), "open in this login's Tally: Up to date or Reading (%s)" % st.get(ZARA))
-    order = [x[1] for x in r]; rank = {"need": 0, "open": 0, "reading": 1, "ok": 1, "none": 2}
+    ok(st.get(ZARA) in ("ok", "reading", "wait"), "open in this login's Tally: Up to date, Reading or Waiting (%s)" % st.get(ZARA))
+    # (review FIX: "Reading" only when something comes in; waiting its turn: grey "● Waiting", no button)
+    ok(all(x[3] == "" for x in r if x[1] == "wait"), "Waiting rows: no button (%s)" % [x for x in r if x[1] == "wait"])
+    order = [x[1] for x in r]; rank = {"need": 0, "open": 0, "reading": 1, "wait": 1, "ok": 1, "none": 2}
     ok([rank[o] for o in order] == sorted(rank[o] for o in order), "Needs you first, Not linked last (%s)" % order)
     words = E("() => [...document.querySelectorAll('#app [data-cb-word]')].map((w) => w.textContent)")
-    ok(set(words) <= {"✓ Up to date", "↻ Reading", "● Open in Tally", "! Needs you", "✕ Not linked"}, "the status words as the design (%s)" % sorted(set(words)))
+    ok(set(words) <= {"✓ Up to date", "↻ Reading", "● Open in Tally", "! Needs you", "✕ Not linked", "● Waiting"}, "the status words as the design (%s)" % sorted(set(words)))
     you = E("() => { const y = document.querySelector('#app [data-cb-you]'); return y ? [y.getAttribute('data-cb-you'), y.querySelector('[data-cb-you-word]').textContent, !!y.querySelector('[data-tpg-download]'), (y.querySelector('[data-tpg-download]') || {}).textContent || ''] : null; }")
     ok(you and you[0] == "ok" and you[1] == "Your Tally: connected", "top line: Your Tally: connected, green (%s)" % you)
     ok(you and you[2] and "Bridge 2.5.46" in you[3], "Download FinCom Bridge 2.5.46 always in the top line (%s)" % (you and you[3]))
     ok(n("#app [data-cb-check]") == 1, "Check again in the top line")
+    # (review FIX: the top line's colour is the top bar's Tally sign's: linked green, waiting amber, else red)
+    sg = E("() => { const y = document.querySelector('#app [data-cb-you]'), t = document.querySelector('[data-tally-icon]'); return [y.getAttribute('data-cb-you-icon'), y.getAttribute('data-cb-you'), t ? t.getAttribute('data-tally-icon') : null]; }")
+    ok({"linked": "ok", "waiting": "warn"}.get(sg[0], "bad") == sg[1] and (sg[2] is None or sg[2] == sg[0]), "the top line and the top bar's sign agree (%s)" % sg)
     ok(n("#app [data-bup-office]") == 1 and n("#app [data-bup-table]") == 0, "the office's bridges: folded")
     ok(n("#app [data-for-support]") == 1 and n("#app [data-ux2-adv-body]") == 0, "For support: closed")
     tabs = E("() => [...document.querySelectorAll('#app [data-nl-tallytab]')].map((t) => t.textContent)")
@@ -161,6 +166,12 @@ def run(br, name, vp):
     pg.fill("#app [data-cb-q]", "kapoor"); pg.wait_for_timeout(400)
     ok([x[0] for x in rows()] == [KAPOOR], "search by name")
     pg.fill("#app [data-cb-q]", ""); pg.wait_for_timeout(400)
+    # (review FIX: a client asked for from elsewhere, hidden by a chip or search: the filter is cleared and its row opens)
+    pg.click("#app [data-cb-chip='none']"); pg.fill("#app [data-cb-q]", "jain"); pg.wait_for_timeout(300)
+    vid = E("(n) => (Object.values(S.companies).find((c) => c.name === n) || {}).id", VERMA)
+    E("(id) => { S.tallyFocus = id; render(); }", vid); pg.wait_for_timeout(800)
+    ok(n("#app [data-cb-details-of='%s']" % vid) == 1 and len(rows()) == len(CLIENTS), "focus on a hidden client: filter cleared, its row open")
+    E("() => { S.tallyFocus = ''; S.cbUi.open = ''; render(); }"); pg.wait_for_timeout(400)
 
     # ---- 3. a row opens in place
     cid = E("(n) => (Object.values(S.companies).find((c) => c.name === n) || {}).id", VERMA)

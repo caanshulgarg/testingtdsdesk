@@ -194,7 +194,7 @@ function OnePage({ own, line }) {
     {subUser() ? <p className="note" data-su-admin-only="tally">Tally computers and FinCom Bridge are set up by an Admin.</p> : <AdvFold>
       {cx.ready && <TallyConnect />}
       <p className="nl-status" data-nl-tally-status={own.state} role="status"><Pill w={line.w === "Done" ? "Done · connected" : line.w === "Problem" ? "Problem" : "New · not connected"} /> <span>{line.text}</span></p>
-      <TallyHome inFold afterSimple={typeof TCloud === "object" && !TCloud.on() ? <Steps /> : null} advanced={<ThisComputer />} />
+      <TallyHome inFold noTable afterSimple={typeof TCloud === "object" && !TCloud.on() ? <Steps /> : null} advanced={<ThisComputer />} />
     </AdvFold>}
   </div>;
 }

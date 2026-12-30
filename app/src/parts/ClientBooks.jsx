@@ -17,7 +17,7 @@ import { useRowBits, MoreRow, Again, ConnectBtn, GuidPick, NearPick, StaleNote, 
 import { ChangePick, booksLoad, runPress, runWords, companyRows } from "./TallyCompanies.jsx";
 import { rowsFor, matches, lookOnce, checkAll, YES } from "../lib/tallySimple.js";
 import { tallyDevs } from "../lib/tallyState.js";
-import { mastersOf, MastersCell, EntriesCell } from "./TallyProgress.jsx";
+import { mastersOf, entriesOf, MastersCell, EntriesCell } from "./TallyProgress.jsx";
 import { TellLine } from "./TallyTell.jsx";
 import { Said, saidOf, busyOf, VIEW_ONLY } from "./TallyBtn.jsx";
 import { TURN_FROM } from "./TallyFetch.jsx";
@@ -48,22 +48,24 @@ function You({ set: dl, m, sub, cs }) {
   // of the firm was heard this week and this browser answers)
   const n1 = !!x.cs.now && x.cs.now.n === 1 && !["blocked", "ask", "refused", "nobeat"].includes(x.cs.now.hook || "");
   let installed = false; try { installed = typeof TCloud === "object" && TCloud.on && TCloud.on() && TCloud.bridgesHeard().some((r) => r.go && !r.old && r.at && Date.now() - Date.parse(r.at) < 7 * 864e5); } catch (e) { installed = false; }
-  useWatch(x.connected || (installed && typeof Bridge === "object" && Bridge.on && Bridge.on()) || !(n1 || ["code", "pairing", "linking", "error"].includes(FL.st)));
-  useEffect(() => { lookOnce(); }, []);
+  // (a sub-user sets nothing up: no look on this computer, as the old page)
+  useWatch(!!sub || x.connected || (installed && typeof Bridge === "object" && Bridge.on && Bridge.on()) || !(n1 || ["code", "pairing", "linking", "error"].includes(FL.st)));
+  useEffect(() => { if (!sub) lookOnce(); }, []);
   let s; try { s = ownIcon(); } catch (e) { s = { icon: "none", word: "", line: "" }; }
-  const on = s.icon === "linked" || s.icon === "waiting";
+  // (the same three tones as the top bar's Tally sign, TallyIcon TONE: linked green, waiting amber, else red)
+  const on = s.icon === "linked", half = s.icon === "waiting";
   let stop = null, back = null; try { const dv = tallyDevs(); stop = bridgeStopped(dv); back = stop ? null : bridgeBack(dv); } catch (e) { stop = back = null; }
   // as the Tally page's top (TallySimple): a kept bridge, or this browser not let look, cannot tell "stopped": one cause only
   const now = (cs && cs.mode === "login" && cs.now && cs.now.n <= 4) ? cs.now : null;
   if ((cs && cs.now && cs.now.kept) || (now && ["blocked", "ask"].includes(now.hook) && ownBlocked())) stop = back = null;
   const again = () => { if (ck) return; setCk(true); setSaid(""); checkAll(checkAgain).then((w) => { setSaid(String(w || "")); setAt(Date.now()); }, () => setSaid("Could not check just now. Try again in a minute.")).finally(() => { setCk(false); render(); }); };
-  const line = on ? (s.icon === "waiting" ? "Tally open · open a company in it" : "Tally open") + (at ? " · checked " + agoMin(at) : "")
+  const line = on || half ? (half ? "open a company in it" : "Tally open") + (at ? " · checked " + agoMin(at) : "")
     : s.line && s.icon !== "none" ? s.line.replace(/\.$/, "") : "download FinCom Bridge on the Tally computer, then open Tally";
   const v = ownVer(), old = dl ? verState(v, dl.version) : "";
   const allow = x.act && x.act.kind === "allow";
-  return <section className="tsm-card cb-you" aria-label="Your Tally" data-cb-you={on ? "ok" : "bad"} data-cb-you-icon={s.icon}>
-    <i className={"tpt-dot " + (on ? "ok" : "cb-red")} aria-hidden="true" />
-    <span className="cb-you-t"><b data-cb-you-word="">{on ? "Your Tally: connected" : "Your Tally: not connected"}</b><span className="tsm-note cb-you-s" data-cb-you-line="">{" · " + line}</span></span>
+  return <section className="tsm-card cb-you" aria-label="Your Tally" data-cb-you={on ? "ok" : half ? "warn" : "bad"} data-cb-you-icon={s.icon}>
+    <i className={"tpt-dot " + (on ? "ok" : half ? "warn" : "cb-red")} aria-hidden="true" />
+    <span className="cb-you-t"><b data-cb-you-word="">{on ? "Your Tally: connected" : half ? "Your Tally is open" : "Your Tally: not connected"}</b><span className="tsm-note cb-you-s" data-cb-you-line="">{" · " + line}</span></span>
     <span className="cb-you-acts">
       {allow && <button type="button" className="btn small cb-btn" data-t1-allow="" disabled={!!LOCALB.busy} onClick={() => { askAllow(); render(); }}>{LOCALB.busy ? "Asking…" : "Allow"}</button>}
       {!sub && <button type="button" className="btn small cb-btn" data-cb-check="" disabled={ck} onClick={again}>{ck ? "Checking…" : "Check again"}</button>}
@@ -73,14 +75,14 @@ function You({ set: dl, m, sub, cs }) {
     {(old === "old" || old === "tooold") && <div className={"cb-old" + (old === "tooold" ? " bad" : "")} data-bup-old={old} role="status">{"Your FinCom Bridge is " + v + (old === "old" ? " (old)" : " (too old to work)") + ". Download " + dl.version + " and run it — it replaces the old one."}</div>}
     {stop && <div className="cb-old bad" data-tsm-top-stopped="" role="status">{stop.title + ". " + stop.todo}</div>}
     {back && <div className="tsm-note cb-full" data-tsm-top-back={back.why} role="status">{back.text}</div>}
-    {!on && (FL.st === "code" || FL.st === "pairing") && <div className="cb-full" data-t1-code=""><p className="note">Found FinCom Bridge. Right-click the FinCom icon near the clock › Connect FinCom on this computer…, and type the 6 digits it shows:</p><CodeBox /></div>}
-    {!on && FL.st === "linking" && <div className="tsm-note cb-full" data-t1-linking="" role="status">Found FinCom Bridge. Connecting it to your firm…</div>}
+    {!on && !half && (FL.st === "code" || FL.st === "pairing") && <div className="cb-full" data-t1-code=""><p className="note">Found FinCom Bridge. Right-click the FinCom icon near the clock › Connect FinCom on this computer…, and type the 6 digits it shows:</p><CodeBox /></div>}
+    {!on && !half && FL.st === "linking" && <div className="tsm-note cb-full" data-t1-linking="" role="status">Found FinCom Bridge. Connecting it to your firm…</div>}
     {said && !ck && <div className="tsm-note cb-full" data-cb-checked="" role="status">{said}</div>}
   </section>;
 }
 
 // ---------- the Link picker under a row: where are this client's books
-function Picker({ row, on, z }) {
+function Picker({ row, on }) {
   const [tally, setTally] = useState(false);
   const name = row.client;
   const link = row.c && row.c.connect || (row.act && row.act.kind === "connect" && row.r)
@@ -89,8 +91,8 @@ function Picker({ row, on, z }) {
   return <div className="cb-pick" role="group" aria-label={"Link " + name} data-cb-pick={row.cid}>
     <div className="cb-pick-h"><b>{"Where are " + name + "’s books?"}</b><span className="tsm-note">Choose one. You can change it later.</span></div>
     <div className="cb-pick-opts">
-      <button type="button" className={"cb-pick-o" + (tally ? " on" : "")} data-cb-pick-sw="tally" aria-expanded={tally ? "true" : "false"} onClick={() => setTally(!tally)} disabled={!!z}>
-        <Mark sw="tally" /><span className="tsm-note">{z ? "This client’s books are in Zoho Books" : on ? "Pick the company from your Tally" : "Needs FinCom Bridge (top of the page)"}</span></button>
+      <button type="button" className={"cb-pick-o" + (tally ? " on" : "")} data-cb-pick-sw="tally" aria-expanded={tally ? "true" : "false"} onClick={() => setTally(!tally)}>
+        <Mark sw="tally" /><span className="tsm-note">{on ? "Pick the company from your Tally" : "Needs FinCom Bridge (top of the page)"}</span></button>
       <button type="button" className="cb-pick-o" data-cb-pick-sw="zoho" disabled><Mark sw="zoho" /><span className="cb-soon">Coming soon</span><span className="tsm-note">Sign in with Zoho — nothing to install</span></button>
       <button type="button" className="cb-pick-o" data-cb-pick-sw="qb" disabled><Mark sw="qb" /><span className="cb-soon">Coming soon</span><span className="tsm-note">Sign in with Intuit — nothing to install</span></button>
     </div>
@@ -109,11 +111,12 @@ function TallyRow({ row, s, seen, cs, x, on, oneDl }) {
   const w = canWrite(), linked = b.linked;
   let act = null;
   if (!w) act = null;
-  else if (s.st === "reading") act = <span className="tsm-note" data-cb-act="reading">Reading…</span>;
   else if (s.st === "none") act = <button type="button" className={"btn primary" + (pick ? " cb-on" : "")} data-cb-act="link" aria-expanded={pick ? "true" : "false"} onClick={(ev) => { ev.stopPropagation(); set({ pick: pick ? "" : key, open: "" }); }}>Link ▾</button>;
   else if (s.act === "pick") act = <button type="button" className="btn primary" data-cb-act="pick" onClick={(ev) => { ev.stopPropagation(); openFor(); }}>{ACT.pick}</button>;
   else if (s.act === "fix") act = <button type="button" className="btn primary" data-cb-act="fix" onClick={(ev) => { ev.stopPropagation(); openFor({ det: Object.assign({}, ui.det, { [key]: true }) }); }}>{ACT.fix}</button>;
-  else if (SPECIFIC.includes(b.main)) act = b.btn;   // (its own action in its own words: Bring books, Upload Day Book, Turn on…)
+  else if (SPECIFIC.includes(b.main)) act = b.btn;   // (its own action in its own words: Bring books, Upload Day Book, Resume…)
+  else if (s.st === "reading") act = <span className="tsm-note" data-cb-act="reading">Reading…</span>;
+  else if (s.st === "wait") act = null;   // (waiting its turn / not read yet: nothing to press)
   else if (b.main === "reading") act = <span className="tsm-note" data-cb-act="reading">Reading…</span>;
   else if (b.main === "update") act = <button type="button" className={"btn" + (s.st === "need" ? " primary" : "")} data-cb-act={s.act} data-tsm-update={row.cid} onClick={(ev) => { ev.stopPropagation(); runPress(row.cid, row.company, { entries: true }).catch(() => {}).then(() => b.tick((k) => k + 1)); }}>{ACT[s.act] || ACT.check}</button>;
   else act = <Again row={row} x={x} cs={cs} checkAgain={checkAgain} primary={s.st === "need"} label={ACT[s.act] || ACT.check} />;
@@ -193,7 +196,7 @@ export default function ClientBooks({ sub = false }) {
   const rows = all.filter((r) => r.kind === "client");
   useEffect(() => { booksLoad(rows.filter((r) => r.c && r.c.w === YES).map((r) => r.cid)); countLedgers(all); });
   // (a client asked for from elsewhere: its client page's "Open Tally page", the bell, the Tally sign: opened, in view)
-  useEffect(() => { if (!focus) return; if (UI().open !== focus) { UI().open = focus; UI().pick = ""; render(); }
+  useEffect(() => { if (!focus) return; if (UI().open !== focus || UI().chip !== "all" || UI().q) { Object.assign(UI(), { open: focus, pick: "", chip: "all", q: "" }); render(); }   // (a chip or search hiding it: cleared)
     const t = setTimeout(() => { const e = document.querySelector('#app [data-cb-row="' + focus + '"]'); if (e && e.scrollIntoView) e.scrollIntoView({ block: "center" }); }, 150); return () => clearTimeout(t); }, [focus]);
   let cs; try { cs = connectSteps({ latest: dl ? dl.version : "", rows: R.extra ? all : null, rowsWait: !R.extra, extra: R.extra }); } catch (e) { cs = { mode: "error", steps: [], now: null }; }
   let ic; try { ic = ownIcon(); } catch (e) { ic = { icon: "none" }; }
@@ -204,7 +207,9 @@ export default function ClientBooks({ sub = false }) {
     const z = zohoOf(r.co);
     if (z) return { r, z, name: r.client, st: statusOf(null, { zoho: z.conn || {} }) };
     const linked = r.c && r.c.w === YES, mm = linked ? mastersOf(r.cid, r.company) : null, pg = pageOf(r, seen, mm), rw = linked ? runWords(r.cid, r.company) : null;
-    return { r, z: null, name: r.client, st: statusOf(pg, { run: !!(rw && rw.phase !== "done" && rw.phase !== "why"), found: r.found }) };
+    let p = null; try { const e = linked ? entriesOf(r.cid, mm, r.last) : null; p = e && e.p && !e.p.done ? e.p : null; } catch (e) { p = null; }
+    return { r, z: null, name: r.client, st: statusOf(pg, { run: !!(rw && rw.phase !== "done" && rw.phase !== "why"), found: r.found, paused: !!p && p.state === "paused", going: !!p && p.state === "going",
+      syncing: !!(r.l && r.l.syncing), lw: r.l && r.l.w, ew: r.e && r.e.w, need: !!r.need, todo: r.todo || "", last: r.last || "" }) };
   }).map((t) => Object.assign(t, { s: t.st, st: t.st.st }));
   const hit = list.filter((t) => !q || matches(t.r, ui.q) || [t.r.co && t.r.co.gstin, t.r.co && t.r.co.pan, t.z && t.z.name].some((v) => String(v || "").toLowerCase().includes(q)));
   const n = chipCounts(hit.map((t) => t.st)), chip = CHIPS.some(([k]) => k === ui.chip) ? ui.chip : "all";
