@@ -130,7 +130,7 @@ try:
     ok(db.one("set role ml_worker; select count(*) from ml_examples where is_suspense") == "0", "ml_worker never sees a Suspense example")
 
     # the reviewer's cases on real-shaped data (robust.py, mem.py)
-    seed(examples(FA, "cDup", LA, 60, prefix="d") + examples(FA, "cTiny", LA, 10, prefix="t")
+    seed(examples(FA, "cDup", LA, 160, prefix="d") + examples(FA, "cTiny", LA, 10, prefix="t")
          + [(FA, "cOne", "one-%d" % i, "confirm", "Office Rent" if i < 51 else "Staff Salary", False, {"narr": "UPI/DEMOPARTY%d/%d" % (i % 6, i), "amt": 1200, "dir": "out", "date": "2026-%02d-%02d" % (4 + i // 10, 1 + i % 28), "key": "upi:demoparty%d" % (i % 6)}, "2026-%02d-%02d" % (4 + i // 10, 1 + i % 28)) for i in range(60)]
          + examples(FA, "cSlow", LA, 40, prefix="s") + examples(FA, "cKill", LA, 40, prefix="k"))
     line = lambda fp, i, st="attention", **k: dict({"id": str(i), "fp": fp, "state": st, "narr": "UPI/DEMOPARTY1/1", "debit": 100, "credit": 0, "date": "2026-12-01", "dec": {"key": "upi:demoparty1"}}, **k)
@@ -680,7 +680,7 @@ c = train.connect(%r, True); print(train.read_client(c.cursor(), %r, "cA")[1])
     ch = "exists (select 1 from jsonb_each(coalesce(model -> 'models', '{}')) e where e.key <> 'linear' and e.value ->> 'all_top1' is not null)"
     m8 = lambda q, who: db.one("select %s from ml_client_metrics where run_id = %s and firm_id = '%s' and client_id = '%s'" % (q, run8, FA, who))
     c = next(x for x in L if m8(ch, x) == "t")                                                     # a challenger measured: nights count
-    c2 = next(x for x in L if x != c and float(m8("coalesce(all_top1, 1)", x)) < 0.95)              # below 100%: can be rolled back
+    c2 = next(x for x in L if x != c and int(m8("coalesce(holdout, 0)", x)) >= 30)   # 30+ holdout lines: can be rolled back (fewer: too few to judge, 30-Dec-2026)
     F = next(x for x in L if x not in (c, c2))
     rest = sorted((x for x in L if x not in (c, c2, F)), key=lambda x: x != "cT")   # cT (every task) among the clients learnt before the drop
     H1, H2 = rest[:max(1, len(rest) // 2)], rest[max(1, len(rest) // 2):] + [c, c2, F]
@@ -692,8 +692,8 @@ c = train.connect(%r, True); print(train.read_client(c.cursor(), %r, "cA")[1])
     cp = lambda run, who, status: db.sql("insert into ml_client_metrics (run_id, %s) select %s, %s from ml_client_metrics where run_id = %s and firm_id = '%s' and client_id = '%s'"
                                           % (CM, run, CM.replace("status", "'%s'" % status), run8, FA, who))
     for r in (R2, R3): cp(r, c, "skipped")          # client c: two runs the same night, a challenger measured in each
-    if True:   # client c2: its last good model said 100%; rolled back on 2 nights (3 rows: R2 and R3 the same night)
-        db.sql("update ml_client_metrics set model = jsonb_set(jsonb_set(model, '{all_top1}', '1.0'), '{served,all_top1}', '1.0') where client_id = '%s' and firm_id = '%s' and run_id = %s" % (c2, FA, run8))
+    if True:   # client c2: its last good model said 200% (any night is worse); rolled back on 2 nights (3 rows: R2 and R3 the same night)
+        db.sql("update ml_client_metrics set model = jsonb_set(jsonb_set(model, '{all_top1}', '2.0'), '{served,all_top1}', '2.0') where client_id = '%s' and firm_id = '%s' and run_id = %s" % (c2, FA, run8))
         for r in (R1, R2, R3): cp(r, c2, "rolled_back")
     nd, nc = (db.one("select count(%s) from ml_client_metrics m join ml_runs r on r.id = m.run_id where firm_id = '%s' and client_id = '%s' and %s" % (k, FA, c, ch))
               for k in ("distinct (r.started_at at time zone 'Asia/Kolkata')::date", "*"))
@@ -735,6 +735,19 @@ c = train.connect(%r, True); print(train.read_client(c.cursor(), %r, "cA")[1])
     st = db.rows("select client_id, status, error, model ? 'rules' r from ml_client_metrics where run_id = %s and firm_id = '%s' order by 1" % (run3, FA))
     ok(r.returncode in (0, 1) and st and not any(x["status"] == "failed" for x in st) and all(x["r"] == "t" for x in st if x["status"] == "ok"),
        "300: the nightly run with groups and accounts, no client failed, model->'rules' written (%s %s)" % ([(x["client_id"], x["status"], x["error"]) for x in st], r.stderr[-300:]))
+
+    # migration 307 (30-Dec-2026): the nightly run writes the lines auto-fill really filled in model->'filled'; the shared
+    # model's row says what the last good shared data scored on tonight's holdout (model->'same_holdout')
+    db.sql(open(os.path.join(ROOT, "server", "tally-cloud", "migration-307-ml-bank-filled.sql")).read())
+    db.sql("insert into records values ('%s', 'bank_rows', 'cA:fill:0', 'cA', %s::jsonb, false)" % (FA, q(json.dumps({"rows": [
+        {"id": "f1", "fp": "fill-1", "state": "suggested", "source": "model", "userSet": False, "ledger": "Office Rent", "narr": "UPI/DEMOPARTY1/1/okaxis", "debit": 100, "credit": 0, "date": "2026-12-02"}]}))))
+    r = job()
+    run4 = db.one("select max(id) from ml_runs")
+    fl = db.rows("select model -> 'filled' ->> 'filled_waiting' w, model -> 'filled' ->> 'filled_by_model' n, used_autofill from ml_client_metrics where run_id = %s and firm_id = '%s' and client_id = 'cA'" % (run4, FA))
+    ok(r.returncode in (0, 1) and fl and fl[0]["w"] == "1" and fl[0]["n"] == "1" and fl[0]["used_autofill"] is not None,
+       "307: the nightly run writes model->'filled' (1 line filled, waiting) beside used_autofill (%s %s)" % (fl, r.stderr[-300:]))
+    sh = db.rows("select status, model -> 'same_holdout' sh from ml_shared_metrics order by run_id desc limit 1")   # (every run here is tonight's code)
+    ok(sh and sh[0]["sh"] not in (None, "", "null") and "precision" in sh[0]["sh"], "the shared model's row carries model->'same_holdout' (%s)" % sh)
 
     # install.sh carries train.py unchanged
     b = subprocess.run([sys.executable, os.path.join(ROOT, "server", "ml-nightly", "build_install.py"), "--check"], capture_output=True, text=True)

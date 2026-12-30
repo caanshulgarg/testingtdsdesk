@@ -16,7 +16,7 @@
 -- ml_runs row says 'database unreachable since HH:MM'; the last section, "last night", says so in one plain line.
 -- Then (each section starts with a "-- section:" line) "rolled back": every client model, task model or the shared model
 -- the last run measured worse than the last good one, with why (its suggestions were not written: the last good one's
--- stay); and "shared model": its holdout precision and coverage, and the cold-start clients it served.
+-- stay), and those whose drop was on too few holdout lines to judge (kept); and "shared model": its holdout precision and coverage, and the cold-start clients it served.
 --   psql "$FINCOM_ML_DSN" -f morning-report.sql        (as ml_worker or service_role; changes nothing)
 begin transaction read only;
 with last as (select id, started_at from public.ml_runs where finished_at is not null order by id desc limit 1),
@@ -48,6 +48,8 @@ select m.firm_id, m.client_id, m.status, m.examples, m.holdout,
        (select count(*) from public.ml_predictions p
          where p.firm_id = m.firm_id and p.client_id = m.client_id and p.run_id = m.run_id and p.open_line and p.certainty >= 0.98) as open_at98,
        m.used_lines, m.used_accepted, m.used_changed, m.used_autofill, m.used_autofill_right,
+       (m.model -> 'filled' ->> 'filled_by_model')::int as filled_by_model, (m.model -> 'filled' ->> 'filled_kept')::int as filled_kept,
+       (m.model -> 'filled' ->> 'filled_changed')::int as filled_changed, (m.model -> 'filled' ->> 'filled_waiting')::int as filled_waiting,
        s.shared_accepted, s.shared_changed,
        case when m.status = 'rolled_back' then m.error || ' (the last good model''s suggestions kept)'
             when m.status <> 'ok' then coalesce(m.error, m.status)
@@ -77,11 +79,18 @@ union all
 select 'task', t.firm_id::text, t.client_id, t.task, t.error from public.ml_task_metrics t join last on t.run_id = last.id where t.status = 'rolled_back'
 union all
 select 'shared', null, null, 'shared', s.error from public.ml_shared_metrics s join last on s.run_id = last.id where s.status = 'rolled_back'
+union all   -- 30-Dec-2026: a drop on fewer than 30 holdout lines is not rolled back: tonight's model kept, noted here
+select 'client', m.firm_id::text, m.client_id, 'bank_ledger', m.model ->> 'too_few' from public.ml_client_metrics m join last on m.run_id = last.id where m.model ? 'too_few'
+union all
+select 'task', t.firm_id::text, t.client_id, t.task, t.model ->> 'too_few' from public.ml_task_metrics t join last on t.run_id = last.id where t.model ? 'too_few'
+union all
+select 'shared', null, null, 'shared', s.model ->> 'too_few' from public.ml_shared_metrics s join last on s.run_id = last.id where s.model ? 'too_few'
 order by 1, 2, 3, 4;
 -- section: shared model
 with last as (select id from public.ml_runs where finished_at is not null order by id desc limit 1)
 select s.status, s.error, s.patterns, s.clients, s.holdout, round(s.coverage::numeric * 100, 1) as coverage_pct, round(s.precision::numeric * 100, 1) as precision_pct,
-       s.predictions, s.cold_clients, s.cold_served
+       s.predictions, s.cold_clients, s.cold_served,
+       round((s.model -> 'same_holdout' ->> 'precision')::numeric * 100, 1) as last_good_same_holdout_pct
   from public.ml_shared_metrics s join last on s.run_id = last.id;
 commit;
 \endif
