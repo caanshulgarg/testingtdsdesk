@@ -200,8 +200,9 @@ def main():
         client(pg, CE); i = icon(pg)
         ok(i and i["state"] == "linked" and green(i["dot"]) and "Linked — Connected to Tally" in i["label"], "5. the client open in the owner's own Tally: green, Connected to Tally (%s)" % i)
         client(pg, CA); i = icon(pg)
-        # (next-fix-tally-mine-1229: their own Tally open with another company: amber, open this one in your Tally)
-        ok(i and i["state"] == "waiting" and re.search(r"Open ALPHA TRADERS LTD in Tally: another company is open in your Tally", i["label"]) and not re.search(r"PC-STAFF|staffa", i["label"]), "5. the client open only in A's Tally: amber, open it in your own Tally (%s)" % i)
+        # (30-Dec-2026, the owner: "why orange if it is connected": their own Tally connected with another company: the top
+        # bar's green, the line says to open this one in their Tally)
+        ok(i and i["state"] == "linked" and green(i["dot"]) and re.search(r"Open ALPHA TRADERS LTD in your Tally to read or post", i["label"]) and not re.search(r"PC-STAFF|staffa|another company", i["label"]), "5. the client open only in A's Tally: green as the top bar, open it in your own Tally (%s)" % i)
         pg.context.close()
 
         print("== 6. a computer with no bridge at all")

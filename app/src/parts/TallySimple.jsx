@@ -877,7 +877,9 @@ function tagsOf(r, i, seen, devs, now, by) {
   const L = isLinked(r), m = L ? mastersOf(r.cid, r.company) : null, p = pageOf(r, seen, m), io = inTally(r, p, seen), s = [];
   const e = L ? entriesOf(r.cid, m, r.last) : null, es = e ? e.st : "";
   // (review S6: masters waiting for the company to be opened or a quiet moment (idle) are not "Reading now")
-  const reading = L && m.st !== "why" && !(m.st === "waiting" && m.idle) && (p.kind === "reading" || (p.kind === "waiting" && !m.idle) || runBusy(r.cid) || m.st === "reading" || m.st === "waiting" || es === "going" || es === "after");
+  // (the owner, 30-Dec-2026: "why showing 26 reading now when tally is not opened at all": only a company open in a live
+  // Tally of the firm now (this login's, or seen: openAnywhere), its reading not paused or stopped)
+  const reading = L && (r.o.w === YES || seen.has(coKey(r.company))) && es !== "paused" && es !== "stopped" && m.st !== "why" && !(m.st === "waiting" && m.idle) && (p.kind === "reading" || (p.kind === "waiting" && !m.idle) || runBusy(r.cid) || m.st === "reading" || m.st === "waiting" || es === "going" || es === "after");
   if (p.need) s.push("need");
   if (reading) s.push("reading");
   if (L && p.kind === "ok" && !reading && m.st === "done" && (es === "uptodate" || es === "done")) s.push("ok");

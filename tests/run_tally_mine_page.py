@@ -4,7 +4,8 @@ should show red"; staging: "even after connecting it shows red"). The top bar's 
   1. their own bridge heard now with a company open in their Tally, while this browser's own request to the bridge
      fails (its /status not answered: "Bridge stopped" below): green Connected, never red "Tally is not answering"
      (the code before the fix: red); the client of that company: green
-  2. their Tally open, the client's company not (open only in another login's Tally): amber, its own words
+  2. their Tally open, the client's company not (open only in another login's Tally): the top bar's green (the owner,
+     30-Dec-2026: "why orange if it is connected"), the company to open in its line
   3. their own Tally closed: red, with the plain reason, on the firm's pages and for a client open in another login's
      Tally (never green from that login's)
 Two made-up bridges of one firm (run_tally_own_status.py's): staff A's and the owner's (this browser's, found here before).
@@ -59,7 +60,7 @@ def main():
         ok(i and i["state"] == "linked" and "Connected to Tally" in i["label"], "1. Alpha's client: green, Connected to Tally (%s)" % i)
         print("== 2. their Tally open, the client's company not (open only in A's Tally)")
         client(CE); i = icon()
-        ok(i and i["state"] == "waiting" and re.search(r"Open .+ in Tally: another company is open in your Tally", i["label"]) and "not connected" not in i["label"].lower(), "2. amber, its own words (%s)" % i)
+        ok(i and i["state"] == "linked" and re.search(r"Connected — Your Tally is connected\. Open .+ in your Tally to read or post", i["label"]) and not re.search(r"another company|not connected", i["label"].lower()), "2. green as the top bar, the company to open in its line (%s)" % i)
         print("== 3. their own Tally closed")
         scene(O.store(own_open=[], own_tally="closed"))
         i = icon()

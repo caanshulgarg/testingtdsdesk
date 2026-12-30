@@ -175,8 +175,9 @@ function Actions({ co, s, run, busy }) {
   // Tally tell: the cloud's sentence (the line above) and its one button; Check again when it waits for Tally
   if (s.cause === "tell") { const f = s.tell && s.tell.cause && s.tell.cause.fix;
     return f ? <p className="tally-pop-acts" data-tally-pop-tell-fix={f}><TellFix fix={f} cid={co.id} b={s.tell} /></p> : s.icon === "waiting" ? row(check(true)) : null; }
-  if (s.icon === "linked" || s.far) return row(update());   // (far: linked, read in another's Tally: Update now all the same)
-  if (s.icon === "waiting") return row(check(true));
+  // (notopen: their Tally connected, this company not open in it: Check again once it is opened)
+  if ((s.icon === "linked" && s.cause !== "notopen") || s.far) return row(update());   // (far: linked, read in another's Tally: Update now all the same)
+  if (s.icon === "waiting" || s.cause === "notopen") return row(check(true));
   if (s.icon === "none") return s.p && (s.p.kind === "unlinked" || s.p.state === "unlinked") ? <LinkPick co={co} run={run} busy={busy} /> : <Download co={co} run={run} busy={busy} />;
   const w = s.p || {}, b = w.button || {}, l = typeof tallyLine === "function" ? tallyLine(co) : null;
   if (s.cause === "posting") return row(btn("allow", "Allow posting", async () => ((await b.act()) ? "Posting to Tally is allowed again." : "Not changed: please try again."), true));
@@ -234,7 +235,7 @@ export default function TallyPop({ co, nOpen, close, back }) {
     {/* next-tally-connect-steps: this login's step not done: its words above, and the way to the six steps */}
     {/* next-tally-basics: the steps' Check again here too, where the actions above have none (the manual "Tally is open, check now") */}
     {s.step && !((leave() || s.leave) && leaveLine(s)) && <p className="tally-pop-acts"><button type="button" className="btn small" data-tally-pop-steps={s.step.n} onClick={() => { close(); goTallyPage(); }}>{globalThis.FCStepsLabel ? globalThis.FCStepsLabel() : "See the 6 steps"}</button>
-      {!(s.icon === "waiting" || s.icon === "none" || s.cause === "port" || s.cause === "notanswering" || s.cause === "own" || (!co && s.icon !== "none" && s.icon !== "linked")) && <button type="button" className="btn small" data-tally-pop-recheck="" disabled={busy}
+      {!(s.icon === "waiting" || s.icon === "none" || s.cause === "notopen" || s.cause === "port" || s.cause === "notanswering" || s.cause === "own" || (!co && s.icon !== "none" && s.icon !== "linked")) && <button type="button" className="btn small" data-tally-pop-recheck="" disabled={busy}
         onClick={() => run(async () => { await checkAll(); return checkedSay(tallyIconState(co).word); }, "Checking…")}>{busy === "Checking…" ? "Checking…" : "Check again"}</button>}</p>}
     {busy && <p className="note" data-tally-pop-busy="">{busy === true ? "Working…" : busy}</p>}
     {shown && <p className={"note tally-pop-msg" + (shown.ok ? "" : " bad")} data-tally-pop-msg="" role="status">{shown.text}</p>}

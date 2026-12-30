@@ -5,7 +5,8 @@
 // a status dot, its colour the open client's one word (lib/linkStatus.js through clientTallyState), or, on the firm's
 // pages, this person's OWN Tally (next-tally-own-status, 13-Nov-2026; the owner: "Tally open" is only ever about the
 // person's own Tally: lib/ownBridge.js, loaded here once; never green from another login's or another computer's):
-//   green  Linked / Connected    amber  Waiting for Tally (their Tally open, the company not)
+//   green  Linked / Connected (their Tally connected; the company not open in it: said in the line, 30-Dec-2026)
+//   amber  Waiting for Tally (their Tally open with no company in it)
 //   red    Needs you · their own Tally not open or their bridge not heard (next-fix-tally-mine-1229)
 //   grey   Not linked · No Tally on this computer · a client read in another's Tally
 // Its words are in its tooltip and aria-label, and in the popover a click opens (parts/TallyPop.jsx, its own file, loaded
@@ -56,8 +57,9 @@ export function tallyIconState(co, real) {
     const m0 = kind !== "needs" && F && F.forCo ? F.forCo(company) : null, leaveNow = cs ? cs.hook === "blocked" || cs.hook === "ask" : typeof Bridge === "object" && Bridge.leaveOff && Bridge.leaveOff();
     // (the browser's leave not given: its own words and Allow, as before)
     const mine = m0 && !(m0.icon === "needs" && leaveNow) ? m0 : null;
-    if (mine) { const last = mine.icon === "linked" ? lastEntry(co, k) : "";
-      return o(mine.icon, mine.word, mine.icon === "needs" && cs ? stepSay(cs) : mine.line + (last ? " · last entry " + clock(last) : ""), mine.icon === "needs" ? "own" : ""); }
+    // (notOpen: their Tally connected, this company not open in it: the top bar's colour, the line says to open it)
+    if (mine) { const last = mine.icon === "linked" && !mine.notOpen ? lastEntry(co, k) : "";
+      return o(mine.icon, mine.word, mine.icon === "needs" && cs ? stepSay(cs) : mine.line + (last ? " · last entry " + clock(last) : ""), mine.notOpen ? "notopen" : mine.icon === "needs" ? "own" : ""); }
     if (tl) return Object.assign(o(tl.icon, tl.word, tl.line, "tell"), { tell: tl.tell });
     // (read in another's Tally, not open in this person's own: the data's line, grey; never "Connected")
     if (kind === "linked") { const last = lastEntry(co, k), m = p.far === undefined ? F && F.has(company) : !p.far; return Object.assign(o(m ? "linked" : "none", "Linked", m ? "Connected to Tally" + (last ? " · last entry " + clock(last) : "") : farLine(last)), { far: !m }); }

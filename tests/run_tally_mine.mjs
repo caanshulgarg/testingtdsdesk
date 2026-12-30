@@ -5,7 +5,10 @@
 //   1. their bridge heard now, a company open in their Tally: green "Connected"; for that client: green
 //   2. their bridge heard now, their Tally not open: red, with the plain reason
 //   3. their bridge not heard (stopped): red "Not connected"
-//   4. their Tally open with another company than the client's: amber, its own words (never "not connected")
+//   4. their Tally open with another company than the client's: the same colour as the top bar (green Connected), the
+//      company to open said in the line (the owner, 30-Dec-2026: "why orange if it is connected"), never "not connected"
+//  10. the live case of 30-Dec-2026 (bridge 2.5.46's beat as staging sent it): ZZ ORBIT DESIGNS open: green; not open yet: green
+//      with the line to open it, never "another company is open"
 //   5. another login's Tally having the company open never makes this person's sign green
 //   6. the member's saved bridge (another login's, silent for days) is never this person's when their own answers here
 //   7. no bridge of theirs found here (a laptop): grey, nothing of anyone else's
@@ -59,7 +62,7 @@ ok(c && c.icon === "linked", "1. the client of the company open in their Tally: 
 console.log("== 4. Monu's Tally open with another company than the client's");
 await tick();
 c = forCo(CO2);
-ok(c && c.icon === "waiting" && /Open MADE UP EVENTS LLP in Tally: another company is open in your Tally/.test(c.line) && !/not connected/i.test(c.word + c.line), "4. amber, its own words (" + JSON.stringify(c) + ")");
+ok(c && c.icon === OB.icon().icon && c.icon === "linked" && c.word === "Connected" && /Open MADE UP EVENTS LLP in your Tally to read or post/.test(c.line) && !/another company|not connected/i.test(c.word + c.line), "4. green as the top bar, the company to open in its line (" + JSON.stringify(c) + ")");
 
 console.log("== 2. Zeeshan: own bridge heard, their Tally not open");
 here(ZEE, MONU, ANS); cfg = { url: "http://127.0.0.1:9104", key: "made-up-key", bridgeId: ZEE.bid }; G.Bridge.st = { state: "down" };
@@ -99,6 +102,32 @@ for (const k of Object.keys(store)) delete store[k];
 await tick();
 c = forCo(CO1);
 ok(OB.ownBridge() && OB.ownBridge().how === "unsure" && c && c.icon === "waiting", "9. its client is never green (" + JSON.stringify(c) + ")");
+
+
+console.log("== 10. the live case (30-Dec-2026): bridge 2.5.46's beat, ZZ ORBIT DESIGNS open with ZZ Canvas");
+const IX = "ZZ ORBIT DESIGNS PVT LTD - (from 1-Apr-25)", KORA = "ZZ Canvas Works Pvt Ltd", LBID = "go-dddddd000004";
+const liveDev = (open) => ({ id: "00000000-0000-4000-8000-0000000000d1", name: "PC01 · PC01\\testuser", main_bridge: LBID,
+  info: { user: "PC01\\testuser", computer: "PC01", bridges: { [LBID]: { at: ago(0.2), open, port: 9111, user: "PC01\\testuser", tally: true, version: "2.5.46", mode: "main", computer: "PC01" } },
+    beat: { at: ago(0.2), open, every: 30, tally: true, bridge: LBID, version: "2.5.46", tallyPort: 5055, bridgePort: 9111, tallyState: "open", windowsUser: "PC01\\testuser", notAnsweringSince: "",
+      ports: [{ n: open.length, ok: true, list: "named", port: 5055, error: "", reason: "open", skipped: false }, { n: 0, ok: false, port: 9000, error: "Tally is not open (nothing listens on this port)", owner: "unknown", reason: "closed", skipped: false }],
+      companies: [{ guid: "00000000-0000-4000-8000-0000000000a1", name: IX, open: open.includes(IX), phase: "live" }, { guid: "00000000-0000-4000-8000-0000000000a2", name: KORA, open: true, phase: "live" },
+        { guid: "00000000-0000-4000-8000-0000000000a1", name: "ZZ ORBIT DESIGNS PVT LTD - (from 1-Apr-2021)", open: false, phase: "live" }, { guid: "00000000-0000-4000-8000-0000000000a3", name: "ZZ ORBIT SPACES", open: false, phase: "live" }] } } });
+for (const k of Object.keys(store)) delete store[k];
+OB.LOCALB.list = [{ bridge: true, version: "2.5.46", sameSession: true, bridgeId: LBID, bridgePort: 9111, port: 9111, windowsUser: "PC01\\testuser" }];
+cfg = { url: "http://127.0.0.1:9111", key: "", bridgeId: "" }; G.Bridge.st = { state: "off" };
+setDevs(liveDev([IX, KORA]));
+await tick();
+i = OB.icon(); c = forCo(IX);
+ok(OB.ownBridge() && OB.ownBridge().id === LBID && i.icon === "linked", "10. their own 2.5.46 bridge, green (" + i.icon + " " + i.word + ")");
+ok(c && c.icon === "linked" && c.line === "Connected to Tally", "10. ZZ ORBIT DESIGNS open in their Tally: green Connected (" + JSON.stringify(c) + ")");
+await tick();
+c = forCo("ZZ ORBIT SPACES");
+ok(c && c.icon === "linked" && /Open ZZ ORBIT SPACES in your Tally/.test(c.line) && !/another company/.test(c.line), "10. ZZ ORBIT SPACES not open: green as the top bar, the line to open it (" + JSON.stringify(c) + ")");
+console.log("== 10b. 07:42 IST, before ZZ ORBIT DESIGNS was opened (its history: open at 07:45): ZZ Canvas only");
+setDevs(liveDev([KORA]));
+await tick();
+i = OB.icon(); c = forCo(IX);
+ok(i.icon === "linked" && c && c.icon === i.icon && /^Your Tally is connected\. Open ZZ ORBIT DESIGNS PVT LTD - \(from 1-Apr-25\) in your Tally to read or post\.$/.test(c.line), "10b. the client's sign the top bar's colour, the line to open it (" + JSON.stringify(c) + ")");
 
 console.log("== 7. a laptop: no bridge of theirs answers here");
 for (const k of Object.keys(store)) delete store[k];
