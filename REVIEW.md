@@ -1,0 +1,15 @@
+# Review: mlfix-1230 (8260c338b) against origin/staging-next
+
+Ran: `build_install.py --check` passes (install.sh matches train.py). `run_ml_fix_1230.py`, `run_ml_clean_shared_rollback.py`, `run_migration306.py` and `run_migration307.py` all pass. `run_ml_nightly.py` (local PostgreSQL) **fails**: 1 assertion on one run, 2 on another (see 1 and 2).
+
+Checked and found sound: decided_at and started_at are both timestamptz, so both sides are tz-aware (and the tests use aware datetimes too). The Counter subtraction `c - c20 - new` is safe, because `new` counts only first-80% lines, so it is a subset of `c - c20`. There is no leakage: the holdout (`c20`) is left out of both sides. Every caller of the 5-tuple was updated (`x[:2]`, `x[3]`, `x[4]`). The resumed path and the normal path both pass `ssince`. On a dry run nothing is judged or written, as before. On the first night (no good shared model yet), `since` is None, so `fresh` is False and `same_holdout` is None, and nothing is rolled back. The md5 guards in 306 and 307 match the bodies they create, re-running either migration is harmless, and 307's grants go only to ml_worker and service_role.
+
+1. tests/run_ml_nightly.py:722: **FIX**. The existing streak test now fails every run. Client c2 (cKill, 40 examples, so about 8 holdout lines) is under ROLLBACK_MIN, so it is marked "too few to judge" and kept (`status ok`), not rolled back. The commit did not update this test. Give c2 ≥150 examples, or assert `model->'too_few'`. Until then no database-level test covers the rollback streak.
+2. tests/run_ml_nightly.py:750: **NIT**. The new `same_holdout` check failed once with `[]` (run4 had no ml_shared_metrics row) and passed when re-run. It looks flaky.
+3. server/ml-nightly/train.py:1369: **NIT**. The shared `new` uses decided_at, but the client path (train.py:668) uses created_at and leaves Tally history out. For history rows decided_at is the voucher day (migration 252). So a back-dated voucher entered late, or an example synced offline, counts as the last good model's data. That makes the old side look more like tonight's, so it leans against a rollback.
+4. server/ml-nightly/train.py:1295: **NIT**. `late` is judged on `dict(jm)`. When the streak is ≥ ROLLBACK_MAX and the drop is on too few lines, `too_few` is set only on the copy and `late` is None. Nothing is recorded and there is no drift flag.
+5. server/ml-nightly/train.py:684: **NIT**. read_filled reads ml_training_rows, which keeps only each line's latest decision and leaves out Suspense. A filled line that is later corrected after posting, or parked in Suspense, drops out of kept/changed, so `filled_by_model` undercounts.
+6. server/ml-nightly/train.py:748: **NIT**. This is a real behaviour change, not a bug: the holdout is 20% of examples, so any client or task with fewer than about 150 examples can no longer be rolled back. The morning report will list them under too_few.
+7. tests/run_ml_fix_1230.py:75: **NIT**. The fixtures use `all_top1` 1.5, so the messages read "fell from 150.0%". This is only cosmetic.
+
+VERDICT: FIX
