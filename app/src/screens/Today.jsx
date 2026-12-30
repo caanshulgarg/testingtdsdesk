@@ -20,16 +20,6 @@ import { Inbox, ReceiptText, Send, TriangleAlert } from "lucide-react";
 import { lazy, Suspense } from "react";
 import { newLook } from "../newlook/flag.js";
 import { subUser, SubLine } from "../subusers/gate.js";
-import { waitingLine } from "../lib/bridgeOff.js";
-// ux wave 2: postings waiting for Tally more than an hour, one line on Home (they waited for days with nothing said)
-function WaitingTally() {
-  const w = waitingLine();
-  if (!w) return null;
-  const since = typeof fmtDateTime === "function" ? fmtDateTime(w.since) : new Date(w.since).toLocaleString("en-IN");
-  return <p className="bk-alert warn" data-home-waiting={w.n} role="status" style={{ margin: "0 0 12px" }}>
-    {(w.n === 1 ? "1 entry" : w.n + " entries") + " waiting for Tally since " + since + ". They post by themselves once FinCom Bridge and Tally are on. "}
-    <button type="button" className="linkbtn" data-home-waiting-go="" onClick={() => { S.tallyTab = "sent"; navHome("tally"); }}>See them</button></p>;
-}
 // the new look: Needs you (the GST API warnings that were in Settings' Needs you)
 const HomeNeeds = lazy(() => import("../newlook/HomeNeeds.jsx"));
 // next-health: Getting started, a new firm's four steps (board 1), signed in to FinCom's cloud only; in a file of its own
@@ -46,6 +36,8 @@ function Metric({ label, n, warn, onClick, tone, Icon }) {
 
 // (the owner, 30-Dec-2026: "don't show these as errors.. when someone wants to post it only then") entries of earlier
 // postings not in Tally are not on Home or in the bell: each client's posting page says them (parts/NotThrough.jsx NotThroughNote)
+// (the owner, 30-Dec-2026) nor postings still waiting for Tally: they stay under the posting page's Ready to post, each with its
+// grey "Waiting for Tally …" line (NotThrough.jsx WaitLine), and Payroll's step "N employees waiting for Tally"
 export default function Today() {
   const cos = sortedCompanies();
   const rows = cos.map((c) => {
@@ -89,7 +81,6 @@ export default function Today() {
         <Metric label="Ready to post" n={sum("post")} onClick={go("post", "waiting", "post")} tone="indigo" Icon={Send} />
         <Metric label="Needs you" n={sum("look") + (newLook() && window.__nlFirmNeeds ? window.__nlFirmNeeds() : 0)} onClick={go("look", "check", "review")} warn tone="rose" Icon={TriangleAlert} />
       </div>
-      <WaitingTally />
       <AutoToday />
       <MeetToday />
       {<>

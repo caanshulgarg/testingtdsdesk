@@ -6,8 +6,7 @@
 //      or Cancel. The computer is said by its label only (PcName.label: "this computer", "Computer 2", the name a person gave
 //      it), never its Windows name or a login. A bridge answering this browser with the company open: nothing asked.
 //      The answer is kept for the client a little while, so one press that sends several postings asks once;
-//   2. Home's line for postings still waiting for Tally after an hour (CloudJobs, the Post page's own list):
-//      "N entries waiting for Tally since …" (waitingLine).
+//   2. (removed, the owner 30-Dec-2026) Home's line for postings waiting for Tally: they show on the posting pages only
 //   3. (next-fix-stuck-postings) a posting FinCom's cloud failed after waiting over 6 hours for a bridge that never took it
 //      (assistant-night's postings sweep, server/assistant-night/postsweep.js: "FinCom Bridge was off for over 6 hours, so
 //      this was not posted. Send it again when the bridge is on."): its reason on Post to Tally is those words, never
@@ -83,19 +82,3 @@ const zeroRun = async (payload, co, refused, viaCloud) => { try { return await (
 const accRun = async (payload, co, refused) => { try { return await (await import("./accCheckGlue.js")).run(payload, co, refused); } catch (e) { try { console.warn("FinCom: the check before posting was skipped:", e); } catch (x) { /* */ } return payload; } };
 if (typeof globalThis === "object") Object.assign(globalThis, { FCAccCheck: accRun, FCZeroExc: zeroRun, FCPreSend: preSendRun, FCOffAsk: offAsk, FCBridgeOff: bridgeOffFor, FCTallyLacks: { ledgersLacking, groupGuess, lacksAsk, lacksWords } });
 
-// ---------- Home: postings waiting for Tally for more than an hour
-export const WAIT_MS = 60 * 60000;
-export function waitingLong(list, now = Date.now()) {
-  const js = [].concat(list || []).filter((j) => j && j.status === "waiting" && !j.dismissed_at && now - (Date.parse(j.created_at || "") || now) > WAIT_MS);
-  if (!js.length) return null;
-  const n = js.reduce((a, j) => a + Math.max(1, (Number(j.n) || 0) - (Number(j.done) || 0)), 0);
-  const since = js.map((j) => Date.parse(j.created_at)).sort((a, b) => a - b)[0];
-  return { n, since, jobs: js.length };
-}
-export function waitingLine(now = Date.now()) {
-  try {
-    if (typeof CloudJobs !== "object") return null;
-    // (the list as FinCom last read it: a client opened, the Post page, the bell; Home reads nothing of its own)
-    return waitingLong(CloudJobs.list, now);
-  } catch (e) { return null; }
-}
