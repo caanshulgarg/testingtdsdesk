@@ -46,8 +46,8 @@ const items = Array.from({ length: 96 }, () => ({ state: "posted" })).concat([{ 
 const t = Date.now();
 const j1 = { id: "j1", client_id: "c-ins", company: "LEADS TEST PVT LTD", n: 100, done: 97, status: "done", checking: true, items, taken_by: "go-1", updated_at: new Date(t).toISOString() };
 const stopped = postingNotices([j1], { bridge: "go-1", user: "", client: "c-ins" }, t);
-ok(stopped.length === 1 && stopped[0].kind === "stopped" && stopped[0].text === "LEADS TEST PVT LTD: 96 of 100 posted. The other 4 go to Tally by themselves when the company is open in Tally. Nothing is sent twice.",
-  "R4: a posting stopped at 96 of 100 says, short, the other 4 go by themselves and nothing is sent twice: " + (stopped[0] || {}).text);
+ok(stopped.length === 1 && stopped[0].kind === "stopped" && stopped[0].text === "LEADS TEST PVT LTD: 96 of 100 posted. The other 3 go to Tally by themselves when the company is open in Tally. 1 is checked in Tally first; you are asked if not found. Nothing is sent twice.",
+  "R4: a posting stopped at 96 of 100 says, short, the 3 left go by themselves, the 1 unanswered is checked first (you are asked if not found), nothing twice: " + (stopped[0] || {}).text);
 // the owner, 30-Dec-2026: "why this warning coming regularly.. and does not remove.. it should have cancel button also"
 ok(postingNotices([j1], { bridge: "go-1", user: "", client: "c-nextech" }, t).length === 0 && postingNotices([j1], { bridge: "go-1", user: "" }, t).length === 0,
   "R4: the stopped line shows only on its own client's pages, not on another client or the firm's home");
@@ -56,7 +56,12 @@ ok(!!key1 && postingNotices([j1], { bridge: "go-1", client: "c-ins", hidden: [ke
   "R4: once closed (x or Got it) the same stop does not come back on the next read or page load");
 const j1b = Object.assign({}, j1, { items: items.slice(0, 96).concat([{ state: "posted" }, { state: "unknown" }, { state: "waiting" }, { state: "waiting" }]) });
 ok(postingNotices([j1b], { bridge: "go-1", client: "c-ins", hidden: [key1] }, t).length === 1,
-  "R4: the same posting stopping again at other counts shows again (something new)");
+  "R4: the same posting going on and stopping again with fewer left shows again (something new)");
+const j1c = Object.assign({}, j1, { items: items.slice(0, 96).concat([{ state: "posted" }, { state: "waiting" }, { state: "waiting" }, { state: "waiting" }]) });
+ok(postingNotices([j1c], { bridge: "go-1", client: "c-ins", hidden: [key1] }, t).length === 0,
+  "R4: the unanswered entry found in Tally after closing does not bring the closed line back");
+ok(postingNotices([{ id: "j2", client_id: "c-ins", company: "X", n: 5, status: "running", items: [{ state: "sending" }], taken_by: "go-1" }], { bridge: "go-1", client: "c-other", hidden: ["j2:going"] }, t).length === 1,
+  "R4: a posting going on always shows, on any page");
 ok(postingNotices([j1, Object.assign({}, j1, { id: "j9" })], { bridge: "go-1", client: "c-ins", hidden: [key1] }, t).map((x) => x.id).join() === "j9",
   "R4: closing one posting's line never hides another posting's");
 const going = postingNotices([{ id: "j2", company: "LEADS TEST PVT LTD", n: 100, done: 40, status: "running", items: items.slice(0, 40).concat([{ state: "sending" }]), taken_by: "go-1" }], { bridge: "go-1", user: "" }, t);
