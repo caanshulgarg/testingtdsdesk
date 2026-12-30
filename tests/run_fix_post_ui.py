@@ -160,29 +160,52 @@ with sync_playwright() as p:
     ok(pg.locator(POP).count() == 1 and "pb1" in r and "jv-demo-1" in r, "a run with a bill and a journal refused: the pop-up with both (%s)" % r)
     ctx.close()
 
-    print("No entry silent: the bell and Home, for the whole firm")
+    print("Old entries not in Tally: quiet on Home and in the bell; shown on the client's posting page (the owner, 30-Dec-2026)")
     ctx, pg = boot(br)
-    # an entry queued 3 hours ago with no answer, and a held one of a statement not open (no page shows them now)
+    # an entry queued 3 hours ago with no answer, refused ones and a held one: earlier postings, none of this browser's run
     pg.evaluate("""async () => { const R = window.__reg, t = (m) => new Date(Date.now() - m * 60000).toISOString();
       R.push(Object.assign({}, R[0], {fincom_id: 'old-q', entry_id: 'old-q', state: 'queued', tally_words: '', sub_code: null, queued_at: t(180), sent_at: null, changed_at: t(180)}));
       R.push(Object.assign({}, R[0], {fincom_id: 'other-stmt', entry_id: 'other-stmt', state: 'needs_review', tally_words: "Tally's reply: created 0 of 1, exceptions 1: Ledger 'Demo Z' does not exist!", sub_code: 'missing_ledger'}));
       R.forEach(g => { g.client_id = S.coId; });
-      for (let i = 0; i < 60 && typeof window.fcNotInTally !== 'function'; i++) await new Promise(r => setTimeout(r, 100));
-      window.fcNotInTallyLoad(true); await new Promise(r => setTimeout(r, 300)); render(); }""")
+      await PostReg.load(S.coId, true); render(); }""")
     pg.wait_for_timeout(1500)
-    want = pg.evaluate("() => window.__reg.filter(g => !g.closed_at && (['refused', 'needs_review'].includes(g.state) || (['queued', 'sent'].includes(g.state) && Date.now() - Date.parse(g.sent_at || g.queued_at) > 3600000))).length")
-    n = pg.evaluate("() => (window.fcNotInTallyGroups() || []).reduce((a, x) => a + x.n, 0)")
-    ok(n == want and n > 0, "the firm-wide count: every entry not in Tally yet, waiting over an hour included (%d of %d)" % (n, want))
-    pg.click("[data-bell]"); pg.wait_for_timeout(500)
-    item = pg.locator("[data-alerts-panel] [data-alert-key^='notin:']")
-    ok(item.count() == 1 and "not in Tally yet" in item.inner_text() and "Ledger missing in Tally" in item.inner_text() and "Not sent yet" in item.inner_text() and "Contour Demo" in item.inner_text(), "the bell: one line a client, by reason (%s)" % (item.inner_text().replace("\n", " ") if item.count() else ""))
-    ok(not re.search(r"PC-SECRET|SECRET\\\\|asha", item.inner_text() if item.count() else ""), "no computer names in the bell")
-    pg.evaluate("() => { S.tab = 'sales'; render(); }"); pg.wait_for_timeout(300)
-    pg.click("[data-alerts-panel] [data-alert-key^='notin:'] [data-alert-act]"); pg.wait_for_timeout(2500)
-    ok(pg.evaluate("() => S.tab === 'bank'") and pg.locator(POP).count() == 1, "Fix now: the client's Bank page, its pop-up with everything open")
+    pg.evaluate("() => navHome('today')"); pg.wait_for_timeout(1500)
+    home = pg.inner_text("#app")
+    ok(pg.locator("#app [data-home-notin], #app [data-home-off-failed]").count() == 0 and "not in Tally yet" not in home and "were not posted" not in home, "Home: no block or banner of old entries not in Tally")
+    ok(pg.locator("#app .metric").count() == 4, "Home keeps its four counts")
+    pg.click("[data-bell]"); pg.wait_for_timeout(600)
+    ok(pg.locator("[data-alerts-panel] [data-alert-key^='notin:']").count() == 0 and "not in Tally yet" not in pg.inner_text("[data-alerts-panel]"), "the bell: nothing about old entries not in Tally")
+    pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
+    pg.evaluate("() => { S.view = 'company'; S.tab = 'bank'; S.bank.filter = 'ready'; S.notThrough = null; render(); }"); pg.wait_for_timeout(1200)
+    note = pg.locator("#app [data-nt-note]")
+    nt = nt_count(pg)
+    ok(note.count() == 1 and nt > 0 and pg.get_attribute("#app [data-nt-note]", "data-nt-note") == str(nt), "the client's Bank page: one note with the count (%s, tab %d)" % (note.get_attribute("data-nt-note") if note.count() else None, nt))
+    nt_txt = note.inner_text() if note.count() else ""
+    ok(("%d entries from earlier were not sent to Tally" % nt) in nt_txt and "Send them now" in nt_txt, "its words: %r" % nt_txt)
+    ok(not re.search(r"PC-SECRET|SECRET\\\\|asha", nt_txt), "no computer names in the note")
+    shot(pg, "post-page-note.png")
+    pg.click("#app [data-nt-note-go]"); pg.wait_for_timeout(800)
+    ok(pg.locator(POP).count() == 1 and len(rows(pg)) == nt, "Send them now: the Fix and post pop-up with each entry and its reason (%d rows)" % len(rows(pg)))
     pg.click(POP + " [data-fp-close]"); pg.wait_for_timeout(300)
-    pg.evaluate("() => navHome('today')"); pg.wait_for_timeout(1200)
-    ok(pg.locator("#app [data-home-notin]").count() == 1 and "not in Tally yet" in pg.inner_text("#app [data-home-notin]"), "Home: N entries not in Tally yet, by client, with Fix now")
+    pg.click("#app [data-nt-tab]"); pg.wait_for_timeout(500)
+    ok(pg.locator("#app [data-nt-note]").count() == 0, "on Didn't go through itself: no note (the list is the note)")
+    # the night sweep's bell lines (server/assistant-night/postsweep.js: tally_alerts summary, what post_bridge_off /
+    # post_stuck) stay in the table and out of the bell; another summary still shows
+    keys = pg.evaluate("""() => { const t = new Date().toISOString(), row = (id, what, words) => ({id, kind: 'summary', client_id: S.coId, book_id: null, device_id: id, at: t, read_at: null, words, data: {what}});
+      Rec.alertsOf = () => [row('sum-off', 'post_bridge_off', '3 entries for Demo Client were not posted: Tally could not be reached for over 6 hours.'),
+                            row('sum-stuck', 'post_stuck', '2 entries for Demo Client stopped waiting.'), row('sum-day', 'day', "The day's summary.")];
+      Rec.firm = () => 'firm-demo'; TCloud.on = () => true;
+      return AlertHub.all().map(x => x.key); }""")
+    ok("alert:sum-day" in keys and "alert:sum-off" not in keys and "alert:sum-stuck" not in keys, "the bell: the sweep's not-posted lines left out, another summary kept (%s)" % [k for k in keys if k.startswith("alert:")])
+    # a live run whose failure was fixed in the pop-up: once closed (its "left" line has nothing), the older entries' note is back
+    pg.evaluate("() => { S.notThrough = null; render(); }"); pg.wait_for_timeout(400)
+    run(pg, {"11": ["refused", ML]})
+    ok(pg.locator(POP).count() == 1, "a posting failing now still opens its pop-up by itself")
+    ok(pg.locator("#app [data-nt-note]").count() == 0, "while the pop-up is up: no note")
+    pg.evaluate(ANSWER, {"ans": {"11": ["in_tally", ""]}, "kind": None, "vt": None}); pg.wait_for_timeout(1500)
+    pg.keyboard.press("Escape"); pg.wait_for_timeout(800)
+    ok(pg.locator(POP).count() == 0 and pg.locator("#app [data-fp-left]").count() == 0, "closed, nothing left of the run: no left line")
+    ok(pg.locator("#app [data-nt-note]").count() == 1, "the older entries' note is back (%d)" % pg.locator("#app [data-nt-note]").count())
     ctx.close()
 
     ok(not errors, "no page errors %s" % errors[:2])

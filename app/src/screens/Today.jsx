@@ -20,7 +20,7 @@ import { Inbox, ReceiptText, Send, TriangleAlert } from "lucide-react";
 import { lazy, Suspense } from "react";
 import { newLook } from "../newlook/flag.js";
 import { subUser, SubLine } from "../subusers/gate.js";
-import { waitingLine, offFailedNow } from "../lib/bridgeOff.js";
+import { waitingLine } from "../lib/bridgeOff.js";
 // ux wave 2: postings waiting for Tally more than an hour, one line on Home (they waited for days with nothing said)
 function WaitingTally() {
   const w = waitingLine();
@@ -29,16 +29,6 @@ function WaitingTally() {
   return <p className="bk-alert warn" data-home-waiting={w.n} role="status" style={{ margin: "0 0 12px" }}>
     {(w.n === 1 ? "1 entry" : w.n + " entries") + " waiting for Tally since " + since + ". They post by themselves once FinCom Bridge and Tally are on. "}
     <button type="button" className="linkbtn" data-home-waiting-go="" onClick={() => { S.tallyTab = "sent"; navHome("tally"); }}>See them</button></p>;
-}
-// next-fix-stuck-postings: postings FinCom's cloud failed after waiting over 6 hours for a FinCom Bridge that was off: one
-// line a client (at most three), opening its Post to Tally › Errors, where each has Send again
-function OffFailed() {
-  const ls = offFailedNow().filter((g) => typeof CO === "function" && CO(g.cid));
-  if (!ls.length) return null;
-  return <>{ls.slice(0, 3).map((g) => <p key={g.cid} className="bk-alert bad" data-home-off-failed={g.cid} role="status" style={{ margin: "0 0 12px" }}>
-    {(g.n === 1 ? "1 entry for " : g.n + " entries for ") + CO(g.cid).name + (g.n === 1 ? " was" : " were") + " not posted: " + (g.why || "Tally could not be reached for over 6 hours") + ". "}
-    <button type="button" className="linkbtn" data-home-off-failed-go="" onClick={() => openCompany(g.cid).then(() => { S.postTabs = Object.assign({}, S.postTabs, { [g.cid]: "errors" }); goStep("post", "bills"); })}>See them and send again</button></p>)}
-    {ls.length > 3 && <p className="note" data-home-off-failed-more="" style={{ margin: "0 0 12px" }}>{"And " + (ls.length - 3) + " more " + (ls.length - 3 === 1 ? "client" : "clients") + " with entries not posted: see each client’s Post to Tally."}</p>}</>;
 }
 // the new look: Needs you (the GST API warnings that were in Settings' Needs you)
 const HomeNeeds = lazy(() => import("../newlook/HomeNeeds.jsx"));
@@ -54,19 +44,8 @@ function Metric({ label, n, warn, onClick, tone, Icon }) {
     {Icon && <i className="dtile-chip" aria-hidden="true"><Icon width={16} height={16} strokeWidth={2} /></i>}</button>;
 }
 
-// (next-fix-popup, "No entry should remain silent") every client's entries not in Tally yet, with Fix now (lib/notInTally.js,
-// fetched by the bell)
-function NotInTally() {
-  const gs = typeof window.fcNotInTallyGroups === "function" ? window.fcNotInTallyGroups() : [];
-  if (!gs.length) return null;
-  const n = gs.reduce((a, x) => a + x.n, 0), name = (cid) => ((S.companies || {})[cid] || {}).name || "A client";
-  return <div className="note" data-home-notin={n} role="status" style={{ margin: "0 0 12px", padding: "10px 12px", border: "1px solid var(--border)", borderRadius: "var(--radius-panel, 10px)", background: "var(--surface, #fff)" }}>
-    <b>{n === 1 ? "1 entry" : n + " entries"} not in Tally yet</b>
-    <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{gs.map((x) => <li key={x.cid} data-home-notin-client={x.cid} style={{ margin: "2px 0" }}>
-      {name(x.cid)}: {x.n} — {x.reasons.map(([k, m]) => (window.fcSubWords ? window.fcSubWords(k) : k) + " " + m).join(", ")}{" "}
-      <button type="button" className="linkbtn" data-home-notin-fix={x.cid} onClick={() => window.fcNotInTallyGo(x.cid, x.page)}>Fix now</button></li>)}</ul>
-  </div>;
-}
+// (the owner, 30-Dec-2026: "don't show these as errors.. when someone wants to post it only then") entries of earlier
+// postings not in Tally are not on Home or in the bell: each client's posting page says them (parts/NotThrough.jsx NotThroughNote)
 export default function Today() {
   const cos = sortedCompanies();
   const rows = cos.map((c) => {
@@ -104,7 +83,6 @@ export default function Today() {
       </div>
       {subUser() && <Suspense fallback={null}><SubLine where="today" /></Suspense>}
       {newLook() && <Suspense fallback={null}><HomeNeeds /></Suspense>}
-      <NotInTally />
       <div className="metrics">
         <Metric label="To read" n={inboxTotal()} onClick={() => navHome("inbox")} tone="violet" Icon={Inbox} />
         <Metric label="To review" n={sum("review")} onClick={go("review", "drafts", "review")} tone="amber" Icon={ReceiptText} />
@@ -112,7 +90,6 @@ export default function Today() {
         <Metric label="Needs you" n={sum("look") + (newLook() && window.__nlFirmNeeds ? window.__nlFirmNeeds() : 0)} onClick={go("look", "check", "review")} warn tone="rose" Icon={TriangleAlert} />
       </div>
       <WaitingTally />
-      <OffFailed />
       <AutoToday />
       <MeetToday />
       {<>

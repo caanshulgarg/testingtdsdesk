@@ -12,7 +12,7 @@
 //      (assistant-night's postings sweep, server/assistant-night/postsweep.js: "FinCom Bridge was off for over 6 hours, so
 //      this was not posted. Send it again when the bridge is on."): its reason on Post to Tally is those words, never
 //      "Tally said", and its button is Send again (the existing Retry, CloudJobs.retry: the same posting queued again
-//      under its id, FinCom's own checks first); Home names the clients with such postings (offFailedLines).
+//      under its id, FinCom's own checks first); shown only on the client's posting pages, never on Home (the owner, 30-Dec-2026).
 // Nothing new is asked of the bridge, of Tally or of FinCom's cloud.
 import { ledgersLacking, groupGuess, lacksAsk, lacksWords } from "./tallyLacks.js";
 /* global TCloud, Bridge, PcName, askConfirm, esc, bridgeLive, CloudJobs, fmtDateTime, POST_REASONS */
@@ -72,26 +72,6 @@ export function offReason() {
   } catch (e) { /* the reasons come later: Post asks again */ }
 }
 offReason();
-// Home's reason for such a posting (TALLY-01): the sweep's reason without its lead-in and its fix
-export function offWhy(msg) {
-  const m = String(msg || "");
-  if (/^(FinCom Bridge was off|Tally could not be reached) for over 6 hours/.test(m)) return "Tally could not be reached for over 6 hours";
-  return cutAt(m.replace(/^Not posted: |^Posting into Tally is not allowed for this posting now: /, ""), /\.\s+(Send |Nothing was posted)/);
-}
-// Home: one line a client with such postings, newest client first: [{cid, n, jobs}] (a posting dismissed, or finished by a
-// later posting, is not counted)
-export function offFailedLines(list) {
-  const by = new Map();
-  for (const j of [].concat(list || [])) {
-    if (!offFailed(j) || j.dismissed_at) continue;
-    try { if (typeof CloudJobs === "object" && CloudJobs.absorber && CloudJobs.absorber(j)) continue; } catch (e) { /* counted */ }
-    const g = by.get(j.client_id) || { cid: j.client_id, n: 0, jobs: 0, at: "", why: "" };
-    g.n += Math.max(1, (Number(j.n) || 0) - (Number(j.done) || 0)); g.jobs++; if (String(j.updated_at || "") >= g.at) { g.at = String(j.updated_at || ""); g.why = offWhy(j.message); }
-    by.set(j.client_id, g);
-  }
-  return [...by.values()].sort((a, b) => b.at.localeCompare(a.at));
-}
-export function offFailedNow() { try { return typeof CloudJobs === "object" ? offFailedLines(CloudJobs.list) : []; } catch (e) { return []; } }
 if (typeof globalThis === "object") Object.assign(globalThis, { FCOffFailed: offFailed });
 // next-no-exceptions: every posting's masters checked before it goes (lib/preSendGlue.js, loaded on the first posting);
 // the check not there or failing: the posting goes as it was

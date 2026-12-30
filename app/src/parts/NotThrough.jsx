@@ -703,11 +703,6 @@ async function bulkCheck(list) {
 const POP = { run: null, open: null, redone: {}, needOpen: new Set(), last: null };
 const msOf = (v) => Date.parse(String(v || "")) || 0;
 const onPage = (o) => hasS() && S.coId === o.cid && S.view === o.view && S.tab === o.tab;
-// Fix now from the bell or Home (lib/notInTally.js goFix): this page's pop-up with everything open, once it shows
-function fixAsked(page) {
-  const a = G.__fpAsk;
-  if (a && a.page === page && hasS() && a.cid === S.coId) { G.__fpAsk = null; if (Date.now() - a.at < 60000) setTimeout(() => fixPopOpen(page), 0); }
-}
 export function fixPopOpen(page, run) {
   POP.open = { page, cid: S.coId, view: S.view, tab: S.tab, run: run || null, seen: new Map(), closed: false };
   render();
@@ -858,7 +853,6 @@ export function NotThroughTab({ page, className, nClass }) {
   // (next-fix-popup) the posting page that shows: a posting started here opens its pop-up here (no switch of tab: the pop-up
   // is the first place, Didn't go through the last)
   if (hasS()) POP.last = { page, cid: S.coId, at: Date.now() };
-  fixAsked(page);
   // (as Errors: shown only while it has entries or is open; the row of states stays one row on the usual day)
   if (!n && !on) return <FixPopup page={page} />;
   return <><FixPopup page={page} /><button type="button" role="tab" aria-selected={on} className={className + (on ? " nt-on" : "")} data-state="notthrough" data-nt-tab={page}
@@ -867,14 +861,28 @@ export function NotThroughTab({ page, className, nClass }) {
   </button></>;
 }
 
+// (the owner, 30-Dec-2026: "don't show these as errors.. when someone wants to post it only then") entries of earlier
+// postings not in Tally: not on Home or in the bell, one calm line on the client's posting page; Send them now opens the
+// Fix and post pop-up with each entry's reason (a posting that fails now still opens it by itself: popWatch)
+export function NotThroughNote({ page }) {
+  const n = ntCount(page);
+  // (the pop-up, or its "N left — Fix now" line while it has rows, says it already)
+  const o = POP.open, mine = o && o.page === page && hasS() && o.cid === S.coId;
+  const left = mine && o.closed && !o.hide ? (o.run ? runFailed(ntList(page, o.cid).rows, o.run) : ntList(page, o.cid).rows).length : 0;
+  if (!n || ntOn(page) || (mine && (!o.closed || left))) return null;
+  return <p className="note" role="status" data-nt-note={n} style={{ margin: "6px 0" }}>
+    {(n === 1 ? "1 entry" : n + " entries") + " from earlier " + (n === 1 ? "was" : "were") + " not sent to Tally — "}
+    <button type="button" className="linkbtn" data-nt-note-go="" onClick={() => fixPopOpen(page)}>Send them now</button></p>;
+}
+
 const WAIT_STYLE = { display: "block", color: "var(--muted, #6b7280)", fontSize: 12, lineHeight: 1.35, marginTop: 2, whiteSpace: "normal", fontWeight: 400 };
 // a page with no row of states (Payroll): the two tabs of its own, shown only when something did not go through (or is open)
 export function NotThroughBlock({ page }) {
   const l = ntList(page), on = ntOn(page);
-  fixAsked(page);
   if (!on && !l.rows.length && !l.closed.length) return <FixPopup page={page} />;
   return <div className="nt-block" data-nt-block={page} style={{ minWidth: 0, maxWidth: "100%" }}>
     <FixPopup page={page} />
+    <NotThroughNote page={page} />
     <div className="nt-tabs" role="tablist" style={{ display: "flex", gap: 6, margin: "0 0 8px" }}>
       <button type="button" role="tab" aria-selected={!on} className={"btn small" + (on ? "" : " primary")} data-nt-back="" onClick={() => { ntClose(); render(); }}>{page === "payroll" ? "This month" : "Ready to post"}</button>
       <button type="button" role="tab" aria-selected={on} className={"btn small" + (on ? " primary" : "")} data-nt-tab={page} onClick={() => ntOpen(page)}>Didn’t go through <span className={"sbar-n" + (l.rows.length ? " attn" : "")} data-nt-count="">{l.rows.length}</span></button>

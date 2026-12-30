@@ -48,7 +48,7 @@ export function StateBar() {
       {nt && <nt.NotThroughTab page={page} className={tabs.trigger} nClass="sbar-n" />}
     </TabsPrimitive.List></Tabs>
     {help}
-  </nav></div>;
+  </nav>{nt && <nt.NotThroughNote page={page} />}</div>;
 }
 
 // an empty list's one next step: "No bills to review · Upload bills"

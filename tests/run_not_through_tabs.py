@@ -161,7 +161,6 @@ with sync_playwright() as p:
     ctx, pg, cid = boot(br, 2 if SHOTS else 1)
     E = pg.evaluate
     pg.evaluate("() => { S.tab = 'bank'; S.bank.filter = 'ready'; render(); }"); pg.wait_for_timeout(900)
-    # (next-fix-popup) besides the firm-wide notice's one read (every client: entries not in Tally yet, lib/notInTally.js)
     own = [u for u in E("window.__regAsked") if not u.startswith("tally_post_register?select=client_id,fincom_id,entry_id,kind,state,sub_code,tally_words,")]
     ok(len(own) >= 1 and all("client_id=eq." in u and "closed_at" in u for u in own), "one read of the register for the client, with sub_code and closed_at (%d reads)" % len(own))
     tabs = E("Object.fromEntries(S.bank.rows.map(r => [r.id, bankTabOf(r)]))")
