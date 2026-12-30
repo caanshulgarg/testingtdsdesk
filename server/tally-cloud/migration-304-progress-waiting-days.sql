@@ -7,8 +7,9 @@
 -- What 304 does: ONE change in that body: a day not done whose next_at is still ahead is not in hand (not "left", not
 -- what makes the row live). It still lowers upTo (FinCom still lacks it), and a day done today still counts as done.
 -- Add-only: one body replaced (guarded by md5 on staging's text, or 304's own: safe twice); nothing written, no table,
--- nothing new asked of a bridge or of Tally. Grants as 288 left them. Rollback: run this body back from staging's
--- text md5 dadcc48c990437db3aaa223961591904 (server/tally-cloud/migration-224-tally-progress-now.sql's body).
+-- nothing new asked of a bridge or of Tally. Grants as 288 left them. Rollback: put the previous body (md5
+-- dadcc48c990437db3aaa223961591904) back as public.tally_progress_now__inner(); do NOT re-run 224's file, which would
+-- overwrite 288's tally_progress_now() wrapper and drop the sub-user filter.
 begin;
 set local lock_timeout = '3s';
 
