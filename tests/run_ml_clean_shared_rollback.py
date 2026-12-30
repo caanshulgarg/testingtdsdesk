@@ -136,7 +136,7 @@ ok(R(g0, {"all_top1": 0.5}, streak=train.ROLLBACK_MAX) is None and R(g0, {"all_t
 ok(R(g, {"all_top1": 0.9, "at98": {"accuracy": 0.5}}, at98=False) is None, "   tasks and the shared model: top-1 (precision) only")
 # the decision after a client's models ran (finish): a rolled-back night writes no suggestions
 train.ROLLBACK_ON = True
-rr = [({"narr": "UPI/P%d/%d" % (i % 4, i), "amt": 100, "dir": "out", "key": "upi:p%d" % (i % 4), "date": "2026-01-%02d" % (1 + i % 28)}, "L%d" % (i % 4), "confirm", None, i) for i in range(60)]
+rr = [({"narr": "UPI/P%d/%d" % (i % 4, i), "amt": 100, "dir": "out", "key": "upi:p%d" % (i % 4), "date": "2026-01-%02d" % (1 + i % 28)}, "L%d" % (i % 4), "confirm", None, i) for i in range(200)]   # 40 holdout lines: over ROLLBACK_MIN (fewer: too few to judge, run_ml_fix_1230.py)
 run = lambda streak=0: train.finish({"all_top1": 1.5}, streak, 0, *train.learn({"all_top1": 1.5}, rr, [("x", {"narr": "UPI/P1/9", "dir": "out"})], "v"))
 m, learned, preds = run()
 ok(m["status"] == "rolled_back" and "top-1 fell" in m["error"] and preds == [] and learned == [], "finish: a worse night is 'rolled_back', with no suggestions to write (%s)" % m.get("error"))

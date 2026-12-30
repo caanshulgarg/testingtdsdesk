@@ -61,6 +61,9 @@ ml_task_metrics.model: labels_excluded_by_law, law_overrides, cold_start_served.
                                  'database unreachable since HH:MM'; a retry that runs notes 'ran on retry at HH:MM' in its error
 Exit code: 0 when every client ran (or was skipped for too few examples), 1 when any failed, 2 with no database address,
 75 (--nightly) the database unreachable: tried again at the next firing.
+30-Dec-2026: the shared model's rollback compares tonight's model with the last good one's data on the same holdout
+(shared_holdout old: no longer its stored number); a drop on fewer than ROLLBACK_MIN (30) holdout lines is never a rollback,
+model->'too_few' says so ("too few to judge"); model->'filled' (migration 307): the lines auto-fill filled, kept, changed.
 """
 import argparse, datetime, hashlib, json, logging, math, multiprocessing, os, re, resource, signal, sys, time
 from collections import Counter
@@ -96,6 +99,8 @@ AB = True                  # also score the model without the cleaned counterpar
 ROLLBACK_ON = False        # set in main: 257 is there (its status 'rolled_back')
 ROLLBACK_TOP1 = 0.03       # tonight's holdout top-1 more than 3 points under the last good model's: keep the last good one
 ROLLBACK_MAX = 3           # but never more than 3 nights in a row (then the newer data wins, flagged as drift),
+ROLLBACK_MIN = MIN_EXAMPLES  # a drop on fewer holdout lines never rolls back (on 14 lines one line is 7 points): "too few to judge" (30-Dec-2026)
+FILLED_ON = False          # set in main: ml_bank_filled (migration 307) is there: the lines auto-fill filled, kept and changed
 HOLD_TOP1 = 0.05           # unless the last good model's >= 98% bucket was proven and tonight's is clearly worse (hold_why)
 BAR, MIN98 = 0.8, 20       # the app's bar (app/src/lib/mlShow.js): suggestions are written only for a client it shows (shows)
 # words of a client's own ledger names are dropped before the shared model sees a line, except these (the heads' own words)
@@ -655,6 +660,8 @@ def read_client(cur, firm, client):
                       and t.task = 'bank_ledger' and t.item_ref = p.item_ref and t.decided_at > p.created_at
                     where p.firm_id = %s and p.client_id = %s""", (thr, TARGET, thr, TARGET, firm, client))
     used = dict(zip(["used_lines", "used_accepted", "used_changed", "used_autofill", "used_autofill_right"], cur.fetchone()))
+    if FILLED_ON:   # (used_autofill above: >= 98% suggestions a person decided, filled or not) the lines auto-fill really filled
+        used["filled"] = read_filled(cur, firm, client)
     cur.execute("select features, label, event, decided_at, item_ref, created_at from ml_training_rows where firm_id = %s and client_id = %s and task = 'bank_ledger'", (firm, client))
     # added since the last good model's run (_new): _learn scores that model's data on tonight's holdout (shortcut: Tally
     # history rows carry no insert time, so they never count as new; a night of new history is compared as before)
@@ -665,6 +672,19 @@ def read_client(cur, firm, client):
     rows = [r for r in rows if r[1] and not SUSPENSE.search(r[1])]
     cur.execute("select item_ref, features from ml_open_bank_lines(%s, %s)", (firm, client))
     return prev, used, rows, cur.fetchall(), streak, nights
+
+
+def read_filled(cur, firm, client):
+    """the client's bank lines auto-fill filled (mlShow.js fill: source 'model'), all time: still waiting for a person (the
+    line's source still 'model', no one's decision; migration 307's ml_bank_filled), and decided by a person, from the
+    example its press sent (features ml 'filled', the person's latest decision of the line): kept (the filled ledger) or
+    changed (another ledger). filled_by_model = waiting + kept + changed"""
+    cur.execute("select waiting from ml_bank_filled(%s, %s)", (firm, client))
+    waiting = cur.fetchone()[0]
+    cur.execute("""select count(*) filter (where label = suggested), count(*) filter (where label is distinct from suggested) from ml_training_rows
+                    where firm_id = %s and client_id = %s and task = 'bank_ledger' and features ->> 'ml' = 'filled' and suggested_by = 'model'""", (firm, client))
+    kept, changed = cur.fetchone()
+    return {"filled_by_model": waiting + kept + changed, "filled_waiting": waiting, "filled_kept": kept, "filled_changed": changed}
 
 
 def learn(prev, rows, lines, version, books=(), own=None):
@@ -723,6 +743,16 @@ def bydate(rows):
 
 
 def rollback_why(prev, m, streak=0, at98=True):
+    """_rollback_why, but a drop measured on fewer than ROLLBACK_MIN holdout lines (m['holdout']) is no rollback: it is
+    noted in m['too_few'] ("too few to judge") and None returned"""
+    why, n = _rollback_why(prev, m, streak, at98), m.get("holdout")
+    if why and n is not None and n < ROLLBACK_MIN:
+        m["too_few"] = "too few to judge (%d holdout lines, under %d): %s" % (n, ROLLBACK_MIN, why)
+        return None
+    return why
+
+
+def _rollback_why(prev, m, streak=0, at98=True):
     """why tonight's model must not replace the last good one (prev: that one's model json), else None: its holdout top-1
     more than 3 points lower, or (at98) its >= 98% bucket under 98% right where the last good one's was >= 98%. Never a
     ROLLBACK_MAX-th night in a row (streak: nights rolled back since the last good one): then tonight's is kept, unless
@@ -1259,8 +1289,10 @@ def finish(prev, streak, nights, m, learned, preds, tpreds=(), mm=None, mpreds=(
     # compared on tonight's holdout: the linear model against the last good data's; the blend is judged so too (its >= 98%
     # bucket is the linear one's, and last night's blend top-1 was on another holdout: review of ed3fb3663)
     if served in ("linear", "blend") and m["model"].get("same_holdout"): last, judge = m["model"]["same_holdout"], models["linear"]
-    why = rollback_why(last, {"all_top1": judge.get("all_top1"), "at98": judge.get("at98")}, streak) if ROLLBACK_ON else None
-    late = ROLLBACK_ON and not why and streak >= ROLLBACK_MAX and rollback_why(last, {"all_top1": judge.get("all_top1"), "at98": judge.get("at98")})
+    jm = {"all_top1": judge.get("all_top1"), "at98": judge.get("at98"), "holdout": m.get("holdout")}
+    why = rollback_why(last, jm, streak) if ROLLBACK_ON else None
+    if jm.get("too_few"): m["model"]["too_few"] = jm["too_few"]
+    late = ROLLBACK_ON and not why and streak >= ROLLBACK_MAX and rollback_why(last, dict(jm))
     if late:   # kept past the limit although worse: flagged as drift
         m.update(drift=True, drift_why="; ".join(x for x in (m.get("drift_why"), "kept past the %d-night rollback limit: %s" % (ROLLBACK_MAX, late)) if x))
     if why:   # the last good model's suggestions stay (nothing is written over them); this night's numbers are recorded
@@ -1314,15 +1346,16 @@ def words(s):
 PARTY_MODES = ("upi", "neft", "rtgs", "imps", "ach", "card", "cash", "cheque", "transfer")   # their named counterparty is a party
 
 
-def shared_client(rows, heads):
+def shared_client(rows, heads, since=None):
     """one client's labelled lines as counts by (token, dir, head or None) and (token, dir, head, vtype), and its holdout
     (the last 20% by date): their counts, and those lines as {(tokens, dir, head): n}. Before counting, client-identifying
     words go: its own ledger names' (but the heads' generic words), the line's UPI name, and the named counterparty of a
     UPI / NEFT / RTGS / IMPS / ACH / card / cash / cheque / transfer line (a party: a person, a vendor, a merchant);
     numbers, amounts and handles never get this far (stoks). A label with no head counts as None: in the share's
-    denominator, never a pattern."""
+    denominator, never a pattern. new: the counts of the first 80%'s lines decided after since (the last good shared
+    model's run), so the same holdout can be scored on that model's data too (shared_holdout old)."""
     drop = set().union(*map(words, heads)) - GENERIC if heads else set()
-    c, v, c20, hold = Counter(), Counter(), Counter(), Counter()
+    c, v, c20, hold, new = Counter(), Counter(), Counter(), Counter(), Counter()
     rows = bydate(rows)
     cut = int(len(rows) * 0.8)
     for i, r in enumerate(rows):
@@ -1333,9 +1366,10 @@ def shared_client(rows, heads):
         for t in ts:
             c[(t, d, h)] += 1
             if i >= cut: c20[(t, d, h)] += 1
+            elif since and r[3] and r[3] > since: new[(t, d, h)] += 1
             if h and f.get("vtype") in VTYPES: v[(t, d, h, f["vtype"])] += 1
         if i >= cut and ts: hold[(frozenset(ts), d, h)] += 1
-    return c, v, c20, hold
+    return c, v, c20, hold, new
 
 
 def shared_patterns(clients):
@@ -1361,13 +1395,14 @@ def by_token(pats):
     return by
 
 
-def shared_holdout(clients):
+def shared_holdout(clients, old=False):
     """the shared model learnt from every client's first 80% by date, scored on their last 20%: (lines, coverage, precision)
-    - of the holdout lines it suggests a head for (share >= SHARED_MIN), how many had that head (a line of no head: wrong)"""
-    by = by_token(shared_patterns({k: (c - c20, v) for k, (c, v, c20, _) in clients.items()}))
+    - of the holdout lines it suggests a head for (share >= SHARED_MIN), how many had that head (a line of no head: wrong).
+    old: learnt from those lines less the ones decided since the last good shared model (its data), on the same holdout"""
+    by = by_token(shared_patterns({k: (x[0] - x[2] - (x[4] if old else Counter()), x[1]) for k, x in clients.items()}))
     n = said = right = 0
-    for _, _, _, hold in clients.values():
-        for (ts, d, h), k in hold.items():
+    for x in clients.values():
+        for (ts, d, h), k in x[3].items():
             n += k
             best = max((p for t in ts for p in by.get((t, d), ())), default=None)
             if best and best[0] >= SHARED_MIN: said += k; right += k * (best[1] == h)
@@ -1412,8 +1447,10 @@ def read_groups(cur, firm, client):
 
 def shared_run(cur, run_id, version, clients, kept, dry):
     """learn the shared patterns from every client's counts, measure them (first 80% by date -> last 20%), and unless that
-    is more than 3 points less precise than the last good shared model's (then its patterns and suggestions stay), write
-    them (all at once), then each client's suggestions; a row in ml_shared_metrics either way. Returns a report row."""
+    is more than 3 points less precise than the last good shared model's data on the same holdout (shared_holdout old;
+    30-Dec-2026: no longer its stored number, measured on another night's lines; no line new since it: the same model,
+    never a rollback; fewer than ROLLBACK_MIN lines suggested on: too few to judge) - then its patterns and suggestions
+    stay - write them (all at once), then each client's suggestions; a row in ml_shared_metrics either way. Returns a report row."""
     pats = shared_patterns({k: x[:2] for k, x in clients.items()})
     hn, hcov, hprec = shared_holdout(clients)
     by = by_token(pats)
@@ -1425,11 +1462,16 @@ def shared_run(cur, run_id, version, clients, kept, dry):
         cur.execute("select model, run_id from ml_shared_metrics where status = 'ok' order by run_id desc limit 1")
         r = cur.fetchone()
         cur.execute("select %s from ml_shared_metrics m join ml_runs r on r.id = m.run_id where m.status = 'rolled_back' and m.run_id > %%s" % NIGHTS, (r[1] if r else 0,))
-        why = rollback_why(r and {"all_top1": r[0].get("precision")}, {"all_top1": hprec}, cur.fetchone()[0], at98=False)
+        streak, fresh = cur.fetchone()[0], any(x[4] for x in clients.values())
+        same = shared_holdout(clients, old=True)[2] if fresh else hprec
+        jm = {"all_top1": hprec, "holdout": round(hn * hcov) if hcov is not None else 0}   # precision is over the lines it suggested on
+        why = rollback_why(r and {"all_top1": same}, jm, streak, at98=False)
         if why: m.update(status="rolled_back", error="rolled back: " + why.replace("top-1", "precision"))
+        sm = {"version": version, "precision": hprec, "coverage": hcov, "same_holdout": {"precision": same, "same_training": not fresh} if r else None}
+        if jm.get("too_few"): sm["too_few"] = jm["too_few"].replace("top-1", "precision")
         cur.execute("insert into ml_shared_metrics (run_id, status, error, patterns, clients, holdout, coverage, precision, predictions, cold_clients, cold_served, model)"
                     " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)", (run_id, m["status"], m["error"], m["patterns"], m["clients"], hn, hcov, hprec,
-                                                                             m["predictions"], m["cold_clients"], m["cold_served"], Jsonb({"version": version, "precision": hprec, "coverage": hcov})))
+                                                                             m["predictions"], m["cold_clients"], m["cold_served"], Jsonb(sm)))
         if not why:
             cur.execute("delete from ml_shared_patterns")
             cur.executemany("insert into ml_shared_patterns (token, dir, head, clients, lines, share, vtype, model_version) values (%s, %s, %s, %s, %s, %s, %s, %s)",
@@ -1701,6 +1743,7 @@ def learn_task(task, rows, items, version, prev=None, streak=0):
         return dict(m, status="skipped", error=str(e)), []
     m.update(status="ok", suggest=suggest, predictions=len(preds), model={"version": version, "task": task, "labels": len(mdl.classes), "all_top1": m.get("all_top1"),
                                                            "all_top3": m.get("all_top3"), "measured_on": "Tally history (the last 20% by date)", "certainty_cap": TASK_CAP})
+    if m.get("too_few"): m["model"]["too_few"] = m.pop("too_few")
     if task == "gst_rate": m["model"]["law_overrides"] = overrides
     return m, preds
 
@@ -1889,12 +1932,13 @@ def main(argv=None):
     ok = failed = tfailed = examples = predictions = tasks_ok = 0
     report = []
     try:
-        global HISTORY, TASKS_ON, SHARED_ON, ROLLBACK_ON, AB, MODELS_ON, GROUPS_ON   # migration 252 not run yet: learn from ml_training_rows alone (256 not run: the bank only; 257: no shared model; 300: groups by name, no transfer rule)
+        global HISTORY, TASKS_ON, SHARED_ON, ROLLBACK_ON, AB, MODELS_ON, GROUPS_ON, FILLED_ON   # migration 252 not run yet: learn from ml_training_rows alone (256 not run: the bank only; 257: no shared model; 300: groups by name, no transfer rule)
         cur.execute("select to_regprocedure('public.ml_tally_history_rows(uuid,text)') is not null, to_regprocedure('public.ml_task_history_rows(uuid,text,text)') is not null,"
                     " to_regclass('public.ml_shared_metrics') is not null,"   # 300: there and runnable by this role (else by name, as before)
                     " coalesce(has_function_privilege(to_regprocedure('public.ml_client_ledger_groups(uuid,text)'), 'execute')"
-                    " and has_function_privilege(to_regprocedure('public.ml_client_bank_accounts(uuid,text)'), 'execute'), false)")
-        HISTORY, TASKS_ON, SHARED_ON, GROUPS_ON = cur.fetchone()
+                    " and has_function_privilege(to_regprocedure('public.ml_client_bank_accounts(uuid,text)'), 'execute'), false),"
+                    " coalesce(has_function_privilege(to_regprocedure('public.ml_bank_filled(uuid,text)'), 'execute'), false)")   # 307
+        HISTORY, TASKS_ON, SHARED_ON, GROUPS_ON, FILLED_ON = cur.fetchone()
         ROLLBACK_ON, AB, MODELS_ON = SHARED_ON, not a.no_ab, not a.no_shadow   # 257 allows the status rolled_back
         global LAW
         LAW = read_law(cur); conn.commit()
@@ -1909,6 +1953,10 @@ def main(argv=None):
             except Exception as e:   # never stops the learning
                 conn.rollback(); log.error("corrections after posting: not scanned: %s", str(e)[:300])
         sclients, skept = {}, {}   # the shared model's counts per client; per client its heads, booked ledgers, open lines, own status
+        ssince = None   # the last good shared model's run: lines decided after it are not its data (shared_holdout old)
+        if SHARED_ON:
+            cur.execute("select r.started_at from ml_shared_metrics m join ml_runs r on r.id = m.run_id where m.status = 'ok' order by m.run_id desc limit 1")
+            ssince = (cur.fetchone() or [None])[0]
         cur.execute("select firm_id, client_id from ml_training_rows where task = 'bank_ledger' group by 1, 2"
                     + (" union select firm_id, client_id from ml_tally_history_clients()" if HISTORY else "") + " order by 1, 2")
         clients = cur.fetchall()
@@ -1951,7 +1999,7 @@ def main(argv=None):
                     st_, err_, ex_, pr_ = done[(firm, client)]; signal.alarm(0)
                     ok += 1; examples += ex_; predictions += pr_
                     if heads is not None:
-                        sclients[(firm, client)] = shared_client(rows, heads)
+                        sclients[(firm, client)] = shared_client(rows, heads, ssince)
                         skept[(firm, client)] = ({l: h for l, h in heads.items() if h}, Counter(r[1] for r in rows if heads.get(r[1])), [(r, f) for r, f in lines], err_ if st_ == "skipped" else None)
                     log.info("client %s: already learnt tonight (%s)", client, st_)
                     continue
@@ -1972,13 +2020,14 @@ def main(argv=None):
                 m, learned, preds = finish(prev, streak, nights, m, learned, preds, mm=mm, mpreds=mpreds)
                 m.setdefault("model", {})["labels"] = lst
                 m.update(used, seconds=round(time.time() - t0, 2))
+                if "filled" in m: m["model"]["filled"] = m.pop("filled")   # model->'filled' (no column for it)
                 if not a.dry_run:
                     write(cur, run_id, firm, client, version, m, learned, preds)
                 conn.commit()
                 signal.alarm(0)
                 ok += 1; examples += m["examples"]; predictions += len(preds)
                 if heads is not None:   # the shared model's counts: this firm's, summed over its clients (never kept per client)
-                    sclients[(firm, client)] = shared_client(rows, heads)
+                    sclients[(firm, client)] = shared_client(rows, heads, ssince)
                     skept[(firm, client)] = ({l: h for l, h in heads.items() if h}, Counter(r[1] for r in rows if heads.get(r[1])), [(r, f) for r, f in lines],
                                              m.get("error") if m["status"] == "skipped" else None)
                 log.info("client %s: %s%s, %d examples, top-1 %s, %d suggestions, %d learnt, peak %s MB", client, m["status"], " (%s)" % m["error"] if m.get("error") else "",

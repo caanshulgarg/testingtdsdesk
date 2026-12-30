@@ -736,6 +736,19 @@ c = train.connect(%r, True); print(train.read_client(c.cursor(), %r, "cA")[1])
     ok(r.returncode in (0, 1) and st and not any(x["status"] == "failed" for x in st) and all(x["r"] == "t" for x in st if x["status"] == "ok"),
        "300: the nightly run with groups and accounts, no client failed, model->'rules' written (%s %s)" % ([(x["client_id"], x["status"], x["error"]) for x in st], r.stderr[-300:]))
 
+    # migration 307 (30-Dec-2026): the nightly run writes the lines auto-fill really filled in model->'filled'; the shared
+    # model's row says what the last good shared data scored on tonight's holdout (model->'same_holdout')
+    db.sql(open(os.path.join(ROOT, "server", "tally-cloud", "migration-307-ml-bank-filled.sql")).read())
+    db.sql("insert into records values ('%s', 'bank_rows', 'cA:fill:0', 'cA', %s::jsonb, false)" % (FA, q(json.dumps({"rows": [
+        {"id": "f1", "fp": "fill-1", "state": "suggested", "source": "model", "userSet": False, "ledger": "Office Rent", "narr": "UPI/DEMOPARTY1/1/okaxis", "debit": 100, "credit": 0, "date": "2026-12-02"}]}))))
+    r = job()
+    run4 = db.one("select max(id) from ml_runs")
+    fl = db.rows("select model -> 'filled' ->> 'filled_waiting' w, model -> 'filled' ->> 'filled_by_model' n, used_autofill from ml_client_metrics where run_id = %s and firm_id = '%s' and client_id = 'cA'" % (run4, FA))
+    ok(r.returncode in (0, 1) and fl and fl[0]["w"] == "1" and fl[0]["n"] == "1" and fl[0]["used_autofill"] is not None,
+       "307: the nightly run writes model->'filled' (1 line filled, waiting) beside used_autofill (%s %s)" % (fl, r.stderr[-300:]))
+    sh = db.rows("select status, model -> 'same_holdout' sh from ml_shared_metrics where run_id = %s" % run4)
+    ok(sh and sh[0]["sh"] not in (None, "", "null") and "precision" in sh[0]["sh"], "the shared model's row carries model->'same_holdout' (%s)" % sh)
+
     # install.sh carries train.py unchanged
     b = subprocess.run([sys.executable, os.path.join(ROOT, "server", "ml-nightly", "build_install.py"), "--check"], capture_output=True, text=True)
     ok(b.returncode == 0, "install.sh's embedded train.py equals train.py (%s)" % b.stdout.strip())

@@ -1633,3 +1633,22 @@ linked one; the computer is the Windows name the bridge reports; a posting is no
 so an entry keyed by hand while its posting waited goes in twice (staging had no such held posting when 302 was written). No row
 changed; one transaction, lock_timeout 3 s, safe twice; md5 guards on all seven texts; SECURITY DEFINER search_path public, pg_temp;
 grants service_role only, as before. Tested: `tests/run_migration302.py` (RED before 302).
+
+## 306: the night's share_parity job takes 1 book a minute (branch mlfix-1230, 30-Dec-2026)
+
+**306** (`server/tally-cloud/migration-306-parity-one-a-minute.sql`). After 292. Staging 29-Dec: gst-run's share_parity still
+answered 546 WORKER_RESOURCE_LIMIT 5 times (20:04-21:22 UTC), two of them the two books of one minute together, as 292 found for
+27 books at once. The job `gst-share-parity` now calls `gst_share_books_parity(1)` instead of `(2)`; schedule and functions as 292
+left them (that night's checks were all done by 23:14 UTC at 2 a minute; 320 runs found nothing left). md5 guard on the job's
+command (292's or 306's own: safe twice); no table, function or grant changed. Undo: in the file's header. Tested:
+`tests/run_migration306.py`.
+
+## 307: ml_bank_filled, the lines auto-fill really filled (branch mlfix-1230, 30-Dec-2026)
+
+**307** (`server/tally-cloud/migration-307-ml-bank-filled.sql`). After 249. One new function `ml_bank_filled(firm, client) ->
+(waiting)`: the client's bank lines (records bank_rows, once per fp/id) with source 'model', state 'suggested', no person's
+decision. The nightly job (train.py read_filled, run only once 307 is there) writes `model->'filled'` {filled_by_model,
+filled_waiting, filled_kept, filled_changed} per client (kept / changed from the examples a press on a filled line sent:
+features ml 'filled'); used_autofill / used_autofill_right stay as they were (>= 98% suggestions a person decided, filled or
+not). SECURITY DEFINER search_path public, pg_temp; execute ml_worker and service_role only; md5 guard (another function of
+the name stops it); add-only, safe twice. Tested: `tests/run_migration307.py`, `tests/run_ml_nightly.py`.
