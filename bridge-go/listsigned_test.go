@@ -21,7 +21,8 @@ func TestShippedListSignedWithBuiltInKey(t *testing.T) {
 	}
 	sig, err := os.ReadFile(filepath.Join(dir, "latest.json.sig"))
 	if err != nil {
-		t.Skip("the list is kept unsigned (automatic updates off until the release signs it: FINCOM_SIGN_BRIDGE_LIST=1)")
+		// 2.5.47: never skipped. 2.5.17-2.5.46 shipped their lists unsigned and every bridge kept its old version
+		t.Fatal("the update list is not signed: no bridge would update itself (sign it: FINCOM_SIGN_BRIDGE_LIST=1, tools/bridge_list_sign.py)")
 	}
 	if err := verifySigned(body, string(sig)); err != nil {
 		t.Fatalf("latest.json.sig does not verify with the bridge's built-in key: %v (sign it again: tools/bridge_list_sign.py sign assets-test/bridge-go)", err)

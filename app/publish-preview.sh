@@ -45,6 +45,9 @@ if [ -f dist-test/assets/bridge-go/latest.json ]; then
     python3 "../tools/bridge_list_sign.py" sign dist-test/assets/bridge-go || { echo "The bridge's update list is not signed well: stopped (nothing published)."; exit 1; }
   elif [ -f dist-test/assets/bridge-go/latest.json.sig ]; then
     python3 "../tools/bridge_list_sign.py" verify dist-test/assets/bridge-go || { echo "The bridge's update list's signature does not verify (a new latest.json? sign it: FINCOM_SIGN_BRIDGE_LIST=1): stopped (nothing published)."; exit 1; }
+  elif [ "${FINCOM_SHIP_BRIDGE:-}" = 1 ] && [ "${FINCOM_BRIDGE_UNSIGNED_OK:-}" != 1 ]; then
+    # 30-Dec-2026 (bridge 2.5.47): 2.5.17-2.5.46 went out unsigned and no bridge updated itself for six weeks
+    echo "FINCOM_SHIP_BRIDGE=1 but the bridge's update list has no signature, so no bridge would update itself: stopped (nothing published). Sign it (FINCOM_SIGN_BRIDGE_LIST=1; the passphrase is connector_signing_passphrase in the staging project's vault), or FINCOM_BRIDGE_UNSIGNED_OK=1 to ship it unsigned on purpose."; exit 1
   else
     echo "Bridge update list shipped unsigned: bridges do not update themselves (FINCOM_SIGN_BRIDGE_LIST=1 signs it)."
   fi
