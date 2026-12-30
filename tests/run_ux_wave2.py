@@ -14,7 +14,9 @@ Every name is invented.
      listed, nothing sent; the copy empty or unknown: nothing held back. (Payroll's employees: tests/run_payroll_flow.py.)
   3. Bridge off: the posting bridge not heard for over 3 minutes, Bridge.post asks first ("FinCom Bridge is off on
      <its label>: your entries will wait until it's back", "Post anyway (they'll wait)"), never a computer's or Windows
-     name; Cancel queues nothing. Home: "N entries waiting for Tally since …" for postings waiting more than an hour.
+     name; Cancel queues nothing. Home says nothing of postings waiting for Tally (the owner, 30-Dec-2026: "don't show
+     these as errors.. when someone wants to post it only then"); the posting page still shows each one under Ready to
+     post with its grey "Waiting for Tally …" line.
   4. GST/TDS ledgers: the near-certain ones (the ledger check's "high", agreeing with the master) accepted by FinCom,
      shown folded as "Matched by FinCom (N) — review"; only the rest asked (the count on the TDS page drops).
 Screenshots (1440x900, scale 2) when SHOTS is set: SHOTS/ux2-<name>-<TAG>.png (TAG: after, or $TAG). UX2_PORT (8621)."""
@@ -207,15 +209,27 @@ def main():
             po = E("() => window.__po")
             ok(E("() => window.__q") == 0 and isinstance(po, dict) and po.get("code") == "cancelled", "Cancel: nothing queued, said (%s)" % (po if not isinstance(po, dict) else po.get("message")))
             E("() => { CloudPost.run = window.__bp[3]; window.postToProblem = window.__bp[0]; window.postToFromLink = window.__bp[1]; TCloud.has = window.__bp[2]; TCloud.postThrough = window.__pt; return true; }")
-            print("== 3. Home: entries waiting for Tally more than an hour")
-            E("""() => { const t = Date.now(); CloudJobs.at = t; CloudJobs.busy = false; CloudJobs.list = [{id: 'j1', client_id: CO().id, company: 'Made Up Traders', status: 'waiting', n: 3, done: 0, created_at: new Date(t - 3 * 3600e3).toISOString()},
+            print("== 3. postings waiting for Tally: not on Home, still on the posting page")
+            E("""() => { const t = Date.now(); CloudJobs.at = t; CloudJobs.busy = false; CloudJobs.list = [{id: 'j1', client_id: CO().id, company: 'Made Up Traders', status: 'waiting', n: 3, done: 0, created_at: new Date(t - 3 * 3600e3).toISOString(), entry_ids: ['uw1'], items: [{id: 'uw1', state: 'waiting'}]},
               {id: 'j2', client_id: CO().id, company: 'Made Up Traders', status: 'waiting', n: 2, done: 0, created_at: new Date(t - 10 * 60000).toISOString()}, {id: 'j3', client_id: CO().id, status: 'done', n: 4, done: 4, created_at: new Date(t - 5 * 3600e3).toISOString()}];
               navHome('today'); return true; }"""); settle(1200)
-            ok(re.match(r"^3 entries waiting for Tally since .+", txt("#app [data-home-waiting]")) is not None, "Home: “3 entries waiting for Tally since …” (%s)" % txt("#app [data-home-waiting]"))
-            shot("home-waiting")
-            pg.click("#app [data-home-waiting-go]"); settle(1200)
-            ok(E("[S.homeTab, S.tallyTab]") == ["tally", "sent"], "See them: Sent to Tally")
-            E("() => { CloudJobs.list = []; navHome('today'); }"); settle(400)
+            home = E("() => document.querySelector('#app').innerText")
+            ok(n("#app [data-home-waiting]") == 0 and "waiting for Tally" not in home and "post by themselves" not in home, "Home: no “N entries waiting for Tally since …” line with waiting postings seeded")
+            shot("home-no-waiting")
+            # the posting page: a made-up approved bill whose register record is queued (job j1, 3 hours ago)
+            E("""async () => { const cid = CO().id, t = (m) => new Date(Date.now() - m * 60000).toISOString();
+              const e = newEntry('Manual entry'); e.id = 'uw1'; Object.assign(e.x, {vendorName: 'Made Up Stationers', vendorGstin: '', invoiceNo: 'MS/1', invoiceDate: '2026-12-03', taxable: 950, total: 950});
+              e.natureId = 'professional'; e.partyLedger = 'Made Up Stationers'; e.expenseLedger = 'Professional Charges'; e.fileHash = 'fh-uw1'; S.data[cid].entries[e.id] = e; approve(e); e.approvedAt = t(500);
+              const g = {fincom_id: 'uw1', entry_id: 'uw1', kind: 'bill', company: CO().postTo || CO().tallyName || CO().name, state: 'queued', master_id: null, id_inferred: false, vch_type: 'Journal', vch_no: '', vch_date: '2026-12-03', amount: 950,
+                tally_words: '', job_id: 'j1', source: 'reply', changed_by: null, changed_at: t(180), queued_at: t(180), sent_at: null, settled_at: null, sub_code: null, closed_at: null, closed_as: null, closed_note: null};
+              window.__ra = TCloud.restAll; TCloud.restAll = async (u) => /^tally_post_register/.test(u) ? [g] : window.__ra(u);
+              for (let i = 0; i < 100 && typeof PostReg === 'undefined'; i++) await new Promise((r) => setTimeout(r, 100));
+              await PostReg.load(cid, true); await Rec.openClientTab(cid, 'dash'); return true; }"""); settle(1200)
+            E("() => goStep('post', 'bills')"); settle(2000)
+            w = txt('#app [data-queue-row="uw1"] [data-nt-wait]')
+            ok(n('#app [data-queue-row="uw1"]') == 1 and w.startswith("Waiting for Tally since"), "the posting page: the waiting bill listed, with its grey “Waiting for Tally since …” line (%s)" % w)
+            shot("post-waiting")
+            E("() => { TCloud.restAll = window.__ra; delete S.data[CO().id].entries.uw1; CloudJobs.list = []; navHome('today'); }"); settle(400)
         tryit("3", s3)
 
         def s4():
