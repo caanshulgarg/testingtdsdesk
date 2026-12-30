@@ -1636,7 +1636,7 @@ grants service_role only, as before. Tested: `tests/run_migration302.py` (RED be
 
 ## 306: the night's share_parity job takes 1 book a minute (branch mlfix-1230, 30-Dec-2026)
 
-**306** (`server/tally-cloud/migration-306-parity-one-a-minute.sql`). After 292. Staging 29-Dec: gst-run's share_parity still
+**306** (`server/tally-cloud/migration-306-parity-one-a-minute.sql`, md5 `1e526b4fb4bc1fa47f9f5b699daf07df`; **run on staging 30-Dec-2026 04:03 UTC**, without its begin/commit lines, as migration `306_parity_one_a_minute`; read back: the job's command md5 56107ce683ee3abbd0d0b2e89d9e47ef, schedule `* 20-23 * * *`). After 292. Staging 29-Dec: gst-run's share_parity still
 answered 546 WORKER_RESOURCE_LIMIT 5 times (20:04-21:22 UTC), two of them the two books of one minute together, as 292 found for
 27 books at once. The job `gst-share-parity` now calls `gst_share_books_parity(1)` instead of `(2)`; schedule and functions as 292
 left them (that night's checks were all done by 23:14 UTC at 2 a minute; 320 runs found nothing left). md5 guard on the job's
@@ -1645,7 +1645,7 @@ command (292's or 306's own: safe twice); no table, function or grant changed. U
 
 ## 307: ml_bank_filled, the lines auto-fill really filled (branch mlfix-1230, 30-Dec-2026)
 
-**307** (`server/tally-cloud/migration-307-ml-bank-filled.sql`). After 249. One new function `ml_bank_filled(firm, client) ->
+**307** (`server/tally-cloud/migration-307-ml-bank-filled.sql`, md5 `15c09f88c178ac08d418c62c611788a3`; **run on staging 30-Dec-2026 04:03 UTC**, without its begin/commit lines, as migration `307_ml_bank_filled`; read back: prosrc md5 a18765ef67c1c521107dc70777f77d63, security definer, search_path public, pg_temp, execute ml_worker yes, anon / authenticated no). After 249. The job reads it only after install.sh is pasted again. One new function `ml_bank_filled(firm, client) ->
 (waiting)`: the client's bank lines (records bank_rows, once per fp/id) with source 'model', state 'suggested', no person's
 decision. The nightly job (train.py read_filled, run only once 307 is there) writes `model->'filled'` {filled_by_model,
 filled_waiting, filled_kept, filled_changed} per client (kept / changed from the examples a press on a filled line sent:
