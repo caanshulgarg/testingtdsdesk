@@ -138,6 +138,7 @@ ok(likely(QS).join("|") === "QX SPACES", "QX Space: only its own company is like
 ok(likely(QD).length === 2 && likely(QD).every((c) => c.startsWith("QX DESIGNS")), "QX Designs: only its own two companies are likely (" + likely(QD).join(", ") + ")");
 ok(nameScore("QX Space", "QX DESIGNS PRIVATE LIMITED") === 0 && nameScore("JK Tyres", "JK Cement") === 0, "initials alone: no likeness");
 ok(nameScore("QX Space", "QX SPACES") === 1 && nameScore("AB Traders", "AB Traders Pvt Ltd") === 1, "a plural, or Pvt Ltd: the same words");
+ok(nameScore("QX", "QX Pvt Ltd") === 1 && nameScore("JK & Co", "JK") === 1 && nameScore("7Q", "7Q Private Limited") === 1, "a name of short words only, and the same plus Pvt Ltd / Co: still the same (" + [nameScore("QX", "QX Pvt Ltd"), nameScore("JK & Co", "JK"), nameScore("7Q", "7Q Private Limited")] + ")");
 ok(similarClients("QX Spaces India", "", [QS, QD]).every((d) => d.client.id !== QD.id), "a new 'QX Spaces India' is never said to be like QX Designs");
 console.log(fails ? "\n" + fails + " failed" : "\nall passed");
 process.exit(fails ? 1 : 0);

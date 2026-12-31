@@ -137,14 +137,14 @@ function autoLinkOrder(list, clients, linkedClients) {
 const tnWords = (s) => tallyNameKey(s).split(" ").filter((w) => w.length > 1 && !["pvt", "ltd", "llp", "co", "the"].includes(w)).map((w) => (w.length > 3 && /[^s]s$/.test(w) ? w.slice(0, -1) : w));
 // how alike two names are, 0..1: the share of the shorter name's words the other has. Initials shared alone ("IX Space" /
 // "IX Designs", staging 31-Dec-2026: another client's company offered level with the client's own) are no likeness: 0
-// unless a word of 3 letters or more is shared too
+// unless a word of 3 letters or more is shared too, or every word of both names is ("JK & Co" / "JK")
 function nameScore(a, b) {
   const x = tnWords(a), y = tnWords(b);
   if (!x.length || !y.length) return 0;
   if (tallyNameKey(a) === tallyNameKey(b)) return 1;
   const [s, l] = x.length <= y.length ? [x, new Set(y)] : [y, new Set(x)];
   const hit = s.filter((w) => l.has(w));
-  return hit.some((w) => w.length > 2) ? hit.length / Math.max(x.length, y.length) : 0;
+  return hit.some((w) => w.length > 2) || hit.length === Math.max(x.length, y.length) ? hit.length / Math.max(x.length, y.length) : 0;
 }
 
 // the companies offered for a client, best first: {company, gstin, ..., score, why: "gstin" | "name" | "like" | ""}
