@@ -3277,9 +3277,11 @@ async function periodDaysFor(firm: string, body: any, stopped: boolean, max = 3,
       const checkDays = async () => {
         // 30-Oct-2026 (the owner: an upload that differs from Tally is found and corrected; migration 133): the uploaded days
         // to check against Tally, in the room left of the answer, through the same older-entries path (no new Tally request)
-        // migration 222 (the SQL builder, 24-Nov-2026): with 222 the check's days go ONLY by claim (tally_days_claim: a bridge
-        // serving the book), never by the plain list below, which cannot leave out the days FinCom queued by itself
-        if (out.length < max && Date.now() - checkMissing >= 600000 && (byClaim || !autoOn)) {
+        // migration 222 (the SQL builder, 24-Nov-2026): FinCom's new days (delete, future, retry) go only by claim (tally_days_claim:
+        // a bridge serving the book). next-fix-checkdays-1231: a book nobody serves by 146's rules (its link has no Tally GUID
+        // yet) still gets the person's and the held / gap days by the plain list with p_auto false (222's own rule for an old
+        // bridge), as its period days go; it got no check day at all, so its held days waited for ever
+        if (out.length < max && Date.now() - checkMissing >= 600000) {
           // (asked for the room left plus this company's days already listed, so a day of both never leaves the room empty)
           // 30-Oct-2026 (migration 135, the owner's "Check for changes in Tally"): tally_check_next_open, 133's own rule except
           // that a "Bring books from Tally" stopped before the person's press no longer holds the check; a cloud without 135:
@@ -3291,7 +3293,7 @@ async function periodDaysFor(firm: string, body: any, stopped: boolean, max = 3,
             if (got.error && missingFn(String(got.error.message || ""))) { daysClaimMissing = Date.now(); got = null; } else claimed = true;
           }
           if (!got && Date.now() - openMissing >= 600000) {
-            got = await rpcAuto("tally_check_next_open", cArgs, newBridge);
+            got = await rpcAuto("tally_check_next_open", cArgs, false);     // (never claimed: FinCom's new days left out)
             if (got.error && missingFn(String(got.error.message || ""))) { if (!openMissing) console.log("tally-ingest beat: the check's days by 133's rule: migration 135 is not applied"); openMissing = Date.now(); got = null; }
           }
           if (!got) got = await db.rpc("tally_check_next", cArgs);
