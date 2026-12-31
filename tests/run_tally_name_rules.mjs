@@ -1,7 +1,7 @@
 // node tests/run_tally_name_rules.mjs - the one rule for linking a client to its Tally company (server/_shared/tallyname.js,
 // 23-Oct-2026: Salesify was linked by itself to VMS EVENTS, and its own company "SALESIFY MARKETING LLP - (from 1-Apr-25)"
 // never matched "Salesify Marketing LLP"). The names are the firm's own from staging.
-import { tallyNameKey, sameTallyName, tallyYearKey, tallyLookKey, autoLinkFor, autoLinkOrder, suggestFor, similarClients, clientNameFromTally } from "../server/_shared/tallyname.js";
+import { tallyNameKey, sameTallyName, tallyYearKey, tallyLookKey, autoLinkFor, autoLinkOrder, suggestFor, similarClients, clientNameFromTally, nameScore } from "../server/_shared/tallyname.js";
 let fails = 0;
 const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
 
@@ -126,5 +126,18 @@ ok(autoLinkOrder([mum, { name: "Zeta", gstin: "" }, own], [ABC, GS], new Set()).
 ok(autoLinkFor(mum, [ABC, GS], [], [{ company: "ABC Traders", gstin: "07AAAPA1234A1Z5", client: "" }]) === null, "the PAN step alone: another company has the client's own GSTIN: a person");
 ok(autoLinkFor(mum, [Object.assign({}, ABC, { gstin: "", pan: "AAAPA1234A" })], [], [{ company: "ABC Traders Pune", gstin: "27AAAPA1234A2Z0", client: "" }]) === null, "another unlinked company of the same PAN: a person");
 ok(autoLinkFor(mum, [ABC, GS], [], [{ company: "ABC Traders", gstin: "07AAAPA1234A1Z5", client: "c-other" }]) === null, "the client's own GSTIN on a company of another client: still a person");
+
+// 7. two clients whose names start with the same initials (staging, 31-Dec-2026: a client "<XY> Space" was offered
+// "<XY> DESIGNS PRIVATE LIMITED", another client's books, as a similar name, level with its own company "<XY> SPACES"):
+// a shared word of one or two letters alone is not a likeness; a plural "s" is not another word. Made-up names.
+const QS = { id: "c-qs", name: "QX Space", gstin: "" }, QD = { id: "c-qd", name: "QX Designs Private Limited", gstin: "" };
+const qcos = [{ company: "QX DESIGNS PRIVATE LIMITED - (from 1-Apr-2021)", gstin: "", client: "" }, { company: "QX SPACES", gstin: "", client: "" },
+  { company: "QX DESIGNS PRIVATE LIMITED - (from 1-Apr-25)", gstin: "", client: "" }, { company: "QX SOLUTIONS INDIA PRIVATE LIMITED", gstin: "", client: "" }];
+const likely = (co) => suggestFor(co, qcos).filter((x) => x.score > 0).map((x) => x.company);
+ok(likely(QS).join("|") === "QX SPACES", "QX Space: only its own company is likely (" + suggestFor(QS, qcos).map((x) => x.company + ":" + x.score).join(", ") + ")");
+ok(likely(QD).length === 2 && likely(QD).every((c) => c.startsWith("QX DESIGNS")), "QX Designs: only its own two companies are likely (" + likely(QD).join(", ") + ")");
+ok(nameScore("QX Space", "QX DESIGNS PRIVATE LIMITED") === 0 && nameScore("JK Tyres", "JK Cement") === 0, "initials alone: no likeness");
+ok(nameScore("QX Space", "QX SPACES") === 1 && nameScore("AB Traders", "AB Traders Pvt Ltd") === 1, "a plural, or Pvt Ltd: the same words");
+ok(similarClients("QX Spaces India", "", [QS, QD]).every((d) => d.client.id !== QD.id), "a new 'QX Spaces India' is never said to be like QX Designs");
 console.log(fails ? "\n" + fails + " failed" : "\nall passed");
 process.exit(fails ? 1 : 0);
