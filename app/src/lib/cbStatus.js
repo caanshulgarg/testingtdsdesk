@@ -38,6 +38,8 @@ export function statusOf(pg, x = {}) {
       if (x.lw === "No") return { st: "need", det: "Nothing came from Tally — read again", act: "read" };
       if (x.ew === "No") return { st: "need", det: "Entries missing — read again", act: "read" };
       if (x.need) return { st: "need", det: short(todo) || "See what to do", act: "read" };
+      // (read before but its ledgers or entries still "Not yet": never Up to date; Reading only while they come in)
+      if (x.lw === "Not yet" || x.ew === "Not yet") return x.going || x.syncing ? { st: "reading", det: x.lw === "Not yet" ? "Reading ledgers from Tally" : "Reading entries from Tally", act: "" } : { st: "wait", det: (x.lw === "Not yet" ? "Ledgers" : "Entries") + " not read yet", act: "" };
       if ("last" in x && !x.last && !(x.lw === "Yes" && x.ew === "Yes")) return { st: "wait", det: "Not read yet", act: "" };
       return { st: "ok", det: "", act: "check" };
     case "reading":
