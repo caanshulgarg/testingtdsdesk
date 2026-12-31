@@ -1,7 +1,7 @@
 {
   "_": "Edge functions deployed as uploaded files from one commit (tools/deploy-fn-files.md). sha: the commit the files come from; entry: the module the root index.ts imports; call: true when index.ts calls its exported main() (the module only serves when it is the main module, import.meta.main); rollback: the version to go back to.",
   "fincom-call":       { "sha": "2d5abe022e2b69434da2defbd0219345c0fd0c4e", "entry": "server/video-calls/index.ts",       "call": true,  "verify_jwt": false },
-  "tally-ingest":      { "sha": "a4a8e538f630321a5037474aa55197c15cd9d43f", "entry": "server/tally-cloud/index.ts",       "call": false, "verify_jwt": false },
+  "tally-ingest":      { "sha": "bf2c04c06e090f640bd32c2766ab00edf1ac5f99", "entry": "server/tally-cloud/index.ts",       "call": false, "verify_jwt": false },
   "gst-2b-match":      { "sha": "2d5abe022e2b69434da2defbd0219345c0fd0c4e", "entry": "server/gst-2b-match/index.ts",      "call": false, "verify_jwt": false },
   "fincom-assistant":  { "sha": "2d5abe022e2b69434da2defbd0219345c0fd0c4e", "entry": "server/assistant/index.ts",         "call": true,  "verify_jwt": false },
   "tds-challan-match": { "sha": "2d5abe022e2b69434da2defbd0219345c0fd0c4e", "entry": "server/tds-challan-match/index.ts", "call": false, "verify_jwt": false },
