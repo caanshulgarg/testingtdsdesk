@@ -52,6 +52,13 @@ is(F, { last: "2026-12-30T05:00:00Z", lw: "No" }, "need", "read", "Nothing came 
 is(F, { last: "2026-12-30T05:00:00Z", ew: "No" }, "need", "read", "Entries missing — read again");
 is(F, { last: "2026-12-30T05:00:00Z", need: true, todo: "Opening balances need a look" }, "need", "read", "Opening balances need a look");
 is(F, { last: "" }, "wait", "", "Not read yet");
+// (bug 31-Dec: read before, entries still "Not yet" in Tally showed Up to date)
+is(F, { last: "2026-12-30T05:00:00Z", lw: "Yes", ew: "Not yet" }, "wait", "", "Entries not read yet");
+is(F, { last: "2026-12-30T05:00:00Z", lw: "Not yet", ew: "Not yet" }, "wait", "", "Ledgers not read yet");
+is(F, { last: "2026-12-30T05:00:00Z", lw: "Yes", ew: "Not yet", going: true }, "reading", "", "Reading entries from Tally");
+is(F, { last: "2026-12-30T05:00:00Z", lw: "Not yet", syncing: true }, "reading", "", "Reading ledgers from Tally");
+is(F, { last: "2026-12-30T05:00:00Z", lw: "Yes", ew: "Not yet", need: true, todo: "Opening balances need a look" }, "need", "read");
+is(F, { last: "2026-12-30T05:00:00Z", lw: "Yes", ew: "Yes", need: false, todo: "Nothing to do" }, "ok", "check", "");   // genuinely up to date stays so
 ok(WORDS.wait === "● Waiting" && chipCounts(["wait", "reading"]).need === 0 && chipCounts(["wait"]).ok === 0 && chipCounts(["wait"]).all === 1, "Waiting: grey, counted in All only");
 
 console.log("== Zoho Books (never Open in Tally)");
