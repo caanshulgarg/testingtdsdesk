@@ -7,8 +7,9 @@ fake_supabase.py). Checks:
   2. a day FinCom queued by itself (tally_check_days.source held, delete, gap, future) goes to a bridge of 2.5.16 or later
      that serves the book (tally_days_claim) as an ordinary check day: no new kind, nothing else in it (no new Tally request)
   3. a bridge older than 2.5.16: none of those days, nor the held deletes' or the gap's days; a person's days as before
-  4. a bridge not serving the book (no claim): no check day at all (with 222 only by claim), nor the held deletes' or the
-     gap's days
+  4. a bridge not serving the book (no claim, e.g. a link with no Tally GUID yet): the person's days and the held days
+     (upload, check, fill, held, gap) by the plain list with p_auto false, never FinCom's new ones (delete, future,
+     retry); 31-Dec-2026: they were never handed at all while the book's period days were
   6. the check's days before the period's (a stuck line's day never waits behind older days)
   7. each new pick-up word of this bridge for a check day told to tally_autoday_pickup, once
   8. a day read in bands: 222's 5-argument tally_check_heads with the bands; the held deletes and the period's count only
@@ -127,9 +128,11 @@ try:
     LB = BOOKS["LONELY CO"][0]
     c, r, pd, days = beat("LONELY CO")
     ok(asked("tally_autoday_queue") == [("tally_autoday_queue", LB, None)], "4. its days queued all the same (%s)" % asked("tally_autoday_queue"))
-    ok(not [x for x in asked("tally_days_claim") if x[1] == LB], "4. not by claim: no check day (222 hands them only by claim) (%s)" % days)
-    ok(not asked("tally_check_next_open") and not asked("tally_check_next"), "4. the plain list not asked (%s)" % [x[0] for x in ORDER])
-    ok(days == ["20260401", "20260402"] and asked("tally_held_front") and asked("tally_gap_front"), "4. its held deletes' and gap's reads as before (%s)" % days)
+    ok(not [x for x in asked("tally_days_claim") if x[1] == LB], "4. not by claim (%s)" % days)
+    op = [a for a in FS.ARGS.get("tally_check_next_open") or [] if a.get("p_book") == LB]
+    ok(asked("tally_check_next_open") and op and op[-1].get("p_auto") is False, "4. the plain list asked with p_auto false (%s)" % op[-1:])
+    ok(days == ["20260401", "20260402", "20260410", "20260413", "20260414", "20260415"] and asked("tally_held_front") and asked("tally_gap_front"),
+       "4. the held deletes', the gap's, and the held / gap / person's check days; no delete, future (%s)" % days)
 
     print("== 1b. a company without a starting point: queued, not handed")
     NB = BOOKS["NOSTART CO"][0]
