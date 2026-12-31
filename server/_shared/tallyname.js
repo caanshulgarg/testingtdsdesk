@@ -133,14 +133,18 @@ function autoLinkOrder(list, clients, linkedClients) {
   const rank = (c) => { const m = autoLinkFor(c, clients, linkedClients); return m ? r[m.why] : 3; };
   return (list || []).map((c, i) => [rank(c), i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
 }
-const tnWords = (s) => tallyNameKey(s).split(" ").filter((w) => w.length > 1 && !["pvt", "ltd", "llp", "co", "the"].includes(w));
-// how alike two names are, 0..1: the share of the shorter name's words the other has
+// (a word's plural "s" off, as the app's baseKey: "spaces" = "space"; "business", "gas" kept)
+const tnWords = (s) => tallyNameKey(s).split(" ").filter((w) => w.length > 1 && !["pvt", "ltd", "llp", "co", "the"].includes(w)).map((w) => (w.length > 3 && /[^s]s$/.test(w) ? w.slice(0, -1) : w));
+// how alike two names are, 0..1: the share of the shorter name's words the other has. Initials shared alone ("IX Space" /
+// "IX Designs", staging 31-Dec-2026: another client's company offered level with the client's own) are no likeness: 0
+// unless a word of 3 letters or more is shared too, or every word of both names is ("JK & Co" / "JK")
 function nameScore(a, b) {
   const x = tnWords(a), y = tnWords(b);
   if (!x.length || !y.length) return 0;
   if (tallyNameKey(a) === tallyNameKey(b)) return 1;
   const [s, l] = x.length <= y.length ? [x, new Set(y)] : [y, new Set(x)];
-  return s.filter((w) => l.has(w)).length / Math.max(x.length, y.length);
+  const hit = s.filter((w) => l.has(w));
+  return hit.some((w) => w.length > 2) || hit.length === Math.max(x.length, y.length) ? hit.length / Math.max(x.length, y.length) : 0;
 }
 
 // the companies offered for a client, best first: {company, gstin, ..., score, why: "gstin" | "name" | "like" | ""}
