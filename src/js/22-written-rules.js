@@ -524,9 +524,13 @@ async function uploadStatements(files, force, opts){
       if (!parsed.rows.length) throw {code: "bank_no_rows", diag: parsed.diag};
       if (await held()) continue;
       if (typeof upStep == "function") await upStep("lines", parsed.rows.length);
-      // a dated line whose amount could not be read is said, never dropped unseen (next-fix-audit-imports)
-      if (parsed.rows.unread) toast(parsed.rows.unread + " dated line" + (parsed.rows.unread > 1 ? "s" : "") + " of " + file.name + " left out: the amount could not be read. Check them in the bank's copy.");
+      // a dated line whose amount could not be read is said, never dropped unseen (next-fix-audit-imports); and any printed
+      // line with a date and an amount that no line read stands for (parsed.unreadLines: BankLayout.unreadLines)
+      const unN = Math.max(parsed.rows.unread || 0, (parsed.unreadLines || []).length);
+      if (unN) toast(unN + " dated line" + (unN > 1 ? "s" : "") + " of " + file.name + " could not be read" + (parsed.unreadLines && parsed.unreadLines[0] ? " (page " + parsed.unreadLines[0].page + ": \u201c" + parsed.unreadLines[0].text.slice(0, 60) + "\u201d" + (unN > 1 ? " and more" : "") + ")" : "") + ". Check them in the bank's copy.");
       const meta = parsed.meta;
+      // an IFSC that is no bank branch's (the RBI's list, app/src/lib/ifsc.js) was misread: never kept on the account
+      if (meta.ifsc && window.Ifsc && window.Ifsc.check(meta.ifsc) === false) meta.ifsc = "";
       const chk = checkBalances(parsed.rows, meta);
       // which bank account of this client
       const last4 = meta.acct ? meta.acct.replace(/\D/g, "").slice(-4) : "";

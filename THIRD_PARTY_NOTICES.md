@@ -45,3 +45,13 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## razorpay/ifsc (the IFSC check's list of branches)
+
+- Source: <https://github.com/razorpay/ifsc>, file `src/IFSC.json`
+- Commit used: `156e9ffa0775a91f3d58d7f9e641df0848b16bc7` (fetched 1-Jan-2027)
+- Licence: the code MIT (`assets/ifsc/LICENSE`, Copyright (c) 2020 Razorpay); the dataset itself public domain (the
+  project's README, "License")
+- What is used: `assets/ifsc/IFSC.json` as it stands (each bank code's list of branch codes), read by
+  `app/src/lib/ifsc.js`, which checks a code the way the project's `validate()` does (rewritten, nothing of theirs is run).
+  To refresh: copy a newer `src/IFSC.json` over it and change the commit above.

@@ -116,7 +116,8 @@ const NewLed = {
   bankOf(r){
     const u = String(r.narr || "").toUpperCase(), ifsc = (u.match(/\b([A-Z]{4}0[A-Z0-9]{6})\b/) || [])[1] || "";
     const ac = ((u.match(/\b(\d{9,18})\b/g) || []).find(n => n !== String((r.dec || {}).utr || "")) || "");
-    return ifsc && ac ? {acNo: ac, ifsc} : {acNo: "", ifsc: ""};
+    // (an IFSC-shaped word that is no bank branch's, app/src/lib/ifsc.js, is never written to Tally)
+    return ifsc && ac && !(window.Ifsc && window.Ifsc.check(ifsc) === false) ? {acNo: ac, ifsc} : {acNo: "", ifsc: ""};
   },
   // the review list for these lines: one line per new name (the lines of one party merged), what was left out
   plan(rows){

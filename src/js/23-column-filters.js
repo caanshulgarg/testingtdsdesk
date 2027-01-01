@@ -209,7 +209,8 @@ async function openCreateLedger(name, rowId, targetFk, opts){
   const row = rowId ? bankRow(rowId) : null;
   const guess0 = opts.group || (row ? (row.debit ? "Sundry Creditors" : "Sundry Debtors") : "Sundry Creditors"), guess = groups.find(g => g.toLowerCase() === guess0.toLowerCase()) || guess0;
   const acNo = row ? ((row.narr.match(/\b(\d{9,18})\b/) || [])[1] || "") : "";
-  const ifsc = row ? ((row.narr.toUpperCase().match(/\b([A-Z]{4}0[A-Z0-9]{6})\b/) || [])[1] || "") : "";
+  // (an IFSC-shaped word that is no bank branch's, a reference number, is not offered: app/src/lib/ifsc.js)
+  const ifsc0 = row ? ((row.narr.toUpperCase().match(/\b([A-Z]{4}0[A-Z0-9]{6})\b/) || [])[1] || "") : "", ifsc = ifsc0 && window.Ifsc && window.Ifsc.check(ifsc0) === false ? "" : ifsc0;
   const near = Array.from(knownLedgers().values()).map(l => ({l, s: nameSim(l.name, name)})).filter(x => x.s >= 0.7).sort((a, c) => c.s - a.s).slice(0, 3);
   const ans = await askConfirm({title: "Create a ledger in Tally", ok: "Create ledger",
     body: (near.length ? '<p class="bk-warn">Similar ledgers already in Tally: ' + near.map(x => "<b>" + esc(x.l.name) + "</b>").join(", ") + ". Make sure this is a different party.</p>" : "") +
@@ -219,7 +220,7 @@ async function openCreateLedger(name, rowId, targetFk, opts){
       '<label><span>Bank account no. (optional)</span><input type="text" id="nlAc" value="' + esc(acNo) + '"></label><label><span>IFSC (optional)</span><input type="text" id="nlIfsc" value="' + esc(ifsc) + '"></label></div>' +
       '<p class="note">The ledger is created in Tally together with the entries, when you import the Tally file.</p>',
     read: () => { const v = id => (document.getElementById(id) || {}).value || ""; return {name: v("nlName").trim(), group: v("nlGroup"), pan: v("nlPan"), gstin: v("nlGstin"), ac: v("nlAc"), ifsc: v("nlIfsc")}; },
-    validate: d => !d.name ? "Enter the ledger name." : (exactLedger(d.name) && !(ledgerInfo(d.name) || {}).pending) ? "\u201c" + exactLedger(d.name) + "\u201d already exists in Tally: choose it from the list." : (d.pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/i.test(d.pan)) ? "The PAN does not look right." : (d.gstin && !gstinValid(d.gstin.toUpperCase())) ? "The GSTIN does not look right." : ""});
+    validate: d => !d.name ? "Enter the ledger name." : (exactLedger(d.name) && !(ledgerInfo(d.name) || {}).pending) ? "\u201c" + exactLedger(d.name) + "\u201d already exists in Tally: choose it from the list." : (d.pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/i.test(d.pan)) ? "The PAN does not look right." : (d.gstin && !gstinValid(d.gstin.toUpperCase())) ? "The GSTIN does not look right." : (d.ifsc.trim() && window.Ifsc && window.Ifsc.check(d.ifsc) === false) ? "The IFSC is not a bank branch\u2019s in the RBI\u2019s list: check it, or leave it empty." : ""});
   if (!ans) return null;
   const d = ans.data;
   if (!createLedger(d.name, d.group, d.pan, d.gstin, d.ac, d.ifsc)) return null;

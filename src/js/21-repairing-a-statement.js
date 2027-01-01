@@ -159,9 +159,13 @@ async function readStatement(file, progress, force, opts){
   const diag = {file: file.name, size: file.size, tried: []};
   // the pages left unread (statementImages: over 60 pages; pdfTextPages: over 400), for the reader chosen
   file.cut = null;
-  const done = () => { best.p.method = best.method; best.p.diag = diag; best.p.cut = (file.cut || {})[/OCR|Claude/.test(best.method) ? "img" : "txt"] || null; return best.p; };
+  // (a text PDF read on the upload path: the printed lines with a date and an amount that no line read stands for, said as
+  // lines FinCom could not read, never dropped unseen: BankLayout.unreadLines, app/src/lib/bankLayout.js)
+  const done = () => { best.p.method = best.method; best.p.diag = diag; best.p.cut = (file.cut || {})[/OCR|Claude/.test(best.method) ? "img" : "txt"] || null;
+    if (BL && pages && /^PDF/.test(best.method)) try { best.p.unreadLines = diag.unreadLines = BL.unreadLines(best.p, pages); } catch (e){ diag.unreadErr = String((e && e.message) || e); }
+    return best.p; };
   const note = (method, p, err) => diag.tried.push({method, rows: p && p.rows ? p.rows.length : 0, score: scoreParse(p), error: err ? bankErr(err) : ""});
-  let best = null;
+  let best = null, pages = null, BL = null;
   // the heading-free reader with the page given its turn as it goes (FINCOM-APP-STAGING-1J): the same lines
   const byLines = pages => typeof parseByLines.async === "function" ? parseByLines.async(pages) : parseByLines(pages);
   const consider = (method, p) => { const sc = scoreParse(p); note(method, p); if (sc > 0 && (!best || sc > best.score)) best = {p, score: sc, method}; };
@@ -185,7 +189,6 @@ async function readStatement(file, progress, force, opts){
     for (let i = 0; i < grids.length; i++){ try { consider("Excel/CSV without headings (sheet " + (i + 1) + ")", await byLines(sheetAsPages(grids[i]))); } catch (e){ note("Excel/CSV without headings", null, e); } }
     diag.sample = grids[0] ? grids[0].slice(0, 12).map(r => r.map(cellText).filter(Boolean).join(" | ")) : [];
   } else if (isPdf(file) || isImg){
-    let pages = null, BL = null;
     if (!isImg){
       try { consider("PDF with headings", await parsePdfStatement(file)); }
       catch (e){ note("PDF with headings", null, e); if (e && (e.code === "pdf_password" || e.code === "pdf_broken")) { diag.fatal = e.code; throw Object.assign({diag}, e); } }
@@ -245,6 +248,7 @@ function bankReport(err){
     "File: " + (d.file || "") + " (" + Math.round((d.size || 0) / 1024) + " KB)", "Problem: " + bankErr(err),
     "PDF pages: " + (d.pages == null ? "—" : d.pages) + " · text characters: " + (d.textChars == null ? "—" : d.textChars) + (d.ocrWords != null ? " · OCR words: " + d.ocrWords : ""),
     "Readers tried:", ...(d.tried || []).map(t => "  " + t.method + ": " + t.rows + " rows, score " + t.score + (t.error ? " — " + t.error : "")),
+    ...(d.unreadLines && d.unreadLines.length ? ["Lines not read: " + d.unreadLines.length, ...d.unreadLines.slice(0, 20).map(u => "  page " + u.page + ": " + String(u.text).slice(0, 120))] : []),
     "Start of the file:", ...((d.sample || []).slice(0, 40).map(s => "  " + String(s).slice(0, 120)))].join("\n");
 }
 
