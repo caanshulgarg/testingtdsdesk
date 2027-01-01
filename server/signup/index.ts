@@ -63,21 +63,31 @@ async function sendSetPasswordLink(email: string, captcha = ""): Promise<void> {
 // "Forgot password?" (handler.ts (d)): the same recovery link as the admin's send_reset (admin function), by Resend when it is
 // set up, else Supabase Auth's mailer. generateLink makes no login: for an email without one it fails and nothing is sent.
 // The link is Supabase's: single-use, valid for Auth's email-link lifetime (one hour), and opens "choose your password"
-async function sendResetLink(email: string, redirect: string, captcha: string): Promise<void> {
+async function sendResetLink(email: string, redirect: string, captcha: string): Promise<boolean> {
   const redirectTo = resetRedirect(redirect, APP);
   if (RESEND) {
     const { data, error } = await admin.auth.admin.generateLink({ type: "recovery", email, options: { redirectTo } });
     const link = data?.properties?.action_link;
-    if (error || !link) return;
-    await fetch("https://api.resend.com/emails", {
+    if (error || !link) return false;
+    const sent = await fetch("https://api.resend.com/emails", {
       method: "POST", headers: { Authorization: "Bearer " + RESEND, "Content-Type": "application/json" },
       body: JSON.stringify({ from: FROM, to: [email], subject: "Set a new FinCom password",
         html: "<p>A new password was asked for your FinCom login. Choose it here (the link works once, for an hour):</p><p><a href=\"" + esc(link) + "\">Set a new password</a></p><p>If you did not ask for this, ignore this email: your password stays as it is.</p>" }),
     });
-    return;
+    await sent.body?.cancel();
+    return true;
   }
   const anon = createClient(URL, ANON, { auth: { persistSession: false } });
-  await anon.auth.resetPasswordForEmail(email, { redirectTo, ...(captcha ? { captchaToken: captcha } : {}) });
+  // Supabase's mailer answers alike for an email without a login: auditReset then finds no member row and writes nothing
+  const { error } = await anon.auth.resetPasswordForEmail(email, { redirectTo, ...(captcha ? { captchaToken: captcha } : {}) });
+  return !error;
+}
+// the audit line in the firm's activity (as the admin's admin.send_reset), for each firm the email is a member of
+async function auditReset(email: string): Promise<void> {
+  const { data } = await admin.from("members").select("firm_id, user_id").ilike("email", likeExact(email));
+  for (const m of data || []) {
+    await admin.from("activity").insert({ firm_id: m.firm_id, user_id: m.user_id, client_id: "", what: "self.reset_requested", detail: email.slice(0, 500) });
+  }
 }
 
 async function findUser(mail: string) {
@@ -221,7 +231,7 @@ const db: Db = {
 };
 
 const handler = makeHandler({
-  platformAdmin, invitePending, sendSetPasswordLink, sendResetLink, createFirm, authSignUp, authUser, db,
+  platformAdmin, invitePending, sendSetPasswordLink, sendResetLink, auditReset, createFirm, authSignUp, authUser, db,
   background: (p) => { try { (globalThis as any).EdgeRuntime?.waitUntil(p); } catch { /* the promise still runs */ } },
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   now: () => Date.now(),
@@ -231,6 +241,7 @@ const handler = makeHandler({
     email: new RateLimiter(5, 60 * 60_000),    // 5 tries per email per hour
     link: new RateLimiter(1, 15 * 60_000),     // at most one set-password email per email per 15 minutes
     provision: new RateLimiter(30, 10 * 60_000),   // 30 provision calls per address per 10 minutes
+    forgot: new RateLimiter(1, 15 * 60_000),   // at most one reset link per email per 15 minutes (its own: not link's)
   },
   // 26-Oct-2026: the bot check, the limits shared by every running copy (migration 112), more throwaway domains
   captchaRequired: Deno.env.get("CAPTCHA_REQUIRED") === "1",

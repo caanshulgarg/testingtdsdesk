@@ -25,6 +25,10 @@
 //      (RESET_SENT, status, body and the time floor) whoever the email is; the link is made and mailed after the answer
 //      (index.ts: Supabase Auth's recovery link, single-use, which only exists for an email with a login). Limits: per
 //      address and per email, in memory and shared (forgot-ip, forgot-email); no password is ever shown or mailed.
+//      The per-email limit is its own (limits.forgot): the invite's (limits.link) is taken only for pending invites, so
+//      sharing it told who was invited (review of 01-Jan-2027, H1). Once a link is made, an audit line
+//      (self.reset_requested) in the login's firm, in the background (M2). Follow-up (M1): with Resend the bot-check token
+//      is only required to be present; Supabase checks it only on its own mailer's path.
 // Earlier: v10 (kept as v10-deployed.ts.txt) made a firm with trial credit for anyone, unconfirmed, and answered 409
 // "already has an account"; v11 was by invitation only.
 
@@ -99,7 +103,10 @@ export interface Deps {
   sendSetPasswordLink(email: string, captcha?: string): Promise<void>;
   // "Forgot password?": a reset link (Supabase's recovery link) to the email if it has a login, nothing otherwise; redirect
   // is resetRedirect's (FinCom's own pages only), "" for the app's own address
-  sendResetLink(email: string, redirect: string, captcha: string): Promise<void>;
+  // true: a link was made (the email has a login)
+  sendResetLink(email: string, redirect: string, captcha: string): Promise<boolean>;
+  // the audit line (self.reset_requested) in the firm(s) of the email's login, after a link was made
+  auditReset(email: string): Promise<void>;
   // the administrator's path: firm, owner login and member row; detailed answer (the caller is the administrator)
   createFirm(by: AdminCaller, f: CreateFirm): Promise<{ status: number; body: Record<string, unknown> }>;
   // Supabase Auth's own sign-up ("Confirm email" on): an unconfirmed login and the confirmation email, or nothing
@@ -112,7 +119,8 @@ export interface Deps {
   sleep(ms: number): Promise<void>;
   now(): number;
   random(): number;
-  limits: { ip: RateLimiter; email: RateLimiter; link: RateLimiter; provision: RateLimiter };
+  // forgot: one reset link per email per 15 minutes, its own (sharing link's would say which emails are pending invites)
+  limits: { ip: RateLimiter; email: RateLimiter; link: RateLimiter; provision: RateLimiter; forgot: RateLimiter };
   // 26-Oct-2026: CAPTCHA_REQUIRED=1 (Supabase Auth's bot protection on): a form without a bot-check token is refused here
   captchaRequired?: boolean;
   // the counts shared by every running copy (public.auth_rate_hits, migration 112): true = allowed (and counted). The key
@@ -260,7 +268,7 @@ export function makeHandler(d: Deps) {
       if (!validEmail(email)) return bad("Enter a valid email address.");
       const captcha = typeof body.captcha_token === "string" ? body.captcha_token.trim().slice(0, 4096) : "";
       if (d.captchaRequired && !captcha) return floor(400, { ok: false, reason: "captcha", error: BOT_MISSING });
-      if (!d.limits.link.hit(email)) return tooMany();
+      if (!d.limits.forgot.hit(email)) return tooMany();
       if (d.rateHit) {
         try {
           if (!(await d.rateHit("forgot-ip", await sha256hex("forgot-ip:" + clientIp(req)), SHARED_FORGOT.ip.max, SHARED_FORGOT.ip.windowS))) return tooMany();
@@ -270,7 +278,8 @@ export function makeHandler(d: Deps) {
       const sent = () => floor(200, { ok: true, reason: "reset_sent", message: RESET_SENT });
       if (disposable(email, d.extraDisposable || [])) return sent();
       const redirect = /^https:\/\/[^\s"'<>]{1,300}$/.test(String(body.redirect || "")) ? resetRedirect(body.redirect, "") : "";
-      d.background(Promise.resolve().then(() => d.sendResetLink(email, redirect, captcha)).catch(() => {}));
+      // after the answer, whatever happens: the link, then (only if made) the audit line
+      d.background(Promise.resolve().then(() => d.sendResetLink(email, redirect, captcha)).then((made) => made ? d.auditReset(email) : undefined).catch(() => {}));
       return sent();
     }
 

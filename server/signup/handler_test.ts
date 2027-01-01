@@ -54,7 +54,7 @@ const people: Record<string, AuthUser> = {
 
 function fake(over: Partial<Deps> = {}) {
   let clock = 1_000_000;
-  const log = { created: [] as any[], links: [] as string[], linkCaptchas: [] as string[], signups: [] as any[], resets: [] as { email: string; redirect: string; captcha: string }[], slept: 0, bg: [] as Promise<unknown>[] };
+  const log = { created: [] as any[], links: [] as string[], linkCaptchas: [] as string[], signups: [] as any[], resets: [] as { email: string; redirect: string; captcha: string }[], audits: [] as string[], slept: 0, bg: [] as Promise<unknown>[] };
   const mem = memDb(() => clock);
   // INVITED has an active member row in firm-x whose login (u-inv) was never used
   mem.t.firms.set("firm-x", { id: "firm-x", name: "X & Co", balance: 0, note: "", createdAt: 0 });
@@ -64,7 +64,8 @@ function fake(over: Partial<Deps> = {}) {
     // EXISTING has a login that has been used; INVITED was invited and never signed in
     invitePending: async (email) => email === INVITED,
     sendSetPasswordLink: async (email, captcha) => { log.links.push(email); log.linkCaptchas.push(captcha || ""); },
-    sendResetLink: async (email, redirect, captcha) => { log.resets.push({ email, redirect, captcha }); },
+    sendResetLink: async (email, redirect, captcha) => { log.resets.push({ email, redirect, captcha }); return true; },
+    auditReset: async (email) => { log.audits.push(email); },
     createFirm: async (_by, f) => { log.created.push(f); return { status: 200, body: { ok: true, firm_id: "f1", email: f.email } }; },
     authSignUp: async (f) => { log.signups.push(f); },
     authUser: async (jwt) => people[jwt] ? { ...people[jwt], signupFirm: mem.t.marks.get(people[jwt].id) ?? null } : null,
@@ -76,6 +77,7 @@ function fake(over: Partial<Deps> = {}) {
     limits: {
       ip: new RateLimiter(10, 600_000, () => clock), email: new RateLimiter(5, 3_600_000, () => clock),
       link: new RateLimiter(1, 900_000, () => clock), provision: new RateLimiter(30, 600_000, () => clock),
+      forgot: new RateLimiter(1, 900_000, () => clock),
     },
     ...over,
   };
@@ -542,4 +544,38 @@ Deno.test("forgot: a signed-in token changes nothing (not the administrator's pa
   const { handler, log } = fake();
   const r = await read(await handler(post(forgot(EXISTING), { jwt: ADMIN_JWT })));
   eq([r.status, r.body.reason, log.created.length, log.signups.length], [200, "reset_sent", 0, 0]);
+});
+
+Deno.test("forgot: its own limit, not the invite's: sign-up then forgot answers the same for an invited email and an unknown one (H1)", async () => {
+  const seen: string[] = [];
+  for (const email of [INVITED, "nobody-here@nowhere.test"]) {
+    const { handler, log } = fake();
+    const a = await read(await handler(post(form(email))));
+    const b = await read(await handler(post(forgot(email))));
+    seen.push(JSON.stringify([a.status, a.body, b.status, b.body]));
+    eq(log.resets.map((x) => x.email), [email]);
+  }
+  eq(seen[0], seen[1], "invited vs unknown");
+  eq(JSON.parse(seen[0])[2], 200);
+});
+
+Deno.test("forgot then sign-up: the invite's set-password link is not held up by a reset asked first", async () => {
+  const { handler, log } = fake();
+  await handler(post(forgot(INVITED)));
+  await handler(post(form(INVITED)));
+  eq(log.links, [INVITED]);
+});
+
+Deno.test("forgot: an audit line once the link is made; none when no link; a failing audit changes nothing in the answer (M2)", async () => {
+  const a = fake();
+  const ra = await read(await a.handler(post(forgot(EXISTING))));
+  await Promise.all(a.log.bg);
+  eq(a.log.audits, [EXISTING]);
+  const b = fake({ sendResetLink: async () => false });
+  await b.handler(post(forgot("nobody-here@nowhere.test"))); await Promise.all(b.log.bg);
+  eq(b.log.audits, [], "no link (no login): no audit");
+  const c = fake({ auditReset: async () => { throw new Error("activity insert failed"); } });
+  const rc = await read(await c.handler(post(forgot(EXISTING))));
+  await Promise.all(c.log.bg);
+  eq([rc.status, rc.body, c.log.slept], [ra.status, ra.body, a.log.slept]);
 });
