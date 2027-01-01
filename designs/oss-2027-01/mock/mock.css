@@ -1,0 +1,130 @@
+/* Design mockups only (next-oss-designs, 01-Jan-2027): the extra bits the four new features need, on top of the app's own
+   styles (the staging app's src/css/app.css and app/src/styles/*, loaded by the page itself). Only the app's tokens are used:
+   --accent, --ok, --warn, --bad, --surface, --border, --radius-*, so light and dark follow on their own. Not product code. */
+
+/* ---------- 1. Plan and billing ---------- */
+.bill-figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 4px 0 14px; }
+.bill-figs > div { border: 1px solid var(--border-subtle); border-radius: var(--radius-panel); padding: 10px 12px; background: var(--surface-muted); min-width: 0; }
+.bill-figs dt { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
+.bill-figs dd { margin: 4px 0 0; font-family: var(--font-display); font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.bill-figs dd small { display: block; font-family: var(--font-body); font-size: 12px; font-weight: 400; color: var(--text-secondary); margin-top: 2px; }
+.bill-plan-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 2px; }
+.bill-plan-h b { font-family: var(--font-display); font-size: 18px; }
+.bill-use { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 24px; margin: 6px 0 4px; }
+.bill-use .set-bar { margin-top: 6px; }
+.bill-use span.note { display: block; margin-top: 4px; }
+.bill-alert { display: flex; gap: 12px; align-items: flex-start; margin: 0 0 14px; padding: 14px 16px; border-radius: var(--radius-panel); border: 1px solid color-mix(in oklab, var(--bad) 35%, transparent); background: var(--bad-soft); }
+.bill-alert svg { flex: 0 0 auto; color: var(--bad); margin-top: 2px; }
+.bill-alert b { color: var(--bad); font-size: 15px; }
+.bill-alert p { margin: 4px 0 10px; font-size: 14px; line-height: 1.5; }
+.bill-steps { display: flex; gap: 6px 18px; flex-wrap: wrap; font-size: 13px; color: var(--text-secondary); margin: 0 0 10px; }
+.bill-steps i { font-style: normal; font-weight: 600; color: var(--foreground); }
+.bill-inv td .linkbtn { display: inline-flex; align-items: center; gap: 4px; }
+.bill-lock { display: flex; gap: 6px; align-items: center; font-size: 12.5px; color: var(--text-muted); margin-top: 10px; }
+.plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 12px 0; text-align: left; }
+.plan { position: relative; border: 1px solid var(--border); border-radius: var(--radius-panel); padding: 14px; background: var(--surface); color: var(--foreground); }
+.plan.cur { border-color: var(--border-strong); background: var(--surface-muted); }
+.plan.pick { border: 2px solid var(--accent); padding: 13px; box-shadow: 0 0 0 4px color-mix(in oklab, var(--accent) 14%, transparent); }
+.plan h4 { margin: 0; font-family: var(--font-display); font-size: 16px; }
+.plan .price { font-family: var(--font-display); font-size: 22px; font-weight: 650; margin: 6px 0 0; font-variant-numeric: tabular-nums; }
+.plan .price small { font-size: 12.5px; font-weight: 400; color: var(--text-secondary); }
+.plan ul { margin: 10px 0 0; padding: 0 0 0 16px; font-size: 13px; line-height: 1.6; color: var(--text-secondary); }
+.plan .tag { position: absolute; top: 12px; right: 12px; }
+.seg.bill-cycle { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: var(--surface-muted); border: 1px solid var(--border-subtle); }
+.seg.bill-cycle button { border: 0; background: transparent; padding: 5px 12px; border-radius: 8px; font: inherit; font-size: 13px; color: var(--text-secondary); }
+.seg.bill-cycle button.on { background: var(--surface); color: var(--foreground); font-weight: 600; box-shadow: 0 1px 2px rgb(var(--shade) / .12); }
+.prorate { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; padding: 10px 12px; border-radius: var(--radius-control); background: var(--surface-muted); font-size: 13.5px; color: var(--foreground); }
+.prorate b { font-variant-numeric: tabular-nums; }
+
+/* ---------- 2. Voice in Ask FinCom (the drawer is Arc's Drawer in the app; a fixed panel here) ---------- */
+.mock-drawer { position: fixed; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--border); box-shadow: var(--shadow-floating); }
+.mock-drawer > div:first-child { display: flex; justify-content: space-between; border-bottom: 1px solid var(--border-subtle) !important; }
+.mock-drawer > div:first-child h2 { margin: 0; }
+.mock-drawer .xbtn { border: 0; background: transparent; color: var(--text-secondary); width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; }
+.asst-turn-mock { padding: 14px 18px; }
+.vrec { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 2px 2px 2px 4px; }
+.vrec .vdot { width: 10px; height: 10px; border-radius: 50%; background: var(--bad); box-shadow: 0 0 0 4px color-mix(in oklab, var(--bad) 20%, transparent); flex: 0 0 auto; }
+.vrec .vtime { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--text-secondary); min-width: 34px; }
+.vwave { flex: 1; display: flex; align-items: center; gap: 3px; height: 32px; overflow: hidden; }
+.vwave i { display: block; width: 3px; border-radius: 2px; background: var(--accent); opacity: .85; }
+.vwave i.q { background: var(--border-strong); }
+.vlive { font-size: 14.5px; line-height: 1.5; color: var(--text-secondary); padding: 4px 2px 0; min-height: 22px; }
+.vlive em { font-style: normal; color: var(--foreground); }
+.asst-mic.rec { background: var(--bad); color: #fff; border-color: var(--bad); width: 34px; height: 34px; padding: 0; justify-content: center; border-radius: 999px; }
+.asst-mic.big { width: 34px; height: 34px; padding: 0; justify-content: center; border-radius: 999px; border-color: var(--border); }
+.vchip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); background: var(--surface-muted); border: 1px solid var(--border-subtle); border-radius: 999px; padding: 2px 9px; }
+.vchip b { color: var(--foreground); font-weight: 600; }
+.vnote { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); margin: 0 16px 10px; }
+.verr { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: var(--warn-soft); border: 1px solid color-mix(in oklab, var(--warn) 30%, transparent); font-size: 13.5px; line-height: 1.45; margin: 2px 0 4px; }
+.verr svg { color: var(--warn); flex: 0 0 auto; margin-top: 2px; }
+.verr .row { margin-top: 8px; gap: 8px; }
+.asst-askbar .grow { flex: 1; }
+.mock-hl { background: color-mix(in oklab, var(--warn) 30%, transparent); border-radius: 3px; padding: 0 2px; text-decoration: underline dotted; }
+
+/* ---------- 3. First-run tour (driver.js's look: a dimmed page, one lit element, a card beside it) ---------- */
+.tour-dim { position: fixed; inset: 0; z-index: 90; pointer-events: none; }
+.tour-hole { position: fixed; z-index: 91; border-radius: 10px; box-shadow: 0 0 0 9999px rgb(var(--shade) / .55); outline: 2px solid color-mix(in oklab, var(--accent) 70%, white); outline-offset: 2px; pointer-events: none; transition: all .3s; }
+.tour-pop { position: fixed; z-index: 92; width: 340px; max-width: calc(100vw - 24px); background: var(--surface); color: var(--foreground); border-radius: 14px; padding: 16px 18px 14px; box-shadow: var(--shadow-floating); border: 1px solid var(--border-subtle); }
+.tour-pop .tour-arrow { position: absolute; width: 14px; height: 14px; background: var(--surface); transform: rotate(45deg); border-left: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); }
+.tour-pop h3 { margin: 0 0 6px; font-family: var(--font-display); font-size: 16.5px; font-weight: 600; padding-right: 24px; }
+.tour-pop p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--text-secondary); }
+.tour-pop .tour-x { position: absolute; top: 10px; right: 10px; border: 0; background: transparent; color: var(--text-muted); width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; }
+.tour-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; }
+.tour-dots { display: flex; gap: 5px; align-items: center; }
+.tour-dots i { width: 6px; height: 6px; border-radius: 999px; background: var(--border-strong); }
+.tour-dots i.on { width: 18px; background: var(--accent); }
+.tour-dots span { font-size: 12px; color: var(--text-muted); margin-left: 6px; font-variant-numeric: tabular-nums; }
+.tour-foot .row { gap: 8px; }
+.tour-skip { font-size: 13px; }
+.tour-welcome { width: 440px; text-align: left; }
+.tour-welcome .tour-ill { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 14px 0 4px; }
+.tour-welcome .tour-ill div { border: 1px solid var(--border-subtle); border-radius: 10px; padding: 10px 8px; font-size: 12px; color: var(--text-secondary); text-align: center; }
+.tour-welcome .tour-ill i { display: grid; place-items: center; width: 28px; height: 28px; margin: 0 auto 6px; border-radius: 8px; background: var(--tone-tint); color: var(--tone-ink); font-style: normal; }
+.mock-launch { position: fixed; right: 22px; bottom: 22px; z-index: 60; display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 16px 0 14px; border-radius: 999px; border: 1px solid color-mix(in oklab, var(--accent) 40%, var(--border)); background: var(--surface); color: var(--foreground); font: inherit; font-size: 14px; font-weight: 550; box-shadow: var(--shadow-raised); }
+.mock-launch svg { color: var(--accent); }
+
+/* ---------- 4. System status ---------- */
+.st-hero { display: flex; gap: 14px; align-items: center; padding: 18px 20px; border-radius: var(--radius-surface); border: 1px solid color-mix(in oklab, var(--ok) 30%, transparent); background: var(--ok-soft); margin: 0 0 16px; }
+.st-hero.inc { border-color: color-mix(in oklab, var(--warn) 35%, transparent); background: var(--warn-soft); }
+.st-hero .st-ic { width: 40px; height: 40px; border-radius: 999px; display: grid; place-items: center; background: var(--ok); color: #fff; flex: 0 0 auto; }
+.st-hero.inc .st-ic { background: var(--warn); }
+.st-hero h2 { margin: 0; font-family: var(--font-display); font-size: 21px; }
+.st-hero p { margin: 2px 0 0; color: var(--text-secondary); font-size: 14px; }
+.st-hero .st-sub { margin-left: auto; }
+.st-list { border: 1px solid var(--border); border-radius: var(--radius-panel); background: var(--surface); overflow: hidden; }
+.st-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; padding: 12px 16px; border-top: 1px solid var(--border-subtle); }
+.st-row:first-child { border-top: 0; }
+.st-row .st-name { font-weight: 600; font-size: 14.5px; }
+.st-row .st-name small { display: block; font-weight: 400; color: var(--text-muted); font-size: 12.5px; margin-top: 1px; }
+.st-state { font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+.st-state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.st-state.ok { color: var(--ok); } .st-state.warn { color: var(--warn); } .st-state.bad { color: var(--bad); }
+.st-bars { grid-column: 1 / -1; display: flex; gap: 2px; height: 26px; }
+.st-bars i { flex: 1; border-radius: 2px; background: color-mix(in oklab, var(--ok) 75%, var(--surface)); }
+.st-bars i.w { background: var(--warn); } .st-bars i.b { background: var(--bad); }
+.st-axis { grid-column: 1 / -1; display: flex; justify-content: space-between; font-size: 11.5px; color: var(--text-muted); }
+.st-h { font-family: var(--font-display); font-size: 16px; margin: 22px 0 8px; }
+.st-inc { border: 1px solid var(--border); border-radius: var(--radius-panel); background: var(--surface); padding: 14px 16px; margin: 0 0 10px; }
+.st-inc h4 { margin: 0 0 8px; font-size: 15px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.st-tl { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--border-subtle); }
+.st-tl li { position: relative; padding: 0 0 10px 6px; font-size: 13.5px; line-height: 1.5; }
+.st-tl li::before { content: ""; position: absolute; left: -20px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--surface); border: 2px solid var(--border-strong); }
+.st-tl li.now::before { border-color: var(--warn); background: var(--warn); }
+.st-tl b { display: inline-block; min-width: 92px; }
+.st-tl .note { display: block; }
+.st-foot { font-size: 12.5px; color: var(--text-muted); margin-top: 14px; }
+.help-status { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; }
+.help-status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.help-status.inc::before { background: var(--warn); }
+.mock-ring { outline: 2px dashed var(--accent); outline-offset: 4px; border-radius: 6px; }
+
+@media (max-width: 760px) {
+  .bill-figs { grid-template-columns: 1fr 1fr; }
+  .bill-use { grid-template-columns: 1fr; }
+  .plans { grid-template-columns: 1fr; }
+  .mock-drawer { left: 0; width: auto !important; }
+  .tour-welcome { width: auto; }
+  .st-hero { flex-wrap: wrap; }
+  .st-hero .st-sub { margin-left: 0; }
+  .st-bars { height: 22px; }
+}
