@@ -58,6 +58,8 @@ jobs:
       - name: Tests
         # over 25 minutes by Dec-2026 (run 51996847508: stopped at 25m mid-suite, no test hung)
         run: go test -count=1 -timeout 50m ./...
+      - name: Licence gate, Go part (go-licenses; tools/licence_check.mjs)
+        run: node ../tools/licence_check.mjs go
       - name: Program and setup
         # FORCE_REBUILD: a version already published is built again here only to be tested, never published
         run: FORCE_REBUILD=1 ./build.sh

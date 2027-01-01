@@ -1,6 +1,7 @@
 # Checks on every push to tax-accuracy (and by hand from the Actions tab):
 #   bridge-linux: the Go bridge vetted for Linux and Windows, its tests, and go.mod/go.sum exactly as `go mod tidy` leaves them
 #   bridge-linux-typed: the bridge's tests again, the stand Tally answering as a real TallyPrime 7.1 (STAND_TALLY_TYPED=1)
+#   licence gate: tools/licence_check.mjs, its Go part in bridge-linux and the rest in app
 #   app:          the legacy program (build.py) and the React test build (app/dist-test), kept for the tests
 #   fvu12:        Protean's official FVU 1.2 (pinned by SHA-256) on the made-up Forms 138/140/143/144, no network
 #                 (tests/ci/fvu12.sh)
@@ -41,6 +42,8 @@ jobs:
         run: |
           go mod verify
           go mod tidy -diff || { echo "::error file=bridge-go/go.mod::go.mod/go.sum differ from what 'go mod tidy' makes (the diff above): run 'cd bridge-go && go mod tidy' and commit"; exit 1; }
+      - name: Licence gate, Go part (go-licenses; tools/licence_check.mjs)
+        run: node ../tools/licence_check.mjs go
       - name: go vet (Linux)
         run: go vet ./...
       - name: go vet (Windows)
@@ -119,6 +122,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Licence gate (npm, vendored scripts, Deno and Python imports; tools/licence_check.mjs)
+        run: node tools/licence_check.mjs npm vendored deno python
       - name: npm ci
         working-directory: app
         run: npm ci

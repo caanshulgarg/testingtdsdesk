@@ -2,8 +2,8 @@
 # nothing was checked when a branch was merged into staging-next. This runs, on every push to it (not main: the publish
 # tree, with no app/ or tests), the
 # app's builds and the fast part of tests/ci/tests.txt: its node tests (.js/.mjs; no browser, database or Tally; Deno
-# and openpyxl for a few), with the same runner (tests/ci/run_ci.sh). Needs no secret; publishes nothing. The whole suite
-# stays in ci.yml.
+# and openpyxl for a few), with the same runner (tests/ci/run_ci.sh), and the licence gate (tools/licence_check.mjs).
+# Needs no secret; publishes nothing. The whole suite stays in ci.yml.
 name: CI fast
 
 on:
@@ -34,6 +34,13 @@ jobs:
         # run_sentry_cloud.mjs checks the cloud function under Deno (it fails on CI without it)
         with:
           deno-version: v2.x
+      - uses: actions/setup-go@v5
+        # the licence gate's Go part (go-licenses on bridge-go)
+        with:
+          go-version-file: bridge-go/go.mod
+          cache-dependency-path: bridge-go/go.sum
+      - name: Licence gate (no GPL/AGPL/LGPL/SSPL/BSL/non-commercial code shipped; tools/licence_check.mjs)
+        run: node tools/licence_check.mjs
       - name: Python packages (openpyxl, for run_reports_*.js and run_depreciation*.js)
         run: python -m pip install -r tests/requirements.txt
       - name: npm ci
