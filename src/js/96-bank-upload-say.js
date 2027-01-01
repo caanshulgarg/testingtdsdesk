@@ -316,9 +316,12 @@ function bankSayOk(b, file, st, x, newAcc, parsed){
   const more = [x && x.say && !/^\d+ transactions\.$/.test(x.say) ? x.say : "",
     parsed && parsed.claudeLast ? "No other reader could read it, so Claude read it." : b.upForce === "claude" ? "Claude read it (charged per page from the firm’s credit)." : b.upForce === "google" ? "Google OCR read it." : "",
     newAcc ? (acc.ledger ? "A new account of " + (b.upWho || "this client") + ": confirm its Tally ledger." : "A new account of " + (b.upWho || "this client") + ": choose its Tally ledger.") : "",
-    maybe ? "If this is not a bank statement (it looks like " + maybe + "), remove it." : ""].filter(Boolean).join(" ");
+    maybe ? "If this is not a bank statement (it looks like " + maybe + "), remove it." : "",
+    // the printed lines FinCom could not read (readStatement: parsed.unreadLines), each said, never dropped unseen
+    parsed && parsed.unreadLines && parsed.unreadLines.length ? parsed.unreadLines.length + (parsed.unreadLines.length === 1 ? " line" : " lines") + " FinCom couldn\u2019t read exactly: " + parsed.unreadLines.slice(0, 3).map(u => "page " + u.page + " \u201c" + u.text.slice(0, 50) + "\u201d").join("; ") + (parsed.unreadLines.length > 3 ? "; and more" : "") + ". Check them against the bank\u2019s copy." : ""].filter(Boolean).join(" ");
+  const unread = !!(parsed && parsed.unreadLines && parsed.unreadLines.length);
   let me = "";
-  me = upSayAdd(b, file, {kind: "ok", tone: "ok", title: head + " · " + upSayDate(st.from) + " to " + upSayDate(st.to) + " · " + n + (n === 1 ? " line" : " lines") + " read.", text: more,
+  me = upSayAdd(b, file, {kind: "ok", tone: unread ? "warn" : "ok", title: head + " · " + upSayDate(st.from) + " to " + upSayDate(st.to) + " · " + n + (n === 1 ? " line" : " lines") + " read.", text: more,
     acts: [{label: "Open", primary: true, run: upSayOpen(b, st.id)}].concat(maybe ? [{label: "Remove this upload", run: () => upSayRemove(b, file, st.id, me)}] : []), sid: st.id});
   return me;
 }

@@ -938,3 +938,7 @@ run_payroll_flow.py                  180  TDSDESK_SITE=../app/dist-test
 run_payroll_one_press.py             240  TDSDESK_SITE=../app/dist-test
 run_freeze_speed.py                  300  TDSDESK_SITE=../app/dist-test
 run_conn_guarantee.mjs                120
+# next-oss-bankpdf (01-Jan-2027): text bank-statement PDFs read by each bank's own column layout (HDFC, SBI, ICICI, Axis,
+# Kotak, PNB, Bank of Baroda, Yes, IDFC First), no printed line left out unsaid, the figures checked, the IFSC check on
+# razorpay/ifsc's list (made-up statements, real PDFs read by the app's pdf.js)
+run_bank_rules.js                     120

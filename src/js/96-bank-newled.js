@@ -116,7 +116,12 @@ const NewLed = {
   bankOf(r){
     const u = String(r.narr || "").toUpperCase(), ifsc = (u.match(/\b([A-Z]{4}0[A-Z0-9]{6})\b/) || [])[1] || "";
     const ac = ((u.match(/\b(\d{9,18})\b/g) || []).find(n => n !== String((r.dec || {}).utr || "")) || "");
-    return ifsc && ac ? {acNo: ac, ifsc} : {acNo: "", ifsc: ""};
+    // app/src/lib/ifsc.js: an IFSC-shaped word whose first four letters are no listed bank's code is taken for a reference
+    // number (NEFT/UTR numbers share the shape) and left out with the account number, as before; a listed bank's code with
+    // a branch the list lacks is likely a new branch (the list lags the RBI's): both kept, marked unverified
+    const v = ifsc && window.Ifsc && window.Ifsc.verdict ? window.Ifsc.verdict(ifsc) : "";
+    if (!ifsc || !ac || v === "bank") return {acNo: "", ifsc: ""};
+    return v === "branch" ? {acNo: ac, ifsc, ifscUnverified: true} : {acNo: ac, ifsc};
   },
   // the review list for these lines: one line per new name (the lines of one party merged), what was left out
   plan(rows){
@@ -202,6 +207,7 @@ const NewLed = {
         const bk = ln.bank || {};
         b.newLed = (b.newLed || []).filter(l => ledgerKey(l.name) !== key);
         const led = {name, group, pan: "", gstin: "", acNo: bk.acNo || "", ifsc: bk.ifsc || "", at: now, sent: false};
+        if (bk.ifscUnverified) led.ifscUnverified = true;
         b.newLed.push(led); res.led = led; res.old = same; fresh.push(res);
       });
       // the same name twice in the list: one ledger, both lines' rows

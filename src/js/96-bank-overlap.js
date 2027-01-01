@@ -151,6 +151,7 @@ const BankOverlap = (() => {
     Object.assign(st, cut ? {opening: rows.length ? f.opening : undefined, closing: rows.length ? f.closing : undefined, totDr: rows.length ? f.totDr : 0, totCr: rows.length ? f.totCr : 0, summaryOk: rows.length ? f.summaryOk : null}
       : {opening: meta.opening, closing: meta.closing, totDr: chk.totDr, totCr: chk.totCr, summaryOk: chk.summaryOk});
     if (dupIds.length) st.dupIds = dupIds;
+    if (meta.ifscUnverified) st.ifscUnverified = true;
     // a PDF with more pages than are read (readStatement: parsed.cut): said here and on the statement (Bank.jsx)
     if (parsed.cut) st.cut = parsed.cut;
     // a sheet read by the columns FinCom's AI (or a person) gave for its layout: said on the statement (parts/bank/ColsRead.jsx)
