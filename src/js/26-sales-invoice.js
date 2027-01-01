@@ -449,7 +449,7 @@ async function salesReadFile(file, cid, progress, pageList, force){
     }
   }
   if (force === "google" && googleReady()){
-    try { const o = await googleOcr(canvases[0] || (await imageToCanvas(file))); if (tryText(o.text, "Google OCR")) { /* best updated inside */ } } catch (e){ trace.push({step: "Google OCR", ok: false, note: (e && e.code) || "failed"}); }
+    try { const o = await googleOcr(canvases[0] || (await imageToCanvas(file)), true); if (tryText(o.text, "Google OCR")) { /* best updated inside */ } } catch (e){ trace.push({step: "Google OCR", ok: false, note: (e && e.code) || "failed"}); }
   }
   if (best && best.ok && force !== "claude"){ best.x.noteKind = best.x.noteKind || noteKindOf(String(text || "").split("\n")); return {x: best.x, method: force === "google" ? "google-ocr" : "free", trace}; }
   // Claude reads the rest (items included)

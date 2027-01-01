@@ -6,7 +6,7 @@ cat > /tmp/fincom-ocr-install.sh <<'FINCOM_OCR_INSTALL'
 # those, then run build_install.py --write.
 # It: installs python3-venv and Caddy (https); makes its own venv (/opt/fincom-ocr/venv, every package pinned); fetches the
 # two model files once and checks each by sha256; makes the key once (/etc/fincom-ocr/env, mode 600); runs the service as
-# the user fincom-ocr on 127.0.0.1:8092 (memory capped at 1 GB) behind Caddy at https://<ip>.sslip.io/ocr; checks it
+# the user fincom-ocr on 127.0.0.1:8092 (1 GB, 1.5 CPUs at most) behind Caddy at https://<ip>.sslip.io/ocr; checks it
 # answers; and prints the two function secrets to set in Supabase.
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Run with sudo"; exit 1; }
@@ -78,7 +78,8 @@ and the caller falls back to today's path (built-in OCR, then Google OCR or Clau
 read() takes a path or the image's bytes (ocr_server.py passes bytes: the page is never written to disk).
 The two model files are loaded from $OCR_MODELS (det.onnx, rec.onnx; fetched and checked by sha256 at install, never
 downloaded here); without it (a developer's machine) RapidOCR fetches its own copies.
-  python3 ocr_page.py PAGE.png   -> JSON on stdout; exit 0 when read, 1 when the caller must fall back."""
+  python3 ocr_page.py PAGE.png   -> JSON on stdout; exit 0 when read, 1 when the caller must fall back.
+  python3 ocr_page.py --serve    -> ocr_server.py's worker: "<bytes>\n" + an image on stdin, one JSON line out, in a loop."""
 import json, os, sys, time
 
 DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
@@ -122,7 +123,18 @@ def read(src):
             words.append({"s": ascii_digits(s), "x": int(x), "y": int(y), "w": int(max(xs) - x), "h": int(max(ys) - y), "conf": int(round(score * 100))})
     return judge(words, len(r.txts or ()), ascii_digits("\n".join(r.txts or ())), time.perf_counter() - t0)
 
+def serve(inp, out):
+    _ocr()
+    while True:
+        head = inp.readline()
+        if not head:
+            return
+        out.write(json.dumps(read(inp.read(int(head))), ensure_ascii=False).encode() + b"\n")
+        out.flush()
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--serve"]:
+        sys.exit(serve(sys.stdin.buffer, sys.stdout.buffer))
     out = read(sys.argv[1])
     print(json.dumps(out, ensure_ascii=False))
     sys.exit(0 if out["ok"] else 1)
@@ -133,20 +145,20 @@ page stays in India. Called only by the edge function gateway, which falls back 
 refusal or ok=false. Same pattern as the voice server (server/ml-asr/asr_server.py).
   GET  /health -> {"ok": true}
   POST /ocr    headers: X-Ocr-Key (the shared key), Content-Type image/png|jpeg|webp; body: the page (at most 8 MB,
-       40 megapixels) -> 200 with ocr_page's JSON {ok, why, words, lines, text, secs} | {"ok": false, "error"} with
+       12 megapixels) -> 200 with ocr_page's JSON {ok, why, words, lines, text, secs} | {"ok": false, "error"} with
        401/400/411/413/415/503
 The page is read from memory and never written to disk; the log has the status, the size, the word count and the time
-only (never the words). Listens on 127.0.0.1 only; Caddy in front gives it https. One page at a time: a second one
-waiting more than WAIT_SECS is refused at once (503), and the gateway asks Google instead."""
-import hmac, io, json, os, sys, threading, time
+only (never the words). Listens on 127.0.0.1 only; Caddy in front gives it https. One page at a time, read by a worker
+process (ocr_page.py --serve, models loaded once): a second page waiting more than WAIT_SECS is refused at once (503), and
+a page taking more than PAGE_SECS has its worker killed (503; a new one starts), so a page the gateway gave up on (it
+waits 20 s) never holds the lock. The gateway then asks Google."""
+import hmac, io, json, os, select, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import ocr_page
-
 MAX_BYTES = 8 * 1024 * 1024
-MAX_PIXELS = 40_000_000         # a small file can unpack to a huge image (a decompression bomb): refused before reading
+MAX_PIXELS = 12_000_000         # the app sends at most 3000 px a side; a small file can unpack to a huge image: refused unread
 WAIT_SECS = 2
+PAGE_SECS = 15                  # WAIT_SECS + PAGE_SECS stays under the gateway's 20 s
 MAGIC = {"image/png": (b"\x89PNG\r\n\x1a\n",), "image/jpeg": (b"\xff\xd8\xff",), "image/webp": (b"RIFF",)}
 
 
@@ -160,10 +172,47 @@ def pixels(img):
         return None
 
 
-def make_handler(key, read=ocr_page.read, lock=None):
+class Worker:
+    """ocr_page.py --serve in a child process; one page at a time; killed and started again when a page takes longer
+    than page_secs or the child dies. Pipe: "<bytes>\n" + the image in; one JSON line out."""
+    def __init__(self, cmd, page_secs=PAGE_SECS):
+        self.cmd, self.page_secs, self.p, self.lock = cmd, page_secs, None, threading.Lock()
+
+    def _start(self):
+        self.p = subprocess.Popen(self.cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=sys.stderr)
+
+    def _fail(self, why):
+        if self.p is not None:
+            self.p.kill(); self.p.wait(); self.p.stdin.close(); self.p.stdout.close()
+        self._start()   # the models load again now, not on the next page's time
+        return {"ok": False, "error": why}
+
+    def run(self, img):
+        """-> ocr_page's answer; {"ok": False, "error"} when the worker was too slow or died; None when busy."""
+        if not self.lock.acquire(timeout=WAIT_SECS):
+            return None
+        try:
+            if self.p is None or self.p.poll() is not None:
+                self._start()
+            try:
+                self.p.stdin.write(b"%d\n" % len(img) + img)
+                self.p.stdin.flush()
+            except (BrokenPipeError, OSError):
+                return self._fail("the worker stopped")
+            if not select.select([self.p.stdout], [], [], self.page_secs)[0]:
+                return self._fail("too slow (over %d s)" % self.page_secs)
+            line = self.p.stdout.readline()
+            try:
+                return json.loads(line)
+            except ValueError:
+                return self._fail("the worker stopped")
+        finally:
+            self.lock.release()
+
+
+def make_handler(key, worker):
     if len(key) < 32:
         raise SystemExit("OCR_KEY must be at least 32 characters")
-    lock = lock or threading.Lock()
 
     class H(BaseHTTPRequestHandler):
         server_version = "fincom-ocr"
@@ -216,21 +265,20 @@ def make_handler(key, read=ocr_page.read, lock=None):
             if px is None:
                 return 400, {"ok": False, "error": "not a %s image" % ctype.split("/")[1]}, n
             if px > MAX_PIXELS:
-                return 413, {"ok": False, "error": "at most 40 megapixels"}, n
-            if not lock.acquire(timeout=WAIT_SECS):
+                return 413, {"ok": False, "error": "at most 12 megapixels"}, n
+            r = worker.run(img)
+            if r is None:
                 return 503, {"ok": False, "error": "busy"}, n
-            try:
-                return 200, read(img), n
-            finally:
-                lock.release()
+            return (200 if "error" not in r else 503), r, n
 
     return H
 
 
 def main():
     port = int(os.environ.get("OCR_PORT", "8092"))
-    srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(os.environ.get("OCR_KEY", "")))
-    ocr_page._ocr()   # models loaded before the first page, so it is not the one that waits
+    worker = Worker([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "ocr_page.py"), "--serve"])
+    worker._start()   # models loaded before the first page, so it is not the one that waits
+    srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(os.environ.get("OCR_KEY", ""), worker))
     print("fincom-ocr on 127.0.0.1:%d" % port, flush=True)
     srv.serve_forever()
 
@@ -245,7 +293,8 @@ install -d -m 700 "$ETC"
 [ -s "$ETC/env" ] || ( umask 077; echo "OCR_KEY=$(openssl rand -hex 32)" > "$ETC/env" )
 chmod 600 "$ETC/env"
 
-# MemoryMax: one A4 page at 300 dpi peaks at ~720 MB; the cap keeps it from starving the 02:30 nightly job
+# MemoryMax: one A4 page at 300 dpi peaks at ~720 MB; MemoryMax and CPUQuota keep it from starving the 02:30 nightly
+# job and the voice server (same quota as fincom-asr)
 cat > /etc/systemd/system/fincom-ocr.service <<'UNIT'
 [Unit]
 Description=FinCom OCR server (RapidOCR, 127.0.0.1:8092)
@@ -260,6 +309,7 @@ ExecStart=/opt/fincom-ocr/venv/bin/python -I /opt/fincom-ocr/ocr_server.py
 Restart=always
 RestartSec=3
 MemoryMax=1G
+CPUQuota=150%
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict

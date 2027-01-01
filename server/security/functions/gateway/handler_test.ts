@@ -241,6 +241,7 @@ Deno.test("AI control centre: a feature switched off by FinCom is refused in pla
 });
 
 // ---- Mumbai OCR first (server/ml-ocr, FINCOM_OCR_URL + FINCOM_OCR_KEY), Google Vision as before on anything else ----
+const LIVE = { status: "active", active: true };   // a firm charge_for would serve
 const OCR_ENV = { FINCOM_OCR_URL: "https://ocr.test/ocr", FINCOM_OCR_KEY: "k".repeat(64) };
 const PNG = btoa(String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3));
 const JPG = btoa(String.fromCharCode(0xff, 0xd8, 0xff, 0xe0, 1, 2, 3));
@@ -251,7 +252,7 @@ const READ = { ok: true, why: "", lines: 2, secs: 1.2, text: "Invoice No 4821\nT
 const ans = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status, headers: { "Content-Type": "application/json" } });
 
 Deno.test("Mumbai OCR: read there, answered in Google's shape, the firm not charged, Google never called", async () => {
-  const s = stand({ env: OCR_ENV, ocr: () => ans(READ) });
+  const s = stand({ env: OCR_ENV, firm: LIVE, ocr: () => ans(READ) });
   const r = await call(s.h, vision());
   const j = await r.json();
   eq([r.status, j.ok, j.via, j.charged], [200, true, "mumbai", 0], "answered from Mumbai, nothing charged");
@@ -266,7 +267,7 @@ Deno.test("Mumbai OCR: read there, answered in Google's shape, the firm not char
     ["Invoice", [{ x: 10, y: 20 }, { x: 100, y: 20 }, { x: 100, y: 50 }, { x: 10, y: 50 }], 0.99],
     ["4821", [{ x: 150, y: 20 }, { x: 210, y: 20 }, { x: 210, y: 50 }, { x: 150, y: 50 }], 0.97]], "the words and their boxes");
   // a PNG goes as a PNG; several pages, one call each
-  const p = stand({ env: OCR_ENV, ocr: () => ans(READ) });
+  const p = stand({ env: OCR_ENV, firm: LIVE, ocr: () => ans(READ) });
   const pr = await call(p.h, vision(2, PNG));
   eq([pr.status, p.sent.length, p.sent[0].headers.get("Content-Type"), (await pr.json()).data.responses.length], [200, 2, "image/png", 2], "two PNG pages");
 });
@@ -289,7 +290,7 @@ Deno.test("Mumbai OCR: every failure falls back to Google Vision exactly as toda
     ["the second of two pages fails", OCR_ENV, (() => { let n = 0; return () => ++n === 1 ? ans(READ) : ans({ ok: false, error: "busy" }, 503); })(), vision(2)],
   ];
   for (const [w, env, ocr, body] of cases) {
-    const s = stand({ env, ocr });
+    const s = stand({ env, ocr, firm: LIVE });
     const r = await call(s.h, body || vision());
     const j = await r.json();
     const n = (body || vision()).payload.requests.length;
@@ -303,7 +304,7 @@ Deno.test("Mumbai OCR: every failure falls back to Google Vision exactly as toda
 
 Deno.test("Mumbai OCR: a slow server is given up after the time limit, and Google reads the page", async () => {
   let aborted = false;
-  const s = stand({ env: OCR_ENV, ocr: (_b, _h, signal) => new Promise((_ok, no) => signal?.addEventListener("abort", () => { aborted = true; no(signal.reason); })) });
+  const s = stand({ env: OCR_ENV, firm: LIVE, ocr: (_b, _h, signal) => new Promise((_ok, no) => signal?.addEventListener("abort", () => { aborted = true; no(signal.reason); })) });
   const t0 = Date.now();
   const origTimeout = AbortSignal.timeout;
   (AbortSignal as any).timeout = (_ms: number) => origTimeout.call(AbortSignal, 50);   // 20 s in life; 50 ms here
@@ -315,18 +316,40 @@ Deno.test("Mumbai OCR: a slow server is given up after the time limit, and Googl
 });
 
 Deno.test("Mumbai OCR: a switched-off feature and an empty request are still refused before Mumbai is asked", async () => {
-  const s = stand({ env: OCR_ENV, ocr: () => ans(READ), ai: () => ({ ok: false, reason: "feature_off", message: "AI for Page OCR is switched off by FinCom." }) });
+  const s = stand({ env: OCR_ENV, firm: LIVE, ocr: () => ans(READ), ai: () => ({ ok: false, reason: "feature_off", message: "AI for Page OCR is switched off by FinCom." }) });
   const r = await call(s.h, vision());
   eq([r.status, (await r.json()).kind, s.sent.length], [403, "ai_off", 0], "switched off: nothing sent to Mumbai either");
-  const b = stand({ env: OCR_ENV, ocr: () => ans(READ) });
+  const b = stand({ env: OCR_ENV, firm: LIVE, ocr: () => ans(READ) });
   const br = await call(b.h, { what: "vision", qty: 1, ref: "ocr", payload: { requests: [] } });
   eq([br.status, b.sent.length], [400, 0], "no pages: bad request, nothing sent");
   // the firm's Vision module switched off (charge_for then refuses, as today): Mumbai is not a way round it
   for (const vm of [false, "broken"] as const) {
-    const m = stand({ env: OCR_ENV, ocr: () => ans(READ), visionModule: vm });
+    const m = stand({ env: OCR_ENV, firm: LIVE, ocr: () => ans(READ), visionModule: vm });
     await call(m.h, vision());
     eq(m.sent.filter((x) => x.url.startsWith("https://ocr.test/")).length, 0, "module " + vm + ": Mumbai not asked");
   }
-  const on = stand({ env: OCR_ENV, ocr: () => ans(READ), visionModule: true });
+  const on = stand({ env: OCR_ENV, firm: LIVE, ocr: () => ans(READ), visionModule: true });
   eq((await (await call(on.h, vision())).json()).via, "mumbai", "module on: Mumbai");
+});
+
+Deno.test("Mumbai OCR: not asked when the app asks for Google itself, for a firm charge_for would refuse, or for other Vision features", async () => {
+  const mumbaiAsked = (x: any) => x.sent.filter((y: any) => y.url.startsWith("https://ocr.test/")).length;
+  // "Read again with Google OCR", the statement's Google reading, Settings' Google test, and the retry after a Mumbai
+  // reading the app's checks refused: engine "google" goes to Google, charged as before
+  const g = stand({ env: OCR_ENV, firm: LIVE, ocr: () => ans(READ) });
+  const gr = await call(g.h, { ...vision(), engine: "google" });
+  const gj = await gr.json();
+  eq([gr.status, gj.via ?? null, gj.charged, mumbaiAsked(g)], [200, null, PRICE, 0], "engine google: Google only, charged");
+  // firms.active false (charge_for: firm_off), or the firm unreadable: Google's path, which refuses or reads as before
+  for (const [w, firm] of [["inactive firm", { status: "active", active: false }], ["firm unreadable", undefined]] as const) {
+    const s = stand({ env: OCR_ENV, firm: firm as any, ocr: () => ans(READ) });
+    await call(s.h, vision());
+    eq(mumbaiAsked(s), 0, w + ": Mumbai not asked");
+  }
+  // only plain page reading (DOCUMENT_TEXT_DETECTION) is Mumbai's; any other feature goes to Google as asked
+  for (const features of [[{ type: "TEXT_DETECTION" }], [{ type: "DOCUMENT_TEXT_DETECTION" }, { type: "LABEL_DETECTION" }], [], undefined]) {
+    const s = stand({ env: OCR_ENV, firm: LIVE, ocr: () => ans(READ) });
+    const r = await call(s.h, { what: "vision", qty: 1, ref: "ocr", payload: { requests: [{ image: { content: JPG }, features }] } });
+    eq([r.status, mumbaiAsked(s)], [200, 0], "features " + JSON.stringify(features) + ": Google");
+  }
 });

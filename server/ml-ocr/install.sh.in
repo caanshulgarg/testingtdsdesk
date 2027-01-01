@@ -6,7 +6,7 @@ cat > /tmp/fincom-ocr-install.sh <<'FINCOM_OCR_INSTALL'
 # those, then run build_install.py --write.
 # It: installs python3-venv and Caddy (https); makes its own venv (/opt/fincom-ocr/venv, every package pinned); fetches the
 # two model files once and checks each by sha256; makes the key once (/etc/fincom-ocr/env, mode 600); runs the service as
-# the user fincom-ocr on 127.0.0.1:8092 (memory capped at 1 GB) behind Caddy at https://<ip>.sslip.io/ocr; checks it
+# the user fincom-ocr on 127.0.0.1:8092 (1 GB, 1.5 CPUs at most) behind Caddy at https://<ip>.sslip.io/ocr; checks it
 # answers; and prints the two function secrets to set in Supabase.
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Run with sudo"; exit 1; }
@@ -60,7 +60,8 @@ install -d -m 700 "$ETC"
 [ -s "$ETC/env" ] || ( umask 077; echo "OCR_KEY=$(openssl rand -hex 32)" > "$ETC/env" )
 chmod 600 "$ETC/env"
 
-# MemoryMax: one A4 page at 300 dpi peaks at ~720 MB; the cap keeps it from starving the 02:30 nightly job
+# MemoryMax: one A4 page at 300 dpi peaks at ~720 MB; MemoryMax and CPUQuota keep it from starving the 02:30 nightly
+# job and the voice server (same quota as fincom-asr)
 cat > /etc/systemd/system/fincom-ocr.service <<'UNIT'
 [Unit]
 Description=FinCom OCR server (RapidOCR, 127.0.0.1:8092)
@@ -75,6 +76,7 @@ ExecStart=/opt/fincom-ocr/venv/bin/python -I /opt/fincom-ocr/ocr_server.py
 Restart=always
 RestartSec=3
 MemoryMax=1G
+CPUQuota=150%
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict

@@ -7,7 +7,8 @@ and the caller falls back to today's path (built-in OCR, then Google OCR or Clau
 read() takes a path or the image's bytes (ocr_server.py passes bytes: the page is never written to disk).
 The two model files are loaded from $OCR_MODELS (det.onnx, rec.onnx; fetched and checked by sha256 at install, never
 downloaded here); without it (a developer's machine) RapidOCR fetches its own copies.
-  python3 ocr_page.py PAGE.png   -> JSON on stdout; exit 0 when read, 1 when the caller must fall back."""
+  python3 ocr_page.py PAGE.png   -> JSON on stdout; exit 0 when read, 1 when the caller must fall back.
+  python3 ocr_page.py --serve    -> ocr_server.py's worker: "<bytes>\n" + an image on stdin, one JSON line out, in a loop."""
 import json, os, sys, time
 
 DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
@@ -51,7 +52,18 @@ def read(src):
             words.append({"s": ascii_digits(s), "x": int(x), "y": int(y), "w": int(max(xs) - x), "h": int(max(ys) - y), "conf": int(round(score * 100))})
     return judge(words, len(r.txts or ()), ascii_digits("\n".join(r.txts or ())), time.perf_counter() - t0)
 
+def serve(inp, out):
+    _ocr()
+    while True:
+        head = inp.readline()
+        if not head:
+            return
+        out.write(json.dumps(read(inp.read(int(head))), ensure_ascii=False).encode() + b"\n")
+        out.flush()
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--serve"]:
+        sys.exit(serve(sys.stdin.buffer, sys.stdout.buffer))
     out = read(sys.argv[1])
     print(json.dumps(out, ensure_ascii=False))
     sys.exit(0 if out["ok"] else 1)

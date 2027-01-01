@@ -9,8 +9,9 @@
 // 27-Oct-2026 (security review F6): the server decides the model, max_tokens and the input allowed, and charges by the
 // real usage the API returns (policy.ts); Vision is charged one unit per page sent. The caller's qty is not used.
 // 1-Jan-2027 (free OCR in Mumbai, server/ml-ocr): with FINCOM_OCR_URL (https) and FINCOM_OCR_KEY set, a Vision request's
-// pages are read first on FinCom's own Mumbai server (RapidOCR), answered in Google's shape and not charged; any failure,
-// delay (20 s), refusal or ok=false there, and the same request goes to Google Vision exactly as before.
+// pages are read first on FinCom's own Mumbai server (RapidOCR), answered in Google's shape (via "mumbai") and not charged;
+// any failure, delay (20 s), refusal or ok=false there, and the same request goes to Google Vision exactly as before.
+// engine "google" in the body: Google only (the app's own "Google OCR" buttons and its retry of a refused Mumbai reading).
 // The Supabase client is passed in (index.ts), so handler_test.ts runs it with a stub.
 import { corsFor } from "./cors.ts";
 import { classify, declined, errorText, replyStatus } from "./classify.ts";
@@ -19,7 +20,10 @@ import { firmGate, viaClient } from "../_shared/firmgate.ts";   // the console's
 import { aiPolicy, refusal } from "../_shared/ai_policy.ts";
 
 const TIMEOUT_MS = 120_000;
-const OCR_TIMEOUT_MS = 20_000;   // all the request's pages on the Mumbai server; then Google
+// all the request's pages on the Mumbai server, then Google. The server gives one page at most 2 s waiting for its worker
+// and 15 s reading (ocr_server.py WAIT_SECS, PAGE_SECS), so a one-page request (what the app sends) is never given up
+// while the server still works on it
+const OCR_TIMEOUT_MS = 20_000;
 const OCR_TYPES: [string, number[]][] = [["image/png", [0x89, 0x50, 0x4e, 0x47]], ["image/jpeg", [0xff, 0xd8, 0xff]], ["image/webp", [0x52, 0x49, 0x46, 0x46]]];
 
 // one Mumbai answer (ocr_page.py: words {s, x, y, w, h, conf 0-100}) as one Google Vision response, so the app's
@@ -153,10 +157,16 @@ export function handler(deps: Deps) {
       payload = { requests: rq };
       qty = rq.length;
       // Mumbai first: free, and the page stays in India; the reason it was not used is logged (never the page or words).
-      // The firm's Vision module off (or unreadable): not asked, so charge_for decides as before.
-      if (deps.env("FINCOM_OCR_URL") && deps.env("FINCOM_OCR_KEY")) {
-        const { data: mod, error: modErr } = await admin.from("firm_modules").select("enabled").eq("firm_id", member.firm_id).eq("code", "vision").maybeSingle();
-        const mt = Date.now(), m = modErr || mod?.enabled === false ? { why: "module off" } : await mumbaiOcr(rq);
+      // Not asked: when the app asks for Google itself (engine "google": "Read again with Google OCR", Settings' test,
+      // the retry after a Mumbai reading the app's checks refused), for anything but plain page reading, or for a firm
+      // charge_for would refuse (inactive, its Vision module off, or either unreadable): those go the way they went before.
+      const plain = rq.every((q: any) => Array.isArray(q?.features) && q.features.length > 0 && q.features.every((f: any) => f?.type === "DOCUMENT_TEXT_DETECTION"));
+      if (deps.env("FINCOM_OCR_URL") && deps.env("FINCOM_OCR_KEY") && body.engine !== "google" && plain) {
+        const [firm, mod] = await Promise.all([
+          admin.from("firms").select("active").eq("id", member.firm_id).maybeSingle(),
+          admin.from("firm_modules").select("enabled").eq("firm_id", member.firm_id).eq("code", "vision").maybeSingle()]);
+        const mt = Date.now(), m = firm.error || firm.data?.active !== true ? { why: "firm not active" }
+          : mod.error || mod.data?.enabled === false ? { why: "module off" } : await mumbaiOcr(rq);
         console.log(JSON.stringify({ evt: "gateway_ocr", at: new Date().toISOString(), firm: log.firm, pages: rq.length, via: "data" in m ? "mumbai" : "google", why: "why" in m ? m.why : null, ms: Date.now() - mt }));
         if ("data" in m) return reply(200, { ok: true, charged: 0, via: "mumbai", data: m.data });
       }

@@ -1562,15 +1562,19 @@ function hasGoogle(){ return (!!googleSettings().key || (Cloud.on() && !!S.accou
 function moduleEnabled(code){ const m = ((S.account || {}).modules || []).find(x => x.code === code); return !m || m.enabled !== false; }
 function googleAvailable(){ return !!(googleSettings().key || (Cloud.on() && S.account)); }
 // Google OCR returning each word with its place on the page, so a statement's columns can be rebuilt
-async function googleWords(canvas){
+// The gateway may answer a Google OCR request from FinCom's Mumbai server (server/ml-ocr: free, the page stays in India);
+// its answer then says via "mumbai". forced: Google itself (engine "google"): the "Google OCR" buttons, Settings' test and
+// the retry of a Mumbai reading the checks refused (googleThenForced).
+async function googleWords(canvas, forced){
   const cfg = googleSettings();
   const k = Math.min(1, 3000 / Math.max(canvas.width, canvas.height));
   const blob = await canvasJpeg(canvas, Math.max(canvas.width, canvas.height) * k, 0.92);
   const body = {requests: [{image: {content: await blobToBase64(blob)}, features: [{type: "DOCUMENT_TEXT_DETECTION"}], imageContext: {languageHints: ["en", "hi"]}}]};
-  let resp;
+  let resp, via = "google";
   if (Cloud.on() && S.account && !cfg.key){
-    const j = await Cloud.fn("gateway", {what: "vision", qty: 1, ref: "bank statement page", payload: body});
+    const j = await Cloud.fn("gateway", Object.assign({what: "vision", qty: 1, ref: "bank statement page", payload: body}, forced ? {engine: "google"} : {}));
     resp = ((j.data || {}).responses || [])[0] || {};
+    via = j.via === "mumbai" ? "mumbai" : "google";
   } else throw {code: "no_google_key"};
   S.googleCount = (S.googleCount || 0) + 1;
   const out = [];
@@ -1581,9 +1585,16 @@ async function googleWords(canvas){
     const x0 = Math.min(...xs) / k, y0 = Math.min(...ys) / k, x1 = Math.max(...xs) / k, y1 = Math.max(...ys) / k;
     out.push({s: s0, x: x0, y: y0, w: x1 - x0, h: y1 - y0, conf: Math.round((w.confidence == null ? 0.9 : w.confidence) * 100)});
   }))));
+  out.via = via;   // the words' list, which reader gave them riding on it
   return out;
 }
-async function googleOcr(canvas){
+// read(forced) -> {via, ok}: a Mumbai reading the checks refuse is asked again of Google itself, once (a crisp heading
+// read but faint amount lines lost must not stop at Mumbai); Google's own refusal is final as before
+async function googleThenForced(read){
+  const r = await read(false);
+  return r && r.via === "mumbai" && !r.ok ? read(true) : r;
+}
+async function googleOcr(canvas, forced){
   const cfg = googleSettings();
   const k = Math.min(1, 3000 / Math.max(canvas.width, canvas.height));
   const blob = await canvasJpeg(canvas, Math.max(canvas.width, canvas.height) * k, 0.92);
@@ -1591,7 +1602,7 @@ async function googleOcr(canvas){
   // signed in to the firm account: the platform holds the key and charges the firm
   if (Cloud.on() && S.account && !cfg.key){
     let j;
-    try { j = await Cloud.fn("gateway", {what: "vision", qty: 1, ref: "ocr", payload: body}); }
+    try { j = await Cloud.fn("gateway", Object.assign({what: "vision", qty: 1, ref: "ocr", payload: body}, forced ? {engine: "google"} : {})); }
     catch (e){
       if (e.reason === "low_balance"){ S.creditStop = {at: Date.now(), balance: e.balance, code: "vision"}; render(); }
       throw {code: e.reason === "low_balance" ? "no_credit" : "google_error", message: e.message};
@@ -1599,7 +1610,7 @@ async function googleOcr(canvas){
     const r0 = ((j.data || {}).responses || [])[0] || {};
     const full0 = r0.fullTextAnnotation || {};
     S.googleCount = (S.googleCount || 0) + 1;
-    return {text: full0.text || "", confidence: full0.text ? 85 : 0};
+    return {text: full0.text || "", confidence: full0.text ? 85 : 0, via: j.via === "mumbai" ? "mumbai" : "google"};
   }
   throw {code:"no_google_key"};
 }
@@ -1612,7 +1623,7 @@ async function testGoogle(){
   g.fillText("Bill No. 4821", 40, 110); g.fillText("Total Rs 7,350/-", 40, 230);
   const t0 = Date.now();
   try {
-    const o = await googleOcr(c);
+    const o = await googleOcr(c, true);   // Settings tests Google itself
     const ok = /4821/.test(o.text) && /7,?350/.test(o.text);
     S.googleTest = {ok, msg: ok ? "Google OCR works: the test image was read correctly in " + Math.max(1, Math.round((Date.now() - t0) / 1000)) + " s." : "Google OCR answered but read: \u201c" + o.text.replace(/\s+/g, " ").slice(0, 80) + "\u201d."};
   } catch (e){
