@@ -550,6 +550,7 @@ func (k *keepRun) ledgerList(company string, port int, dir string, st M, inBudge
 		if _, ok := companyAlterKnown(company); ok {
 			ls["altM"] = companyAlterM(company) // next-oss-tallysync: the master number at the round's start (ledSame)
 		}
+		ls["guid"] = str(st["guid"]) // and the company it was read from (a restored backup can land on the same number)
 		if standIn {
 			ls["standIn"] = true
 		}
@@ -925,7 +926,7 @@ func (k *keepRun) ledgerList(company string, port int, dir string, st M, inBudge
 	ledProgressEnd(company, round, len(read), toInt(ls["of"])) // 2.4.5: the round's end (2.5.14: every read; 2.5.37: with Tally's count)
 	delete(st, "led")
 	delete(st, "mastersFail") // next-fix-mastersread: read in full; the retry after a failed read has nothing to do
-	st["ledRun"], st["ledAt"], st["ledFullAt"], st["ledAltM"] = k.id, nowS(), nowS(), ls["altM"]
+	st["ledRun"], st["ledAt"], st["ledFullAt"], st["ledAltM"], st["ledGuid"] = k.id, nowS(), nowS(), ls["altM"], ls["guid"]
 	save()
 	noteLedgersRead(company)
 	return true, nil
@@ -933,7 +934,7 @@ func (k *keepRun) ledgerList(company string, port int, dir string, st M, inBudge
 
 // next-oss-tallysync (learned from tally-database-loader, MIT, its "no change found" on AltMstId): no master of the
 // company was created, altered or deleted since the last complete round started (ALTMSTID, from this round's own
-// company check, the same as then), so the full read (groups, ledgers, natures, the books' masters) would bring back
+// company check, the same as then, on the same company GUID), so the full read (groups, ledgers, natures, the books' masters) would bring back
 // what is held: skipped, no request sent. Read in full all the same when the last full read is over LedgerSameDays
 // (7; 0: never skipped) old, for Connect Tally's ledgers-only read, and while anything of a round is left to do
 func (k *keepRun) ledSame(company, dir string, st M, bf string) bool {
@@ -942,6 +943,7 @@ func (k *keepRun) ledSame(company, dir string, st M, bf string) bool {
 	_, given := companyAlterKnown(company) // false: this check gave no numbers, the one held may be stale
 	at, ok := parseTime(str(st["ledFullAt"]))
 	if days <= 0 || k.kind == "ledgers" || !given || m <= 0 || m != toI64(st["ledAltM"]) || !ok ||
+		str(st["guid"]) == "" || str(st["guid"]) != str(st["ledGuid"]) ||
 		nowFn().Sub(at) > time.Duration(days)*24*time.Hour || str(st["ledOpeningsAt"]) != bf ||
 		nextPoison(st, 0) > 0 || st["mastersFail"] != nil || exists(ledResendFile(dir)) {
 		return false
