@@ -50,7 +50,8 @@
 // language (hi, en or auto: that server hears en, hi, ur as hi, or mr itself, anything else refused) and the names as
 // hints (the firm's words, the client's names, the firm's clients; at most ASR_HINTS) go to TinyASR there (server/ml-asr)
 // with a short timeout (asrTimeoutMs); on a timeout, an error, a refusal, busy, a bad or empty answer the same clip goes
-// to Groq as before (the firm's Groq minutes are checked only then; Mumbai's rows have calls 0, so they do not use them).
+// to Groq as before (the firm's Groq minutes are checked only then; rows Mumbai answered, tools "asr:mumbai", never count toward them, even
+// with the AI name step's call). Unreachable once: skipped for ASR_SKIP_MS in this instance ("mumbai:skipped").
 // The names are corrected the same way for either. The usage row's tools say "asr:mumbai", or "mumbai:<why>" and
 // "asr:groq"; models "tinyasr-mumbai" or Whisper's. The console's model "whisper-groq" for "voice" (migration 311)
 // skips Mumbai. Meeting transcripts (video-calls, verbose=1) come the same way: language is the one Mumbai heard.
@@ -75,6 +76,10 @@ export const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
 export const ASR_MODEL = "tinyasr-mumbai";
 export const ASR_SKIP = "whisper-groq";      // the console's choice for "voice" (migration 311): Groq only
 export const ASR_HINTS = 300;                // at most this many names and words go as hints
+// unreachable (a timeout, a network error, the proxy's 502/504): this instance skips Mumbai this long, so each clip does
+// not wait out the timeout again (fetch has no separate connect timeout); busy or a refusal does not skip
+export const ASR_SKIP_MS = 60_000;
+const UNREACHABLE = new Set(["timeout", "error", "502", "504"]);
 const MAX_BYTES = 5 * 1024 * 1024, MAX_SECS = 60;
 // short: Mumbai's CPU takes ~1 s for a 6 s clip and ~6 s for 57 s (measured, 1-Jan-2027); Groq then still has its 45 s
 export const asrTimeoutMs = (secs: number) => Math.min(25_000, 5_000 + Math.round((secs > 0 ? secs : MAX_SECS) * 350));
@@ -233,6 +238,7 @@ export function handler(deps: Deps & { now?: () => number }) {
 
   // one call to FinCom's Mumbai server -> {text, lang, secs} or {why} (the reason it is not used: timeout, error, the status, bad, empty)
   const ASR_URL = String(env("FINCOM_ASR_URL") || "").replace(/\/+$/, ""), ASR_KEY = String(env("FINCOM_ASR_KEY") || "");
+  let asrDownUntil = 0;
   const mumbai = async (audio: Uint8Array<ArrayBuffer>, type: string, lang: string, secs: number, hints: string[]): Promise<{ text?: string, lang?: string, secs?: number, why?: string }> => {
     // the hints as base64 of UTF-8, one a line, within 24,000 bytes (the server reads at most 32 KB of base64)
     let bin = "";
@@ -368,14 +374,16 @@ export function handler(deps: Deps & { now?: () => number }) {
       const own = names.map((n) => typeof n === "string" ? n : n.name);
       const hints = [...new Set([...FIRM_WORDS, ...own.slice(0, 150), ...firmClients, ...own.slice(150)]
         .map((n) => String(n || "").replace(/\s+/g, " ").trim().slice(0, 80)).filter((n) => n.length > 1))].slice(0, ASR_HINTS);
-      const m = await mumbai(audio, atype, lang, secs, hints);
+      const m = now() < asrDownUntil ? { why: "skipped" } as { text?: string, lang?: string, secs?: number, why?: string } : await mumbai(audio, atype, lang, secs, hints);
+      if (m.why && UNREACHABLE.has(m.why)) asrDownUntil = now() + ASR_SKIP_MS;
       if (m.text) { text = m.text; model = ASR_MODEL; heardLang = m.lang || ""; heard += m.secs || 0; via.push("asr:mumbai"); }
       else via.push("mumbai:" + m.why, "asr:groq");
     }
     if (!model) {
       // the firm's seconds today (voice typing and call subtitles, rows where Groq was called), before Groq is called
       try {
-        const used = (await rest("/rest/v1/assistant_log?select=ms&feature=in.(voice,call_subs)&calls=gte.1&firm_id=eq." + firm + "&at=gte." + encodeURIComponent(istDayStart(now())), SERVICE)) as any[];
+        // rows Mumbai answered never count (their calls may be the AI name step's alone)
+        const used = (await rest("/rest/v1/assistant_log?select=ms&feature=in.(voice,call_subs)&calls=gte.1&or=" + encodeURIComponent("(tools.is.null,tools.not.cs.{asr:mumbai})") + "&firm_id=eq." + firm + "&at=gte." + encodeURIComponent(istDayStart(now())), SERVICE)) as any[];
         const secsToday = (used || []).reduce((s, r) => s + Number(r.ms || 0), 0) / 1000;
         if (secsToday >= FIRM_DAY_SECS) { await log(["firm_cap", ...via], [], 0); return reply(429, { ok: false, kind: "limit", scope: "firm", error: FIRM_CAP_TEXT }); }
       } catch { return reply(503, { ok: false, kind: "other", error: "Clearer listening could not check today's minutes; try again in a moment." }); }
@@ -416,7 +424,7 @@ export function handler(deps: Deps & { now?: () => number }) {
     text = fixed.text;
     tools.push("names:" + changes.length);
     const models = [model];
-    let calls = model === ASR_MODEL ? 0 : 1, costInr = 0;   // calls: Groq's and the AI step's (the firm's Groq cap counts rows with one)
+    let calls = model === ASR_MODEL ? 0 : 1, costInr = 0;   // calls: Groq's and the AI step's
     // the optional AI step: some name near but not sure, the firm's AI switch on (checked above), within its rupee cap
     if (fixed.doubts.length && !ID_PATTERNS.some(([, re]) => { re.lastIndex = 0; const hit = re.test(text); re.lastIndex = 0; return hit; })) {
       const ai = await aiFix(text, fixed.doubts);

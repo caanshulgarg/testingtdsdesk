@@ -102,7 +102,10 @@ function stand(o: { key?: string | null, groq?: (form: Record<string, string>) =
       assert(auth === "service-key", "the cap read with the service role");
       assert(q.get("firm_id") === "eq." + FIRM && q.get("calls") === "gte.1", "the caller's firm, Groq calls only");
       const since = String(q.get("at") || "").replace(/^gte\./, "");
-      return json(dayRows.filter((r) => r.firm_id === FIRM && ["voice", "call_subs"].includes(r.feature) && Number(r.calls) >= 1 && r.at >= since).map((r) => ({ ms: r.ms })));
+      // rows Mumbai answered are not Groq's minutes, even with the AI name step's call (next-oss-tinyasr review)
+      const noMumbai = q.get("or") === "(tools.is.null,tools.not.cs.{asr:mumbai})";
+      return json(dayRows.filter((r) => r.firm_id === FIRM && ["voice", "call_subs"].includes(r.feature) && Number(r.calls) >= 1 && r.at >= since
+        && !(noMumbai && (r.tools || []).includes("asr:mumbai"))).map((r) => ({ ms: r.ms })));
     }
     if (p === "/rest/v1/assistant_log" && method === "GET") {
       assert(q.get("feature") === "eq.voice", "usage: the voice rows only");
@@ -574,4 +577,32 @@ Deno.test("Hinglish (auto, latin): Mumbai's Devanagari comes back in English let
   const v = stand({ key: "gsk_test", env: ASR_ENV, asr: () => new Response(JSON.stringify({ ok: true, text: "made up words", lang: "en" }), { status: 200 }) });
   const jv = await (await send(v.h, { lang: "auto", latin: true, verbose: true })).json();
   eq([jv.model, jv.language], ["tinyasr-mumbai", "en"], "verbose: the language Mumbai heard");
+});
+
+Deno.test("Mumbai answered with the AI name step: the row has the AI call, but Mumbai's minutes never count toward the firm's Groq cap", async () => {
+  const asr = () => new Response(JSON.stringify({ ok: true, text: "mohan laal ko 5000 ka payment", lang: "hi", secs: 50 }), { status: 200 });
+  const claude = () => new Response(JSON.stringify({ content: [{ type: "text", text: "Mohan Lal ko 5000 ka payment" }], usage: { input_tokens: 200, output_tokens: 20 } }));
+  const s = stand({ key: "gsk_test", env: ASR_ENV, asr, claudeKey: "sk-test", claude });
+  const j = await (await send(s.h, { lang: "auto", latin: true, secs: 50 })).json();
+  eq([j.model, j.text], ["tinyasr-mumbai", "Mohan Lal ko 5000 ka payment"], "Mumbai's words, the name fixed by the AI step");
+  const row = s.logRows[0];
+  eq([row.calls, row.models, row.tools.includes("asr:mumbai")], [1, ["tinyasr-mumbai", HAIKU], true], "the AI call counted in the row");
+  // a whole day of such rows, then Mumbai down: Groq still answers (the cap counts only rows where Groq ran)
+  const today = Array.from({ length: 200 }, () => ({ ...row, at: new Date().toISOString() }));
+  const down = stand({ key: "gsk_test", env: ASR_ENV, today, asr: () => new Response("{}", { status: 503 }) });
+  const r = await send(down.h, { lang: "hi" });
+  eq([r.status, (await r.json()).model], [200, "whisper-large-v3"], "not 429: Mumbai's minutes are not Groq's");
+});
+
+Deno.test("Mumbai unreachable: after one failure this instance skips it for a minute, then tries again", async () => {
+  let t = 1_000_000, tries = 0;
+  const s = stand({ key: "gsk_test", env: ASR_ENV, now: () => t, asr: () => { tries++; throw new TypeError("connection refused"); } });
+  await send(s.h);
+  eq(tries, 1, "the first clip tries Mumbai");
+  const r2 = await send(s.h);
+  eq([tries, (await r2.json()).model], [1, "whisper-large-v3"], "the next clip goes straight to Groq");
+  assert(s.logRows[1].tools.includes("mumbai:skipped"), "the row says Mumbai was skipped: " + s.logRows[1].tools);
+  t += 61_000;
+  await send(s.h);
+  eq(tries, 2, "a minute later Mumbai is tried again");
 });

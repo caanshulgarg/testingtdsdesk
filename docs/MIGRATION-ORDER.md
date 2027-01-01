@@ -1652,3 +1652,14 @@ filled_waiting, filled_kept, filled_changed} per client (kept / changed from the
 features ml 'filled'); used_autofill / used_autofill_right stay as they were (>= 98% suggestions a person decided, filled or
 not). SECURITY DEFINER search_path public, pg_temp; execute ml_worker and service_role only; md5 guard (another function of
 the name stops it); add-only, safe twice. Tested: `tests/run_migration307.py`, `tests/run_ml_nightly.py`.
+
+## 311: voice typing, Mumbai first or Groq only (branch next-oss-tinyasr, 1-Jan-2027)
+
+**311** (`server/console/migration-311-voice-mumbai.sql`, md5 `8930f642d138da1d4ddacf84eece5f02`; **not run anywhere yet**). After 121. Data only:
+the registry row `voice` (ai_features) gets `model_settable` true, `models_allowed` {tinyasr-mumbai, whisper-groq} and the
+words for the screen; `model` stays null (the function's own choice: FinCom's Mumbai server first, Groq's Whisper when it
+fails). The console's existing model picker then offers "whisper-groq" (Groq only), which fincom-transcribe reads through
+ai_allowed. No table, column or function added or changed (no SECURITY DEFINER function); ai_features' grants restated as
+121 made them (service_role only). Guards: needs ai_features and the voice row; safe twice. Not needed for Mumbai-first to
+work (that needs only the function secrets FINCOM_ASR_URL and FINCOM_ASR_KEY). Undo: in the file's header. Tested:
+`tests/run_migration311.py`.

@@ -165,6 +165,7 @@ MAX_SECS = 60
 MAX_PHRASES_B64 = 32 * 1024     # the header; at most MAX_PHRASES names of 80 characters are used
 MAX_PHRASES = 300
 WAIT_SECS = 4                   # a clip waiting longer than this for the one worker is refused: Whisper takes it
+RUN_SECS = 40                   # a 60 s clip takes ~7 s; a worker still busy after this is killed (and started again)
 TYPES = {"audio/webm", "video/webm", "audio/ogg", "audio/mp4", "video/mp4", "audio/x-m4a", "audio/m4a", "audio/aac",
          "audio/wav", "audio/x-wav", "audio/wave"}
 LANGS = {"en", "hi", "auto"}
@@ -172,8 +173,8 @@ LANGS = {"en", "hi", "auto"}
 
 class Worker:
     """The one TinyASR process (models loaded once, ~120 MB each); one clip at a time; restarted if it dies."""
-    def __init__(self, cmd):
-        self.cmd, self.p, self.lock = cmd, None, threading.Lock()
+    def __init__(self, cmd, timeout=RUN_SECS):
+        self.cmd, self.p, self.lock, self.timeout = cmd, None, threading.Lock(), timeout
 
     def _start(self):
         self.p = subprocess.Popen(self.cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=sys.stderr)
@@ -186,18 +187,24 @@ class Worker:
             if self.p is None or self.p.poll() is not None:
                 self._start()
             head = "%s %d %d\n" % (lang, len(pcm) // 4, len(phrases))
+            p, hung = self.p, []
+            # a watchdog for the write and the read alike: a hung worker is killed, so the lock is never held forever
+            dog = threading.Timer(self.timeout, lambda: (hung.append(1), p.kill()))
+            dog.start()
             try:
                 self.p.stdin.write(head.encode() + "".join(x + "\n" for x in phrases).encode() + pcm)
                 self.p.stdin.flush()
                 line = self.p.stdout.readline().decode("utf-8", "replace").rstrip("\n")
             except (BrokenPipeError, OSError):
                 line = ""
+            finally:
+                dog.cancel()
             if line.startswith("OK "):
                 got, _, text = line[3:].partition("\t")
                 return True, got, text.strip()
             if not line:
-                self.p.kill(); self.p = None
-                return False, "the worker stopped", ""
+                self.p.kill(); self.p.wait(); self.p = None
+                return False, "timeout" if hung else "the worker stopped", ""
             return False, line[4:][:200], ""
         finally:
             self.lock.release()
@@ -329,6 +336,8 @@ ExecStart=/usr/bin/python3 -I /opt/fincom-asr/asr_server.py
 Restart=always
 RestartSec=3
 MemoryMax=900M
+# at most 1.5 cores, so a run of long clips cannot use up the Lightsail instance's CPU burst credits
+CPUQuota=150%
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict

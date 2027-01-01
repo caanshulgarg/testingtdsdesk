@@ -123,6 +123,8 @@ while True:
     ph = [inp.readline().decode().strip() for _ in range(k)]
     pcm = inp.read(n * 4)
     if lang == b"en" and ph == ["die"]: sys.exit(1)
+    if lang == b"en" and ph == ["hang"]:
+        import time; time.sleep(60)
     out.write(("OK %s\t%d samples, %d hints\n" % (lang.decode(), len(pcm) // 4, len(ph))).encode()); out.flush()
 '''
 
@@ -137,6 +139,12 @@ class WorkerPipe(unittest.TestCase):
             self.assertEqual(w.run("en", b"", ["die"])[0], False, "the worker died: an error, not a hang")
             self.assertEqual(w.run("en", b"\0" * 8, []), (True, "en", "2 samples, 0 hints"), "started again")
             w.p.kill()
+            slow = A.Worker([sys.executable, f.name], timeout=1)
+            t0 = time.time()
+            self.assertEqual(slow.run("en", b"", ["hang"]), (False, "timeout", ""), "a hung worker: timeout, not a held lock")
+            self.assertLess(time.time() - t0, 5)
+            self.assertEqual(slow.run("hi", b"\0" * 4, []), (True, "hi", "1 samples, 0 hints"), "started again after the timeout")
+            slow.p.kill()
         finally:
             os.unlink(f.name)
 

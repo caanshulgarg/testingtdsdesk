@@ -104,6 +104,8 @@ ExecStart=/usr/bin/python3 -I /opt/fincom-asr/asr_server.py
 Restart=always
 RestartSec=3
 MemoryMax=900M
+# at most 1.5 cores, so a run of long clips cannot use up the Lightsail instance's CPU burst credits
+CPUQuota=150%
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
