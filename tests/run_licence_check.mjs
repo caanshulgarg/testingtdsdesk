@@ -1,7 +1,9 @@
 // node run_licence_check.mjs - the licence gate (tools/licence_check.mjs) lets permissive licences into the shipped app,
 // stops GPL / AGPL / LGPL / SSPL / BSL / non-commercial ones, and passes on today's app/package-lock.json (no network)
 import fs from "fs";
-import { shippedOk, serverBad, checkNpmLock } from "../tools/licence_check.mjs";
+import os from "os";
+import path from "path";
+import { shippedOk, serverBad, checkNpmLock, checkVendored, pipPackages } from "../tools/licence_check.mjs";
 let fails = 0;
 const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
 
@@ -31,6 +33,29 @@ ok(bad.length === 1, "an exception relicensed later fails again");
 
 const [today, shipped] = checkNpmLock(JSON.parse(fs.readFileSync(new URL("../app/package-lock.json", import.meta.url), "utf8")));
 ok(today.length === 0, `today's app/package-lock.json passes (${shipped.length} shipped packages)${today.length ? ": " + today.join("; ") : ""}`);
+
+// the vendored part after build.py --react, which copies assets/ into app/public/assets/ (made in a throwaway tree)
+const T = fs.mkdtempSync(path.join(os.tmpdir(), "licgate-"));
+try {
+  const put = (f) => { fs.mkdirSync(path.dirname(path.join(T, f)), { recursive: true }); fs.writeFileSync(path.join(T, f), "x"); };
+  ["assets/xlsx.js", "assets/mediapipe/vision_bundle.mjs", "app/public/guard.js", "app/public/assets/xlsx.js",
+    "app/public/assets/mediapipe/vision_bundle.mjs", "app/public/assets/connector/TDSBridge.ps1", "app/public/itr-schema/x.js"].forEach(put);
+  ok(checkVendored(T).length === 0, "vendored: a tree where build.py --react has copied assets/ into app/public/assets/ passes");
+  put("assets/apexcharts.min.js");
+  ok(checkVendored(T).length === 1 && /assets\/apexcharts/.test(checkVendored(T)[0]), "vendored: a new unlisted script in assets/ fails (once, not again for its copy)");
+  fs.rmSync(path.join(T, "assets/apexcharts.min.js")); put("app/public/chart.js");
+  ok(checkVendored(T).length === 1, "vendored: a new unlisted script in app/public/ fails");
+} finally { fs.rmSync(T, { recursive: true, force: true }); }
+// the vendored part on this checkout, with app/public/assets/ in it when build.py --react has run here
+ok(checkVendored().length === 0, `vendored: this checkout passes${fs.existsSync(new URL("../app/public/assets", import.meta.url)) ? " (with build.py --react's app/public/assets/)" : ""}`);
+
+// the Python part's reading of pip lines and requirements files
+const reqs = { "base.txt": "scipy>=1.11\n# note\nPyMuPDF[extra]==1.26.0  # AGPL\n" };
+const pp = pipPackages('"$APP/venv/bin/pip" install -q -U "onnxruntime==1.32.0" "numpy==$NP" tokenizers~=0.21 -r base.txt -i https://x/simple', false, (r) => reqs[r] ?? null);
+ok(JSON.stringify([...pp]) === JSON.stringify([["onnxruntime", "1.32.0"], ["numpy", undefined], ["tokenizers", undefined], ["scipy", undefined], ["pymupdf", "1.26.0"]]),
+  `python: pip line with flags, ranges, a variable version and -r read right (${JSON.stringify([...pp])})`);
+const rq = pipPackages("a==1.0\nb>=2,<3\nc==1.*\n-r more.txt\n", true, (r) => (r === "more.txt" ? "d\n" : null));
+ok(JSON.stringify([...rq]) === JSON.stringify([["a", "1.0"], ["b", undefined], ["c", undefined], ["d", undefined]]), `python: requirements file (${JSON.stringify([...rq])})`);
 
 console.log(fails ? `FAIL (${fails})` : "PASS");
 process.exit(fails ? 1 : 0);

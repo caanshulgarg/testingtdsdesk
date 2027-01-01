@@ -91,15 +91,17 @@ export function checkNpmLock(lock) {
   return [bad, shipped];
 }
 
-function walk(dir, keep) {
-  const abs = path.join(ROOT, dir);
+function walk(dir, keep, root = ROOT) {
+  const abs = path.join(root, dir);
   if (!fs.existsSync(abs)) return [];
   return fs.readdirSync(abs, { recursive: true }).map((f) => path.posix.join(dir, String(f).split(path.sep).join("/")))
-    .filter((f) => keep(f) && fs.statSync(path.join(ROOT, f)).isFile());
+    .filter((f) => keep(f) && fs.statSync(path.join(root, f)).isFile());
 }
 
-function checkVendored() {
-  const files = [...walk("assets", (f) => /\.(m?js|wasm|ps1)$/.test(f)), ...walk("app/public", (f) => /\.(m?js|wasm)$/.test(f) && !f.startsWith("app/public/itr-schema/"))];
+// app/public/assets/ is build.py --react's copy of assets/ (gitignored), checked as assets/ itself
+export function checkVendored(root = ROOT) {
+  const files = [...walk("assets", (f) => /\.(m?js|wasm|ps1)$/.test(f), root),
+    ...walk("app/public", (f) => /\.(m?js|wasm)$/.test(f) && !/^app\/public\/(itr-schema|assets)\//.test(f), root)];
   // shortcut: checks the file name, not its bytes; pin SHA-256s if a swapped-in Pro build becomes a worry
   return files.filter((f) => !VENDORED[f]).map((f) => `vendored ${f}: not in VENDORED (tools/licence_check.mjs): read its licence and add it`);
 }
@@ -133,15 +135,31 @@ async function checkDeno() {
   return bad;
 }
 
+// the packages a requirements file (isReq) or the pip install lines of a script name: Map name -> exact version
+// or undefined (a range, or none: the latest is checked). readReq(relPath) gives a -r file's text, or null
+export function pipPackages(src, isReq, readReq = () => null, pkgs = new Map()) {
+  const lines = isReq ? src.split("\n").map((l) => l.replace(/#.*/, "")) : [...src.matchAll(/\bpip3?["']?\s+install\s+([^;&|\n]+)/g)].map((m) => m[1]);
+  for (const l of lines) {
+    const toks = l.trim().split(/\s+/).map((t) => t.replace(/["']/g, "")).filter(Boolean);
+    for (let i = 0; i < toks.length; i++) {
+      const t = toks[i];
+      if (t === "-r" || t === "--requirement") { const r = readReq(toks[++i] || ""); if (r != null) pipPackages(r, true, readReq, pkgs); continue; }
+      if (/^(-c|--constraint|-i|--index-url|--extra-index-url|-f|--find-links)$/.test(t)) { i++; continue; }
+      if (t.startsWith("-")) continue;
+      const m = t.match(/^([A-Za-z0-9][A-Za-z0-9_.-]*)(?:\[[^\]]*\])?(?:(===?|>=|<=|~=|!=|>|<)([^,;\s]*))?/);
+      if (!m || m[0].length === 0 || /[/:$]/.test(t.slice(0, m[1].length + 1))) continue;
+      pkgs.set(m[1].toLowerCase(), /^==/.test(m[2] || "") && /^[0-9][0-9A-Za-z.+!-]*$/.test(m[3] || "") && !/[,*]/.test(t) ? m[3] : undefined);
+    }
+  }
+  return pkgs;
+}
+
 async function checkPython() {
   const pkgs = new Map();
   for (const f of walk("server", (f) => /(\.sh|\.in|requirements[^/]*\.txt)$/.test(f))) {
     const src = fs.readFileSync(path.join(ROOT, f), "utf8");
-    const lines = /requirements/.test(f) ? src.split("\n").map((l) => l.replace(/#.*/, "")) : [...src.matchAll(/pip3?\s+install\s+([^;&|\n]+)/g)].map((m) => m[1]);
-    for (const l of lines) for (const tok of l.split(/\s+/)) {
-      const m = tok.replace(/["']/g, "").match(/^([A-Za-z0-9][A-Za-z0-9_.-]*)(?:==([0-9][^\s]*))?$/);
-      if (m && !tok.startsWith("-")) pkgs.set(m[1].toLowerCase(), { ver: m[2], f });
-    }
+    const readReq = (rel) => { const p = path.resolve(path.dirname(path.join(ROOT, f)), rel); return rel && !rel.includes("$") && fs.existsSync(p) ? fs.readFileSync(p, "utf8") : null; };
+    for (const [name, ver] of pipPackages(src, /requirements/.test(f), readReq)) pkgs.set(name, { ver, f });
   }
   const bad = [];
   for (const [name, { ver, f }] of pkgs) {
@@ -157,13 +175,15 @@ async function checkPython() {
 function checkGo() {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "golic-"));
   const dir = path.join(ROOT, "bridge-go");
-  execFileSync("go", ["install", "github.com/google/go-licenses/v2@v2.0.1"], { cwd: dir, env: { ...process.env, GOBIN: bin, GOOS: "" }, stdio: "inherit" });
   const bad = [];
-  for (const goos of ["linux", "windows"]) {
-    try {
-      execFileSync(path.join(bin, "go-licenses"), ["check", "./...", "--ignore", "fincom/bridge", "--disallowed_types=forbidden,restricted,reciprocal,unknown"], { cwd: dir, env: { ...process.env, GOOS: goos }, stdio: "inherit" });
-    } catch { bad.push(`go bridge-go (GOOS=${goos}): go-licenses check failed (its output above)`); }
-  }
+  try {
+    execFileSync("go", ["install", "github.com/google/go-licenses/v2@v2.0.1"], { cwd: dir, env: { ...process.env, GOBIN: bin, GOOS: "" }, stdio: "inherit" });
+    for (const goos of ["linux", "windows"]) {
+      try {
+        execFileSync(path.join(bin, "go-licenses"), ["check", "./...", "--ignore", "fincom/bridge", "--disallowed_types=forbidden,restricted,reciprocal,unknown"], { cwd: dir, env: { ...process.env, GOOS: goos }, stdio: "inherit" });
+      } catch { bad.push(`go bridge-go (GOOS=${goos}): go-licenses check failed (its output above)`); }
+    }
+  } finally { fs.rmSync(bin, { recursive: true, force: true }); }
   return bad;
 }
 
