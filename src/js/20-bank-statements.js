@@ -962,7 +962,9 @@ async function statementImages(file, onPage){
   } else canvases.push(await imageToCanvas(file));
   return canvases;
 }
-async function parseScannedStatement(file, progress, engine){
+// engine "google": Google OCR through the gateway, which may read it on FinCom's Mumbai server (pages.via "mumbai" then);
+// forced: Google itself
+async function parseScannedStatement(file, progress, engine, forced){
   const canvases = await statementImages(file);
   const pages = [];
   for (let i = 0; i < canvases.length; i++){
@@ -970,7 +972,8 @@ async function parseScannedStatement(file, progress, engine){
     const c = canvases[i];
     const src = cropCanvas(c, 0, 0, c.width, c.height);
     if (engine !== "google") enhanceCanvas(src);
-    const words = engine === "google" ? await googleWords(src) : await ocrWords(src);
+    const words = engine === "google" ? await googleWords(src, forced) : await ocrWords(src);
+    if (words.via === "mumbai") pages.via = "mumbai";
     pages.push({items: words.filter(w => w.conf > 20 && w.s.trim()).map(w => ({s: fixOcrNumber(w.s.trim()), x: w.x, y: src.height - w.y - w.h, w: w.w, h: w.h})), ocr: true});
   }
   return pages;

@@ -1004,7 +1004,7 @@ async function extract(file, careful, page, cidHint, force){
   // asked for a particular reader: Google OCR first, or straight to Claude
   if (force === "google"){
     if (!googleReady()) throw {code: "no_google_key"};
-    const o = await googleOcr(canvases[0]);
+    const o = await googleOcr(canvases[0], true);   // asked for Google: Google itself, not the Mumbai server
     let fpG = freeParse(o.text, cidHint || null, file.name, {ocr: true});
     if (fpG.cid && !D(fpG.cid).loaded){ try { await Store.loadCompany(fpG.cid); fpG = freeParse(o.text, fpG.cid, file.name, {ocr: true}); } catch (e){} }
     if (kind === "pdf_text" && !fpG.ok){ const r2 = freeParse(text + "\n" + o.text, fpG.cid || cidHint || null, file.name, {ocr: true}); if (r2.ok) fpG = r2; }
@@ -1052,11 +1052,16 @@ async function extract(file, careful, page, cidHint, force){
           const before = fp;
           fp = null;
           try {
-            const o = await googleOcr(canvases[0]);
-            let r = await tryText(o.text, o.confidence);
-            if (!(r && r.ok) && kind === "pdf_text"){ const r2 = await tryText(text + "\n" + o.text, o.confidence); if (r2 && r2.ok) r = r2; }
+            // the gateway may read it on FinCom's Mumbai server first; a Mumbai reading the checks refuse: Google itself, once
+            let r = null;
+            await googleThenForced(async forced => {
+              const o = await googleOcr(canvases[0], forced);
+              r = await tryText(o.text, o.confidence);
+              if (!(r && r.ok) && kind === "pdf_text"){ const r2 = await tryText(text + "\n" + o.text, o.confidence); if (r2 && r2.ok) r = r2; }
+              step(o.via === "mumbai" ? "Mumbai OCR" : "Google OCR", r && r.ok, res(r) + (o.via === "mumbai" && !(r && r.ok) ? " (asking Google itself)" : ""));
+              return {via: o.via, ok: !!(r && r.ok)};
+            });
             S.googleLast = {ok: true, at: Date.now()};
-            step("Google OCR", r && r.ok, res(r));
             if (fp && fp.ok) source = "google-ocr";
             else { googleWhy = "Google OCR: " + res(r); if (before && (!fp || before.why.length <= fp.why.length)) fp = before; }
           } catch (e){

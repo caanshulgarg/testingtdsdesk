@@ -20,7 +20,7 @@ async function readPagesAgain(file, pages, force, progress){
     if (progress) progress((force === "google" ? "Google OCR: page " : "Reading page ") + picked[i].page);
     const src = cropCanvas(picked[i].canvas, 0, 0, picked[i].canvas.width, picked[i].canvas.height);
     if (force !== "google") enhanceCanvas(src);
-    const words = (force === "google" ? await googleWords(src) : await ocrWords(src))
+    const words = (force === "google" ? await googleWords(src, true) : await ocrWords(src))
       .filter(w => (w.conf == null || w.conf > 20) && String(w.s).trim())
       .map(w => ({s: fixOcrNumber(String(w.s).trim()), x: w.x, y: src.height - w.y - w.h, w: w.w, h: w.h}));
     out.push({items: words, page: picked[i].page});
@@ -214,11 +214,17 @@ async function readStatement(file, progress, force, opts){
       } catch (e){ note("OCR", null, e); }
     }
     if (force === "google" || ((!best || best.score < 3) && googleAvailable())){
+      // asked for Google: Google itself; else the gateway may read it on FinCom's Mumbai server first, and a Mumbai reading
+      // that gives no usable statement is asked again of Google itself, once
       try {
-        const gPages = await parseScannedStatement(file, progress, "google");
-        diag.googleWords = gPages.reduce((a, p) => a + p.items.length, 0);
-        try { consider("Google OCR with headings", parseByHeadings(gPages)); } catch (e){ note("Google OCR with headings", null, e); }
-        try { consider("Google OCR without headings", await byLines(gPages.map(p => ({items: joinOcrWords(p.items)})))); } catch (e){ note("Google OCR without headings", null, e); }
+        await googleThenForced(async forced => {
+          const gPages = await parseScannedStatement(file, progress, "google", forced || force === "google");
+          const who = gPages.via === "mumbai" ? "Mumbai OCR" : "Google OCR";
+          diag.googleWords = gPages.reduce((a, p) => a + p.items.length, 0);
+          try { consider(who + " with headings", parseByHeadings(gPages)); } catch (e){ note(who + " with headings", null, e); }
+          try { consider(who + " without headings", await byLines(gPages.map(p => ({items: joinOcrWords(p.items)})))); } catch (e){ note(who + " without headings", null, e); }
+          return {via: gPages.via, ok: !!best && best.score >= 3};
+        });
       } catch (e){ note("Google OCR", null, e); }
     }
     // none ties: ask for the columns once

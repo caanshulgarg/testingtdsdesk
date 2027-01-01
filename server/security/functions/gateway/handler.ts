@@ -8,6 +8,10 @@
 // with the plain words "AI for <feature> is switched off by FinCom". A model set in the console replaces the caller's.
 // 27-Oct-2026 (security review F6): the server decides the model, max_tokens and the input allowed, and charges by the
 // real usage the API returns (policy.ts); Vision is charged one unit per page sent. The caller's qty is not used.
+// 1-Jan-2027 (free OCR in Mumbai, server/ml-ocr): with FINCOM_OCR_URL (https) and FINCOM_OCR_KEY set, a Vision request's
+// pages are read first on FinCom's own Mumbai server (RapidOCR), answered in Google's shape (via "mumbai") and not charged;
+// any failure, delay (20 s), refusal or ok=false there, and the same request goes to Google Vision exactly as before.
+// engine "google" in the body: Google only (the app's own "Google OCR" buttons and its retry of a refused Mumbai reading).
 // The Supabase client is passed in (index.ts), so handler_test.ts runs it with a stub.
 import { corsFor } from "./cors.ts";
 import { classify, declined, errorText, replyStatus } from "./classify.ts";
@@ -16,6 +20,21 @@ import { firmGate, viaClient } from "../_shared/firmgate.ts";   // the console's
 import { aiPolicy, refusal } from "../_shared/ai_policy.ts";
 
 const TIMEOUT_MS = 120_000;
+// all the request's pages on the Mumbai server, then Google. The server gives one page at most 2 s waiting for its worker
+// and 15 s reading (ocr_server.py WAIT_SECS, PAGE_SECS), so a one-page request (what the app sends) is never given up
+// while the server still works on it
+const OCR_TIMEOUT_MS = 20_000;
+const OCR_TYPES: [string, number[]][] = [["image/png", [0x89, 0x50, 0x4e, 0x47]], ["image/jpeg", [0xff, 0xd8, 0xff]], ["image/webp", [0x52, 0x49, 0x46, 0x46]]];
+
+// one Mumbai answer (ocr_page.py: words {s, x, y, w, h, conf 0-100}) as one Google Vision response, so the app's
+// googleOcr (fullTextAnnotation.text) and googleWords (pages > blocks > paragraphs > words) read it unchanged
+function asVision(j: any) {
+  const words = j.words.map((w: any) => {
+    const x = Number(w.x) || 0, y = Number(w.y) || 0, x1 = x + (Number(w.w) || 0), y1 = y + (Number(w.h) || 0);
+    return { symbols: [{ text: String(w.s) }], confidence: (Number(w.conf) || 0) / 100, boundingBox: { vertices: [{ x, y }, { x: x1, y }, { x: x1, y: y1 }, { x, y: y1 }] } };
+  });
+  return { fullTextAnnotation: { text: String(j.text || ""), pages: words.length ? [{ blocks: [{ paragraphs: [{ words }] }] }] : [] } };
+}
 
 export type Deps = { env: (k: string) => string | undefined, fetch: typeof fetch, client: (url: string, key: string, opts?: any) => any };
 
@@ -31,6 +50,30 @@ export function handler(deps: Deps) {
   async function secret(admin: any, name: string): Promise<string> {
     const { data } = await admin.from("platform_secrets").select("value").eq("name", name).maybeSingle();
     return data?.value || "";
+  }
+
+  // every page of a Vision request read on the Mumbai server -> {data} in Vision's shape; else {why} and Google is asked
+  async function mumbaiOcr(requests: any[]): Promise<{ data: any } | { why: string }> {
+    const url = String(deps.env("FINCOM_OCR_URL") || ""), key = String(deps.env("FINCOM_OCR_KEY") || "");
+    if (!url.startsWith("https://")) return { why: "not https" };
+    const signal = AbortSignal.timeout(OCR_TIMEOUT_MS), responses = [];
+    try {
+      for (const q of requests) {
+        const bytes = Uint8Array.from(atob(String(q?.image?.content || "")), (c) => c.charCodeAt(0));
+        const type = OCR_TYPES.find(([, m]) => m.every((b, i) => bytes[i] === b))?.[0];
+        if (!type) return { why: "not png, jpeg or webp" };
+        const r = await doFetch(url.replace(/\/+$/, "") + "/ocr", { method: "POST", headers: { "Content-Type": type, "X-Ocr-Key": key }, body: bytes, signal });
+        let j: any = {};
+        try { j = JSON.parse(await r.text()); } catch { /* a proxy page: below */ }
+        if (!r.ok) return { why: "status " + r.status };
+        if (j?.ok !== true || !Array.isArray(j.words)) return { why: String(j?.why || "bad answer").slice(0, 60) };
+        responses.push(asVision(j));
+      }
+    } catch (e) {
+      const n = (e as Error)?.name;
+      return { why: n === "TimeoutError" || n === "AbortError" ? "timed out" : n === "InvalidCharacterError" ? "not base64" : "not reached" };
+    }
+    return { data: { responses } };
   }
 
   return async (req: Request): Promise<Response> => {
@@ -113,6 +156,20 @@ export function handler(deps: Deps) {
       if (!Array.isArray(rq) || !rq.length || rq.length > 16) return fail(400, "other", "Bad request");
       payload = { requests: rq };
       qty = rq.length;
+      // Mumbai first: free, and the page stays in India; the reason it was not used is logged (never the page or words).
+      // Not asked: when the app asks for Google itself (engine "google": "Read again with Google OCR", Settings' test,
+      // the retry after a Mumbai reading the app's checks refused), for anything but plain page reading, or for a firm
+      // charge_for would refuse (inactive, its Vision module off, or either unreadable): those go the way they went before.
+      const plain = rq.every((q: any) => Array.isArray(q?.features) && q.features.length > 0 && q.features.every((f: any) => f?.type === "DOCUMENT_TEXT_DETECTION"));
+      if (deps.env("FINCOM_OCR_URL") && deps.env("FINCOM_OCR_KEY") && body.engine !== "google" && plain) {
+        const [firm, mod] = await Promise.all([
+          admin.from("firms").select("active").eq("id", member.firm_id).maybeSingle(),
+          admin.from("firm_modules").select("enabled").eq("firm_id", member.firm_id).eq("code", "vision").maybeSingle()]);
+        const mt = Date.now(), m = firm.error || firm.data?.active !== true ? { why: "firm not active" }
+          : mod.error || mod.data?.enabled === false ? { why: "module off" } : await mumbaiOcr(rq);
+        console.log(JSON.stringify({ evt: "gateway_ocr", at: new Date().toISOString(), firm: log.firm, pages: rq.length, via: "data" in m ? "mumbai" : "google", why: "why" in m ? m.why : null, ms: Date.now() - mt }));
+        if ("data" in m) return reply(200, { ok: true, charged: 0, via: "mumbai", data: m.data });
+      }
     }
 
     // plan and balance decide before anything is sent to the provider

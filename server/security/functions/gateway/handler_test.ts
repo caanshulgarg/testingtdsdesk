@@ -12,7 +12,8 @@ const eq = (a: unknown, b: unknown, w: string) => assert(JSON.stringify(a) === J
 const FIRM = "11111111-1111-4111-8111-111111111111", ME = "aaaaaaaa-0000-4000-8000-000000000001";
 const PRICE = 10;   // rupees a unit, as price_of would say
 
-function stand(o: { mfa?: boolean, usage?: any, claude?: (b: any) => Response, balance?: number, member?: any, firm?: any, ai?: (args: any) => any } = {}) {
+function stand(o: { mfa?: boolean, usage?: any, claude?: (b: any) => Response, balance?: number, member?: any, firm?: any, ai?: (args: any) => any,
+  env?: Record<string, string>, visionModule?: boolean | "broken", ocr?: (bytes: Uint8Array, headers: Headers, signal?: AbortSignal | null) => Response | Promise<Response> } = {}) {
   const charges: any[] = [], refunds: any[] = [], sent: any[] = [], asked: any[] = [];
   let balance = o.balance ?? 1000;
   const client = (_url: string, key: string, opts?: any) => {
@@ -38,6 +39,7 @@ function stand(o: { mfa?: boolean, usage?: any, claude?: (b: any) => Response, b
         const q = { select: () => q, eq: (k: string, v: string) => { f[k] = v; return q; }, maybeSingle: async () => {
           if (t === "members") return { data: f.user_id === ME ? (o.member ?? { firm_id: FIRM, role: "staff", active: true }) : null };
           if (t === "firms") return o.firm ? { data: f.id === FIRM ? o.firm : null } : { data: null, error: { message: "column firms.status does not exist" } };
+          if (t === "firm_modules") return o.visionModule === "broken" ? { data: null, error: { message: "permission denied" } } : { data: f.firm_id === FIRM && f.code === "vision" && o.visionModule !== undefined ? { enabled: o.visionModule } : null };
           if (t === "platform_secrets") return { data: f.name === "claude_api_key" ? { value: "sk-test" } : f.name === "google_vision_key" ? { value: "gv-test" } : null };
           throw new Error("table " + t);
         } };
@@ -46,14 +48,17 @@ function stand(o: { mfa?: boolean, usage?: any, claude?: (b: any) => Response, b
     };
   };
   const fake = (async (input: string | URL | Request, init: RequestInit = {}) => {
-    const url = String(input), b = JSON.parse(String(init.body || "{}"));
+    const url = String(input);
+    // the Mumbai OCR server (server/ml-ocr): the page's bytes, not JSON
+    if (url.startsWith("https://ocr.test/")) { sent.push({ url, bytes: init.body, headers: new Headers(init.headers) }); return o.ocr ? o.ocr(init.body as Uint8Array, new Headers(init.headers), init.signal) : new Response("{}", { status: 404 }); }
+    const b = JSON.parse(String(init.body || "{}"));
     sent.push({ url, body: b });
     const json = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status, headers: { "Content-Type": "application/json" } });
     if (url.startsWith("https://api.anthropic.com/")) return o.claude ? o.claude(b) : json({ stop_reason: "end_turn", content: [{ type: "text", text: "{}" }], usage: o.usage ?? { input_tokens: 3000, output_tokens: 800 } });
     if (url.startsWith("https://vision.googleapis.com/")) return json({ responses: b.requests.map(() => ({})) });
     return json({ error: "not in the stand" }, 404);
   }) as typeof fetch;
-  const h = handler({ env: (k) => ({ SUPABASE_URL: "https://stand.test", SUPABASE_SERVICE_ROLE_KEY: "service-key", SUPABASE_ANON_KEY: "anon-key" } as Record<string, string>)[k], fetch: fake, client });
+  const h = handler({ env: (k) => ({ SUPABASE_URL: "https://stand.test", SUPABASE_SERVICE_ROLE_KEY: "service-key", SUPABASE_ANON_KEY: "anon-key", ...(o.env || {}) } as Record<string, string>)[k], fetch: fake, client });
   return { h, charges, refunds, sent, asked, bal: () => balance };
 }
 const IMG = { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "QUJD" } };
@@ -233,4 +238,118 @@ Deno.test("AI control centre: a feature switched off by FinCom is refused in pla
   const c = stand({ ai: () => ({ ok: true, reason: "on", model: "claude-opus-5" }) });
   await call(c.h, claude(read("claude-sonnet-5"))); await call(c.h, claude(read("claude-sonnet-5")));
   eq([c.sent[0].body.model, c.sent[1].body.model, c.asked.length], ["claude-opus-5", "claude-opus-5", 1], "console model used, asked once");
+});
+
+// ---- Mumbai OCR first (server/ml-ocr, FINCOM_OCR_URL + FINCOM_OCR_KEY), Google Vision as before on anything else ----
+const LIVE = { status: "active", active: true };   // a firm charge_for would serve
+const OCR_ENV = { FINCOM_OCR_URL: "https://ocr.test/ocr", FINCOM_OCR_KEY: "k".repeat(64) };
+const PNG = btoa(String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3));
+const JPG = btoa(String.fromCharCode(0xff, 0xd8, 0xff, 0xe0, 1, 2, 3));
+const page = (content = JPG) => ({ image: { content }, features: [{ type: "DOCUMENT_TEXT_DETECTION" }], imageContext: { languageHints: ["en", "hi"] } });
+const vision = (n = 1, content = JPG) => ({ what: "vision", qty: 1, ref: "ocr", payload: { requests: Array(n).fill(0).map(() => page(content)) } });
+const READ = { ok: true, why: "", lines: 2, secs: 1.2, text: "Invoice No 4821\nTotal 7,350.00",
+  words: [{ s: "Invoice", x: 10, y: 20, w: 90, h: 30, conf: 99 }, { s: "4821", x: 150, y: 20, w: 60, h: 30, conf: 97 }] };
+const ans = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status, headers: { "Content-Type": "application/json" } });
+
+Deno.test("Mumbai OCR: read there, answered in Google's shape, the firm not charged, Google never called", async () => {
+  const s = stand({ env: OCR_ENV, firm: LIVE, ocr: () => ans(READ) });
+  const r = await call(s.h, vision());
+  const j = await r.json();
+  eq([r.status, j.ok, j.via, j.charged], [200, true, "mumbai", 0], "answered from Mumbai, nothing charged");
+  eq([s.charges.length, s.sent.map((x) => x.url)], [0, ["https://ocr.test/ocr/ocr"]], "no charge, only Mumbai asked");
+  eq([s.sent[0].headers.get("X-Ocr-Key"), s.sent[0].headers.get("Content-Type")], [OCR_ENV.FINCOM_OCR_KEY, "image/jpeg"], "the key and the image's real type");
+  eq(Array.from(s.sent[0].bytes as Uint8Array).slice(0, 3), [0xff, 0xd8, 0xff], "the page's bytes, decoded");
+  const full = j.data.responses[0].fullTextAnnotation;
+  eq(full.text, READ.text, "the text, as the bill reader (googleOcr) takes it");
+  // as the statement reader (googleWords) walks it: pages > blocks > paragraphs > words, symbols joined, vertices, confidence
+  const words = full.pages.flatMap((p: any) => p.blocks.flatMap((b: any) => b.paragraphs.flatMap((pa: any) => pa.words)));
+  eq(words.map((w: any) => [w.symbols.map((x: any) => x.text).join(""), w.boundingBox.vertices, w.confidence]), [
+    ["Invoice", [{ x: 10, y: 20 }, { x: 100, y: 20 }, { x: 100, y: 50 }, { x: 10, y: 50 }], 0.99],
+    ["4821", [{ x: 150, y: 20 }, { x: 210, y: 20 }, { x: 210, y: 50 }, { x: 150, y: 50 }], 0.97]], "the words and their boxes");
+  // a PNG goes as a PNG; several pages, one call each
+  const p = stand({ env: OCR_ENV, firm: LIVE, ocr: () => ans(READ) });
+  const pr = await call(p.h, vision(2, PNG));
+  eq([pr.status, p.sent.length, p.sent[0].headers.get("Content-Type"), (await pr.json()).data.responses.length], [200, 2, "image/png", 2], "two PNG pages");
+});
+
+Deno.test("Mumbai OCR: every failure falls back to Google Vision exactly as today (charged, Google's answer)", async () => {
+  const cases: [string, Record<string, string>, ((b: Uint8Array, h: Headers, sig?: AbortSignal | null) => Response | Promise<Response>) | undefined, any?][] = [
+    ["secrets unset", {}, () => ans(READ)],
+    ["only the URL set", { FINCOM_OCR_URL: OCR_ENV.FINCOM_OCR_URL }, () => ans(READ)],
+    ["only the key set", { FINCOM_OCR_KEY: OCR_ENV.FINCOM_OCR_KEY }, () => ans(READ)],
+    ["not https", { ...OCR_ENV, FINCOM_OCR_URL: "http://ocr.test/ocr" }, () => ans(READ)],
+    ["busy (503)", OCR_ENV, () => ans({ ok: false, error: "busy" }, 503)],
+    ["key wrong (401)", OCR_ENV, () => ans({ ok: false, error: "key wrong" }, 401)],
+    ["ok=false: no text found", OCR_ENV, () => ans({ ...READ, ok: false, why: "no text found", words: [] })],
+    ["ok=false: unsure", OCR_ENV, () => ans({ ...READ, ok: false, why: "unsure (mean confidence 41)" })],
+    ["not JSON (a proxy page)", OCR_ENV, () => new Response("<html>502</html>", { status: 200 })],
+    ["words missing", OCR_ENV, () => ans({ ok: true, text: "x" })],
+    ["not reached", OCR_ENV, () => { throw new TypeError("connection refused"); }],
+    ["a page that is not png/jpeg/webp", OCR_ENV, () => ans(READ), vision(1, btoa("GIF89a..."))],
+    ["a page that is not base64", OCR_ENV, () => ans(READ), vision(1, "%%%not base64%%%")],
+    ["the second of two pages fails", OCR_ENV, (() => { let n = 0; return () => ++n === 1 ? ans(READ) : ans({ ok: false, error: "busy" }, 503); })(), vision(2)],
+  ];
+  for (const [w, env, ocr, body] of cases) {
+    const s = stand({ env, ocr, firm: LIVE });
+    const r = await call(s.h, body || vision());
+    const j = await r.json();
+    const n = (body || vision()).payload.requests.length;
+    eq([r.status, j.ok, j.via ?? null, j.charged], [200, true, null, PRICE * n], w + ": answered by Google and charged as today");
+    eq(s.charges.map((c) => [c.p_code, c.p_qty]), [["vision", n]], w + ": one charge for Google's pages");
+    const g = s.sent.filter((x) => x.url.startsWith("https://vision.googleapis.com/"));
+    eq([g.length, g[0].body.requests.length], [1, n], w + ": every page to Google");
+    eq(g[0].body.requests[0].image.content, (body || vision()).payload.requests[0].image.content, w + ": the same page as the app sent");
+  }
+});
+
+Deno.test("Mumbai OCR: a slow server is given up after the time limit, and Google reads the page", async () => {
+  let aborted = false;
+  const s = stand({ env: OCR_ENV, firm: LIVE, ocr: (_b, _h, signal) => new Promise((_ok, no) => signal?.addEventListener("abort", () => { aborted = true; no(signal.reason); })) });
+  const t0 = Date.now();
+  const origTimeout = AbortSignal.timeout;
+  (AbortSignal as any).timeout = (_ms: number) => origTimeout.call(AbortSignal, 50);   // 20 s in life; 50 ms here
+  try {
+    const r = await call(s.h, vision());
+    eq([r.status, (await r.json()).charged, aborted], [200, PRICE, true], "timed out, then Google, charged");
+  } finally { (AbortSignal as any).timeout = origTimeout; }
+  assert(Date.now() - t0 < 5000, "did not wait for the slow server");
+});
+
+Deno.test("Mumbai OCR: a switched-off feature and an empty request are still refused before Mumbai is asked", async () => {
+  const s = stand({ env: OCR_ENV, firm: LIVE, ocr: () => ans(READ), ai: () => ({ ok: false, reason: "feature_off", message: "AI for Page OCR is switched off by FinCom." }) });
+  const r = await call(s.h, vision());
+  eq([r.status, (await r.json()).kind, s.sent.length], [403, "ai_off", 0], "switched off: nothing sent to Mumbai either");
+  const b = stand({ env: OCR_ENV, firm: LIVE, ocr: () => ans(READ) });
+  const br = await call(b.h, { what: "vision", qty: 1, ref: "ocr", payload: { requests: [] } });
+  eq([br.status, b.sent.length], [400, 0], "no pages: bad request, nothing sent");
+  // the firm's Vision module switched off (charge_for then refuses, as today): Mumbai is not a way round it
+  for (const vm of [false, "broken"] as const) {
+    const m = stand({ env: OCR_ENV, firm: LIVE, ocr: () => ans(READ), visionModule: vm });
+    await call(m.h, vision());
+    eq(m.sent.filter((x) => x.url.startsWith("https://ocr.test/")).length, 0, "module " + vm + ": Mumbai not asked");
+  }
+  const on = stand({ env: OCR_ENV, firm: LIVE, ocr: () => ans(READ), visionModule: true });
+  eq((await (await call(on.h, vision())).json()).via, "mumbai", "module on: Mumbai");
+});
+
+Deno.test("Mumbai OCR: not asked when the app asks for Google itself, for a firm charge_for would refuse, or for other Vision features", async () => {
+  const mumbaiAsked = (x: any) => x.sent.filter((y: any) => y.url.startsWith("https://ocr.test/")).length;
+  // "Read again with Google OCR", the statement's Google reading, Settings' Google test, and the retry after a Mumbai
+  // reading the app's checks refused: engine "google" goes to Google, charged as before
+  const g = stand({ env: OCR_ENV, firm: LIVE, ocr: () => ans(READ) });
+  const gr = await call(g.h, { ...vision(), engine: "google" });
+  const gj = await gr.json();
+  eq([gr.status, gj.via ?? null, gj.charged, mumbaiAsked(g)], [200, null, PRICE, 0], "engine google: Google only, charged");
+  // firms.active false (charge_for: firm_off), or the firm unreadable: Google's path, which refuses or reads as before
+  for (const [w, firm] of [["inactive firm", { status: "active", active: false }], ["firm unreadable", undefined]] as const) {
+    const s = stand({ env: OCR_ENV, firm: firm as any, ocr: () => ans(READ) });
+    await call(s.h, vision());
+    eq(mumbaiAsked(s), 0, w + ": Mumbai not asked");
+  }
+  // only plain page reading (DOCUMENT_TEXT_DETECTION) is Mumbai's; any other feature goes to Google as asked
+  for (const features of [[{ type: "TEXT_DETECTION" }], [{ type: "DOCUMENT_TEXT_DETECTION" }, { type: "LABEL_DETECTION" }], [], undefined]) {
+    const s = stand({ env: OCR_ENV, firm: LIVE, ocr: () => ans(READ) });
+    const r = await call(s.h, { what: "vision", qty: 1, ref: "ocr", payload: { requests: [{ image: { content: JPG }, features }] } });
+    eq([r.status, mumbaiAsked(s)], [200, 0], "features " + JSON.stringify(features) + ": Google");
+  }
 });

@@ -46,6 +46,23 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## RapidOCR and PaddleOCR's PP-OCRv5 models (the Mumbai OCR server, server/ml-ocr)
+
+Run unmodified on FinCom's own server (not shipped to users): pip-installed, models fetched at install and checked by
+sha256. Nothing of theirs is copied into FinCom's code. Licences checked 1-Jan-2027.
+
+| What | Version | Licence | Source |
+|---|---|---|---|
+| RapidOCR (Python package `rapidocr`) | 3.10.1 | Apache-2.0 (PyPI `license_expression`; LICENSE "Copyright (c) 2021 RapidOCR Authors") | <https://github.com/RapidAI/RapidOCR> |
+| PP-OCRv5 mobile text detector (`ch_PP-OCRv5_det_mobile.onnx`, sha256 `4d97c44a…ae78ae`) | RapidOCR models v3.10.0 | Apache-2.0 (ModelScope RapidAI/RapidOCR: "Apache License 2.0"; converted from PaddleOCR, Apache-2.0) | <https://www.modelscope.cn/models/RapidAI/RapidOCR>, <https://github.com/PaddlePaddle/PaddleOCR> |
+| PP-OCRv5 Devanagari recogniser (`devanagari_PP-OCRv5_rec_mobile.onnx`, sha256 `d6f0a906…2c91e`) | RapidOCR models v3.10.0 | Apache-2.0 (as above) | as above |
+| ONNX Runtime | 1.32.0 | MIT | <https://github.com/microsoft/onnxruntime> |
+| OpenCV (`opencv-python-headless`) | 5.1.0.95 | Apache-2.0 (its wheels bundle FFmpeg, LGPL, used unmodified on the server only) | <https://github.com/opencv/opencv-python> |
+
+Their other dependencies (server/ml-ocr/requirements.txt, all pinned) are MIT, BSD, Apache-2.0, MIT-CMU (Pillow) or
+MPL-2.0 used unmodified (certifi, tqdm); `tools/licence_check.mjs python` passes on them. The Apache License 2.0 text:
+<https://www.apache.org/licenses/LICENSE-2.0>. PaddleOCR: Copyright (c) 2020 PaddlePaddle Authors.
+
 ## razorpay/ifsc (the IFSC check's list of branches)
 
 - Source: <https://github.com/razorpay/ifsc>, file `src/IFSC.json`
