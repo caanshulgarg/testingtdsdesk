@@ -118,12 +118,25 @@ func TestR2531QuickPassReadsChangedAndRecentDays(t *testing.T) {
 	if logLines("Update now read the changed and recent days") != 1 {
 		t.Fatalf("the quick pass's end not said:\n%s", readText(logFile()))
 	}
-	// pressed again with nothing changed: no change list at all, the last 7 days only
+	// pressed again with nothing changed: no change list and (next-oss-tallysync: ALTVCHID where the last read left
+	// it) no Day Book either
 	i1 := len(f.ids())
 	pressAndWait(t, "")
 	if n := len(bodiesSince(f, i1, "TDSDeskKeepList")); n != 0 {
 		t.Fatalf("nothing changed, yet %d change list(s) asked", n)
 	}
+	if g := dayBookSince(f, i1); len(g) != 0 {
+		t.Fatalf("nothing changed, yet the Day Book asked for %v", g)
+	}
+	// the change number not given by this check: the last 7 days as before (a held number is never taken as unchanged)
+	f.mu.Lock()
+	f.cnMode = "none"
+	f.mu.Unlock()
+	i1 = len(f.ids())
+	pressAndWait(t, "")
+	f.mu.Lock()
+	f.cnMode = ""
+	f.mu.Unlock()
 	for _, s := range dayBookSince(f, i1) {
 		if s[:8] < recent {
 			t.Fatalf("nothing changed, yet %s asked", s)

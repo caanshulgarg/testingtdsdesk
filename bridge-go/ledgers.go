@@ -527,6 +527,12 @@ func (k *keepRun) ledgerList(company string, port int, dir string, st M, inBudge
 		}
 	}
 	ls := obj(st["led"])
+	if ls == nil && !standIn && k.ledSame(company, dir, st, bf) {
+		st["ledRun"], st["ledAt"] = k.id, nowS()
+		save()
+		noteLedgersRead(company)
+		return true, nil
+	}
 	// a round begun on another basis (by a bridge before 2.5.0, undated, or with another books-from; 2.5.13: or with the
 	// stand-in day while a first day is now known, or the other way) starts again: one round's openings are all as at the
 	// same date
@@ -541,6 +547,10 @@ func (k *keepRun) ledgerList(company string, port int, dir string, st M, inBudge
 			size = ledChunkDefault()
 		}
 		ls = M{"started": nowS(), "after": 0, "size": size, "empty": 0, "groups": false, "n": 0, "reqs": 0, "round": newLedRound(), "openingsAt": bf}
+		if _, ok := companyAlterKnown(company); ok {
+			ls["altM"] = companyAlterM(company) // next-oss-tallysync: the master number at the round's start (ledSame)
+		}
+		ls["guid"] = str(st["guid"]) // and the company it was read from (a restored backup can land on the same number)
 		if standIn {
 			ls["standIn"] = true
 		}
@@ -916,10 +926,33 @@ func (k *keepRun) ledgerList(company string, port int, dir string, st M, inBudge
 	ledProgressEnd(company, round, len(read), toInt(ls["of"])) // 2.4.5: the round's end (2.5.14: every read; 2.5.37: with Tally's count)
 	delete(st, "led")
 	delete(st, "mastersFail") // next-fix-mastersread: read in full; the retry after a failed read has nothing to do
-	st["ledRun"], st["ledAt"] = k.id, nowS()
+	st["ledRun"], st["ledAt"], st["ledFullAt"], st["ledAltM"], st["ledGuid"] = k.id, nowS(), nowS(), ls["altM"], ls["guid"]
 	save()
 	noteLedgersRead(company)
 	return true, nil
+}
+
+// next-oss-tallysync (learned from tally-database-loader, MIT, its "no change found" on AltMstId): no master of the
+// company was created, altered or deleted since the last complete round started (ALTMSTID, from this round's own
+// company check, the same as then, on the same company GUID), so the full read (groups, ledgers, natures, the books' masters) would bring back
+// what is held: skipped, no request sent. Read in full all the same when the last full read is over LedgerSameDays
+// (7; 0: never skipped) old, for Connect Tally's ledgers-only read, and while anything of a round is left to do
+func (k *keepRun) ledSame(company, dir string, st M, bf string) bool {
+	days := keepNumZero("LedgerSameDays", 7)
+	m := companyAlterM(company)
+	_, given := companyAlterKnown(company) // false: this check gave no numbers, the one held may be stale
+	at, ok := parseTime(str(st["ledFullAt"]))
+	if days <= 0 || k.kind == "ledgers" || !given || m <= 0 || m != toI64(st["ledAltM"]) || !ok ||
+		str(st["guid"]) == "" || str(st["guid"]) != str(st["ledGuid"]) ||
+		nowFn().Sub(at) > time.Duration(days)*24*time.Hour || str(st["ledOpeningsAt"]) != bf ||
+		nextPoison(st, 0) > 0 || st["mastersFail"] != nil || exists(ledResendFile(dir)) {
+		return false
+	}
+	if !k.told["ledsame:"+company] {
+		k.told["ledsame:"+company] = true
+		writeLog(fmt.Sprintf("Keeping %s: no master changed in Tally since the full read of %s (ALTMSTID %d); the ledger and group lists are not read again", company, str(st["ledFullAt"]), m))
+	}
+	return true
 }
 
 // next-fix-mastersread: a read that brought no masters (errNoMasters, or Tally's own error, errTallySaid). Kept on the

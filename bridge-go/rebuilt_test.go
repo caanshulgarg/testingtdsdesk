@@ -992,6 +992,11 @@ func (c *standCloud) count(kind string) int {
 }
 
 func standBridge(t *testing.T, f *standTally, extra string) string {
+	if !strings.Contains(extra, `"LedgerSameDays"`) {
+		// next-oss-tallysync: the stand's master number stays put, so every full masters read after the first would be
+		// skipped (ledSame); the tests of the read itself read each round. ledsame_test.go turns it on
+		extra += `,"LedgerSameDays":0`
+	}
 	dir := bridgeFor(t, &standIn{port: f.port}, extra)
 	cloudMu.Lock()
 	cloudLinks, cloudLinksAt, cloudBack, cloudStateAt = map[string]bool{}, time.Time{}, map[string]keepBack{}, map[string]time.Time{}

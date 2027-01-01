@@ -224,8 +224,20 @@ func (k *keepRun) quickPlan(company string, port int, st M, td string) ([]string
 			set[d] = true
 		}
 	}
-	for i := 0; i < quickDays(); i++ {
+	// next-oss-tallysync (tally-database-loader's "no change found"): Tally's change number where the last read left it
+	// means nothing was saved, altered, cancelled or deleted since (each moves ALTVCHID), so the recent days are not
+	// read again; only when this check gave the number, the same as the round's (a stale one never counts as unchanged)
+	live, given := companyAlterKnown(company)
+	unchanged := given && live == cur && cur == read
+	for i := 0; i < quickDays() && !unchanged; i++ {
 		add(addDays(td, -i))
+	}
+	// the days since the last read's today: an entry saved then but dated later was left out by it (d <= td), and its
+	// AlterID is below read now (bounded: the whole year is read at least every KeepQuickFullDays, which sets next)
+	if nx := str(st["next"]); isTallyDate(nx) {
+		for d := nx; d <= td; d = addDays(d, 1) {
+			add(d)
+		}
 	}
 	for _, d := range strs(st["skipped"]) {
 		add(d) // a day Tally could not give: tried again at the next Update now (as the whole year's pass does)
