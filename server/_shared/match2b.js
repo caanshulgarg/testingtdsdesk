@@ -68,13 +68,14 @@ function m2bNormNo(s){
 }
 
 // next-oss-fuzzy2b: two numbers (m2bNormNo's keys) one slip apart: a character changed, added or left out, or two side by
-// side swapped ("INV-1234" and "INV-1243"), once "|" is dropped; at least 4 characters and a digit each. Numbers that
-// differ only by one in a run of digits ("RENT-4" and "RENT-5") are the next bill, never a slip.
+// side swapped ("INV-RA-1234" and "INV-AR-1234", "RP-1O904" and "RP-10904"), once "|" is dropped; at least 4 characters
+// and a digit each. Numbers that differ in one run of digits only ("RENT-04" and "RENT-06", "INV-101" and "INV-109") are
+// another bill of a series, never a slip: a wrong pair there would take credit for a bill in no 2B.
 function m2bSlip(a, b){
   const x = String(a).replace(/\|/g, ""), y = String(b).replace(/\|/g, "");
   if (x === y || Math.min(x.length, y.length) < 4 || Math.abs(x.length - y.length) > 1 || !/\d/.test(x) || !/\d/.test(y)) return false;
   const p = String(a).split("|"), q = String(b).split("|");
-  if (p.length === q.length){ const d = p.map((t, i) => t === q[i] ? 0 : /^\d+$/.test(t) && /^\d+$/.test(q[i]) && Math.abs(+t - +q[i]) === 1 ? 1 : 2); if (d.every(v => v < 2) && d.filter(v => v).length === 1) return false; }
+  if (p.length === q.length){ const d = p.map((t, i) => t === q[i] ? 0 : /^\d+$/.test(t) && /^\d+$/.test(q[i]) ? 1 : 2); if (d.every(v => v < 2) && d.filter(v => v).length === 1) return false; }
   // optimal string alignment distance (numbers are at most 40 characters)
   let prev2 = null, prev = Array.from({length: y.length + 1}, (_, j) => j);
   for (let i = 1; i <= x.length; i++){
@@ -239,17 +240,25 @@ function m2bRules(twob, books){
     if (pick.length > 1) why.push("booked in " + pick.length + " entries");
     take(p, pick, why.length ? "mismatch" : "matched-rules", why.length ? why : [], why.length ? [] : m2bNotes(p, pick));
   });
-  // d. next-oss-fuzzy2b: left over, the same GSTIN (never another) and kind, the same year, the taxable value and each tax
-  // within Rs 1.00, the numbers one slip apart (m2bSlip), and no other left-over document of that GSTIN with those
-  // amounts on either side: a probable pair (slip), for a person to accept (m2bAiApply). Never matched by itself, and the
-  // documents stay left over, so the AI still sees them
-  const grpL = (list, used, id) => { const m = new Map(); list.forEach(x => { if (used.has(x[id]) || !x.gstin) return; const k = x.gstin + "|" + x.dir; (m.get(k) || m.set(k, []).get(k)).push(x); }); return m; };
-  const LG = grpL(G, usedG, "key"), LB = grpL(B, usedB, "id"), slip = [];
-  LG.forEach((ps, k) => ps.forEach(p => {
-    const c = (LB.get(k) || []).filter(d => near(p, d) && m2bSameAmounts(p, d));
-    if (c.length !== 1 || ps.filter(q => near(q, c[0]) && m2bSameAmounts(q, c[0])).length !== 1) return;
+  // d. next-oss-fuzzy2b: left over, the same GSTIN (never another) and kind, the same year and no more than 31 days apart,
+  // the taxable value and each tax within Rs 1.00, the numbers one slip apart (m2bSlip), and no other left-over document
+  // of that GSTIN with those amounts within those days on either side: a probable pair (slip), for a person to accept
+  // (m2bAiApply). Never matched by itself, and the documents stay left over, so the AI still sees them. Each side is
+  // put in buckets of GSTIN, kind, the total tax in rupees and the date in 32-day spans, and only the bucket and the ones
+  // beside it (a rupee and a span either way) are looked at: linear, as many bills of one figure as there may be
+  const fit = (p, d) => { const dd = m2bDays(p.date, d.date); return dd != null && dd <= M2B_AI_DAYS && near(p, d) && m2bSameAmounts(p, d); };
+  const rs = x => Math.round(m2bTax(x) / 100), span = x => { const d = m2bDays(x.date, "19700101"); return d == null ? null : Math.floor(d / 32); };
+  const bk = (x, r, w) => x.gstin + "|" + x.dir + "|" + r + "|" + w;
+  const bucket = (list, used, id) => { const m = new Map(); list.forEach(x => { if (used.has(x[id]) || !x.gstin || span(x) == null) return; const k = bk(x, rs(x), span(x)); (m.get(k) || m.set(k, []).get(k)).push(x); }); return m; };
+  // the first two documents of the other side that fit x (two is enough to say "not one")
+  const two = (m, x) => { const out = [], r = rs(x), w = span(x); if (w == null) return out;
+    for (const i of [r - 1, r, r + 1]) for (const j of [w - 1, w, w + 1]) for (const y of m.get(bk(x, i, j)) || []) { if (fit(x, y) && out.push(y) > 1) return out; } return out; };
+  const LG = bucket(G, usedG, "key"), LB = bucket(B, usedB, "id"), slip = [];
+  LG.forEach(ps => ps.forEach(p => {
+    const c = two(LB, p);
+    if (c.length !== 1) return;
     const d = c[0];
-    if (!m2bRateOk(p, [d]) || !m2bSlip(nk.get("g:" + p.key), nk.get("b:" + d.id))) return;
+    if (two(LG, d).length !== 1 || !m2bRateOk(p, [d]) || !m2bSlip(nk.get("g:" + p.key), nk.get("b:" + d.id))) return;
     slip.push({st: "probable", g: [p.key], b: [d.id], why: ["number " + p.no + " in 2B, " + d.no + " in books: one character differs"].concat(m2bNotes(p, [d])), rule: "slip"});
   }));
   return {pairs, left2b: G.filter(p => !usedG.has(p.key)).map(p => p.key), leftBooks: B.filter(d => !usedB.has(d.id)).map(d => d.id), slip};
