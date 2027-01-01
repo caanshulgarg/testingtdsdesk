@@ -65,6 +65,8 @@ Exit code: 0 when every client ran (or was skipped for too few examples), 1 when
 (shared_holdout old: no longer its stored number); a drop on fewer than ROLLBACK_MIN (30) holdout lines is never a rollback
 (1-Jan-2027: nor when the last good model was scored on fewer; its count kept in model->'served'/'holdout' and a task's model->'holdout'),
 model->'too_few' says so ("too few to judge"); model->'filled' (migration 307): the lines auto-fill filled, kept, changed.
+1-Jan-2027 (split conformal): a line also needs its prediction set at ALPHA 0.02, calibrated on the client's own lines the
+payee gate lets near 98% (Mondrian), to be one ledger (conformal_t); under 30 such lines: no auto-fill. model->'at98'->'conformal'.
 """
 import argparse, datetime, hashlib, json, logging, math, multiprocessing, os, re, resource, signal, sys, time
 from collections import Counter
@@ -89,6 +91,7 @@ MAX_LINES = 40000          # a client trains on its most recent lines only (100k
 CHUNK = 1000               # lines scored at a time (each holds lines x ledgers floats)
 CONF = 0.9                 # how sure the >= 98% bucket must be of being >= 98% right (see Calibrator)
 TARGET = 0.98              # auto-fill only at >= 98% certainty (shadow mode: measured, never done)
+ALPHA = 0.02               # and only when the split conformal prediction set at this alpha holds one ledger (conformal_t)
 HISTORY = False            # set in main: ml_tally_history_rows (migration 252) is there
 TASKS_ON = False           # set in main: ml_task_history_rows (migration 256) is there
 SHARED_ON = False          # set in main: ml_client_heads (migration 257) is there
@@ -100,6 +103,7 @@ AB = True                  # also score the model without the cleaned counterpar
 ROLLBACK_ON = False        # set in main: 257 is there (its status 'rolled_back')
 ROLLBACK_TOP1 = 0.03       # tonight's holdout top-1 more than 3 points under the last good model's: keep the last good one
 ROLLBACK_MAX = 3           # but never more than 3 nights in a row (then the newer data wins, flagged as drift),
+CONF_MIN = MIN_EXAMPLES    # fewer calibration lines: no conformal threshold, so no auto-fill
 ROLLBACK_MIN = MIN_EXAMPLES  # a drop on fewer holdout lines never rolls back (on 14 lines one line is 7 points): "too few to judge" (30-Dec-2026)
 FILLED_ON = False          # set in main: ml_bank_filled (migration 307) is there: the lines auto-fill filled, kept and changed
 HOLD_TOP1 = 0.05           # unless the last good model's >= 98% bucket was proven and tonight's is clearly worse (hold_why)
@@ -353,6 +357,7 @@ class Model:
     and an exact-key memory (a party, narration, payee or handle booked to one ledger 3+ times in a row leans hard to it).
     cal (a Calibrator, fitted on lines the model never trained on) turns the top certainty into a real share right."""
     cal = None
+    conf_t = None              # the client's conformal threshold (_learn: from its holdout); none: nothing reads >= 98%
     allow = frozenset(RULES)   # the transfer rules this model may use (_learn: not one its holdout showed no better than the model)
     rule_p = {}                # a rule's answer's certainty: its holdout record (_learn); none: half
 
@@ -500,6 +505,7 @@ class Model:
         P, Z = PZ or self.score(F)   # the top certainty becomes how often it was right (never 98% uncalibrated); the others scale with it
         top = P.max(axis=1)
         c = self.cal.predict(Z) if self.cal is not None else np.minimum(top, TARGET - 0.001)
+        c = gate(c, self.top3(P)[1], self.conf_t)   # >= 98% only where the prediction set is one ledger
         c = np.maximum(c, 1e-4)   # a certainty of 0 would zero every share and lose the order (top 3 by class order); 1e-4 lifts nothing toward 98%
         if getattr(self, "rule", None) is not None and len(self.rule) == len(c) and self.rule.any():   # a rule's answer: its own record, never the replaced answer's
             c = np.where(self.rule > 0, [min(self.rule_p.get(RULES[r - 1], 0.5), TASK_CAP) if r else 0 for r in self.rule], c)
@@ -548,6 +554,26 @@ def cp_threshold(s, ok, gate):
     return ss[good[-1]] if len(good) else np.inf
 
 
+def conformal_t(p_true, alpha=ALPHA):
+    """Split conformal (LAC score 1 - share), per client (evaluate: on the lines Calibrator.sure lets near 98%): the share a ledger needs to be in a line's prediction set so the
+    set holds the right ledger >= 1 - alpha of the time (exchangeable lines): the ceil((n+1)(1-alpha))-th largest share
+    the right ledger had on the n calibration lines. None (no set is ever one ledger) under CONF_MIN lines, or when n is
+    too small for the rank (alpha 0.02: under 49)."""
+    n = len(p_true); k = math.ceil((n + 1) * (1 - alpha) - 1e-9)
+    return float(np.sort(p_true)[::-1][k - 1]) if n >= CONF_MIN and k <= n else None
+
+
+def single(v, t):
+    """each line's prediction set is exactly one ledger: its top share (v: top shares, descending) >= t, its second < t"""
+    if t is None: return np.zeros(len(v), bool)
+    return (v[:, 0] >= t) & ((v[:, 1] if v.shape[1] > 1 else 0) < t)
+
+
+def gate(pc, v, t):
+    """the certainty stays >= 98% only on a line whose prediction set is one ledger (single)"""
+    return np.where(single(v, t), pc, np.minimum(pc, TARGET - 0.001))
+
+
 def cover98(p, ok):
     """The lowest certainty t at which every line with certainty >= t (ties included) was >= 98% right, at least 20 of them,
     and their share; never a t below TARGET. Measured on the holdout it was chosen on, so optimistic; used_autofill_right is the next night's check."""
@@ -584,9 +610,12 @@ def scored(F, y, a, b, c):
     """A model trained on lines [a, b) scored on [b, c): (model, top certainty, Z, top-1 right, top-3 right). Scored
     CHUNK lines at a time, so lines x ledgers is never held for them all."""
     mdl = Model().fit(F[a:b], y[a:b])
-    cls, ps, Zs, tops, tps, pl, ru, pr, bt = np.array(mdl.classes), [], [], [], [], [], [], [], []
+    cls, ps, Zs, tops, tps, pl, ru, pr, bt, pt = np.array(mdl.classes), [], [], [], [], [], [], [], [], []
+    idx = {l: j for j, l in enumerate(mdl.classes)}
     for i in range(b, c, CHUNK):
         P, Z = mdl.score(F[i:min(i + CHUNK, c)])
+        j = np.array([idx.get(l, -1) for l in y[i:min(i + CHUNK, c)]])
+        pt.append(np.where(j >= 0, P[np.arange(len(P)), np.maximum(j, 0)], 0.0))   # a ledger the model has no class for (rare: OTHER, never an answer): 0
         o, v = mdl.top3(P)
         Zs.append(Z); tops.append(cls[o]); tps.append(v); pl.append(mdl.plain); ru.append(mdl.rule); pr.append(mdl.pre)
         o, v = mdl.top3(P, before=True); bt.append((cls[o], v)); ps.append(v[:, 0])   # the top share before the rule (at98's raw numbers stay the model's)
@@ -596,6 +625,7 @@ def scored(F, y, a, b, c):
     mdl.ok_plain = cls[np.concatenate(pl).astype(int)] == truth if pl else np.zeros(0, bool)   # right without the books match: the calibrator's
     mdl.rule_hits = np.concatenate(ru) if ru else np.zeros(0, int)   # which rule answered each line (Model.rules)
     mdl.ok_pre = cls[np.concatenate(pr).astype(int)] == truth if pr else np.zeros(0, bool)   # right before the rule
+    mdl.p_true = np.concatenate(pt) if pt else np.zeros(0)   # the right ledger's share: conformal_t's calibration
     return mdl, np.concatenate(ps), np.vstack(Zs), top[:, 0] == truth, (top == truth[:, None]).any(axis=1)
 
 
@@ -605,15 +635,22 @@ def evaluate(F, y, cut):
     calibration was fitted on two earlier windows (48-64% and 64-80% by date, each scored by a model trained on all
     before it), never on the lines it is measured on. Also returns cal for the final model, fitted on the two most
     recent windows (64-80% and the last 20%)."""
-    c1, c2, cal, Zs, oks, wins, twins = int(cut * 0.6), int(cut * 0.8), None, [], [], [], []
+    c1, c2, cal, Zs, oks, wins, twins, pts = int(cut * 0.6), int(cut * 0.8), None, [], [], [], [], []
     for a, b in ((c1, c2), (c2, cut)):
         if b - a >= 10 and len(set(y[:a])) >= 2:
             w, _, Z, ok, _ = scored(F, y, 0, a, b)
-            Zs.append(Z); oks.append(w.ok_plain); wins.append((a, b) + w.top3s); twins.append((a, b) + w.top3_before)
+            Zs.append(Z); oks.append(w.ok_plain); wins.append((a, b) + w.top3s); twins.append((a, b) + w.top3_before); pts.append(w.p_true)
             del w
     if sum(map(len, oks)) >= 20: cal = Calibrator(np.vstack(Zs), np.concatenate(oks))
     mdl, p, Z, ok1, ok3 = scored(F, y, 0, cut, len(F))
     wins.append((cut, len(F)) + mdl.top3s); twins.append((cut, len(F)) + mdl.top3_before); okp = mdl.ok_plain
+    # conformal: measured on the holdout with the threshold from the two earlier windows (as cal); served with the holdout's
+    # Mondrian: calibrated on the lines the payee gate lets near 98% (Calibrator.sure) only, as only those can auto-fill; all lines,
+    # a ledger the model never had (under 3 lines: 6-16% of them) has share 0, so t is 0 and no set is ever one ledger
+    pw = np.concatenate(pts)[Calibrator.sure(np.vstack(Zs))] if pts else np.zeros(0)
+    th = conformal_t(pw)
+    v, ptrue, sh = mdl.top3s[1], mdl.p_true, Calibrator.sure(Z)
+    one = single(v, th) & sh   # the report's singletons: on the gated lines, the group it is calibrated for
     # each rule on the holdout: [lines it answered, right, the model's own answer right there]; one that answered 5+ and was no
     # better than the model is off for this client tonight (rules_off: its lines read as the model's, and _learn's model skips it)
     rh = mdl.rule_hits
@@ -621,13 +658,16 @@ def evaluate(F, y, cut):
     off = [n for n, (a, r, p) in rules.items() if a >= 5 and r <= p]
     for n in off: ok1 = np.where(rh == RULES.index(n) + 1, mdl.ok_pre, ok1)
     del mdl
-    pc = cal.predict(Z) if cal is not None else np.minimum(p, TARGET - 0.001)   # as Model.proba: never 98% uncalibrated
+    pc = gate(cal.predict(Z) if cal is not None else np.minimum(p, TARGET - 0.001), v, th)   # as Model.proba: never 98% uncalibrated, nor off a one-ledger set
+    conf = {"alpha": ALPHA, "n_cal": len(pw), "t": th, "set_coverage": round(float((ptrue[sh] >= th).mean()), 4) if th is not None and sh.any() else None,
+            "singles": round(float(one.mean()), 4), "singles_accuracy": round(float(ok1[one].mean()), 4) if one.any() else None}
     seen = {pkey(f) for f in F[:cut] if pkey(f)}
     rep = np.array([bool(pkey(f)) and pkey(f) in seen for f in F[cut:]])
     t, cov = cover98(pc, ok1)
     return {"holdout": len(ok1), "repeat_n": int(rep.sum()), "repeat_top1": float(ok1[rep].mean()) if rep.any() else None,
-            "all_top1": float(ok1.mean()), "all_top3": float(ok3.mean()), "threshold98": t, "coverage98": float(cov), "at98": at98(pc, p, ok1, cal),
-            "cal": Calibrator(np.vstack(Zs[-1:] + [Z]), np.concatenate(oks[-1:] + [okp])), "wins": wins, "twins": twins, "cal_h": cal, "pc": pc, "rules": rules, "rules_off": off}
+            "all_top1": float(ok1.mean()), "all_top3": float(ok3.mean()), "threshold98": t, "coverage98": float(cov), "at98": dict(at98(pc, p, ok1, cal), conformal=conf),
+            "cal": Calibrator(np.vstack(Zs[-1:] + [Z]), np.concatenate(oks[-1:] + [okp])), "wins": wins, "twins": twins, "cal_h": cal, "pc": pc, "rules": rules, "rules_off": off,
+            "conf_h": th, "conf_t": conformal_t(ptrue[sh]), "conf_n": int(sh.sum())}
 
 
 def at98(pc, p, ok1, cal):
@@ -763,6 +803,7 @@ def _rollback_why(prev, m, streak=0, at98=True):
     ROLLBACK_MAX-th night in a row (streak: nights rolled back since the last good one): then tonight's is kept, unless
     hold_why says the last good one must stay."""
     if not prev: return None
+    at98 = at98 and gated(prev, m)
     if streak >= ROLLBACK_MAX:
         h = hold_why(prev, m) if at98 else None
         return h and "kept past the %d-night limit (%d nights held): %s" % (ROLLBACK_MAX, streak + 1, h)
@@ -782,12 +823,18 @@ def shows(m):
     return (m.get("all_top1") or 0) >= BAR or (t is not None and 0 < t <= 1 and (a.get("accuracy") or 0) >= TARGET and (a.get("n") or 0) >= MIN98)
 
 
+def gated(prev, m):
+    """both >= 98% buckets measured with the conformal gate, or both without (a last good model from before 1-Jan-2027
+    had none: its bucket is not compared, so it never holds back the gated model)"""
+    return ("conformal" in (prev.get("at98") or {})) == ("conformal" in (m.get("at98") or {}))
+
+
 def hold_why(prev, m):
     """why a last good model whose >= 98% bucket was proven (>= 98% right on 20 lines or more, as the app's proven()) is never
     replaced by tonight's, however many nights: tonight's top-1 more than HOLD_TOP1 lower, or its >= 98% bucket lost (under
     98% right, or no line at 98%)"""
     pa = (prev.get("at98") or {}).get("accuracy")
-    if pa is None or pa < TARGET or (prev.get("at98") or {}).get("n", 0) < 20: return None
+    if pa is None or pa < TARGET or (prev.get("at98") or {}).get("n", 0) < 20 or not gated(prev, m): return None
     why, na = [], (m.get("at98") or {}).get("accuracy")
     if prev.get("all_top1") is not None and m.get("all_top1") is not None and m["all_top1"] < prev["all_top1"] - HOLD_TOP1 - 1e-9:
         why.append("top-1 fell from %.1f%% to %.1f%%" % (prev["all_top1"] * 100, m["all_top1"] * 100))
@@ -829,14 +876,17 @@ def _learn(prev, rows, lines, version):
             if len(keep) == cut:   # every new line in the holdout: the same training lines, tonight is its own baseline
                 m["same_holdout"] = {"new": new, "same_training": True, "all_top1": m["all_top1"], "all_top3": m["all_top3"], "at98": m["at98"]}
             elif len({y[i] for i in keep}) >= 2:   # one fit, its >= 98% bucket by tonight's windows' calibrator (one evaluate costs 3)
-                _, p, Z, ok1, ok3 = scored([F[i] for i in keep] + F[cut:], [y[i] for i in keep] + y[cut:], 0, len(keep), len(keep) + len(F) - cut)
+                w, p, Z, ok1, ok3 = scored([F[i] for i in keep] + F[cut:], [y[i] for i in keep] + y[cut:], 0, len(keep), len(keep) + len(F) - cut)
                 cal = m.get("cal_h")
                 m["same_holdout"] = {"new": new, "all_top1": float(ok1.mean()), "all_top3": float(ok3.mean()),
-                                     "at98": at98(cal.predict(Z) if cal is not None else np.minimum(p, TARGET - 0.001), p, ok1, cal)}
+                                     "at98": dict(at98(gate(cal.predict(Z) if cal is not None else np.minimum(p, TARGET - 0.001), w.top3s[1], m.get("conf_h")), p, ok1, cal),
+                                                  conformal={"alpha": ALPHA, "t": m.get("conf_h")})}
+                del w
     else:
         m["error"] = "not evaluated: one ledger only in the first 80% by date"
     m["status"] = "ok"
     cal, wins, twins, _, pc = m.pop("cal", None), m.pop("wins", None), m.pop("twins", None), m.pop("cal_h", None), m.pop("pc", None)
+    conf_t, conf_n, _ = m.pop("conf_t", None), m.pop("conf_n", 0), m.pop("conf_h", None)
     # for the blend (learn_meaning): the linear model's raw top 3 on the window before the holdout and on the holdout, and
     # the holdout's calibrated certainty (its >= 98% lines are kept as they are)
     lin = {"w2": next(((t, p) for a, b, t, p in (wins or []) if a == int(cut * 0.8) and b == cut), None),
@@ -866,7 +916,8 @@ def _learn(prev, rows, lines, version):
     m.update(drift=bool(why), drift_why="; ".join(why) or None)
     # the final model learns from all of the client's lines and scores its open ones
     mdl, open_line = Model().fit(F, y), True
-    mdl.cal = cal
+    mdl.cal, mdl.conf_t = cal, conf_t
+    if m.get("at98"): m["at98"]["conformal"].update(served_t=conf_t, served_n=conf_n)
     mdl.allow = frozenset(RULES) - set(m.get("rules_off") or ())
     mdl.rule_p = {n: (r + 1) / (a + 2) for n, (a, r, _) in (m.get("rules") or {}).items()}
     if not lines:   # no open line found: score the recent examples' lines, so the run still shows what it would say
