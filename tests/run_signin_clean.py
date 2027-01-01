@@ -38,7 +38,8 @@ GONE = ["Forgotten the password", "person who runs your firm", "After 5 wrong pa
         "untick on a shared computer", "the sign-in ends when the browser is closed", "What is FinCom",
         "Sign in to see your firm", "Nothing is shown before that", "Finance and compliance, in one place",
         "Your firm gets its own space", "Nobody else can see your data"]
-SIGNINS, GOOGLE = [], {"on": False}
+SIGNINS, GOOGLE, RESETS = [], {"on": False}, []
+RESET_SENT = "If this email has a FinCom login, a link to set a new password is on its way. It works once, within an hour."
 def fake(route):
     u, req = route.request.url, route.request
     j = lambda code, body: route.fulfill(status=code, content_type="application/json", headers={"Access-Control-Allow-Origin": "*"}, body=json.dumps(body))
@@ -48,6 +49,9 @@ def fake(route):
         b = json.loads(req.post_data or "{}"); SIGNINS.append(b.get("email"))
         if b.get("email") == "locked@firm.test": return j(423, {"ok": False, "locked_until": "2026-10-27T10:35:00Z", "error": LOCKED})
         return j(400, {"ok": False, "error": "Wrong email or password."})
+    if "/functions/v1/signup" in u and json.loads(req.post_data or "{}").get("action") == "forgot":
+        b = json.loads(req.post_data); RESETS.append(b)
+        return j(200, {"ok": True, "reason": "reset_sent", "message": RESET_SENT})
     if "/functions/v1/signup" in u: return j(200, {"ok": True, "reason": "check_email", "message": "Check your email and click the link to confirm, then sign in."})
     return j(404, {})
 
@@ -138,7 +142,14 @@ with sync_playwright() as pw:
     ok(fp.get_attribute("aria-expanded") == "false" and "reset link" not in A.inner_text("#app"), "the note is closed at first")
     fp.click(); A.wait_for_timeout(250)
     note = A.locator("#app [data-forgot-note]")
-    ok(re.search(r"Ask your firm.s admin to send you a reset link", note.inner_text()) and fp.get_attribute("aria-expanded") == "true", "Forgot password? opens one line: Ask your firm's admin to send you a reset link")
+    rb = A.locator("#app [data-act=sendReset]")
+    ok("email you a link to set a new password" in note.inner_text() and rb.count() == 1 and rb.inner_text().strip() == "Send me a reset link" and fp.get_attribute("aria-expanded") == "true", "Forgot password? opens: We'll email you a link ..., Send me a reset link")
+    ok(rb.get_attribute("type") == "button", "the reset button does not send the sign-in form")
+    rb.click(); A.wait_for_timeout(400)
+    ok(len(RESETS) == 1 and RESETS[0].get("email") == "asha@firm.test" and RESETS[0].get("action") == "forgot" and "password" not in RESETS[0], "sent: the email of the line above only, to the signup function's forgot (%s)" % RESETS)
+    sent = A.locator("#app [data-reset-sent]")
+    ok(sent.count() == 1 and sent.get_attribute("role") == "status" and sent.inner_text().strip() == RESET_SENT, "the one neutral answer is said, as status (%r)" % (sent.inner_text() if sent.count() else None))
+    ok(SIGNINS == [], "no sign-in was tried")
     kb = A.locator('#app input[data-cloud="shared"]')
     ok(kb.count() == 1 and not kb.is_checked() and A.locator("#app .keep-box").inner_text().strip() == "This is a shared computer", "This is a shared computer: the box, not ticked, those words only (stay signed in)")
     A.fill('#app input[data-cloud="password"]', "secret-1")

@@ -44,7 +44,7 @@ const PW_RULE = "Use 10 characters or more, with letters and digits.";
 // in both steps (the tests find the page by it): on the email step it moves on, on the last it sends the form through the
 // doAct case (src/js/27), as before
 const step = () => S.signinStep === "more" ? "more" : "email";
-const toEmail = () => { S.signinStep = "email"; S.signinErr = null; S.signinForgot = false; S.signinShowPw = false; Cloud.st.error = ""; render(); focusBox("email"); };
+const toEmail = () => { S.signinStep = "email"; S.signinErr = null; S.signinForgot = false; S.resetSent = S.resetErr = ""; S.signinShowPw = false; Cloud.st.error = ""; render(); focusBox("email"); };
 const submit = (act, check, firstMore) => (ev) => {
   ev.preventDefault();
   if (Cloud.st.busy) return;
@@ -59,7 +59,7 @@ const submit = (act, check, firstMore) => (ev) => {
   if (first) { Cloud.st.error = ""; render(); focusBox(first); return; }
   doAct(act);
 };
-const Switch = ({ act, children }) => <button type="button" className="linkbtn" data-act={act} onClick={() => { S.signinErr = null; S.signinForgot = false; S.signinStep = "email"; S.signinShowPw = false; doAct(act); }}>{children}</button>;
+const Switch = ({ act, children }) => <button type="button" className="linkbtn" data-act={act} onClick={() => { S.signinErr = null; S.signinForgot = false; S.resetSent = S.resetErr = ""; S.signinStep = "email"; S.signinShowPw = false; doAct(act); }}>{children}</button>;
 // the button: a spinner while the answer is awaited, disabled, its words kept
 const Submit = ({ act, busy, children }) => <button type="submit" className="btn primary signin-submit" data-act={act} disabled={!!busy} aria-busy={busy ? "true" : undefined}>
   {busy && <span className="signin-spin" data-spinner="" aria-hidden="true" />}<span>{children}</span></button>;
@@ -81,10 +81,30 @@ export const Err = () => Cloud.st.error ? <div className="signin-error" role="al
 // "This is a shared computer" ticked (off by default), in this tab only (sessionStorage), gone when the browser closes.
 // On both steps (Google and Microsoft are on the first) and on the invite / reset page. Read by keepChoice (src/js/43). Nothing signs you out by itself either way.
 export const KeepBox = () => <label className="chk keep-box"><input type="checkbox" data-cloud="shared" /><span>This is a shared computer</span></label>;
-// "Forgot password?": there is no reset by email of one's own; the firm's admin sends the link (Settings, Account). The
-// link sits beside the password's label, its one line under the box
+// "Forgot password?" (the owner, 01-Jan-2027: a reset link by email of one's own): beside the password's label; it opens
+// one line under the box with "Send me a reset link", for the email on the line above (Edit to change it). The signup
+// function's "forgot" (server/signup/handler.ts (d)) answers the same whether or not the email has a login, and mails
+// the same link the firm's admin can send (Settings, Account): single-use, for an hour, opening "choose your password"
 const ForgotLink = () => <button type="button" className="linkbtn signin-forgot" aria-expanded={!!S.signinForgot} aria-controls="si-forgot-note" onClick={() => { S.signinForgot = !S.signinForgot; render(); }}>Forgot password?</button>;
-const ForgotNote = () => <span className="signin-forgot-note" id="si-forgot-note" data-forgot-note="" hidden={!S.signinForgot}>Ask your firm’s admin to send you a reset link.</span>;
+const sendReset = async () => {
+  if (S.resetBusy) return;
+  const c = Cloud.cfg();
+  S.resetBusy = true; S.resetErr = ""; render();
+  try {
+    const r = await fetch(c.url.replace(/\/+$/, "") + "/functions/v1/signup", { method: "POST", headers: { apikey: c.key, "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "forgot", email: (S.cloudForm || {}).email || "", redirect: location.origin + location.pathname, captcha_token: window.fincomBot ? await window.fincomBot() : undefined }) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.ok) S.resetSent = j.message || "Check your email for a link to set a new password.";
+    else S.resetErr = j.error || "The link could not be sent. Try again.";
+  } catch (e) { S.resetErr = "No connection. Try again when you are back online."; }
+  S.resetBusy = false; render();
+};
+const ForgotNote = () => <div className="signin-forgot-note" id="si-forgot-note" data-forgot-note="" hidden={!S.signinForgot}>
+  {S.resetSent ? <span className="signin-reset-sent" role="status" data-reset-sent="">{S.resetSent}</span> : <>
+    <span>We’ll email you a link to set a new password.</span>
+    <button type="button" className="btn signin-reset" data-act="sendReset" disabled={!!S.resetBusy} aria-busy={S.resetBusy ? "true" : undefined} onClick={sendReset}>
+      {S.resetBusy && <span className="signin-spin" aria-hidden="true" />}<span>Send me a reset link</span></button>
+    {S.resetErr && <span className="signin-field-err" role="alert" data-reset-err="">{S.resetErr}</span>}</>}</div>;
 
 // signup v12 (26-Oct-2026): anyone may create an account again. The register page (#/register) sends the form to the
 // signup function, which answers every email the same way; the firm and its starting credit are made only after the
@@ -145,7 +165,7 @@ window.loadAuthLink = () => import("../lib/authLink.jsx").then((m) => (link = m)
 export default function SignIn() {
   const st = Cloud.st;
   // signed in (the page goes): the next sign-in starts at the email again; on arrival the first box has the focus
-  useEffect(() => () => { S.signinStep = "email"; S.signinErr = null; S.signinShowPw = false; S.signinForgot = false; }, []);
+  useEffect(() => () => { S.signinStep = "email"; S.signinErr = null; S.signinShowPw = false; S.signinForgot = false; S.resetSent = S.resetErr = ""; }, []);
   useEffect(() => { if (!S.setPassword && !document.activeElement.matches("input")) focusBox(step() === "email" ? "email" : "password"); }, []);
   if (S.setPassword) return link ? <link.SetPassword /> : null;
   if (Cloud.on() && st.mfa) return <Suspense fallback={<Box><h1>Two-step sign-in</h1></Box>}><TwoStep /></Suspense>;

@@ -1,7 +1,7 @@
 // deno test server/signup/handler_test.ts   (no network, no Supabase: the services are fakes)
 import {
   type AuthUser, CHECK_EMAIL, type Db, type Deps, JITTER_MS, makeHandler, MIN_MS, NEUTRAL, ownFirmId, RateLimiter,
-  SIGNUP_CREDIT, TOO_MANY,
+  RESET_SENT, resetRedirect, SIGNUP_CREDIT, TOO_MANY,
 } from "./handler.ts";
 
 function assert(c: unknown, msg = "assertion failed"): asserts c { if (!c) throw new Error(msg); }
@@ -54,7 +54,7 @@ const people: Record<string, AuthUser> = {
 
 function fake(over: Partial<Deps> = {}) {
   let clock = 1_000_000;
-  const log = { created: [] as any[], links: [] as string[], linkCaptchas: [] as string[], signups: [] as any[], slept: 0, bg: [] as Promise<unknown>[] };
+  const log = { created: [] as any[], links: [] as string[], linkCaptchas: [] as string[], signups: [] as any[], resets: [] as { email: string; redirect: string; captcha: string }[], slept: 0, bg: [] as Promise<unknown>[] };
   const mem = memDb(() => clock);
   // INVITED has an active member row in firm-x whose login (u-inv) was never used
   mem.t.firms.set("firm-x", { id: "firm-x", name: "X & Co", balance: 0, note: "", createdAt: 0 });
@@ -64,6 +64,7 @@ function fake(over: Partial<Deps> = {}) {
     // EXISTING has a login that has been used; INVITED was invited and never signed in
     invitePending: async (email) => email === INVITED,
     sendSetPasswordLink: async (email, captcha) => { log.links.push(email); log.linkCaptchas.push(captcha || ""); },
+    sendResetLink: async (email, redirect, captcha) => { log.resets.push({ email, redirect, captcha }); },
     createFirm: async (_by, f) => { log.created.push(f); return { status: 200, body: { ok: true, firm_id: "f1", email: f.email } }; },
     authSignUp: async (f) => { log.signups.push(f); },
     authUser: async (jwt) => people[jwt] ? { ...people[jwt], signupFirm: mem.t.marks.get(people[jwt].id) ?? null } : null,
@@ -452,4 +453,93 @@ Deno.test("a provision cut off, then the setting changed: the finishing call wri
   const id = await ownFirmId("u-new");
   eq((await read(await handler(provision("tok-new")))).body, { ok: true, created: false, firm_id: id });
   eq([t.firms.get(id)!.balance, t.credits.map((c) => c.amount)], [500, [500]]);
+});
+
+// ---------- "Forgot password?": a reset link of one's own (the owner, 01-Jan-2027) ----------
+const forgot = (email: string, extra: Record<string, unknown> = {}) => ({ action: "forgot", email, ...extra });
+
+Deno.test("forgot: the same answer (status, body, time) for a login, an invite, a sub-user and an email with no account", async () => {
+  const seen: string[] = [];
+  for (const email of [EXISTING, INVITED, "sub.user@firm.test", "nobody-here@nowhere.test"]) {
+    const { handler, log } = fake();
+    const r = await read(await handler(post(forgot(email))));
+    seen.push(JSON.stringify([r.status, r.body, log.slept]));
+    eq(log.resets.map((x) => x.email), [email], "handed on after the answer, whoever it is: " + email);
+  }
+  eq(new Set(seen).size, 1, "one answer for all: " + seen.join(" | "));
+  eq(JSON.parse(seen[0])[1], { ok: true, reason: "reset_sent", message: RESET_SENT });
+  assert(!/password\s*[:=]/i.test(RESET_SENT), "no password in the answer");
+});
+
+Deno.test("forgot: the email is trimmed and lower-cased; the redirect only to FinCom's own pages; the bot token passed on", async () => {
+  const { handler, log } = fake();
+  await handler(post(forgot("  Ravi@Firm.TEST ", { redirect: "https://evil.test/steal", captcha_token: "tok-1" })));
+  eq(log.resets, [{ email: "ravi@firm.test", redirect: "", captcha: "tok-1" }]);
+  eq(resetRedirect("https://evil.test/", "https://staging.fincom.live/"), "https://staging.fincom.live/");
+  eq(resetRedirect("https://app.fincom.live/", "https://staging.fincom.live/"), "https://app.fincom.live/");
+  eq(resetRedirect("https://app.fincom.live.evil.test/", "https://staging.fincom.live/"), "https://staging.fincom.live/");
+  eq(resetRedirect("", "https://staging.fincom.live/"), "https://staging.fincom.live/");
+});
+
+Deno.test("forgot: a bad email is said; nothing sent", async () => {
+  const { handler, log } = fake();
+  const r = await read(await handler(post(forgot("not-an-email"))));
+  eq([r.status, r.body.reason], [400, "invalid"]);
+  eq(log.resets.length, 0);
+});
+
+Deno.test("forgot: one link per email per 15 minutes, then too many tries (the answer depends only on what was typed)", async () => {
+  const { handler, log, tick } = fake();
+  eq((await handler(post(forgot("a@firm.test")))).status, 200);
+  const r = await read(await handler(post(forgot("a@firm.test"))));
+  eq([r.status, r.body.error], [429, TOO_MANY]);
+  eq((await handler(post(forgot("b@firm.test")))).status, 200, "another email is not held up");
+  tick(15 * 60_000 + 1);
+  eq((await handler(post(forgot("a@firm.test")))).status, 200, "after 15 minutes, again");
+  eq(log.resets.map((x) => x.email), ["a@firm.test", "b@firm.test", "a@firm.test"]);
+});
+
+Deno.test("forgot: per address, 10 tries in 10 minutes, then too many tries", async () => {
+  const { handler, log } = fake();
+  for (let i = 0; i < 10; i++) eq((await handler(post(forgot("p" + i + "@firm.test"), { ip: "198.51.100.9" }))).status, 200);
+  eq((await handler(post(forgot("p10@firm.test"), { ip: "198.51.100.9" }))).status, 429);
+  eq((await handler(post(forgot("p11@firm.test"), { ip: "198.51.100.10" }))).status, 200, "another address is not held up");
+  eq(log.resets.length, 11);
+});
+
+Deno.test("forgot: the limits shared by every running copy (forgot-ip 10 per 10 min, forgot-email 3 per hour); keys hashed", async () => {
+  const calls: any[] = [];
+  let allow = (b: string) => true;
+  const { handler, log } = fake({ rateHit: async (bucket, key, max, windowS) => { calls.push([bucket, key, max, windowS]); return allow(bucket); } });
+  eq((await handler(post(forgot("c@firm.test")))).status, 200);
+  eq(calls.map((c) => [c[0], c[2], c[3]]), [["forgot-ip", 10, 600], ["forgot-email", 3, 3600]]);
+  assert(calls.every((c) => /^[0-9a-f]{64}$/.test(c[1])), "only hashes go to the table");
+  allow = (b) => b !== "forgot-email";
+  eq((await handler(post(forgot("d@firm.test")))).status, 429);
+  eq(log.resets.map((x) => x.email), ["c@firm.test"]);
+  const broken = fake({ rateHit: async () => { throw new Error("no table"); } });
+  eq((await broken.handler(post(forgot("e@firm.test")))).status, 200, "migration 112 missing: the in-memory limits alone");
+});
+
+Deno.test("forgot: a throwaway domain gets the same answer, nothing sent; bot token required when the check is on", async () => {
+  const a = fake();
+  eq((await read(await a.handler(post(forgot("x@mailinator.com"))))).body.reason, "reset_sent");
+  eq(a.log.resets.length, 0);
+  const b = fake({ captchaRequired: true });
+  eq((await read(await b.handler(post(forgot("y@firm.test"))))).body.reason, "captcha");
+  eq((await b.handler(post(forgot("y@firm.test", { captcha_token: "t" })))).status, 200);
+});
+
+Deno.test("forgot: a failing or slow mailer does not change or delay the answer", async () => {
+  for (const send of [async () => { throw new Error("resend down"); }, () => new Promise<void>(() => {})]) {
+    const { handler, log } = fake({ sendResetLink: send as any });
+    const r = await read(await handler(post(forgot(EXISTING))));
+    eq([r.status, r.body.reason, log.slept], [200, "reset_sent", MIN_MS + Math.floor(0.5 * JITTER_MS)]);
+  }
+});
+
+Deno.test("forgot: a signed-in token changes nothing (not the administrator's path, not a sign-up)", async () => {
+  const { handler, log } = fake();
+  const r = await read(await handler(post(forgot(EXISTING), { jwt: ADMIN_JWT })));
+  eq([r.status, r.body.reason, log.created.length, log.signups.length], [200, "reset_sent", 0, 0]);
 });

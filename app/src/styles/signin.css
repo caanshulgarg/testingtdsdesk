@@ -39,6 +39,9 @@
 .signin-box .signin-forgot { padding: 0; font-size: 13px; font-weight: 500; }
 .signin-forgot-note { font-size: 12.5px; line-height: 1.4; color: var(--text-secondary); }
 .signin-forgot-note[hidden] { display: none; }
+.signin-forgot-note:not([hidden]) { display: grid; gap: 8px; justify-items: start; }
+.signin-box .signin-reset { display: inline-flex; align-items: center; gap: 8px; }
+.signin-reset-sent { padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-muted); font-size: 13.5px; color: var(--foreground); }
 .signin-box .keep-box { display: flex; align-items: center; gap: 8px; margin: 2px 0 0; font-size: 14px; color: var(--foreground); }
 .signin-box .keep-box input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .signin-box .signin-submit { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: var(--control-height-lg); margin: 4px 0 0; font-size: 15px; }

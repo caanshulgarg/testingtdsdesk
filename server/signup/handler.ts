@@ -20,11 +20,17 @@
 //      SIGNUP_CREDIT (₹10,000, what sign-up gave before) when that cannot be read. The firm's id is derived from
 //      the login's id, so however often it is retried, or sent from two tabs at once, there is one firm and one credit.
 //  (c) the platform administrator (a platform_admins login, two-step sign-in done) may create a firm and its owner (v11).
+//  (d) "Forgot password?" ({action: "forgot", email}; the owner, 01-Jan-2027): the same reset link the firm's admin can
+//      send (Settings, Account: the admin function's send_reset), asked for by the person themselves. One answer
+//      (RESET_SENT, status, body and the time floor) whoever the email is; the link is made and mailed after the answer
+//      (index.ts: Supabase Auth's recovery link, single-use, which only exists for an email with a login). Limits: per
+//      address and per email, in memory and shared (forgot-ip, forgot-email); no password is ever shown or mailed.
 // Earlier: v10 (kept as v10-deployed.ts.txt) made a firm with trial credit for anyone, unconfirmed, and answered 409
 // "already has an account"; v11 was by invitation only.
 
 export const CHECK_EMAIL = "Check your email and click the link to confirm, then sign in.";
 export const NEUTRAL = CHECK_EMAIL;
+export const RESET_SENT = "If this email has a FinCom login, a link to set a new password is on its way. It works once, within an hour.";
 export const TOO_MANY = "Too many tries. Wait a few minutes and try again.";
 export const MIN_MS = 700;      // every public answer takes at least this long ...
 export const JITTER_MS = 150;   // ... plus up to this much at random
@@ -91,6 +97,9 @@ export interface Deps {
   invitePending(email: string): Promise<boolean>;
   // emails a link to set the password (the same link as "forgot password"); captcha: the page's bot-check token
   sendSetPasswordLink(email: string, captcha?: string): Promise<void>;
+  // "Forgot password?": a reset link (Supabase's recovery link) to the email if it has a login, nothing otherwise; redirect
+  // is resetRedirect's (FinCom's own pages only), "" for the app's own address
+  sendResetLink(email: string, redirect: string, captcha: string): Promise<void>;
   // the administrator's path: firm, owner login and member row; detailed answer (the caller is the administrator)
   createFirm(by: AdminCaller, f: CreateFirm): Promise<{ status: number; body: Record<string, unknown> }>;
   // Supabase Auth's own sign-up ("Confirm email" on): an unconfirmed login and the confirmation email, or nothing
@@ -130,6 +139,13 @@ export async function sha256hex(s: string): Promise<string> {
 }
 // the shared limits (migration 112): signup-ip 10 per 10 minutes, signup-email 5 per hour, as the in-memory ones
 export const SHARED = { ip: { max: 10, windowS: 600 }, email: { max: 5, windowS: 3600 } };
+// "Forgot password?": forgot-ip 10 per 10 minutes, forgot-email 3 per hour (plus one link per email per 15 minutes in memory)
+export const SHARED_FORGOT = { ip: { max: 10, windowS: 600 }, email: { max: 3, windowS: 3600 } };
+// a reset link may only send people back to FinCom's own pages (as the admin function's safeRedirect); else the app
+export const resetRedirect = (u: unknown, app: string) => {
+  const s = String(u || "");
+  return ["https://staging.fincom.live/", "https://app.fincom.live/", "https://caanshulgarg.github.io/", app].some((p) => !!p && s.startsWith(p)) ? s : app;
+};
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -236,6 +252,26 @@ export function makeHandler(d: Deps) {
       } catch {
         return json(500, { ok: false, reason: "retry", error: "Your firm could not be set up just now. Sign in again in a minute." });
       }
+    }
+
+    // (d) "Forgot password?": answered before any token is looked at; the answer depends only on what was typed
+    if (body.action === "forgot") {
+      if (!d.limits.ip.hit(clientIp(req))) return tooMany();
+      if (!validEmail(email)) return bad("Enter a valid email address.");
+      const captcha = typeof body.captcha_token === "string" ? body.captcha_token.trim().slice(0, 4096) : "";
+      if (d.captchaRequired && !captcha) return floor(400, { ok: false, reason: "captcha", error: BOT_MISSING });
+      if (!d.limits.link.hit(email)) return tooMany();
+      if (d.rateHit) {
+        try {
+          if (!(await d.rateHit("forgot-ip", await sha256hex("forgot-ip:" + clientIp(req)), SHARED_FORGOT.ip.max, SHARED_FORGOT.ip.windowS))) return tooMany();
+          if (!(await d.rateHit("forgot-email", await sha256hex("forgot-email:" + email), SHARED_FORGOT.email.max, SHARED_FORGOT.email.windowS))) return tooMany();
+        } catch { /* migration 112 not run yet: the in-memory limits above still hold */ }
+      }
+      const sent = () => floor(200, { ok: true, reason: "reset_sent", message: RESET_SENT });
+      if (disposable(email, d.extraDisposable || [])) return sent();
+      const redirect = /^https:\/\/[^\s"'<>]{1,300}$/.test(String(body.redirect || "")) ? resetRedirect(body.redirect, "") : "";
+      d.background(Promise.resolve().then(() => d.sendResetLink(email, redirect, captcha)).catch(() => {}));
+      return sent();
     }
 
     // (c) the platform administrator

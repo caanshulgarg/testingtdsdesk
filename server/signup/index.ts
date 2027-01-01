@@ -1,3 +1,4 @@
+// signup v15 (01-Jan-2027): v14 + "Forgot password?" ({action: "forgot"}, handler.ts (d); sendResetLink below).
 // signup v14 (27-Oct-2026, console phase 2): the starting credit of a new firm is the console's Settings > Billing
 // "start credit" (rpc console_billing_settings, migration 119), ₹10,000 when it cannot be read; provision's answer
 // says how much (credit), for the app's welcome message.
@@ -10,7 +11,7 @@
 // public answer needs no sign-in, and provision and the administrator's path check the token themselves.
 // Rollback: v11 (commit 209c0219b, invite only); before it v10 (its source is v10-deployed.ts.txt here).
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { type AdminCaller, type AuthUser, type CreateFirm, type Db, makeHandler, RateLimiter, type SignUpForm } from "./handler.ts";
+import { type AdminCaller, type AuthUser, type CreateFirm, type Db, makeHandler, RateLimiter, resetRedirect, type SignUpForm } from "./handler.ts";
 
 const URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -57,6 +58,26 @@ async function sendSetPasswordLink(email: string, captcha = ""): Promise<void> {
   const anon = createClient(URL, ANON, { auth: { persistSession: false } });
   // Supabase's mailer: Auth's /recover, which checks the page's bot-check token once its bot protection is on
   await anon.auth.resetPasswordForEmail(email, { redirectTo: APP, ...(captcha ? { captchaToken: captcha } : {}) });
+}
+
+// "Forgot password?" (handler.ts (d)): the same recovery link as the admin's send_reset (admin function), by Resend when it is
+// set up, else Supabase Auth's mailer. generateLink makes no login: for an email without one it fails and nothing is sent.
+// The link is Supabase's: single-use, valid for Auth's email-link lifetime (one hour), and opens "choose your password"
+async function sendResetLink(email: string, redirect: string, captcha: string): Promise<void> {
+  const redirectTo = resetRedirect(redirect, APP);
+  if (RESEND) {
+    const { data, error } = await admin.auth.admin.generateLink({ type: "recovery", email, options: { redirectTo } });
+    const link = data?.properties?.action_link;
+    if (error || !link) return;
+    await fetch("https://api.resend.com/emails", {
+      method: "POST", headers: { Authorization: "Bearer " + RESEND, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: FROM, to: [email], subject: "Set a new FinCom password",
+        html: "<p>A new password was asked for your FinCom login. Choose it here (the link works once, for an hour):</p><p><a href=\"" + esc(link) + "\">Set a new password</a></p><p>If you did not ask for this, ignore this email: your password stays as it is.</p>" }),
+    });
+    return;
+  }
+  const anon = createClient(URL, ANON, { auth: { persistSession: false } });
+  await anon.auth.resetPasswordForEmail(email, { redirectTo, ...(captcha ? { captchaToken: captcha } : {}) });
 }
 
 async function findUser(mail: string) {
@@ -200,7 +221,7 @@ const db: Db = {
 };
 
 const handler = makeHandler({
-  platformAdmin, invitePending, sendSetPasswordLink, createFirm, authSignUp, authUser, db,
+  platformAdmin, invitePending, sendSetPasswordLink, sendResetLink, createFirm, authSignUp, authUser, db,
   background: (p) => { try { (globalThis as any).EdgeRuntime?.waitUntil(p); } catch { /* the promise still runs */ } },
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   now: () => Date.now(),
