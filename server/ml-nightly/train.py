@@ -62,7 +62,8 @@ ml_task_metrics.model: labels_excluded_by_law, law_overrides, cold_start_served.
 Exit code: 0 when every client ran (or was skipped for too few examples), 1 when any failed, 2 with no database address,
 75 (--nightly) the database unreachable: tried again at the next firing.
 30-Dec-2026: the shared model's rollback compares tonight's model with the last good one's data on the same holdout
-(shared_holdout old: no longer its stored number); a drop on fewer than ROLLBACK_MIN (30) holdout lines is never a rollback,
+(shared_holdout old: no longer its stored number); a drop on fewer than ROLLBACK_MIN (30) holdout lines is never a rollback
+(1-Jan-2027: nor when the last good model was scored on fewer; its count kept in model->'served'/'holdout' and a task's model->'holdout'),
 model->'too_few' says so ("too few to judge"); model->'filled' (migration 307): the lines auto-fill filled, kept, changed.
 """
 import argparse, datetime, hashlib, json, logging, math, multiprocessing, os, re, resource, signal, sys, time
@@ -743,11 +744,15 @@ def bydate(rows):
 
 
 def rollback_why(prev, m, streak=0, at98=True):
-    """_rollback_why, but a drop measured on fewer than ROLLBACK_MIN holdout lines (m['holdout']) is no rollback: it is
-    noted in m['too_few'] ("too few to judge") and None returned"""
-    why, n = _rollback_why(prev, m, streak, at98), m.get("holdout")
+    """_rollback_why, but a drop measured on fewer than ROLLBACK_MIN holdout lines - tonight's (m['holdout']) or the last
+    good model's (prev['holdout'], stored since 1-Jan-2027; missing in older records: unknown, judged on tonight's alone)
+    - is no rollback: it is noted in m['too_few'] ("too few to judge") and None returned"""
+    why, n, pn = _rollback_why(prev, m, streak, at98), m.get("holdout"), (prev or {}).get("holdout")
     if why and n is not None and n < ROLLBACK_MIN:
         m["too_few"] = "too few to judge (%d holdout lines, under %d): %s" % (n, ROLLBACK_MIN, why)
+        return None
+    if why and pn is not None and pn < ROLLBACK_MIN:
+        m["too_few"] = "too few to judge (last good model on %d holdout lines, under %d): %s" % (pn, ROLLBACK_MIN, why)
         return None
     return why
 
@@ -1283,7 +1288,7 @@ def finish(prev, streak, nights, m, learned, preds, tpreds=(), mm=None, mpreds=(
     sm = models.get(served) or {}
     if served != "linear":   # the app's bar (all_top1) and shows judge the model whose suggestions are written; the linear one's stay in models
         m.update(all_top1=sm.get("all_top1"), all_top3=sm.get("all_top3", m.get("all_top3")))
-    m.setdefault("model", {}).update(models=models, served_model=served, served={"name": served, "all_top1": sm.get("all_top1"), "at98": sm.get("at98")}, nights=nights + 1)
+    m.setdefault("model", {}).update(models=models, served_model=served, served={"name": served, "all_top1": sm.get("all_top1"), "at98": sm.get("at98"), "holdout": m.get("holdout")}, nights=nights + 1)
     m["predictions"] = len(preds)
     last, judge = (prev or {}).get("served") or prev, sm
     # compared on tonight's holdout: the linear model against the last good data's; the blend is judged so too (its >= 98%
@@ -1743,7 +1748,7 @@ def learn_task(task, rows, items, version, prev=None, streak=0):
             if not suggest: preds = []   # shadow: the overrides are counted (what the law would have corrected), nothing written
     except TooLarge as e:
         return dict(m, status="skipped", error=str(e)), []
-    m.update(status="ok", suggest=suggest, predictions=len(preds), model={"version": version, "task": task, "labels": len(mdl.classes), "all_top1": m.get("all_top1"),
+    m.update(status="ok", suggest=suggest, predictions=len(preds), model={"version": version, "task": task, "labels": len(mdl.classes), "all_top1": m.get("all_top1"), "holdout": m.get("holdout"),
                                                            "all_top3": m.get("all_top3"), "measured_on": "Tally history (the last 20% by date)", "certainty_cap": TASK_CAP})
     if m.get("too_few"): m["model"]["too_few"] = m.pop("too_few")
     if task == "gst_rate": m["model"]["law_overrides"] = overrides

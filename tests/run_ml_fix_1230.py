@@ -95,4 +95,25 @@ ok(m["status"] == "ok" and m["holdout"] == 14 and "too few to judge (14 holdout 
 m, _ = train.learn_task("payroll_head", tr(200), [], "v", prev={"all_top1": 1.5})
 ok(m["status"] == "rolled_back", "   on 40: rolled back as before (%s)" % m.get("error"))
 
+# 3. (1-Jan-2027) the last good model's own holdout counts too: its score on a tiny holdout never holds a client back
+g20 = {"all_top1": 0.9, "holdout": 20}
+m38 = {"all_top1": 0.5, "holdout": 38}
+ok(R(g20, m38, at98=False) is None and m38.get("too_few", "").startswith("too few to judge (last good model on 20 holdout lines, under 30): top-1 fell from 90.0% to 50.0%"),
+   "3: last good 90%% on 20 lines, tonight 50%% on 38: no rollback, 'too few to judge' (%s)" % m38.get("too_few"))
+m38 = {"all_top1": 0.5, "holdout": 38}
+ok(R({"all_top1": 0.9, "holdout": 40}, m38, at98=False) and "too_few" not in m38, "   both holdouts 30+ (40 and 38): rolls back as before")
+m38 = {"all_top1": 0.5, "holdout": 38}
+ok(R({"all_top1": 0.9}, m38, at98=False) and "too_few" not in m38, "   a last good record without its holdout (stored before 1-Jan-2027): unknown, judged on tonight's alone, as before")
+m12 = {"all_top1": 0.5, "holdout": 12}
+ok(R(g20, m12, at98=False) is None and "(12 holdout lines, under 30)" in m12.get("too_few", ""), "   both small: tonight's count is the one named")
+# the count is stored with the last good model: a client's served record, a task's model
+m, _, _ = train.finish(None, 0, 0, *train.learn(None, rr(200), [("x", {"narr": "UPI/P1/9", "dir": "out"})], "v"))
+ok(m["status"] == "ok" and m["model"]["served"].get("holdout") == m["holdout"] == 40, "3: a client's model->'served' keeps its holdout count (%s)" % m["model"]["served"].get("holdout"))
+m, _, _ = train.finish({"served": {"all_top1": 1.5, "holdout": 20}}, 0, 0, *train.learn({"served": {"all_top1": 1.5, "holdout": 20}}, rr(200), [("x", {"narr": "UPI/P1/9", "dir": "out"})], "v"))
+ok(m["status"] == "ok" and "last good model on 20 holdout lines" in (m["model"].get("too_few") or ""), "   finish: last good served on 20 lines, tonight on 40: kept, noted (%s)" % m["model"].get("too_few"))
+m, _ = train.learn_task("payroll_head", tr(200), [], "v")
+ok(m["status"] == "ok" and m["model"].get("holdout") == 40, "3: a task's model keeps its holdout count (%s)" % m["model"].get("holdout"))
+m, _ = train.learn_task("payroll_head", tr(200), [], "v", prev={"all_top1": 1.5, "holdout": 20})
+ok(m["status"] == "ok" and "last good model on 20 holdout lines" in (m["model"].get("too_few") or ""), "   a task: last good on 20 lines, tonight on 40: kept, noted (%s)" % (m.get("model") or {}).get("too_few"))
+
 print("\nall passed" if not fails else "\nFAILED: %d" % len(fails)); raise SystemExit(1 if fails else 0)
