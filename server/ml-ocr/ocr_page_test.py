@@ -1,4 +1,4 @@
-"""python3 server/ml-nightly/ocr_page_test.py (needs rapidocr, onnxruntime, pillow). Synthetic pages only, no client data."""
+"""python3 server/ml-ocr/ocr_page_test.py (needs rapidocr, onnxruntime, pillow). Synthetic pages only, no client data."""
 import json, os, subprocess, sys, tempfile
 from PIL import Image, ImageDraw, ImageFont
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -27,6 +27,9 @@ for w in r["words"]:
     assert 0 <= w["x"] and 0 <= w["y"] and w["x"] + w["w"] <= W + 2 and w["y"] + w["h"] <= H + 2, w
     assert isinstance(w["conf"], int) and 0 <= w["conf"] <= 100, w
 assert r["lines"] == 3, r["lines"]
+
+# the image's bytes are read the same as its file (the server never writes a page to disk)
+assert ocr_page.read(open(p, "rb").read())["text"] == r["text"]
 
 # a phone photo held at a slant
 r = ocr_page.read(page("tilt.png", ["Invoice No: SGT/24-25/0187", "Date: 14/08/2024"], SANS, rotate=6))

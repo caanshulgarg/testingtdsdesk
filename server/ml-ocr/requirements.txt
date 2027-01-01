@@ -1,0 +1,22 @@
+# fincom-ocr venv (/opt/fincom-ocr/venv, its own: numpy 2 here cannot move ml-nightly's scikit-learn). Every package pinned
+# (pip freeze of rapidocr 3.10.1 + onnxruntime 1.32.0 on Python 3.12+). Licences checked by tools/licence_check.mjs python.
+certifi==2026.11.20
+charset-normalizer==3.5.3
+colorlog==6.12.0
+flatbuffers==26.12.11
+idna==3.22
+numpy==2.6.0
+omegaconf==2.4.0
+onnxruntime==1.32.0
+opencv-python-headless==5.1.0.95
+packaging==26.4
+pillow==13.0.0
+protobuf==7.37.1
+pyclipper==1.4.0
+PyYAML==6.0.5
+rapidocr==3.10.1
+requests==2.34.2
+shapely==2.2.0
+six==1.17.0
+tqdm==4.70.2
+urllib3==2.8.1

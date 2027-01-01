@@ -4,8 +4,11 @@ nothing is sent anywhere. Words come in the shape googleWords/ocrWords give the 
 top-left origin, in the image's pixels), so the statement and bill readers can take them as they are.
 Never silent: a page with no words, unsure words or a file that cannot be read comes back ok=False with the reason,
 and the caller falls back to today's path (built-in OCR, then Google OCR or Claude) or flags the page.
+read() takes a path or the image's bytes (ocr_server.py passes bytes: the page is never written to disk).
+The two model files are loaded from $OCR_MODELS (det.onnx, rec.onnx; fetched and checked by sha256 at install, never
+downloaded here); without it (a developer's machine) RapidOCR fetches its own copies.
   python3 ocr_page.py PAGE.png   -> JSON on stdout; exit 0 when read, 1 when the caller must fall back."""
-import json, sys, time
+import json, os, sys, time
 
 DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 MIN_CONF = 60   # mean word confidence below this: the page is flagged, not trusted (the built-in OCR's checks still run)
@@ -20,7 +23,10 @@ def _ocr():
                                    "Rec.lang_type": LangRec.DEVANAGARI, "Global.return_word_box": True,
                                    # the 0/180 angle classifier turns Devanagari crops upside down (Hindi words lost)
                                    "Global.use_cls": False,
-                                   "Global.log_level": "error"})
+                                   "EngineConfig.onnxruntime.intra_op_num_threads": int(os.environ.get("OCR_THREADS", "-1")),
+                                   "Global.log_level": "error"}
+                          | ({"Det.model_path": os.path.join(os.environ["OCR_MODELS"], "det.onnx"),
+                              "Rec.model_path": os.path.join(os.environ["OCR_MODELS"], "rec.onnx")} if os.environ.get("OCR_MODELS") else {}))
     return _engine
 
 def ascii_digits(s): return s.translate(DIGITS)
@@ -30,10 +36,10 @@ def judge(words, lines, text="", secs=0.0):
     why = "no text found" if not words else "unsure (mean confidence %d)" % mean if mean < MIN_CONF else ""
     return {"ok": not why, "why": why, "words": words, "lines": lines, "text": text, "secs": round(secs, 2)}
 
-def read(path):
+def read(src):
     t0 = time.perf_counter()
     try:
-        r = _ocr()(path)
+        r = _ocr()(src)
     except Exception as e:   # a broken or missing file, a missing model: the caller falls back
         return dict(judge([], 0), why="could not read: %s" % (str(e).splitlines() or [type(e).__name__])[0][:200])
     words = []
