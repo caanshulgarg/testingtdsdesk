@@ -1661,4 +1661,15 @@ there; all were on staging 01-Jan-2027). The owner approved sub-users for every 
 `default_on = true` (inserted if missing), new description. A firm rule false on the console's Flags page still turns one firm
 off. The database walls (286-290) were already on for every firm; the flag only shows the app's screens. No function, grant or
 table changed; one transaction, lock_timeout 3 s; safe twice. Undo: `update public.feature_flags set default_on = false,
-updated_at = now() where key = 'subusers';`. Tested: `tests/run_migration313.py` (RED before 313).
+updated_at = now() where key = 'subusers';`. Tested: `tests/run_migration313.py` (RED before 313). Applied on staging 01-Jan-2027.
+
+## 311: voice typing, Mumbai first or Groq only (branch next-oss-tinyasr, 1-Jan-2027)
+
+**311** (`server/console/migration-311-voice-mumbai.sql`, md5 `8930f642d138da1d4ddacf84eece5f02`; **not run anywhere yet**). After 121. Data only:
+the registry row `voice` (ai_features) gets `model_settable` true, `models_allowed` {tinyasr-mumbai, whisper-groq} and the
+words for the screen; `model` stays null (the function's own choice: FinCom's Mumbai server first, Groq's Whisper when it
+fails). The console's existing model picker then offers "whisper-groq" (Groq only), which fincom-transcribe reads through
+ai_allowed. No table, column or function added or changed (no SECURITY DEFINER function); ai_features' grants restated as
+121 made them (service_role only). Guards: needs ai_features and the voice row; safe twice. Not needed for Mumbai-first to
+work (that needs only the function secrets FINCOM_ASR_URL and FINCOM_ASR_KEY). Undo: in the file's header. Tested:
+`tests/run_migration311.py`.
