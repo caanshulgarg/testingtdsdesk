@@ -26,3 +26,6 @@ bridge-go/go-test.log
 # the CBDT ITR JSON schemas (incometax.gov.in, "All Rights Reserved"): fetched by tools/itr-schemas.sh at test and
 # publish time, checked against their pinned SHA-256; never committed
 app/public/itr-schema/
+
+# made at build time by tools/licence_check.mjs --notices (npm run build / mobile:*): never committed
+app/public/open-source-notices.txt

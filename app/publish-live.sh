@@ -74,9 +74,10 @@ if [ ! -e "$KEEP/index.html" ]; then
   mkdir -p "$KEEP"; cp index.html "$KEEP/index.html"; kept="$KEEP/index.html"
   echo "The old app is kept at $KEEP/index.html."
 fi
-# the build may replace only index.html and legacy.js; any other file of the site it would overwrite with different
-# content (e.g. the bridge downloads under assets/connector) stops it
-clash=$(for f in $distlist; do case "$f" in index.html|legacy.js) ;; *) [ -e "$f" ] && ! cmp -s "$f" "$OLDPWD/dist/$f" && echo "$f";; esac; done)
+# the build may replace only index.html, legacy.js and open-source-notices.txt (remade each build, tools/licence_check.mjs);
+# any other file of the site it would overwrite with different content (e.g. the bridge downloads under
+# assets/connector) stops it
+clash=$(for f in $distlist; do case "$f" in index.html|legacy.js|open-source-notices.txt) ;; *) [ -e "$f" ] && ! cmp -s "$f" "$OLDPWD/dist/$f" && echo "$f";; esac; done)
 [ -z "$clash" ] || { echo "The build would overwrite files the site already has: stopped."; echo "$clash"; exit 1; }
 cp -r "$OLDPWD/dist/." ./
 git add -A
