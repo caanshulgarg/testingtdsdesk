@@ -19,7 +19,7 @@
 // No AI here: M2B.aiLinks only reads the pairs the gst-2b-match function already stored for the year.
 // GST3B_SRC: this file's and names.js's text (this value left out), hashed (tests/run_gst_cloud.js keeps it so): a 3B the
 // cloud worked out carries it, and the 3B page uses the cloud's only when its own is the same (app/src/screens/gst/cloud3b.js)
-const GST3B_SRC = "s5c941015e2a5a6a5";
+const GST3B_SRC = "s7605d182f610ac70";
 function num(v){ if (typeof v === "number") return isFinite(v) ? v : 0; const n = parseFloat(String(v == null ? "" : v).replace(/[^0-9.\-]/g, "")); return isFinite(n) ? n : 0; }
 function r2(n){ return Math.round((n + Number.EPSILON) * 100) / 100; }
 const INR = new Intl.NumberFormat("en-IN", {minimumFractionDigits:2, maximumFractionDigits:2});
@@ -860,7 +860,8 @@ const GST2B = {
       const list = a.b.map(id => byId.get(id)).filter(d => d && free(d) && d.dir === p.dir);
       if (!list.length || list.length !== a.b.length || rejected(p, list)) return;
       pair(p, list, a.st === "probable" ? 4 : 0, a.st === "probable" ? "probable" : "ai");
-      Object.assign(pairs[pairs.length - 1], {ai: a.why || "matched by AI", aiId: a.id});
+      // (next-oss-fuzzy2b: a probable of the rules, a number one slip apart, is no AI's: no "AI" tag, its number said in issues)
+      Object.assign(pairs[pairs.length - 1], a.rule ? {aiId: a.id} : {ai: a.why || "matched by AI", aiId: a.id});
     });
     const tiers = [
       // 1. same GSTIN, same number, same amounts
@@ -3005,7 +3006,7 @@ const M2B = {
     const s = this.st[this.key(reg, this.fyNow())], res = s && s.run && s.run.result;
     if (!res) return [];
     return (res.rows || []).filter(r => (r.st === "matched-ai" || r.st === "probable") && r.g.length === 1 && r.b.length)
-      .map(r => ({g: r.g[0], b: r.b.slice(), st: r.st, why: (r.why || []).join("; "), id: r.id}));
+      .map(r => ({g: r.g[0], b: r.b.slice(), st: r.st, why: (r.why || []).join("; "), id: r.id, rule: r.rule || ""}));
   },
   aiSig(reg){ const s = this.st[this.key(reg, this.fyNow())]; return s && s.run ? String(s.run.id || "") + ":" + String(s.run.at || "") + ":" + ((s.run.result || {}).rows || []).length + ":" + JSON.stringify(s.run.decisions || {}).length : ""; },
 };

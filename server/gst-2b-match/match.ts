@@ -40,7 +40,7 @@ export async function matchRun(twob: any[], books: any[], decisions: Record<stri
   const MODEL = deps.model || SONNET;
   const ai: AiInfo = { state: "nothing", say: "", model: MODEL, usd: 0, inr: 0, input: 0, output: 0, sent: 0, notSent: 0, bad: 0, pairs: [] };
   // what a person accepted before is settled first (free); the AI sees only what is left after it
-  const settled = m2bAiApply(twob, books, rules, [], decisions);
+  const settled = m2bAiApply(twob, books, { ...rules, slip: [] }, [], decisions);   // the rules' probable slips stay for the AI to see
   const left = { pairs: rules.pairs, left2b: settled.left2b, leftBooks: settled.leftBooks };
   const done = (pairs: any[]) => {
     const res = m2bAiApply(twob, books, rules, pairs, decisions);

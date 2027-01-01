@@ -67,6 +67,28 @@ function m2bNormNo(s){
   return /\d/.test(k) ? k : key(up);
 }
 
+// next-oss-fuzzy2b: two numbers (m2bNormNo's keys) one slip apart: a character changed, added or left out, or two side by
+// side swapped ("INV-1234" and "INV-1243"), once "|" is dropped; at least 4 characters and a digit each. Numbers that
+// differ only by one in a run of digits ("RENT-4" and "RENT-5") are the next bill, never a slip.
+function m2bSlip(a, b){
+  const x = String(a).replace(/\|/g, ""), y = String(b).replace(/\|/g, "");
+  if (x === y || Math.min(x.length, y.length) < 4 || Math.abs(x.length - y.length) > 1 || !/\d/.test(x) || !/\d/.test(y)) return false;
+  const p = String(a).split("|"), q = String(b).split("|");
+  if (p.length === q.length){ const d = p.map((t, i) => t === q[i] ? 0 : /^\d+$/.test(t) && /^\d+$/.test(q[i]) && Math.abs(+t - +q[i]) === 1 ? 1 : 2); if (d.every(v => v < 2) && d.filter(v => v).length === 1) return false; }
+  // optimal string alignment distance (numbers are at most 40 characters)
+  let prev2 = null, prev = Array.from({length: y.length + 1}, (_, j) => j);
+  for (let i = 1; i <= x.length; i++){
+    const cur = [i];
+    for (let j = 1; j <= y.length; j++){
+      let v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+      if (prev2 && i > 1 && j > 1 && x[i - 1] === y[j - 2] && x[i - 2] === y[j - 1]) v = Math.min(v, prev2[j - 2] + 1);
+      cur.push(v);
+    }
+    prev2 = prev; prev = cur;
+  }
+  return prev[y.length] === 1;
+}
+
 // the 2B JSON of the portal (or the GST API) as one row per document: the same rows GST2B.fromJson always gave
 function m2bFrom2bJson(j){
   const d = (j && j.data) || j || {}, dd = d.docdata || {}, period = d.rtnprd || "", ps = String(period), ym = ps.length === 6 ? ps.slice(2) + ps.slice(0, 2) : "";
@@ -217,7 +239,20 @@ function m2bRules(twob, books){
     if (pick.length > 1) why.push("booked in " + pick.length + " entries");
     take(p, pick, why.length ? "mismatch" : "matched-rules", why.length ? why : [], why.length ? [] : m2bNotes(p, pick));
   });
-  return {pairs, left2b: G.filter(p => !usedG.has(p.key)).map(p => p.key), leftBooks: B.filter(d => !usedB.has(d.id)).map(d => d.id)};
+  // d. next-oss-fuzzy2b: left over, the same GSTIN (never another) and kind, the same year, the taxable value and each tax
+  // within Rs 1.00, the numbers one slip apart (m2bSlip), and no other left-over document of that GSTIN with those
+  // amounts on either side: a probable pair (slip), for a person to accept (m2bAiApply). Never matched by itself, and the
+  // documents stay left over, so the AI still sees them
+  const grpL = (list, used, id) => { const m = new Map(); list.forEach(x => { if (used.has(x[id]) || !x.gstin) return; const k = x.gstin + "|" + x.dir; (m.get(k) || m.set(k, []).get(k)).push(x); }); return m; };
+  const LG = grpL(G, usedG, "key"), LB = grpL(B, usedB, "id"), slip = [];
+  LG.forEach((ps, k) => ps.forEach(p => {
+    const c = (LB.get(k) || []).filter(d => near(p, d) && m2bSameAmounts(p, d));
+    if (c.length !== 1 || ps.filter(q => near(q, c[0]) && m2bSameAmounts(q, c[0])).length !== 1) return;
+    const d = c[0];
+    if (!m2bRateOk(p, [d]) || !m2bSlip(nk.get("g:" + p.key), nk.get("b:" + d.id))) return;
+    slip.push({st: "probable", g: [p.key], b: [d.id], why: ["number " + p.no + " in 2B, " + d.no + " in books: one character differs"].concat(m2bNotes(p, [d])), rule: "slip"});
+  }));
+  return {pairs, left2b: G.filter(p => !usedG.has(p.key)).map(p => p.key), leftBooks: B.filter(d => !usedB.has(d.id)).map(d => d.id), slip};
 }
 
 // ---------------------------------------------------------------- step 2: what goes to the AI, and what comes back
@@ -313,6 +348,8 @@ function m2bAiApply(twob, books, rules, aiPairs, decisions){
       else rows.push({st: "probable", id, g: x.g, b: x.b, why: ["AI: " + x.reason].concat(diff), kind: x.kind, conf: x.confidence});
     }
   });
+  // c. next-oss-fuzzy2b: the rules' one-slip numbers (m2bRules d) the AI did not settle: to confirm (a person's accept is a.)
+  (rules.slip || []).forEach(x => { const id = m2bPairId(x.g, x.b); if (dec[id] === "reject" || !free(x.g, x.b)) return; settle(x.g, x.b); rows.push(Object.assign({id}, x)); });
   const left2b = rules.left2b.filter(k => left2.has(k)), leftBooks = rules.leftBooks.filter(k => leftB.has(k));
   return {rows, left2b, leftBooks, counts: m2bCounts(rows, left2b, leftBooks)};
 }
@@ -333,4 +370,4 @@ function m2bRulesOnly(twob, books, decisions){
   return m2bAiApply(twob, books, r, [], decisions);
 }
 
-export { M2B_VERSION, M2B_TOL_PAISE, M2B_DAYS, M2B_AI_DAYS, M2B_AI_MAX, M2B_SCHEMA, M2B_SYSTEM, M2B_KINDS, m2bNum, m2bPaise, m2bInr, m2bDmy, m2bDays, m2bNormNo, m2bFrom2bJson, m2bRow2b, m2bRowBk, m2bSum, m2bSameAmounts, m2bSameTax, m2bFy, m2bNotes, m2bRate, m2bRateOk, m2bWhy, m2bRules, m2bAiInput, m2bAiPrompt, m2bAiParse, m2bPairId, m2bAiApply, m2bCounts, m2bLine, m2bRulesOnly };
+export { M2B_VERSION, M2B_TOL_PAISE, M2B_DAYS, M2B_AI_DAYS, M2B_AI_MAX, M2B_SCHEMA, M2B_SYSTEM, M2B_KINDS, m2bNum, m2bPaise, m2bInr, m2bDmy, m2bDays, m2bNormNo, m2bSlip, m2bFrom2bJson, m2bRow2b, m2bRowBk, m2bSum, m2bSameAmounts, m2bSameTax, m2bFy, m2bNotes, m2bRate, m2bRateOk, m2bWhy, m2bRules, m2bAiInput, m2bAiPrompt, m2bAiParse, m2bPairId, m2bAiApply, m2bCounts, m2bLine, m2bRulesOnly };
