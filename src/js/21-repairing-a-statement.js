@@ -159,9 +159,13 @@ async function readStatement(file, progress, force, opts){
   const diag = {file: file.name, size: file.size, tried: []};
   // the pages left unread (statementImages: over 60 pages; pdfTextPages: over 400), for the reader chosen
   file.cut = null;
-  const done = () => { best.p.method = best.method; best.p.diag = diag; best.p.cut = (file.cut || {})[/OCR|Claude/.test(best.method) ? "img" : "txt"] || null; return best.p; };
+  // (a text PDF read on the upload path: the printed lines with a date and an amount that no line read stands for, said as
+  // lines FinCom could not read, never dropped unseen: BankLayout.unreadLines, app/src/lib/bankLayout.js)
+  const done = () => { best.p.method = best.method; best.p.diag = diag; best.p.cut = (file.cut || {})[/OCR|Claude/.test(best.method) ? "img" : "txt"] || null;
+    if (BL && pages && /^PDF/.test(best.method)) try { best.p.unreadLines = diag.unreadLines = BL.unreadLines(best.p, pages); } catch (e){ diag.unreadErr = String((e && e.message) || e); }
+    return best.p; };
   const note = (method, p, err) => diag.tried.push({method, rows: p && p.rows ? p.rows.length : 0, score: scoreParse(p), error: err ? bankErr(err) : ""});
-  let best = null;
+  let best = null, pages = null, BL = null;
   // the heading-free reader with the page given its turn as it goes (FINCOM-APP-STAGING-1J): the same lines
   const byLines = pages => typeof parseByLines.async === "function" ? parseByLines.async(pages) : parseByLines(pages);
   const consider = (method, p) => { const sc = scoreParse(p); note(method, p); if (sc > 0 && (!best || sc > best.score)) best = {p, score: sc, method}; };
@@ -185,7 +189,6 @@ async function readStatement(file, progress, force, opts){
     for (let i = 0; i < grids.length; i++){ try { consider("Excel/CSV without headings (sheet " + (i + 1) + ")", await byLines(sheetAsPages(grids[i]))); } catch (e){ note("Excel/CSV without headings", null, e); } }
     diag.sample = grids[0] ? grids[0].slice(0, 12).map(r => r.map(cellText).filter(Boolean).join(" | ")) : [];
   } else if (isPdf(file) || isImg){
-    let pages = null, BL = null;
     if (!isImg){
       try { consider("PDF with headings", await parsePdfStatement(file)); }
       catch (e){ note("PDF with headings", null, e); if (e && (e.code === "pdf_password" || e.code === "pdf_broken")) { diag.fatal = e.code; throw Object.assign({diag}, e); } }
@@ -245,6 +248,7 @@ function bankReport(err){
     "File: " + (d.file || "") + " (" + Math.round((d.size || 0) / 1024) + " KB)", "Problem: " + bankErr(err),
     "PDF pages: " + (d.pages == null ? "—" : d.pages) + " · text characters: " + (d.textChars == null ? "—" : d.textChars) + (d.ocrWords != null ? " · OCR words: " + d.ocrWords : ""),
     "Readers tried:", ...(d.tried || []).map(t => "  " + t.method + ": " + t.rows + " rows, score " + t.score + (t.error ? " — " + t.error : "")),
+    ...(d.unreadLines && d.unreadLines.length ? ["Lines not read: " + d.unreadLines.length, ...d.unreadLines.slice(0, 20).map(u => "  page " + u.page + ": " + String(u.text).slice(0, 120))] : []),
     "Start of the file:", ...((d.sample || []).slice(0, 40).map(s => "  " + String(s).slice(0, 120)))].join("\n");
 }
 
@@ -253,6 +257,15 @@ function bankReport(err){
 // NORM_CACHE, normName, gramsOf, normNameRaw, nameSim: server/_shared/gst3b.js (shared with the gst-run function)
 const NARR_STRIP = /\b(UPI|NEFT|RTGS|IMPS|MMT|P2A|P2M|DR|CR|TRF|TRANSFER|TO|BY|FROM|INB|IB|CHQ|CHEQUE|PAID|DEP|DEPOSIT|CLG|CLEARING|ACH|NACH|ECS|PAYMENT|PAY|SENT|RECEIVED|REF|UTR|NA|NO|OTHERS|OTHER|INR|RS|MICR|CTS|INWARD|OUTWARD|RETURN|REV|REVERSAL|FUND|FT|BIL|ONL|MB|NET|BANKING|MOBILE|SI|INFT|INF|POS|BRN)\b/gi;
 const IFSC_RE = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+// a typed IFSC (the new-ledger dialog): refused only when its shape is wrong; a right-shaped one the list does not have (a
+// new branch or a new bank: the list lags the RBI's) is saved, said and marked unverified (app/src/lib/ifsc.js: verdict)
+function ifscTyped(code){
+  const c = String(code || "").trim().toUpperCase();
+  if (!c) return {};
+  if (!IFSC_RE.test(c)) return {err: "The IFSC does not look right: 4 letters, a 0, then 6 letters or digits."};
+  const v = window.Ifsc && window.Ifsc.verdict ? window.Ifsc.verdict(c) : "";
+  return v === "branch" || v === "bank" ? {unverified: true, warn: "IFSC " + c + " is not in the RBI\u2019s list FinCom has" + (v === "bank" ? " (no bank with the code " + c.slice(0, 4) + ")" : "") + ": saved as unverified. Check it against a cheque or the bank\u2019s letter."} : {};
+}
 function decodeNarr(n, clientName){
   const t = String(n || "").replace(/\s+/g, " ").replace(/\bUP[1l|I][1l|]?\//g, "UPI/").replace(/\bUP[1l|]-/g, "UPI-").trim(), u = t.toUpperCase();
   let mode = "OTHER";

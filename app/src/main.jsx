@@ -116,6 +116,8 @@ setTimeout(() => { try { loadPart("bankdecide", true).catch(() => {}); BookSync.
 // (fetched in the timer above)
 window.loadRegisters = () => import("./lib/registers.js").catch((e) => { staleReload(e, true); throw e; });
 // "Show FinCom the columns" (lib/bankLayout.js): loaded when a PDF statement is uploaded (readStatement, src/js/21)
+// the IFSC check's list of real branches (app/src/lib/ifsc.js), fetched once the Bank page opens
+window.loadIfsc = () => import("./lib/ifsc.js").then((m) => m.Ifsc.ready()).catch((e) => { staleReload(e, true); throw e; });
 window.loadBankLayout = () => import("./lib/bankLayout.js").then((m) => m.BankLayout).catch((e) => { staleReload(e, true); throw e; });
 // next-legacy-room: the bill reader (src/js/01-reading-bills.js), loaded the first time a bill is read (readerLoad, src/js/82).
 // Not refreshed by itself when it cannot come: bills waiting in the reading queue would be lost; the bill says why instead

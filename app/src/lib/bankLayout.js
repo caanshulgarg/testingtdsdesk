@@ -19,7 +19,13 @@
 //                              computers' (merge3.LISTS, src/js/27; recordMerge.js on the server); a removal is a tombstone
 //                              (deleted: {at, by}), never a deletion. Kept only by someone who may change the firm's data.
 //                              With no firm record, in this browser only.
-/* global S, B, Store, render, splitPiece, joinCell, bankDate, rowsFromCells, statementMeta, checkBalances, MONEY_TOKEN, DATE_TOKEN, toast, claudeReady, uploadStatements, ensurePdfJs, openPdfDoc */
+//   ruleRead(pages)            a bank's own PDF layout (BANK_RULES: its column headings, left to right, as it prints them):
+//                              the columns placed by those headings on page 1, read as readWith reads marked ones. No AI.
+//                              first() takes it (after columns just marked, before the readers' reading and a learned
+//                              layout) only when its running balance ties on nearly every line and it reads no fewer lines
+//   unreadLines(p, pages)      the printed lines with a date and an amount that no line of reading p stands for: said on the
+//                              upload as lines FinCom could not read (readStatement, uploadStatements), never dropped unseen
+/* global S, B, Store, render, splitPiece, joinCell, bankDate, bankAmount, rowsFromCells, statementMeta, checkBalances, MONEY_TOKEN, DATE_TOKEN, toast, claudeReady, uploadStatements, ensurePdfJs, openPdfDoc */
 
 export const FIELDS = [["date", "Date"], ["narr", "Narration"], ["debit", "Debit (money out)"], ["credit", "Credit (money in)"], ["amount", "Amount"], ["drcr", "Dr / Cr"], ["balance", "Balance"]];
 const MONEY = new Set(["debit", "credit", "amount", "balance"]);
@@ -205,10 +211,13 @@ export function first(best, pages, opts, diag) {
       p.how = "PDF read by the columns you marked"; p.layout = opts.layout.id;
       return p;
     }
+    // the bank's own layout, when its running balance ties on nearly every line and it reads no fewer lines: it reads each
+    // column where the bank prints it (the narration whole, the closing balance printed under the table never joined to it)
+    const r = ruleRead(pages), v = r && verdict(r);
+    if (r && !v.bad && v.withBal >= Math.max(3, 0.8 * v.n) && v.tied === v.withBal && r.rows.length >= ((best && best.rows) || []).length) return r;
     // a reading that ties is never replaced
     if (best && !verdict(best).bad) return null;
     const ls = listLayouts();
-    if (!ls.length) return null;
     const bank = statementMeta(pages[0] ? pages[0].items.map((it) => it.s) : []).bank || "";
     for (const L of ls) {
       if (!matches(L, pages, bank)) continue;
@@ -219,6 +228,80 @@ export function first(best, pages, opts, diag) {
     }
   } catch (e) { if (diag) diag.layoutErr = String((e && e.message) || e); }
   return null;
+}
+
+// ---------------------------------------------------------------- banks' own layouts
+// shortcut: headings as each bank's PDF statement prints them (its public sample layouts), tried on made-up statements only
+// (tests/run_bank_rules.js); a bank that renames a heading is read by the readers and the marking step, as before
+const rule = (bank, ...cols) => ({ bank, cols });
+export const BANK_RULES = [
+  rule("HDFC Bank", ["date", /^date$/], ["narr", /^narration/], ["ref", /^chq/], ["valueDate", /^value\s*dt/], ["debit", /^withdrawal/], ["credit", /^deposit/], ["balance", /^closing\s*bal/]),
+  rule("State Bank of India", ["date", /^txn\s*date/], ["valueDate", /^value\s*date/], ["narr", /^description/], ["ref", /^ref/], ["debit", /^debit/], ["credit", /^credit/], ["balance", /^balance/]),
+  rule("ICICI Bank", ["", /^s\.?\s*no/], ["valueDate", /^value\s*date/], ["date", /^transaction\s*date/], ["ref", /^cheque/], ["narr", /^transaction\s*remarks/], ["debit", /^withdrawal/], ["credit", /^deposit/], ["balance", /^balance/]),
+  rule("Axis Bank", ["date", /^tran\s*date/], ["ref", /^chq/], ["narr", /^particulars/], ["debit", /^debit/], ["credit", /^credit/], ["balance", /^balance/], ["", /^init/]),
+  rule("Kotak Mahindra Bank", ["date", /^date$/], ["narr", /^narration/], ["ref", /^chq/], ["debit", /^withdrawal/], ["credit", /^deposit/], ["balance", /^balance/]),
+  rule("Punjab National Bank", ["", /^txn\s*no/], ["date", /^txn\s*date/], ["narr", /^description/], ["", /^branch/], ["ref", /^cheque/], ["debit", /^dr\.?\s*amount/], ["credit", /^cr\.?\s*amount/], ["balance", /^balance/], ["valueDate", /^value\s*date/]),
+  rule("Bank of Baroda", ["date", /^date$/], ["narr", /^narration/], ["ref", /^chq/], ["debit", /^debit/], ["credit", /^credit/], ["balance", /^balance/]),
+  rule("Yes Bank", ["date", /^transaction\s*date/], ["valueDate", /^value\s*date/], ["ref", /^cheque/], ["narr", /^description/], ["debit", /^withdrawals?$/], ["credit", /^deposits?$/], ["balance", /^running\s*balance/]),
+  rule("IDFC First Bank", ["date", /^transaction\s*date/], ["valueDate", /^value\s*date/], ["narr", /^particulars/], ["ref", /^cheque/], ["debit", /^debit/], ["credit", /^credit/], ["balance", /^balance/]),
+];
+const headText = (s) => String(s || "").toLowerCase().replace(/\s+/g, " ").trim();
+// the layout of rule R on a page's lines: each heading in order on one line (a heading over two lines: the line below, if
+// it holds no date or amount, joined to it); the columns run from each heading to the next (an amount column from the
+// heading before's right edge to halfway to the next heading, amounts being right-aligned)
+function ruleLayout(lines, R, w) {
+  for (let li = 0; li < lines.length; li++) {
+    const l = lines[li], below = lines[li + 1];
+    const under = below && l.y - below.y <= 12 && !below.items.some((it) => isMoney(it.s) || isDateTok(it.s)) ? below.items : [];
+    const its = l.items.map((it) => ({ it, t: headText([it.s].concat(under.filter((u) => u.x < it.x + it.w && u.x + u.w > it.x).map((u) => u.s)).join(" ")) }));
+    const m = [];
+    for (let j = 0, k = 0; j < its.length && k < R.cols.length; j++) if (R.cols[k][1].test(its[j].t)) m.push({ k: R.cols[k++][0] || "skip" + k, it: its[j].it });
+    if (m.length < R.cols.length) continue;
+    const cols = {};
+    m.forEach(({ k, it }, i) => {
+      const prev = m[i - 1], next = m[i + 1];
+      cols[k] = MONEY.has(k) ? [prev ? prev.it.x + prev.it.w + 1 : it.x - 2, next ? (it.x + it.w + next.it.x) / 2 : w] : [it.x - 1, next ? next.it.x - 1 : w];
+    });
+    return { cols, pageW: w, head: m.flatMap(({ it }) => wordsOf(it)).map((x) => ({ s: x.s, x: rnd(x.x) })) };
+  }
+  return null;
+}
+export function ruleRead(pages) {
+  const pg = pages && pages[0];
+  if (!pg) return null;
+  const lines = linesOf(pg.items || []), bank = statementMeta(pg.items.map((it) => it.s)).bank || "";
+  for (const R of BANK_RULES) {
+    // a statement that names its bank is read only by that bank's rule
+    if (bank && R.bank !== bank) continue;
+    const L = ruleLayout(lines, R, pageW(pg));
+    if (!L) continue;
+    const p = readWith(pages, L);
+    if (!p.rows.length) continue;
+    p.how = "PDF read by FinCom's layout for " + R.bank; p.rule = R.bank;
+    return p;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- no line left out unsaid
+// a summary line (the opening, the closing, the period, a total) has a date and an amount and is no transaction
+// (SBI prints "Balance as on <date>" above its table; banks print "Available Balance as of <date>" under it)
+const SUMMARY = /opening|closing|brought|carried|b\/f|c\/f|total|summary|period|statement\s+(from|of)|balance\s+as\s+(on|of)|available/i;
+export function unreadLines(p, pages) {
+  const pool = {}, out = [];
+  ((p && p.rows) || []).forEach((r) => (pool[r.date] = pool[r.date] || []).push(r));
+  // stood for: a line read on that date with its withdrawal or deposit as printed (a balance alone is not: an amount misread)
+  const hit = (r, money) => [r.debit, r.credit].some((v) => has(v) && v !== 0 && money.some((m) => Math.abs(Math.abs(v) - m) < 0.005));
+  (pages || []).forEach((pg, pi) => linesOf(pg.items || []).forEach((l) => {
+    const text = l.items.map((it) => it.s).join(" ");
+    // the dates at the start of the line (a serial number or a value date may come first)
+    const dates = l.items.slice(0, 4).filter((it) => isDateTok(it.s)).map((it) => bankDate(it.s)).filter(Boolean);
+    const money = l.items.filter((it) => isMoney(it.s)).map((it) => Math.abs(bankAmount(it.s.replace(/\s/g, "")) || 0)).filter(Boolean);
+    if (!dates.length || !money.length || SUMMARY.test(text)) return;
+    for (const d of dates) { const list = pool[d] || [], k = list.findIndex((r) => hit(r, money)); if (k >= 0) { list.splice(k, 1); return; } }
+    if (out.length < 200) out.push({ page: pi + 1, text: text.slice(0, 200) });
+  }));
+  return out;
 }
 export function judge(p, pages, file, diag, opts) {
   const d = diag || {}, L = d.look || {};
@@ -274,6 +357,6 @@ export async function textPages(file) {
   return out;
 }
 
-export const BankLayout = { FIELDS, HEAD_WORDS, linesOf, wordsOf, readWith, verdict, learn, keepLayout, removeLayout, listLayouts, allLayouts, storedWhere, canWrite, first, judge, ask, done, importWith, open, textPages };
+export const BankLayout = { FIELDS, HEAD_WORDS, BANK_RULES, linesOf, wordsOf, readWith, ruleRead, unreadLines, verdict, learn, keepLayout, removeLayout, listLayouts, allLayouts, storedWhere, canWrite, first, judge, ask, done, importWith, open, textPages };
 if (typeof window !== "undefined") window.BankLayout = BankLayout;
 export default BankLayout;

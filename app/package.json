@@ -4,10 +4,10 @@
   "scripts": {
     "legacy": "cd .. && python3 build.py --react",
     "dev": "vite",
-    "build": "vite build",
+    "build": "node ../tools/licence_check.mjs npm vendored --notices public/open-source-notices.txt && vite build",
     "build:test": "vite build --mode test",
-    "mobile:staging": "FINCOM_SENTRY=off vite build --mode test --outDir dist-mobile && cap sync",
-    "mobile:production": "vite build --outDir dist-mobile && cap sync",
+    "mobile:staging": "node ../tools/licence_check.mjs npm vendored --notices public/open-source-notices.txt && FINCOM_SENTRY=off vite build --mode test --outDir dist-mobile && cap sync",
+    "mobile:production": "node ../tools/licence_check.mjs npm vendored --notices public/open-source-notices.txt && vite build --outDir dist-mobile && cap sync",
     "mobile:assets": "capacitor-assets generate --ios --android --assetPath mobile/assets --iconBackgroundColor '#4F46E5' --iconBackgroundColorDark '#4F46E5' --splashBackgroundColor '#4F46E5' --splashBackgroundColorDark '#4F46E5'"
   },
   "dependencies": {

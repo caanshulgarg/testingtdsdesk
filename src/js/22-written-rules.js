@@ -524,9 +524,14 @@ async function uploadStatements(files, force, opts){
       if (!parsed.rows.length) throw {code: "bank_no_rows", diag: parsed.diag};
       if (await held()) continue;
       if (typeof upStep == "function") await upStep("lines", parsed.rows.length);
-      // a dated line whose amount could not be read is said, never dropped unseen (next-fix-audit-imports)
-      if (parsed.rows.unread) toast(parsed.rows.unread + " dated line" + (parsed.rows.unread > 1 ? "s" : "") + " of " + file.name + " left out: the amount could not be read. Check them in the bank's copy.");
+      // a dated line whose amount could not be read is said, never dropped unseen (next-fix-audit-imports); and any printed
+      // line with a date and an amount that no line read stands for (parsed.unreadLines: BankLayout.unreadLines)
+      const unN = Math.max(parsed.rows.unread || 0, (parsed.unreadLines || []).length);
+      if (unN) toast(unN + " dated line" + (unN > 1 ? "s" : "") + " of " + file.name + " could not be read" + (parsed.unreadLines && parsed.unreadLines[0] ? " (page " + parsed.unreadLines[0].page + ": \u201c" + parsed.unreadLines[0].text.slice(0, 60) + "\u201d" + (unN > 1 ? " and more" : "") + ")" : "") + ". Check them in the bank's copy.");
       const meta = parsed.meta;
+      // the statement's own IFSC (labelled, or of the bank it names: statementMeta) that the list does not have: kept, marked
+      // unverified on the account and the statement, never dropped (the list lags the RBI's: app/src/lib/ifsc.js)
+      if (meta.ifsc && window.Ifsc && window.Ifsc.verdict && /^(branch|bank)$/.test(window.Ifsc.verdict(meta.ifsc))) meta.ifscUnverified = true;
       const chk = checkBalances(parsed.rows, meta);
       // which bank account of this client
       const last4 = meta.acct ? meta.acct.replace(/\D/g, "").slice(-4) : "";
@@ -554,6 +559,7 @@ async function uploadStatements(files, force, opts){
       }
       if (!acc){
         acc = {id: uid("ba"), bank: meta.bank || "Bank", last4, acct: meta.acct || "", ifsc: meta.ifsc || "", ledger: ""};
+        if (meta.ifscUnverified) acc.ifscUnverified = true;
         co.bankAccounts.push(acc); newAcc = true;
         // a hint only, never used for posting nor preselected (src/js/60 bankLedgerDecide: the one a press would suggest)
         const g = bankLedgerDecide(co, acc, null, Ledgers.list(co.id) || b.ledgers.list || []), guess = g.kind === "auto" ? g.pre : g.suggest;
@@ -1031,6 +1037,8 @@ function createLedger(name, group, pan, gstin, acNo, ifsc){
   if (known.has(name.toLowerCase()) && !known.get(name.toLowerCase()).pending){ toast("\u201c" + name + "\u201d already exists in Tally."); return false; }
   b.newLed = b.newLed.filter(l => l.name.toLowerCase() !== name.toLowerCase());
   b.newLed.push({name, group: group || "Sundry Creditors", pan: (pan || "").toUpperCase(), gstin: (gstin || "").toUpperCase(), acNo: acNo || "", ifsc: (ifsc || "").toUpperCase(), at: new Date().toISOString(), sent: false});
+  // (a right-shaped IFSC the list does not have: kept, marked unverified, ifscTyped in src/js/21)
+  if (ifscTyped(ifsc).unverified) b.newLed[b.newLed.length - 1].ifscUnverified = true;
   saveBank({newLed: true});
   if (near) toast("Created. Note: \u201c" + near.l.name + "\u201d looks similar; make sure it is not the same party.");
   if (bridgeLive(CO(b.cid))) pushNewLedger(name);
