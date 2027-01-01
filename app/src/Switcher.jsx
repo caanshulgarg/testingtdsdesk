@@ -8,7 +8,7 @@ import { useDismiss } from "./parts/dismiss.js";
 import { afterPaint } from "./nav.js";
 
 // Ctrl+K, then a question: the switcher's last line asks FinCom Assistant (src/js/75-assistant.js)
-// the last line asks FinCom Assistant: only while the firm has it on (off by default)
+// the last line asks FinCom Assistant: only while the firm has it on (on by default: migration 82; off only if the owner switched it off)
 const askOn = () => !!(S.switcher && S.switcher.q) && typeof ASST === "object" && ASST.on();
 function askFromSwitcher() { const q = S.switcher && S.switcher.q; closeSwitcher(); if (q && typeof ASST === "object") { ASST.open(q); ASST.ask(q); } }
 
