@@ -624,6 +624,8 @@ run_migration118.py                   180
 run_console_server.py                 120
 # the console, phase 2 (27-Oct-2026, next-console-billing): migration 119 on pg_stand (billing_test.ts runs in run_console_server.py)
 run_migration119.py                   240
+# next-fix-charge-ref (1-Jan-2027): migration 315, refund_charge refunds only a real charge
+run_migration315.py                   180
 # the console, phase 1b (27-Oct-2026, next-console-userapp): the switches at each function's door (Deno)
 run_firmgate.py                       120
 run_console_userapp.py                300

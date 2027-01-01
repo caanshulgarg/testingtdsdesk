@@ -1673,3 +1673,16 @@ ai_allowed. No table, column or function added or changed (no SECURITY DEFINER f
 121 made them (service_role only). Guards: needs ai_features and the voice row; safe twice. Not needed for Mumbai-first to
 work (that needs only the function secrets FINCOM_ASR_URL and FINCOM_ASR_KEY). Undo: in the file's header. Tested:
 `tests/run_migration311.py`.
+
+## 315: refund_charge refunds only a real charge (branch next-fix-charge-ref, 1-Jan-2027)
+
+**315** (`server/console/migration-315-refund-only-real.sql`, md5 `94a0139cc06a980e541e6152c151ad63`; **written, not run**). After 119. `refund_charge`
+posted a refund under a random idempotency key when it found no unreversed charge with that code and ref (staging firm
+f06d2543: 53 unbacked ₹1 refunds, reverses_id null, from failed Vision calls). Now it posts nothing and answers
+`{ok: true, amount: 0, refunded: false, reason: 'no_charge'}`; a real charge is refunded as before (linked by reverses_id,
+once per charge). Same signature; SECURITY DEFINER search_path public, pg_temp; execute service_role only (as on staging
+1-Jan-2027); md5 guard (refuses, nothing changed, unless the body is 119's `931f9b2b8d27a5a5ce6379dfa620c885` or 315's own
+`a63ecf3114e8d83ac0b3541c657110a6`); one transaction, lock_timeout 5 s; safe twice. The existing unbacked refunds are not
+touched. Deploy with the gateway change of the same branch (it gives each request its own charge ref, so charge_for's
+per-period dedupe no longer makes repeat Vision/Claude calls free, and the refund finds this request's charge); With the old gateway
+alone, 315 still stops refunds that have no charge behind them. Undo: run 119's refund_charge definition again. Tested: `tests/run_migration315.py` (RED_WITHOUT_315=1).
