@@ -85,6 +85,8 @@ def pdf(bank, seed=1, closing_off=0.0, bal_off_at=None, unread_at=None):
         c.drawString(30, 786, "Account No : 9900" + "%08d" % (seed * 1234567 % 10 ** 8)); c.drawString(300, 786, "IFSC : " + ifsc)
         c.drawString(30, 774, "Statement from " + DF["dmy"](L[0]["d"]) + " to " + DF["dmy"](L[-1]["d"]))
         c.drawString(30, 762, "Opening Balance : " + inr(opening) + suf)
+        if bank == "sbi":   # SBI's own lines: a balance as on a date, in cells (a date and an amount, no transaction)
+            c.drawString(300, 774, "Balance as on"); c.drawString(360, 774, DF[df](L[0]["d"])); c.drawRightString(470, 774, inr(opening))
         return head(740)
     y, per, printed = top(), 22, []
     for i, r in enumerate(L):
@@ -102,6 +104,8 @@ def pdf(bank, seed=1, closing_off=0.0, bal_off_at=None, unread_at=None):
         printed.append({"date": r["date"], "narr": r["narr"] + (" " + r["wrap"] if r["wrap"] else ""), "debit": r["debit"], "credit": r["credit"], "balance": bal})
         y -= 11
     c.setFont("Helvetica-Bold", 7); c.drawString(30, y - 6, "Closing Balance : " + inr(L[-1]["balance"] + closing_off) + suf)
+    if bank == "sbi":
+        c.drawString(30, y - 18, "Available Balance as of"); c.drawString(140, y - 18, DF[df](L[-1]["d"])); c.drawRightString(260, y - 18, inr(L[-1]["balance"]))
     c.setFont("Helvetica", 6); c.drawString(30, 30, "Page 2 of 2")
     c.save()
     return buf.getvalue(), {"bank": name, "ifsc": ifsc, "opening": opening, "closing": round(L[-1]["balance"] + closing_off, 2), "lines": printed}

@@ -15,6 +15,9 @@
 //      never dropped unseen, and the line after it is held; a line left out of a reading is found the same way
 //   5. a closing balance that does not agree with the lines: summaryOk false (flagged); one misprinted running balance:
 //      that line held (balOk false)
+//   7. an IFSC not in the list: typed, refused only by its shape (else saved, said, marked unverified); in a narration beside
+//      an account number, kept unverified when its bank code is a bank's, left out when it is no bank's (a reference
+//      number); SBI's "Balance as on" / "Available Balance as of" lines never said as unread
 //   6. the IFSC check: real codes pass (numbered and lettered branches), a made-up branch, an unknown bank, a bad shape fail;
 //      before the list is loaded only the shape is judged (null)
 const fs = require("fs"), vm = require("vm"), path = require("path"), cp = require("child_process"), os = require("os");
@@ -26,7 +29,8 @@ const NAMES = ["NORM_CACHE", "normName", "normNameRaw", "gramsOf", "nameSim", "n
   "BANK_NAMES", "statementMeta", "rowsFromCells", "MONEY_TOKEN", "DATE_TOKEN", "splitPiece", "joinWrappedDateItems", "mergeWrapped", "TIME_TOKEN", "fixOcrNumber",
   "PLUS_TOKEN", "plusAmounts", "linesOut", "parseByLines", "checkBalances", "readStatement", "parsePdfStatement", "pdfTextPages", "isPdf", "isImage", "headerBand", "BANK_HDR", "classifyHeader",
   "assignColumn", "overlapOf", "NUMERIC_COLS", "joinCell", "joinDateYear", "joinWrappedDates", "scoreParse", "bankAmtOkValid", "sheetAsPages", "joinOcrWords", "findHeader",
-  "BANK_FOOT", "BANK_NAME_LINE", "BANK_HEADS", "BANK_REF", "bankFoot", "bankFootCut", "BANK_FOOT_IN", "bankJobOf"];
+  "BANK_FOOT", "BANK_NAME_LINE", "BANK_HEADS", "BANK_REF", "bankFoot", "bankFootCut", "BANK_FOOT_IN", "bankJobOf",
+  "IFSC_RE", "ifscTyped", "NewLed"];
 let fails = 0;
 const ok = (c, w) => { console.log((c ? "  ok   " : "  FAIL ") + w); if (!c) fails++; };
 const near = (a, b) => Math.abs((+a || 0) - (+b || 0)) <= 0.005;
@@ -114,6 +118,26 @@ const near = (a, b) => Math.abs((+a || 0) - (+b || 0)) <= 0.005;
   ok(Ifsc.check("HDFC0000001") === true && Ifsc.check(" barb0aambur ") === true && Ifsc.check("IDFB0010201") === true && Ifsc.check("PUNB0001000") === true, "real codes pass (numbered and lettered branches, any case)");
   ok(Ifsc.check("HDFC0000066") === false && Ifsc.check("ZZZZ0000001") === false && Ifsc.check("BARB0NOSUCH") === false && Ifsc.check("") === false, "a made-up branch, an unknown bank, no code: false");
   for (const b of BANKS) { const T = truth(b); if (Ifsc.check(T.ifsc) !== true) ok(false, "the made-up statement's IFSC is a real branch's: " + T.ifsc); }
+
+  console.log("7. an IFSC the list does not have: kept and marked unverified, never dropped unseen; refused only by its shape");
+  ok(Ifsc.verdict("HDFC0000001") === "ok" && Ifsc.verdict("HDFC0000066") === "branch" && Ifsc.verdict("ZZZZ0000001") === "bank" && Ifsc.verdict("HDFC000001") === "bad", "verdict: ok / branch (a new branch) / bank (no bank of that code) / bad (shape)");
+  ctx.window.Ifsc = Ifsc;
+  const ty = c => X.ifscTyped(c);
+  ok(ty("HDFC0000066").err === undefined && ty("HDFC0000066").unverified === true && /saved/.test(ty("HDFC0000066").warn || ""), "typed, a branch the list lacks: saved, said, marked unverified (" + (ty("HDFC0000066").warn || "") + ")");
+  ok(ty("NEWB0000001").err === undefined && ty("NEWB0000001").unverified === true, "typed, a bank the list lacks (a new bank): saved, marked unverified");
+  ok(!!ty("HDFC000001").err && !!ty("HDF00000001").err, "typed, a wrong shape: refused (" + ty("HDFC000001").err + ")");
+  ok(!ty("hdfc0000001").err && !ty("hdfc0000001").warn && !ty("").err, "typed, a real one (any case) or none: nothing said");
+  const bo = narr => X.NewLed.bankOf({narr, dec: {utr: ""}});
+  const a = bo("NEFT CR-HDFC0000066-NIMBUS MADEUP AGENCIES-50100012345678");
+  ok(a.acNo === "50100012345678" && a.ifsc === "HDFC0000066" && a.ifscUnverified === true, "narration: a known bank's new branch beside an account number: both kept, unverified (" + JSON.stringify(a) + ")");
+  const r = bo("NEFT CR-NEFT0012345X-NIMBUS MADEUP AGENCIES-50100012345678");
+  ok(r.acNo === "" && r.ifsc === "", "narration: an IFSC-shaped word of no bank's code (a reference number): left out as before (" + JSON.stringify(r) + ")");
+  const g = bo("NEFT CR-HDFC0000001-NIMBUS MADEUP AGENCIES-50100012345678");
+  ok(g.acNo === "50100012345678" && g.ifsc === "HDFC0000001" && !g.ifscUnverified, "narration: a real IFSC: kept, not marked");
+  { const sb = await X.readStatement(file("sbi"), null, null, {ask: 1});
+    ok((sb.unreadLines || []).length === 0, "SBI's \u201cBalance as on\u201d and \u201cAvailable Balance as of\u201d lines (a date and an amount each) are not said as unread (" + JSON.stringify(sb.unreadLines) + ")");
+    const sp = await X.pdfTextPages(file("sbi")), t = sp.map(p => p.items.map(i => i.s).join(" ")).join(" ");
+    ok(/Balance as on/.test(t) && /Available Balance as of/.test(t), "(the SBI statement prints both)"); }
 
   console.log(fails ? "\nrun_bank_rules: " + fails + " FAILED" : "\nrun_bank_rules: all passed");
   process.exit(fails ? 1 : 0);

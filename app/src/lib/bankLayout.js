@@ -285,7 +285,8 @@ export function ruleRead(pages) {
 
 // ---------------------------------------------------------------- no line left out unsaid
 // a summary line (the opening, the closing, the period, a total) has a date and an amount and is no transaction
-const SUMMARY = /opening|closing|brought|carried|b\/f|c\/f|total|summary|period|statement\s+(from|of)/i;
+// (SBI prints "Balance as on <date>" above its table; banks print "Available Balance as of <date>" under it)
+const SUMMARY = /opening|closing|brought|carried|b\/f|c\/f|total|summary|period|statement\s+(from|of)|balance\s+as\s+(on|of)|available/i;
 export function unreadLines(p, pages) {
   const pool = {}, out = [];
   ((p && p.rows) || []).forEach((r) => (pool[r.date] = pool[r.date] || []).push(r));
