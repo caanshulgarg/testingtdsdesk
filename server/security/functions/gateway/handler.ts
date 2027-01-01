@@ -12,6 +12,10 @@
 // pages are read first on FinCom's own Mumbai server (RapidOCR), answered in Google's shape (via "mumbai") and not charged;
 // any failure, delay (20 s), refusal or ok=false there, and the same request goes to Google Vision exactly as before.
 // engine "google" in the body: Google only (the app's own "Google OCR" buttons and its retry of a refused Mumbai reading).
+// 1-Jan-2027 (billing + security): charge_for charges a (code, ref, period) key once, so the client's fixed refs ("ocr",
+// "read") made each firm pay once a period and any client could reuse a ref for free calls. The server makes the ref per
+// request (code:uuid; the usage top-up ref:usage), the client's ref goes only in the note, a refund names this request's
+// charge, and `charged` is what was really debited (a duplicate answer debits nothing).
 // The Supabase client is passed in (index.ts), so handler_test.ts runs it with a stub.
 import { corsFor } from "./cors.ts";
 import { classify, declined, errorText, replyStatus } from "./classify.ts";
@@ -130,7 +134,7 @@ export function handler(deps: Deps) {
     log.file = String(body.file || "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 200);
     const code = what === "vision" ? "vision" : what === "claude" ? "claude" : "";
     if (!code) return fail(400, "other", "Unknown request");
-    const ref = String(body.ref || "").slice(0, 120);
+    const ref = code + ":" + crypto.randomUUID();   // never the client's: charge_for dedupes on it
 
     // the console's switches for this feature and firm (before any charge or provider call)
     const allowed = await policy.aiAllowed(member.firm_id, code === "claude" ? "bill_read" : "bill_ocr");
@@ -173,7 +177,7 @@ export function handler(deps: Deps) {
     }
 
     // plan and balance decide before anything is sent to the provider
-    const note = String(body.note || "").slice(0, 200);
+    const note = [String(body.ref || ""), String(body.note || "")].filter(Boolean).join("; ").slice(0, 200);
     const { data: charge, error: chargeErr } = await admin.rpc("charge_for", {
       p_firm: member.firm_id, p_user: user.id, p_code: code, p_qty: qty, p_ref: ref, p_note: note,
     });
@@ -187,9 +191,11 @@ export function handler(deps: Deps) {
         : "This request was not allowed.";
       return fail(402, why === "low_balance" ? "no_credit" : "other", msg, { reason: why, balance: charge?.balance });
     }
+    const debited = (c: any) => c?.duplicate ? 0 : Number(c?.amount) || 0;
+    const amount = debited(charge);
     const refund = async () => {
-      if (!(charge.amount > 0)) return;
-      try { await admin.rpc("refund_charge", { p_firm: member.firm_id, p_amount: charge.amount, p_code: code, p_ref: ref, p_user: user.id }); } catch { /* logged by the wallet */ }
+      if (!(amount > 0)) return;
+      try { await admin.rpc("refund_charge", { p_firm: member.firm_id, p_amount: amount, p_code: code, p_ref: ref, p_user: user.id }); } catch { /* logged by the wallet */ }
     };
     // the provider's answer as JSON, or {} when it sent none (a 529 or a proxy page)
     const readJson = async (r: Response) => { const t = await r.text(); try { return JSON.parse(t); } catch { return {}; } };
@@ -207,7 +213,7 @@ export function handler(deps: Deps) {
           const msg = j?.error?.message || "", kind = classify(r.status, j?.error?.status, msg);
           return fail(replyStatus(kind, r.status), kind, msg || errorText(kind), {}, { type: j?.error?.status, upstream: r.status });
         }
-        return reply(200, { ok: true, charged: charge.amount, balance: charge.balance, data: j });
+        return reply(200, { ok: true, charged: amount, balance: charge.balance, data: j });
       } catch (e) {
         await refund();
         const kind = (e as Error)?.name === "TimeoutError" || (e as Error)?.name === "AbortError" ? "timed_out" : "not_reached";
@@ -264,15 +270,15 @@ export function handler(deps: Deps) {
     // the real usage decides: the units above the reserve are charged now (the read is done, so it is answered even
     // when that charge falls short; the shortfall is logged)
     const units = unitsFor(payload.model, j?.usage);
-    let charged = Number(charge.amount) || 0, balance = charge.balance;
+    let charged = amount, balance = charge.balance;
     if (units > qty) {
       try {
         const { data: more, error: moreErr } = await admin.rpc("charge_for", {
-          p_firm: member.firm_id, p_user: user.id, p_code: code, p_qty: units - qty, p_ref: ref,
+          p_firm: member.firm_id, p_user: user.id, p_code: code, p_qty: units - qty, p_ref: ref + ":usage",
           p_note: ("usage " + payload.model + " in " + (Number(j?.usage?.input_tokens) || 0) + " out " + (Number(j?.usage?.output_tokens) || 0) + (note ? "; " + note : "")).slice(0, 200),
         });
         if (moreErr || !more?.ok) throw new Error(more?.reason || "charge");
-        charged += Number(more.amount) || 0; balance = more.balance;
+        charged += debited(more); balance = more.balance;
       } catch (e) {
         console.log(JSON.stringify({ evt: "gateway_usage_short", at: new Date().toISOString(), firm: log.firm, user: log.user, model: payload.model, units, reserve: qty, why: String((e as Error)?.message || "").slice(0, 60), request_id: request_id || null }));
       }

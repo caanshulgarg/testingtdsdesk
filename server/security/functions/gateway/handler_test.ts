@@ -12,9 +12,9 @@ const eq = (a: unknown, b: unknown, w: string) => assert(JSON.stringify(a) === J
 const FIRM = "11111111-1111-4111-8111-111111111111", ME = "aaaaaaaa-0000-4000-8000-000000000001";
 const PRICE = 10;   // rupees a unit, as price_of would say
 
-function stand(o: { mfa?: boolean, usage?: any, claude?: (b: any) => Response, balance?: number, member?: any, firm?: any, ai?: (args: any) => any,
+function stand(o: { dup?: boolean, mfa?: boolean, usage?: any, claude?: (b: any) => Response, balance?: number, member?: any, firm?: any, ai?: (args: any) => any,
   env?: Record<string, string>, visionModule?: boolean | "broken", ocr?: (bytes: Uint8Array, headers: Headers, signal?: AbortSignal | null) => Response | Promise<Response> } = {}) {
-  const charges: any[] = [], refunds: any[] = [], sent: any[] = [], asked: any[] = [];
+  const charges: any[] = [], refunds: any[] = [], sent: any[] = [], asked: any[] = [], debits: any[] = [], keys = new Map<string, any>();
   let balance = o.balance ?? 1000;
   const client = (_url: string, key: string, opts?: any) => {
     const tok = String(opts?.global?.headers?.Authorization || "").replace(/^Bearer\s+/, "");
@@ -23,13 +23,25 @@ function stand(o: { mfa?: boolean, usage?: any, claude?: (b: any) => Response, b
       rpc: async (fn: string, args: any) => {
         if (fn === "mfa_ok") return { data: o.mfa !== false };
         assert(key === "service-key", fn + " with the service role");
+        // as migration 119's charge_for: one charge per (code, ref) key; a repeat answers the old result, debits nothing
         if (fn === "charge_for") {
           charges.push(args);
+          const key = args.p_code + ":" + args.p_ref;
+          if (String(args.p_ref || "").trim() && keys.has(key)) return { data: { ...keys.get(key), duplicate: true, balance } };
           const amount = PRICE * Number(args.p_qty);
           if (amount > balance) return { data: { ok: false, reason: "low_balance", needed: amount, balance } };
-          balance -= amount; return { data: { ok: true, amount, balance } };
+          balance -= amount; debits.push({ code: args.p_code, ref: args.p_ref, amount });
+          const res = { ok: true, amount, balance };
+          if (String(args.p_ref || "").trim()) keys.set(key, { ok: true, amount });
+          return { data: o.dup ? { ok: true, amount, balance: balance += amount, duplicate: true } : res };
         }
-        if (fn === "refund_charge") { refunds.push(args); balance += Number(args.p_amount); return { data: { ok: true } }; }
+        // as migration 315's refund_charge: only a real, unreversed charge with that code and ref is given back
+        if (fn === "refund_charge") {
+          refunds.push(args);
+          const d = debits.find((x) => x.code === args.p_code && x.ref === args.p_ref && !x.reversed);
+          if (!d) return { data: { ok: true, amount: 0, refunded: false } };
+          d.reversed = true; balance += Number(args.p_amount); return { data: { ok: true } };
+        }
         // the AI control centre's switch (migration 121): on, as today, unless the test says otherwise
         if (fn === "ai_allowed") { asked.push(args); return { data: o.ai ? o.ai(args) : { ok: true, reason: "on", model: null } }; }
         throw new Error("rpc " + fn);
@@ -59,7 +71,7 @@ function stand(o: { mfa?: boolean, usage?: any, claude?: (b: any) => Response, b
     return json({ error: "not in the stand" }, 404);
   }) as typeof fetch;
   const h = handler({ env: (k) => ({ SUPABASE_URL: "https://stand.test", SUPABASE_SERVICE_ROLE_KEY: "service-key", SUPABASE_ANON_KEY: "anon-key", ...(o.env || {}) } as Record<string, string>)[k], fetch: fake, client });
-  return { h, charges, refunds, sent, asked, bal: () => balance };
+  return { h, charges, refunds, sent, asked, debits, bal: () => balance };
 }
 const IMG = { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "QUJD" } };
 const TEXT = { type: "text", text: "Read this bill. Reply with only the JSON object, no other text." };
@@ -352,4 +364,51 @@ Deno.test("Mumbai OCR: not asked when the app asks for Google itself, for a firm
     const r = await call(s.h, { what: "vision", qty: 1, ref: "ocr", payload: { requests: [{ image: { content: JPG }, features }] } });
     eq([r.status, mumbaiAsked(s)], [200, 0], "features " + JSON.stringify(features) + ": Google");
   }
+});
+
+// 1-Jan-2027 (billing + security): charge_for charges a (code, ref, period) key once, and the app sends fixed refs
+// ("ocr", "read"), so the gateway passed them on and each firm paid once a period; any client could reuse a ref for free
+// calls. The server now makes the ref per request; the client's ref is kept only in the note.
+Deno.test("charge ref: two calls with the same client ref are both charged; the client's ref only in the note", async () => {
+  const s = stand();
+  const v = { what: "vision", qty: 1, ref: "ocr", payload: { requests: [{ image: { content: "QUJD" }, features: [{ type: "DOCUMENT_TEXT_DETECTION" }] }] } };
+  const a = await (await call(s.h, v)).json(), b = await (await call(s.h, v)).json();
+  eq([a.charged, b.charged, s.bal()], [PRICE, PRICE, 1000 - 2 * PRICE], "each Vision call charged");
+  const c = stand();
+  await call(c.h, claude(read())); await call(c.h, claude(read()));
+  eq(c.bal(), 1000 - 2 * PRICE, "each Claude read charged");
+  const refs = [...s.charges, ...c.charges].map((x) => x.p_ref);
+  eq(new Set(refs).size, refs.length, "a new ref every request");
+  assert(refs.every((r) => /^(vision|claude):[0-9a-f-]{36}$/.test(r)), "server refs: " + refs);
+  assert(s.charges.every((x) => x.p_note.includes("ocr")) && c.charges.every((x) => x.p_note.includes("read")), "client ref in the note");
+});
+
+Deno.test("charge ref: the Claude usage top-up is charged under its own ref", async () => {
+  const s = stand({ usage: { input_tokens: 30_000, output_tokens: 8000 } });
+  const j = await (await call(s.h, claude(read("claude-opus-5")))).json();
+  eq(s.charges.map((c) => c.p_qty), [2, 5], "reserve, then usage");
+  eq(s.charges[1].p_ref, s.charges[0].p_ref + ":usage", "the top-up's own ref");
+  eq([j.charged, s.bal()], [7 * PRICE, 1000 - 7 * PRICE], "7 units really debited");
+});
+
+Deno.test("charge ref: a failure refunds only the charge made for this request", async () => {
+  let fail = false;
+  const s = stand({ claude: () => fail ? new Response(JSON.stringify({ error: { type: "overloaded_error", message: "x" } }), { status: 529 })
+    : new Response(JSON.stringify({ stop_reason: "end_turn", content: [{ type: "text", text: "{}" }], usage: { input_tokens: 1, output_tokens: 1 } }), { status: 200 }) });
+  await call(s.h, claude(read()));
+  fail = true;
+  await call(s.h, claude(read()));
+  eq(s.refunds.length, 1, "one refund");
+  eq([s.refunds[0].p_ref, s.refunds[0].p_amount], [s.charges[1].p_ref, PRICE], "the failed request's own charge");
+  eq(s.bal(), 1000 - PRICE, "the first read stays charged");
+});
+
+Deno.test("charge ref: a duplicate answer from charge_for is not reported as charged, nor refunded", async () => {
+  const s = stand({ dup: true });
+  const v = { what: "vision", qty: 1, ref: "ocr", payload: { requests: [{ image: { content: "QUJD" }, features: [{ type: "DOCUMENT_TEXT_DETECTION" }] }] } };
+  const j = await (await call(s.h, v)).json();
+  eq([j.ok, j.charged, s.bal()], [true, 0, 1000], "nothing debited, nothing reported");
+  const f = stand({ dup: true, claude: () => new Response("{}", { status: 529 }) });
+  await call(f.h, claude(read()));
+  eq([f.refunds.length, f.bal()], [0, 1000], "no refund for a charge never made");
 });
