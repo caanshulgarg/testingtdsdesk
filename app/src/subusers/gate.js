@@ -1,6 +1,6 @@
 // Sub-users (PLAN §2, §7.3): who is a sub-user, and the small hooks the first file needs. Everything drawn is in Sub.jsx,
-// its own file. Hidden behind the console flag "subusers" (off unless FinCom's console turns it on) until the database
-// and server work lands; off, every page is exactly as before. Hiding here is a convenience: the server refuses anyway.
+// its own file. Shown while the console flag "subusers" is on: on for every firm since migration 313 (a firm rule false in
+// the console turns one firm off); off, every page is exactly as before. Hiding here is a convenience: the server refuses anyway.
 import { lazy } from "react";
 import { flag } from "../lib/flags.js";
 

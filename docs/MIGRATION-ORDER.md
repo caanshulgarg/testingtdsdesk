@@ -1652,3 +1652,13 @@ filled_waiting, filled_kept, filled_changed} per client (kept / changed from the
 features ml 'filled'); used_autofill / used_autofill_right stay as they were (>= 98% suggestions a person decided, filled or
 not). SECURITY DEFINER search_path public, pg_temp; execute ml_worker and service_role only; md5 guard (another function of
 the name stops it); add-only, safe twice. Tested: `tests/run_migration307.py`, `tests/run_ml_nightly.py`.
+
+## 313: sub-users on for every firm (branch next-quick-subusers-on, 01-Jan-2027)
+
+**313** (`server/security/subusers/migration-313-subusers-on.sql`; **written, not run**). After 123 and 286-290 (it refuses,
+nothing changed, unless `member_clients`, `my_clients()`, `access_ask_dismiss(bigint)` and the narrowed `clients_read` are
+there; all were on staging 01-Jan-2027). The owner approved sub-users for every firm: the console flag `subusers` goes
+`default_on = true` (inserted if missing), new description. A firm rule false on the console's Flags page still turns one firm
+off. The database walls (286-290) were already on for every firm; the flag only shows the app's screens. No function, grant or
+table changed; one transaction, lock_timeout 3 s; safe twice. Undo: `update public.feature_flags set default_on = false,
+updated_at = now() where key = 'subusers';`. Tested: `tests/run_migration313.py` (RED before 313).
