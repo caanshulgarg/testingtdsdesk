@@ -43,6 +43,7 @@ export const KEYS: KeyDef[] = [
   { name: "ZOHO_CLIENT_SECRET", label: "Zoho client secret", provider: "Zoho", store: "env", powers: ["Zoho Books link"], test: "zoho", pair: "ZOHO_CLIENT_ID", usage: "zoho" },
   { name: "FYN_CLIENT_ID", label: "FYN client id (older GST route)", provider: "FYN", store: "env", powers: ["GST through gst-api (older route)"], test: "present", usage: "fyn" },
   { name: "FYN_CLIENT_SECRET", label: "FYN client secret (older GST route)", provider: "FYN", store: "env", powers: ["GST through gst-api (older route)"], test: "present", usage: "fyn" },
+  { name: "FINCOM_ASR_KEY", label: "Mumbai voice server key (with FINCOM_ASR_URL)", provider: "FinCom (internal)", store: "env", powers: ["Voice typing (heard in India; Groq when it is down)"], test: "present" },
   { name: "FYN_RELAY_KEY", label: "FYN relay key", provider: "FYN", store: "env", powers: ["GST through gst-api (older route)"], test: "fyn", usage: "fyn" },
 ];
 export const keyDef = (name: unknown) => KEYS.find((k) => k.name === name);

@@ -19,4 +19,11 @@ for line in out.splitlines():
     if " ... ok" in line or " ... FAILED" in line: print("   ", line.strip())
 print(("  ok   " if r.returncode == 0 else "  FAIL ") + "deno test server/fincom-transcribe/transcribe_test.ts names_test.ts voice_app_test.ts")
 if r.returncode: print(out[-4000:])
-raise SystemExit(1 if r.returncode else 0)
+# the Mumbai voice server (server/ml-asr, next-oss-tinyasr): its HTTP server with a fake worker, and install.sh up to date
+import sys
+a = subprocess.run([sys.executable, "-W", "ignore", "server/ml-asr/asr_server_test.py"], cwd=os.path.join(HERE, ".."), capture_output=True, text=True, timeout=120)
+b = subprocess.run([sys.executable, "server/ml-asr/build_install.py", "--check"], cwd=os.path.join(HERE, ".."), capture_output=True, text=True, timeout=60)
+print(("  ok   " if a.returncode == 0 else "  FAIL ") + "server/ml-asr/asr_server_test.py")
+if a.returncode: print((a.stdout + a.stderr)[-3000:])
+print(("  ok   " if b.returncode == 0 else "  FAIL ") + "server/ml-asr/build_install.py --check: " + b.stdout.strip())
+raise SystemExit(1 if r.returncode or a.returncode or b.returncode else 0)

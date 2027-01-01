@@ -19,7 +19,8 @@ type Call = { url: string, method: string, auth: string, body: Uint8Array | stri
 
 // the stand: users by token, the firm's members, its client and book, the ledgers, the key, the log
 function stand(o: { key?: string | null, groq?: (form: Record<string, string>) => Response, superadmin?: boolean, aal2?: boolean, assistantOff?: boolean,
-  claudeKey?: string, claude?: (body: any) => Response, capOk?: boolean, today?: any[], now?: () => number, ai?: (args: any) => any } = {}) {
+  claudeKey?: string, claude?: (body: any) => Response, capOk?: boolean, today?: any[], now?: () => number, ai?: (args: any) => any,
+  asr?: (r: { url: string, headers: Headers, body: Uint8Array, signal?: AbortSignal | null }) => Response | Promise<Response>, env?: Record<string, string> } = {}) {
   const calls: Call[] = [], logRows: any[] = [], rpcs: [string, any][] = [], asked: any[] = [];
   // the rows already logged today (the per-firm cap): {firm_id, feature, ms, calls, at}; the rows this stand logs join them
   const dayRows: any[] = o.today ? [...o.today] : [];
@@ -46,6 +47,13 @@ function stand(o: { key?: string | null, groq?: (form: Record<string, string>) =
     } else if (typeof init.body === "string") body = init.body;
     calls.push({ url, method, auth, body, form, file });
     const json = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status, headers: { "Content-Type": "application/json" } });
+    // FinCom's own Mumbai server (TinyASR): the clip as the body
+    if (url.startsWith("https://asr.test/")) {
+      const b = init.body instanceof Uint8Array ? init.body : new Uint8Array(init.body as ArrayBuffer);
+      Object.assign(calls[calls.length - 1], { auth: h.get("X-Asr-Key") || "", body: b });   // its key and the clip
+      if (!o.asr) return json({ ok: true, text: "made up words", lang: "hi", secs: 12 });
+      return o.asr({ url, headers: h, body: b, signal: init.signal });
+    }
     if (url.startsWith("https://api.anthropic.com/")) {
       assert(h.get("x-api-key") === o.claudeKey, "the AI step with the platform's Claude key");
       const b = JSON.parse(String(body));
@@ -103,7 +111,7 @@ function stand(o: { key?: string | null, groq?: (form: Record<string, string>) =
     }
     return json({ message: "not in the stand: " + method + " " + p }, 404);
   }) as typeof fetch;
-  const h = handler({ env: (k) => ({ SUPABASE_URL: SUPA, SUPABASE_SERVICE_ROLE_KEY: "service-key", SUPABASE_ANON_KEY: "anon-key" } as Record<string, string>)[k], fetch: fake, now: o.now });
+  const h = handler({ env: (k) => ({ SUPABASE_URL: SUPA, SUPABASE_SERVICE_ROLE_KEY: "service-key", SUPABASE_ANON_KEY: "anon-key", ...(o.env || {}) } as Record<string, string>)[k], fetch: fake, now: o.now });
   return { h, calls, logRows, rpcs, asked };
 }
 
@@ -471,4 +479,99 @@ Deno.test("a prompt Groq refuses (400): the clip heard once more with the sample
   eq((await send(t.h, { lang: "auto", latin: true })).status, 200, "answered by turbo");
   eq(seen.map((x) => x[0]), ["whisper-large-v3", "whisper-large-v3", "whisper-large-v3-turbo"], "full, full again, then turbo");
   eq(seen[2][1], buildPrompt([], "hinglish"), "turbo with the trimmed prompt");
+});
+
+// ---------------------------------------------------------------- FinCom's own Mumbai server first (next-oss-tinyasr)
+// Voice typing is heard first on FinCom's Mumbai server (TinyASR, server/ml-asr): the clip and the shared key go to
+// FINCOM_ASR_URL with a short timeout; on a timeout, an error, a refusal or a bad answer the same clip goes to Groq's
+// Whisper as before. Which one answered is in the usage row (models, tools) and the reply's model; the words never.
+// The console's "whisper-groq" (ai_allowed's model for "voice", migration 311) skips Mumbai. Made-up words only.
+const ASR_ENV = { FINCOM_ASR_URL: "https://asr.test", FINCOM_ASR_KEY: "k".repeat(40) };
+const groqCalled = (s: { calls: Call[] }) => s.calls.some((x) => x.url.startsWith("https://api.groq.com/"));
+const asrCalls = (s: { calls: Call[] }) => s.calls.filter((x) => x.url.startsWith("https://asr.test/"));
+
+Deno.test("Mumbai answers: the clip and the shared key go there with a timeout; Groq is not called; the names are still corrected", async () => {
+  let seen: any = null;
+  const s = stand({ key: "gsk_test", env: ASR_ENV, asr: (r) => { seen = r; return new Response(JSON.stringify({ ok: true, text: " Larkspur Tradrs ko 2 lakh rupees ka voucher. ", lang: "hi", secs: 12 }), { status: 200 }); } });
+  const r = await send(s.h, { lang: "hi" });
+  const j = await r.json();
+  eq([r.status, j.ok, j.model], [200, true, "tinyasr-mumbai"], "answered by Mumbai");
+  eq(j.text, "Larkspur Traders ko 2 lakh rupees ka voucher.", "the name corrected as for Whisper's words");
+  assert(!groqCalled(s), "Groq not called");
+  const a = asrCalls(s);
+  eq(a.length, 1, "one call to Mumbai");
+  eq(new URL(a[0].url).pathname + "?" + new URL(a[0].url).searchParams.get("lang"), "/asr?hi", "the language hint");
+  eq(a[0].auth, ASR_ENV.FINCOM_ASR_KEY, "the shared key sent (X-Asr-Key)");
+  assert(has(a[0].body, AUDIO), "the clip itself sent");
+  assert(seen.signal, "a timeout is set");
+  eq(seen.headers.get("Content-Type"), "audio/webm", "the clip's type");
+  const names = new TextDecoder().decode(Uint8Array.from(atob(seen.headers.get("X-Asr-Phrases") || ""), (c) => c.charCodeAt(0))).split("\n");
+  assert(names.includes("Larkspur Traders") && names.includes("GSTR-3B"), "the client's names and the firm's words go as hints: " + names.slice(0, 5));
+  assert(names.length <= 300, "at most 300 hints");
+  assert(seen.headers.get("X-Asr-Phrases").length <= 32_000, "within what the server reads");
+  const row = s.logRows[0];
+  eq([row.models, row.calls, row.tools.includes("asr:mumbai")], [["tinyasr-mumbai"], 0, true], "the row says Mumbai answered, and no Groq call (the firm's Groq cap is not used)");
+  assert(!JSON.stringify(s.logRows).includes("voucher"), "the words are never logged");
+});
+
+for (const [why, asr, tool] of [
+  ["a timeout", () => { throw new DOMException("timed out", "TimeoutError"); }, "mumbai:timeout"],
+  ["a network error", () => { throw new TypeError("connection refused"); }, "mumbai:error"],
+  ["busy (503)", () => new Response(JSON.stringify({ ok: false, error: "busy" }), { status: 503 }), "mumbai:503"],
+  ["a refused key (401)", () => new Response(JSON.stringify({ ok: false, error: "key wrong" }), { status: 401 }), "mumbai:401"],
+  ["a bad answer", () => new Response("<html>gateway</html>", { status: 200 }), "mumbai:bad"],
+  ["empty words", () => new Response(JSON.stringify({ ok: true, text: "  ", lang: "hi" }), { status: 200 }), "mumbai:empty"],
+] as [string, () => Response, string][]) {
+  Deno.test("Mumbai fails (" + why + "): the same clip goes to Groq's Whisper, and the row says so", async () => {
+    const s = stand({ key: "gsk_test", env: ASR_ENV, asr });
+    const r = await send(s.h, { lang: "hi" });
+    const j = await r.json();
+    eq([r.status, j.ok, j.model], [200, true, "whisper-large-v3"], "Whisper answered");
+    const g = s.calls.find((x) => x.url.startsWith("https://api.groq.com/"));
+    assert(g && has(g.body, AUDIO), "the same clip went to Groq");
+    const row = s.logRows[0];
+    assert(row.tools.includes(tool) && row.tools.includes("asr:groq"), "the row: " + JSON.stringify(row.tools));
+    eq([row.models, row.calls], [["whisper-large-v3"], 1], "Groq counted");
+  });
+}
+
+Deno.test("no Mumbai server set, or the console chose whisper-groq: straight to Groq as before", async () => {
+  const none = stand({ key: "gsk_test" });
+  eq((await (await send(none.h)).json()).model, "whisper-large-v3", "no FINCOM_ASR_URL: Groq");
+  eq(asrCalls(none).length, 0, "Mumbai not called");
+  const halfSet = stand({ key: "gsk_test", env: { FINCOM_ASR_URL: "https://asr.test" } });
+  await send(halfSet.h);
+  eq(asrCalls(halfSet).length, 0, "a URL without its key: Mumbai not called");
+  const plain = stand({ key: "gsk_test", env: { ...ASR_ENV, FINCOM_ASR_URL: "http://asr.test" } });
+  await send(plain.h);
+  eq(plain.calls.filter((x) => x.url.startsWith("http://asr.test")).length, 0, "not https: the key and the voice are never sent");
+  const chosen = stand({ key: "gsk_test", env: ASR_ENV, ai: () => ({ ok: true, reason: "on", model: "whisper-groq" }) });
+  eq((await (await send(chosen.h)).json()).model, "whisper-large-v3", "the console's choice: Groq");
+  eq(asrCalls(chosen).length, 0, "Mumbai not called");
+});
+
+Deno.test("Mumbai answers without a Groq key; over the firm's Groq minutes, Mumbai still answers", async () => {
+  const nokey = stand({ key: null, env: ASR_ENV });
+  const r = await send(nokey.h);
+  eq([r.status, (await r.json()).model], [200, "tinyasr-mumbai"], "no Groq key needed when Mumbai answers");
+  const nokeyDown = stand({ key: null, env: ASR_ENV, asr: () => new Response("{}", { status: 502 }) });
+  const d = await send(nokeyDown.h);
+  eq([d.status, (await d.json()).kind], [503, "nokey"], "Mumbai down and no Groq key: nokey, as before");
+  const full = [{ firm_id: FIRM, feature: "voice", ms: FIRM_DAY_SECS * 1000, calls: 1, at: new Date().toISOString() }];
+  const capped = stand({ key: "gsk_test", env: ASR_ENV, today: full });
+  eq((await send(capped.h)).status, 200, "the Groq cap does not stop Mumbai");
+  const cappedDown = stand({ key: "gsk_test", env: ASR_ENV, today: full, asr: () => new Response("{}", { status: 503 }) });
+  const c = await send(cappedDown.h);
+  eq([c.status, (await c.json()).kind], [429, "limit"], "Mumbai down and the firm over its Groq minutes: limit, as before");
+  assert(!groqCalled(cappedDown), "Groq not called over the cap");
+});
+
+Deno.test("Hinglish (auto, latin): Mumbai's Devanagari comes back in English letters; meetings (verbose) get the language heard", async () => {
+  const s = stand({ key: "gsk_test", env: ASR_ENV, asr: () => new Response(JSON.stringify({ ok: true, text: "बैलेंस शीट भेज दो", lang: "hi" }), { status: 200 }) });
+  const j = await (await send(s.h, { lang: "auto", latin: true })).json();
+  assert(j.ok && !/[\u0900-\u097F]/.test(j.text), "English letters: " + j.text);
+  eq(new URL(asrCalls(s)[0].url).searchParams.get("lang"), "auto", "auto: Mumbai hears the language itself");
+  const v = stand({ key: "gsk_test", env: ASR_ENV, asr: () => new Response(JSON.stringify({ ok: true, text: "made up words", lang: "en" }), { status: 200 }) });
+  const jv = await (await send(v.h, { lang: "auto", latin: true, verbose: true })).json();
+  eq([jv.model, jv.language], ["tinyasr-mumbai", "en"], "verbose: the language Mumbai heard");
 });

@@ -45,6 +45,15 @@
 // called; at FIRM_DAY_SECS or more the answer is 429 kind "limit" (the app then keeps the browser's own words, as for
 // Groq's own 429). The seconds logged are Groq's own measure of the clip (verbose_json "duration"), never less than the
 // secs the app sent, so a wrong secs cannot hide a long clip.
+// FinCom's own Mumbai server first (next-oss-tinyasr, the owner, 1-Jan-2027: the voice stays in India, no per-minute
+// cost, no waits at Groq's free limits): with the function secrets FINCOM_ASR_URL and FINCOM_ASR_KEY set, the clip, the
+// language (hi, en or auto: that server hears en, hi, ur as hi, or mr itself, anything else refused) and the names as
+// hints (the firm's words, the client's names, the firm's clients; at most ASR_HINTS) go to TinyASR there (server/ml-asr)
+// with a short timeout (asrTimeoutMs); on a timeout, an error, a refusal, busy, a bad or empty answer the same clip goes
+// to Groq as before (the firm's Groq minutes are checked only then; Mumbai's rows have calls 0, so they do not use them).
+// The names are corrected the same way for either. The usage row's tools say "asr:mumbai", or "mumbai:<why>" and
+// "asr:groq"; models "tinyasr-mumbai" or Whisper's. The console's model "whisper-groq" for "voice" (migration 311)
+// skips Mumbai. Meeting transcripts (video-calls, verbose=1) come the same way: language is the one Mumbai heard.
 import { corsFor } from "../_shared/cors.ts";
 import { clientGate, firmGate, viaRest } from "../_shared/firmgate.ts";   // the console's switches (migration 118); sub-users (286)
 import { aiPolicy, refusal } from "../_shared/ai_policy.ts";
@@ -61,7 +70,14 @@ export const MODEL = "whisper-large-v3-turbo";       // a long clip, and when la
 export const MODEL_FULL = "whisper-large-v3";        // a clip under FULL_SECS: the full model, the clearest
 export const FULL_SECS = 60;     // up to this long (and the function takes no longer clip): the full model
 export const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
+// FinCom's own Mumbai server first (next-oss-tinyasr, the owner, 1-Jan-2027: the voice stays in India, no per-minute cost,
+// no Groq waits): TinyASR (server/ml-asr) at the function secrets FINCOM_ASR_URL and FINCOM_ASR_KEY; both unset: Groq as before
+export const ASR_MODEL = "tinyasr-mumbai";
+export const ASR_SKIP = "whisper-groq";      // the console's choice for "voice" (migration 311): Groq only
+export const ASR_HINTS = 300;                // at most this many names and words go as hints
 const MAX_BYTES = 5 * 1024 * 1024, MAX_SECS = 60;
+// short: Mumbai's CPU takes ~1 s for a 6 s clip and ~6 s for 57 s (measured, 1-Jan-2027); Groq then still has its 45 s
+export const asrTimeoutMs = (secs: number) => Math.min(25_000, 5_000 + Math.round((secs > 0 ? secs : MAX_SECS) * 350));
 const LANGS = new Set(["hi", "en", "auto"]);
 // what the recorder sends -> the file name Groq is given (Safari's mp4/aac as m4a)
 const TYPES: Record<string, string> = {
@@ -215,6 +231,29 @@ export function handler(deps: Deps & { now?: () => number }) {
     catch { return null; }
   };
 
+  // one call to FinCom's Mumbai server -> {text, lang, secs} or {why} (the reason it is not used: timeout, error, the status, bad, empty)
+  const ASR_URL = String(env("FINCOM_ASR_URL") || "").replace(/\/+$/, ""), ASR_KEY = String(env("FINCOM_ASR_KEY") || "");
+  const mumbai = async (audio: Uint8Array<ArrayBuffer>, type: string, lang: string, secs: number, hints: string[]): Promise<{ text?: string, lang?: string, secs?: number, why?: string }> => {
+    // the hints as base64 of UTF-8, one a line, within 24,000 bytes (the server reads at most 32 KB of base64)
+    let bin = "";
+    for (const h of hints) {
+      let one = ""; for (const b of new TextEncoder().encode((bin ? "\n" : "") + h)) one += String.fromCharCode(b);
+      if (bin.length + one.length > 24_000) break;
+      bin += one;
+    }
+    const b64 = btoa(bin);
+    let r: Response;
+    try {
+      r = await doFetch(ASR_URL + "/asr?lang=" + lang, { method: "POST", body: audio, signal: AbortSignal.timeout(asrTimeoutMs(secs)),
+        headers: { "X-Asr-Key": ASR_KEY, "Content-Type": type === "video/webm" ? "audio/webm" : type, ...(b64 ? { "X-Asr-Phrases": b64 } : {}) } });
+    } catch (e) { return { why: (e as Error)?.name === "TimeoutError" ? "timeout" : "error" }; }
+    if (!r.ok) { await r.body?.cancel(); return { why: String(r.status) }; }
+    const j: any = await r.json().catch(() => null);
+    if (!j || j.ok !== true || typeof j.text !== "string") return { why: "bad" };
+    const text = j.text.replace(/\s+/g, " ").trim();
+    return text ? { text, lang: String(j.lang || "").slice(0, 12), secs: Math.max(0, Number(j.secs) || 0) } : { why: "empty" };
+  };
+
   return async (req: Request): Promise<Response> => {
     const cors = corsFor(req);
     const reply = (code: number, body: unknown) => new Response(JSON.stringify(body), { status: code, headers: { ...cors, "Content-Type": "application/json" } });
@@ -320,33 +359,48 @@ export function handler(deps: Deps & { now?: () => number }) {
       firm_id: firm, user_id: user.id, client_id: clientId, question: "", tools: status, calls, ms: Math.round(Math.max(Math.min(secs, MAX_SECS), Math.min(heard, 3600)) * 1000),
       feature: "voice", route: lang, models, ...(costInr ? { cost_inr: costInr } : {}) }) }).catch(() => null);
 
-    // the firm's seconds today (voice typing and call subtitles, rows where Groq was called), before Groq is called
-    try {
-      const used = (await rest("/rest/v1/assistant_log?select=ms&feature=in.(voice,call_subs)&calls=gte.1&firm_id=eq." + firm + "&at=gte." + encodeURIComponent(istDayStart(now())), SERVICE)) as any[];
-      const secsToday = (used || []).reduce((s, r) => s + Number(r.ms || 0), 0) / 1000;
-      if (secsToday >= FIRM_DAY_SECS) { await log(["firm_cap"], [], 0); return reply(429, { ok: false, kind: "limit", scope: "firm", error: FIRM_CAP_TEXT }); }
-    } catch { return reply(503, { ok: false, kind: "other", error: "Clearer listening could not check today's minutes; try again in a moment." }); }
-
-    const key = await groqKey();
-    if (!key) { await log(["nokey"], [MODEL], 0); return reply(503, { ok: false, kind: "nokey", error: "Clearer listening is not set up yet." }); }
+    // FinCom's Mumbai server first (not when the console chose Groq only); on any failure the same clip goes to Groq
     const style: Style = latin ? "hinglish" : lang === "en" ? "en" : lang === "hi" ? "hi" : "list";
-    let prompt = buildPrompt(names, style, { screen, clients: firmClients });
-    // the full model for a short clip; turbo for a long one, or when the full model is at its limit
-    let model = secs > 0 && secs <= FULL_SECS ? MODEL_FULL : MODEL;
-    let r = await groq(key, model, audio, ext, atype, lang, prompt, verbose);
-    // a prompt Groq refuses (400: too long by its own count): the clip once more with the sample sentence alone
-    if (r && r.status === 400) { await r.body?.cancel(); prompt = buildPrompt([], style); r = await groq(key, model, audio, ext, atype, lang, prompt, verbose); }
-    if (r && r.status === 429 && model === MODEL_FULL) { await r.body?.cancel(); model = MODEL; r = await groq(key, model, audio, ext, atype, lang, prompt, verbose); }
-    if (!r) { await log(["error"], [model], 1); return reply(502, { ok: false, kind: "error", error: "Clearer listening could not be reached." }); }
-    if (r.status === 429) { await r.body?.cancel(); await log(["limit"], [model], 1); return reply(429, { ok: false, kind: "limit", error: "Today's limit for clearer listening is reached." }); }
-    const j: any = await r.json().catch(() => null);
-    if (r.ok && j) heard += Math.max(0, Number(j.duration) || 0);
-    if (!r.ok || !j || typeof j.text !== "string") { await log(["error"], [model], 1); return reply(502, { ok: false, kind: "error", error: "Clearer listening did not answer (" + r.status + ")." }); }
-    let text = j.text.replace(/\s+/g, " ").trim();
-    const tools = ["ok"];
+    const via: string[] = [];       // which one answered, and why Mumbai did not (the usage row: never the words)
+    let text = "", model = "", heardLang = "", key = "", prompt = "";
+    if (ASR_URL.startsWith("https://") && ASR_KEY && allowed.model !== ASR_SKIP) {   // the key and the voice over https only
+      // the hints, by priority: the firm's words, the client's biggest names, the firm's clients, the client's other names
+      const own = names.map((n) => typeof n === "string" ? n : n.name);
+      const hints = [...new Set([...FIRM_WORDS, ...own.slice(0, 150), ...firmClients, ...own.slice(150)]
+        .map((n) => String(n || "").replace(/\s+/g, " ").trim().slice(0, 80)).filter((n) => n.length > 1))].slice(0, ASR_HINTS);
+      const m = await mumbai(audio, atype, lang, secs, hints);
+      if (m.text) { text = m.text; model = ASR_MODEL; heardLang = m.lang || ""; heard += m.secs || 0; via.push("asr:mumbai"); }
+      else via.push("mumbai:" + m.why, "asr:groq");
+    }
+    if (!model) {
+      // the firm's seconds today (voice typing and call subtitles, rows where Groq was called), before Groq is called
+      try {
+        const used = (await rest("/rest/v1/assistant_log?select=ms&feature=in.(voice,call_subs)&calls=gte.1&firm_id=eq." + firm + "&at=gte." + encodeURIComponent(istDayStart(now())), SERVICE)) as any[];
+        const secsToday = (used || []).reduce((s, r) => s + Number(r.ms || 0), 0) / 1000;
+        if (secsToday >= FIRM_DAY_SECS) { await log(["firm_cap", ...via], [], 0); return reply(429, { ok: false, kind: "limit", scope: "firm", error: FIRM_CAP_TEXT }); }
+      } catch { return reply(503, { ok: false, kind: "other", error: "Clearer listening could not check today's minutes; try again in a moment." }); }
+
+      key = await groqKey();
+      if (!key) { await log(["nokey", ...via], [MODEL], 0); return reply(503, { ok: false, kind: "nokey", error: "Clearer listening is not set up yet." }); }
+      prompt = buildPrompt(names, style, { screen, clients: firmClients });
+      // the full model for a short clip; turbo for a long one, or when the full model is at its limit
+      model = secs > 0 && secs <= FULL_SECS ? MODEL_FULL : MODEL;
+      let r = await groq(key, model, audio, ext, atype, lang, prompt, verbose);
+      // a prompt Groq refuses (400: too long by its own count): the clip once more with the sample sentence alone
+      if (r && r.status === 400) { await r.body?.cancel(); prompt = buildPrompt([], style); r = await groq(key, model, audio, ext, atype, lang, prompt, verbose); }
+      if (r && r.status === 429 && model === MODEL_FULL) { await r.body?.cancel(); model = MODEL; r = await groq(key, model, audio, ext, atype, lang, prompt, verbose); }
+      if (!r) { await log(["error", ...via], [model], 1); return reply(502, { ok: false, kind: "error", error: "Clearer listening could not be reached." }); }
+      if (r.status === 429) { await r.body?.cancel(); await log(["limit", ...via], [model], 1); return reply(429, { ok: false, kind: "limit", error: "Today's limit for clearer listening is reached." }); }
+      const j: any = await r.json().catch(() => null);
+      if (r.ok && j) heard += Math.max(0, Number(j.duration) || 0);
+      if (!r.ok || !j || typeof j.text !== "string") { await log(["error", ...via], [model], 1); return reply(502, { ok: false, kind: "error", error: "Clearer listening did not answer (" + r.status + ")." }); }
+      text = j.text.replace(/\s+/g, " ").trim();
+      heardLang = j.language;
+    }
+    const tools = ["ok", ...via];
     // Hinglish taken for Urdu (Whisper's own guess; the two sound alike): heard once more as Hindi; the first words stay
     // when that call fails
-    if (latin && arabicShare(text) > 0.5) {
+    if (latin && model !== ASR_MODEL && arabicShare(text) > 0.5) {
       const r2 = await groq(key, model, audio, ext, atype, "hi", prompt);
       const j2: any = r2 && r2.ok ? await r2.json().catch(() => null) : (await r2?.body?.cancel(), null);
       if (j2) heard += Math.max(0, Number(j2.duration) || 0);
@@ -362,7 +416,7 @@ export function handler(deps: Deps & { now?: () => number }) {
     text = fixed.text;
     tools.push("names:" + changes.length);
     const models = [model];
-    let calls = 1, costInr = 0;
+    let calls = model === ASR_MODEL ? 0 : 1, costInr = 0;   // calls: Groq's and the AI step's (the firm's Groq cap counts rows with one)
     // the optional AI step: some name near but not sure, the firm's AI switch on (checked above), within its rupee cap
     if (fixed.doubts.length && !ID_PATTERNS.some(([, re]) => { re.lastIndex = 0; const hit = re.test(text); re.lastIndex = 0; return hit; })) {
       const ai = await aiFix(text, fixed.doubts);
@@ -374,7 +428,7 @@ export function handler(deps: Deps & { now?: () => number }) {
       } else if (ai.called) tools.push("ai:refused");
     }
     await log(tools, models, calls, costInr);
-    return reply(200, { ok: true, text, changes, model, ms: Date.now() - t0, ...(verbose ? { language: whisperLang(j.language) } : {}) });
+    return reply(200, { ok: true, text, changes, model, ms: Date.now() - t0, ...(verbose ? { language: whisperLang(heardLang) } : {}) });
 
     // one cheap call: the words and the near names -> the corrected words, or null (refused, failed, over the cap)
     async function aiFix(words: string, near: string[]): Promise<{ text: string | null, called: boolean, inr: number }> {

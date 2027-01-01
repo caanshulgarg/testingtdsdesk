@@ -1,0 +1,15 @@
+[package]
+name = "fincom-asr-worker"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# TinyASR (Telegram), Apache-2.0, pinned to one commit; its models/ at this commit are what install.sh loads
+tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "82df8aaa266baacd80f54f80459028dd24e55b31" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
