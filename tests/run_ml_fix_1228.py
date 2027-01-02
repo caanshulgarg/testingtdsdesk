@@ -50,7 +50,7 @@ class Cur:
     def __init__(self): self.q = ""
     def execute(self, sql, args=None): self.q = sql
     def fetchone(self):
-        if "from ml_client_metrics" in self.q and "status = 'ok'" in self.q: return ({"all_top1": 0.9}, None, 7, T0)
+        if "from ml_client_metrics" in self.q and "status = 'ok'" in self.q: return ({"all_top1": 0.9}, None, 7, T0, 40)
         if "count(*)" in self.q and "ml_predictions" in self.q: return (0, 0, 0, 0, 0)
         return (0,)
     def fetchall(self):

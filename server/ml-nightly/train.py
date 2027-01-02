@@ -642,11 +642,14 @@ NIGHTS = "count(distinct (r.started_at at time zone 'Asia/Kolkata')::date)"   # 
 
 def read_client(cur, firm, client):
     """Everything one client needs from the database, read before training (so no transaction stays open while it trains)."""
-    cur.execute("select m.model, m.threshold98, m.run_id, r.started_at from ml_client_metrics m join ml_runs r on r.id = m.run_id"
+    cur.execute("select m.model, m.threshold98, m.run_id, r.started_at, m.holdout from ml_client_metrics m join ml_runs r on r.id = m.run_id"
                 " where m.firm_id = %s and m.client_id = %s and m.status = 'ok' order by m.run_id desc limit 1", (firm, client))
     r = cur.fetchone()
     since = r and r[3]
     prev, thr = (r[0], r[1]) if r else (None, None)   # the last good model (a night rolled back is never it)
+    if prev:   # saved before 1-Jan-2027: no holdout count in its json, the row's own column (rollback_why's too_few)
+        s = prev["served"] if isinstance(prev.get("served"), dict) else prev
+        if s.get("holdout") is None: s["holdout"] = r[4]
     # nights, not rows: a run retried the same night (or run again by hand) counts once
     cur.execute("select %s from ml_client_metrics m join ml_runs r on r.id = m.run_id where m.firm_id = %%s and m.client_id = %%s and m.status = 'rolled_back' and m.run_id > %%s" % NIGHTS,
                 (firm, client, r[2] if r else 0))
@@ -1765,8 +1768,9 @@ def read_task(cur, firm, client, task):
     if SUGGEST.get(task) or ((task == "gst_rate" or (task == "tds_section" and LAW_COLD_TDS)) and LAW.ok):   # (the law's cold start and guard need them too)
         cur.execute("select item_ref, features from ml_open_task_items(%s, %s, %s)", (firm, client, task))
         items = cur.fetchall()
-    cur.execute("select threshold98, model, run_id from ml_task_metrics where firm_id = %s and client_id = %s and task = %s and status = 'ok' order by run_id desc limit 1", (firm, client, task))
+    cur.execute("select threshold98, model, run_id, holdout from ml_task_metrics where firm_id = %s and client_id = %s and task = %s and status = 'ok' order by run_id desc limit 1", (firm, client, task))
     r = cur.fetchone()
+    if r and r[1] and r[1].get("holdout") is None: r[1]["holdout"] = r[3]   # saved before 1-Jan-2027: the row's own count
     cur.execute("select %s from ml_task_metrics m join ml_runs r on r.id = m.run_id where m.firm_id = %%s and m.client_id = %%s and m.task = %%s and m.status = 'rolled_back' and m.run_id > %%s" % NIGHTS,
                 (firm, client, task, r[2] if r else 0))
     streak = cur.fetchone()[0]
