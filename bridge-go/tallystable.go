@@ -114,8 +114,30 @@ func earlierWaitLine() string {
 	if o == nil {
 		return ""
 	}
-	return fmt.Sprintf("Waiting for Tally to finish %s since %s", o.id, o.at.Format("15:04"))
+	return fmt.Sprintf("Waiting for Tally to finish %s (since %s)", waitWhat(o.id), o.at.Format("15:04"))
 }
+
+// next-fix-wait-words: what Tally is finishing, in staff's words (no id->words map existed; the allow-list's purposes
+// are long sentences); any request not named here is "an earlier request"
+var waitWhatOf = func() map[string]string {
+	m := map[string]string{}
+	for w, ids := range map[string][]string{
+		"reading the ledger list": {ledListID, ledChangesID, ledByNameID, ledIdsID, "TDSDeskLedgers", "TDSDeskNames"},
+		"reading entries": {"Day Book", "TDSDeskVchHeads", dayHeadsID, dayPartID, vchBatchID, vchObjectID, vchByNumberID, "TDSDeskKeepList",
+			sliceID, masterCheckID, tagCheckID, dupCheckID, fastHeadsID, fastBatchID, parkedID},
+		"reading masters": {grpListID, "TDSDeskGroups", "TDSDeskGroupNames", natListID, empListID, vchTypesID, costCentresID, costCatsID,
+			billOpenID, gstRegsID, groupClosingID, stockID, stockPosID},
+		"checking the company": {"TDSDeskCompanies", "TDSDeskCompanyInfo", "FinComCompany", "FinComFree", cnReportID},
+		"an earlier posting":   {"Import", payrollImportID, employeeImportID, fixVoucherID, fixLedgerID},
+	} {
+		for _, id := range ids {
+			m[id] = w
+		}
+	}
+	return m
+}()
+
+func waitWhat(id string) string { return or(waitWhatOf[id], "an earlier request") }
 
 // --- G6
 var tallyReplyMax int64 = 256 << 20
