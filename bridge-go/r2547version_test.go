@@ -23,11 +23,11 @@ import (
 )
 
 func TestR2547Version(t *testing.T) {
-	if BridgeVersion != "2.5.47" || !newerVersion("2.5.47", "2.5.46") || newerVersion("2.5.46", "2.5.47") || !newerVersion("2.5.47", "2.5.6") {
+	if BridgeVersion != "2.5.48" /* 2.5.48 (r2548version_test.go) */ || !newerVersion("2.5.47", "2.5.46") || newerVersion("2.5.46", "2.5.47") || !newerVersion("2.5.47", "2.5.6") {
 		t.Fatalf("version %s", BridgeVersion)
 	}
 	al := readText("../docs/tally-allowlist.md")
-	if !strings.Contains(group(`(?m)^(First table: .*)$`, al, 1), "allowed for 2.5.47 by the owner's decision of 2026-12-30") ||
+	if !strings.Contains(group(`(?m)^(First table: .*)$`, al, 1), "as for 2.5.47 by the owner's decision of 2026-12-30") /* 2.5.48 names the line (r2548version_test.go) */ ||
 		!strings.Contains(al, "(re-measured on 2026-12-30 for 2.5.47: nothing new to measure, no request added, no request shape changed") {
 		t.Error("the allow-list does not carry 2.5.47's decision and dated line")
 	}

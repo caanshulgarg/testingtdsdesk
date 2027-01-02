@@ -1,0 +1,15 @@
+FinCom Bridge 2.5.48 - test sheet (Tally speed and steadiness), after 2.5.47's. Made-up companies only.
+Fingerprint: (filled in when the setup is built)
+
+1. Update now twice in a row with nothing changed in Tally: the second one finishes quickly; the bridge log says
+   "Keeping <company>: no master changed in Tally since the full read ...".
+2. Start a 100-entry posting: the tray icon stays green the whole time (no red flicker).
+3. Close Tally and open it again with the same company: the tray turns green within seconds, with no "not answering".
+4. Put the computer to sleep during an Update now, wake it: no red, no "not answering".
+5. Open a message box in Tally (e.g. start an alteration and leave a question open), then post: the tray tooltip and
+   Status window say "Tally not responding — check the Tally window for an open message box".
+6. With a read going, post from FinCom: the Tally page's posting line says "Waiting for Tally to finish ... since hh:mm;
+   this posting follows by itself", then the posting completes.
+7. Add a ledger in Tally, close and reopen the company: the new ledger shows in FinCom without pressing Update now.
+   Reopen it again within the hour: no second full read (log: "not again for 60 minutes").
+8. The 2.5.47 setup is still downloadable: https://staging.fincom.live/review/assets/bridge-go/FinComBridge-Setup-2.5.47.exe
