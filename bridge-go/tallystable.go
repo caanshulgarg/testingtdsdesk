@@ -16,7 +16,7 @@ package main
 //   - G8: a posting in flight is not "busy" within its own time
 //   - C: the not-answering state says to look for a message box in Tally (nothing is closed by the bridge)
 //   - E: Tally connecting to a company (first seen open, opened again, linked in FinCom) queues one full masters round of
-//     the existing kind (now, short: background rules, postings first, every request under the 2 s stop) with ledSame
+//     the existing masters-only kind (ledgers, short: no day book; background rules, postings first, 2 s stop) with ledSame
 //     bypassed, at most once per company per ConnectMastersMin (60) minutes, never while a posting goes
 
 import (
@@ -248,7 +248,9 @@ func connNote(l []M, partial bool) {
 
 // one full masters round for a company Tally connected to; false when none was queued (why: the rules below)
 func mastersConnect(company, why string) bool {
-	if !keepOn() || paused() || postingGoing() || (keepStateOf(company) == nil && !linkedHeld(company)) || mastersAutoSpent(company) {
+	// (a company never read here is left to its first read, as before: wakeLedgers' "now" run; the masters-only run has
+	// nothing to compare with and would read nothing, keep.go kind "ledgers")
+	if !keepOn() || paused() || postingGoing() || keepStateOf(company) == nil || mastersAutoSpent(company) {
 		return false
 	}
 	k := companyKey(company)
@@ -278,7 +280,9 @@ func mastersConnect(company, why string) bool {
 			start = func(runReq) bool { return false }
 		}
 	}
-	if !start(runReq{kind: "now", only: []string{company}, why: why + ": its masters read in full", short: true}) {
+	// next-fix-connect-masters-only: the masters-only run (kind "ledgers": groups, natures, the books' masters, the ledger
+	// count and list; it stops before the day book, keep.go), each request under the 2 s stop (short)
+	if !start(runReq{kind: "ledgers", only: []string{company}, why: why + ": its masters read in full", short: true}) {
 		connMu.Lock()
 		delete(connAt, k)
 		delete(connForce, k)
