@@ -22,7 +22,7 @@ func TestTrayTip(t *testing.T) {
 		{good, "FinCom Bridge " + v + " - Main bridge: reading and posting"},
 		{M{"version": v, "testMode": true, "paused": true}, "FinCom Bridge " + v + " - Test mode: reading only, not posting - Background reading paused"},
 		{M{"version": v, "paused": true, "posting": "Sending 1 of 2 to Tally"}, "FinCom Bridge " + v + " - Main bridge: reading and posting - Sending 1 of 2 to Tally"},
-		{M{"version": v, "tallyOpen": true, "cloudConnected": true, "online": true, "notAnsweringSince": "2026-10-02T12:28:00"}, "FinCom Bridge " + v + " - Main bridge: reading and posting - Tally not answering since 12:28"},
+		{M{"version": v, "tallyOpen": true, "cloudConnected": true, "online": true, "notAnsweringSince": "2026-10-02T12:28:00"}, "FinCom Bridge " + v + " - Main bridge: reading and posting - Tally not responding — check the Tally window for an open message box"},
 		{M{"version": v, "cloudConnected": true, "online": true}, "FinCom Bridge " + v + " - Main bridge: reading and posting - Tally not open"},
 		{M{"version": v, "tallyOpen": true}, "FinCom Bridge " + v + " - Main bridge: reading and posting - not connected to FinCom"},
 		{M{"version": v, "tallyOpen": true, "cloudConnected": true, "online": true, "posting": "Sending 2 of 5 to Tally"}, "FinCom Bridge " + v + " - Main bridge: reading and posting - Sending 2 of 5 to Tally"},

@@ -769,7 +769,7 @@ func TestPostingGoesFirstOverLightCheck(t *testing.T) {
 		t.Fatalf("the posting during the light check: %v in %s", r, el)
 	}
 	<-done
-	if logLines("a background read was stopped at once so FinCom's request goes first") < 1 {
+	if logLines("a background read was told to stop so FinCom's request goes next") < 1 {
 		t.Fatal("the light check's request was not stopped for the posting")
 	}
 	ids := f.ids()[n0:]

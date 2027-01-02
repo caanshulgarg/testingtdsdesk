@@ -761,6 +761,8 @@ func openCompaniesAsk(tc *TC, fresh bool) ([]M, bool) {
 	coMu.Unlock()
 	noteTallyNames(sessions) // 2.5.14
 	_ = saveFile(shared, jsonText(sessions))
+	// E (next-fix-tally-stable): a company Tally connected to gets its masters read in full (tallystable.go)
+	connNote(sessions, partial)
 	if !partial { // 2.5.8 round-2 review: an ask of some ports only is no look at every own Tally (recorder_owntally.go)
 		liveNoteOwnTally(ownOpen, ownAll)
 	}
@@ -899,10 +901,15 @@ func tallyRunning() bool {
 
 // a connection opened and closed; Tally is asked nothing
 func tallyPortOpen(port int) bool {
+	// G2 (next-fix-tally-stable): a request at this port now, or one Tally is still on, is open by definition: no port test
+	if inflightAt(port) || earlierLive(port) {
+		return true
+	}
 	openMu.Lock()
-	if v, ok := portSeen[port]; ok && time.Since(v[0].(time.Time)) < 5*time.Second {
+	prev, seen := portSeen[port]
+	if seen && time.Since(prev[0].(time.Time)) < 5*time.Second {
 		openMu.Unlock()
-		return v[1].(bool)
+		return prev[1].(bool)
 	}
 	openMu.Unlock()
 	host := cfgS("TallyHost")
@@ -915,13 +922,24 @@ func tallyPortOpen(port int) bool {
 		open = true
 	}
 	openMu.Lock()
+	if open {
+		delete(portFailAt, port)
+	} else if seen && prev[1].(bool) {
+		// G2: one slow accept is not a closed Tally: an open port is called closed only after two failed tests at least
+		// 5 s apart (a Tally program gone is closed at once: tallyRunning, before this)
+		if f, had := portFailAt[port]; !had {
+			portFailAt[port], open = time.Now(), true
+		} else if time.Since(f) < 5*time.Second {
+			open = true
+		}
+	}
 	portSeen[port] = [2]any{time.Now(), open}
 	openMu.Unlock()
 	return open
 }
 func forgetTallyOpen() {
 	openMu.Lock()
-	portSeen, runSeen = map[int][2]any{}, time.Time{}
+	portSeen, runSeen, portFailAt = map[int][2]any{}, time.Time{}, map[int]time.Time{}
 	openMu.Unlock()
 }
 
@@ -988,12 +1006,14 @@ func openCompaniesCachedOnce(mayAsk bool) []M {
 		// uses), or a port another Tally program holds now than the one that answered last: asked at once
 		if open && heldState == "closed" {
 			reopen = true
+			reopenedPort(toInt(e["port"]), false)
 		}
 		if open && e["gaveWay"] == true {
 			gave = true // an ask that gave way: asked again under the minute's wait (round-2 review, low 2)
 		}
 		if n, had := askNoteOf(toInt(e["port"])); open && had && n.pid != 0 && pidOf[toInt(e["port"])] != 0 && n.pid != pidOf[toInt(e["port"])] {
 			reopen = true
+			reopenedPort(toInt(e["port"]), true)
 		}
 		e["ok"] = open
 		e["tallyState"], e["busy"] = st, st == "busy"

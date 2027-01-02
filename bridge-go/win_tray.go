@@ -471,7 +471,7 @@ func (t *tray) statusText() string {
 	}
 	b.WriteString("\n")
 	if na := str(st["notAnsweringSince"]); na != "" {
-		fmt.Fprintf(&b, "Tally: not answering since %s (open; nothing more is asked of it until a posting, Update now or another event)\n", strings.Replace(na, "T", " ", 1))
+		fmt.Fprintf(&b, "Tally: %s (not answering since %s; open; nothing more is asked of it until a posting, Update now or another event)\n", notRespondingWords, strings.Replace(na, "T", " ", 1))
 	} else if str(st["tallyState"]) == "busy" {
 		fmt.Fprintf(&b, "Tally: busy since %s (open, answers slowly; asked again quietly) (%s)\n", str(st["busySince"]), strings.Join(strs(st["companies"]), ", "))
 	} else if truthy(st["tallyOpen"]) {

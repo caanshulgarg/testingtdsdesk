@@ -345,7 +345,7 @@ func Test02OctPostingDuringRead(t *testing.T) {
 	if el > 3*time.Second {
 		t.Fatalf("the posting took %s while a read was running (want seconds)", el)
 	}
-	if logLines("a background read was stopped at once so FinCom's request goes first") < 1 {
+	if logLines("a background read was told to stop so FinCom's request goes next") < 1 {
 		t.Fatal("the read was not stopped for the posting")
 	}
 	waitIdle(t)

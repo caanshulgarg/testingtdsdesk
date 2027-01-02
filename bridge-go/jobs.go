@@ -850,7 +850,7 @@ func jobWorker(dir string) {
 	}
 	// 2.3.1 (inflight.go): a Tally still on an earlier request the bridge stopped waiting for is waited for, in plain words
 	if earlierBusyAny() {
-		setStatus("waiting", "Waiting for Tally to finish an earlier request; this posting follows by itself")
+		setStatus("waiting", or(earlierWaitLine(), "Waiting for Tally to finish an earlier request")+"; this posting follows by itself") // G1
 	}
 	if !waitTally(nil) {
 		return

@@ -383,6 +383,7 @@ func noteSleep(from, to time.Time) {
 	writeLog(fmt.Sprintf("Heartbeat: the computer slept or its clock changed (%s to %s); FinCom is told at once", from.Format("15:04:05"), to.Format("15:04:05")))
 	saveLastStop(lastStop{At: from, Back: to, Why: "sleep"})
 	beatFresh()
+	tallyAfterWake(to) // G5 (next-fix-tally-stable)
 }
 
 // the supervisor (win_user.go): a worker that ended with a code (not asked to: 0 and 3 are a stop or a restart asked

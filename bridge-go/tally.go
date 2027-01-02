@@ -730,10 +730,13 @@ func tallyRaw(ctx context.Context, port int, x string, timeoutSec int) (string, 
 			got <- answer{nil, err}
 			return
 		}
-		b, err := io.ReadAll(resp.Body)
+		b, err := io.ReadAll(io.LimitReader(resp.Body, tallyReplyMax+1)) // G6: one reply read at most 256 MB
 		resp.Body.Close()
 		if err != nil && bounded.Load() {
 			err = errTimeout
+		}
+		if err == nil && int64(len(b)) > tallyReplyMax {
+			b, err = nil, errReplyTooBig
 		}
 		got <- answer{b, err}
 	}()
@@ -742,6 +745,9 @@ func tallyRaw(ctx context.Context, port int, x string, timeoutSec int) (string, 
 	var why error
 	select {
 	case a := <-got:
+		if errors.Is(a.err, errReplyTooBig) {
+			return "", a.err
+		}
 		if a.err != nil {
 			return "", plainNetErr(a.err)
 		}
@@ -969,7 +975,7 @@ func enterTallyLock(tc *TC, port int, cancel context.CancelFunc, post bool) (fun
 				g.cancel = nil
 				if !told {
 					told = true
-					writeLog(fmt.Sprintf("Tally %d: a background read was stopped at once so FinCom's request goes first; it resumes afterwards from where it was", port))
+					writeLog(fmt.Sprintf("Tally %d: %s", port, giveWayWords))
 				}
 			}
 			g.mu.Unlock()
@@ -1069,6 +1075,7 @@ func setInflight(port int, on bool) {
 		inflight[port] = time.Now()
 	} else {
 		delete(inflight, port)
+		delete(inflightPost, port)
 	}
 }
 
@@ -1081,7 +1088,7 @@ func tallyBusy(port int) (bool, time.Time) {
 	coolMu.Lock()
 	c, cooling := tallyCool[port]
 	coolMu.Unlock()
-	busy := (at && time.Since(t) > time.Duration(keepNum("TallyBusySec", 8))*time.Second) || (cooling && time.Now().Before(c.until)) || needProbe(port)
+	busy := (at && time.Since(t) > busyAfter(port)) || (cooling && time.Now().Before(c.until)) || needProbe(port)
 	if !busy {
 		return false, time.Time{}
 	}
@@ -1096,9 +1103,16 @@ func tallyBusy(port int) (bool, time.Time) {
 
 // one of open / busy / closed, for the heartbeat, FinCom's status and the tray
 func tallyState(port int) string {
-	if !tallyRunning() || !tallyPortOpen(port) {
+	if !tallyRunning() {
+		noteTallyGone(port)
+		noteTallyFlip(port, false, "the Tally program is not running")
 		return "closed"
 	}
+	if !tallyPortOpen(port) {
+		noteTallyFlip(port, false, "its port did not take a connection in two tests 5 s apart")
+		return "closed"
+	}
+	noteTallyFlip(port, true, "its port takes a connection")
 	if b, _ := tallyBusy(port); b {
 		return "busy"
 	}
@@ -1312,6 +1326,9 @@ func invokeTallyNow(tc *TC, port int, x string, timeoutSec int) (string, error) 
 	ctx = context.WithValue(ctx, sentKey{}, sentAt)
 	t0 := time.Now()
 	setInflight(port, true)
+	if isImportRequest(x) {
+		setInflightPost(port, timeoutSec) // G8: a posting is not "busy" within its own time
+	}
 	r, err := tallyRaw(ctx, port, x, timeoutSec)
 	// next-inflight: a request given up is held as in flight (the lock kept) until Tally finishes it; its end decides the
 	// small check (none when Tally finished it; first, after the long bound) and, within the 20 s wait, lifts the retry wait
@@ -1368,7 +1385,10 @@ func invokeTallyNow(tc *TC, port int, x string, timeoutSec int) (string, error) 
 		}
 	} else {
 		fail = err.Error()
-		if !(tc.trial && tc.unplanned) && re(`timed out|was closed|unexpected error occurred on a receive|forcibly closed`).MatchString(fail) {
+		if slept := sleptSince(t0, x, timeoutSec); slept && errors.Is(err, errTimeout) {
+			// G5: the computer slept while Tally had it: not Tally's silence (nothing marked, nothing owed)
+			writeLog(fmt.Sprintf("Tally %d: a request timed out across a sleep of this computer; not taken as Tally not answering", port))
+		} else if !(tc.trial && tc.unplanned) && re(`timed out|was closed|unexpected error occurred on a receive|forcibly closed`).MatchString(fail) {
 			// next-inflight: a request held as in flight (Tally still on it) owes no small check here: its end decides
 			// (finished: none; the long bound: the check first). One Tally closed is checked as before
 			if !held {
@@ -1383,7 +1403,7 @@ func invokeTallyNow(tc *TC, port int, x string, timeoutSec int) (string, error) 
 			}
 			busyMu.Unlock()
 			if !was {
-				writeLog(fmt.Sprintf("Tally %d is busy (no answer in %ds); nothing more is sent to it until it answers a small check (the company's name), asked once a minute", port, int(time.Since(t0).Seconds())))
+				writeLog(fmt.Sprintf("Tally %d is busy (no answer in %ds): %s; nothing more is sent to it until it answers a small check (the company's name), asked once a minute", port, int(time.Since(t0).Seconds()), notRespondingWords))
 			}
 		}
 	}

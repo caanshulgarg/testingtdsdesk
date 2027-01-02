@@ -52,7 +52,7 @@ func trayTip(st M) string {
 	case truthy(st["reconnecting"]):
 		parts = append(parts, "reconnecting to FinCom")
 	case str(st["notAnsweringSince"]) != "":
-		parts = append(parts, "Tally not answering since "+hhmm(str(st["notAnsweringSince"])))
+		parts = append(parts, notRespondingWords) // C: the tooltip's 127 characters hold these words, not the time (Status has it)
 	case str(st["tallyState"]) == "busy":
 		parts = append(parts, "Tally busy (answers slowly)")
 	}
