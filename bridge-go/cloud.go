@@ -439,6 +439,9 @@ func linkedWake(company string) {
 	}
 	go func() {
 		defer func() { _ = recover() }()
+		if mastersConnect(company, "linked in FinCom") {
+			return // E: the masters read in full (the ledger list with them)
+		}
 		if r := wakeLedgers(company, "linked in FinCom", false); r["started"] != true {
 			writeLog("Cloud: " + company + " is linked in FinCom; its ledger list is not read at once (" + or(str(r["why"]), "a read is going") + ")")
 		}

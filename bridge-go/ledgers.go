@@ -928,6 +928,7 @@ func (k *keepRun) ledgerList(company string, port int, dir string, st M, inBudge
 	delete(st, "mastersFail") // next-fix-mastersread: read in full; the retry after a failed read has nothing to do
 	st["ledRun"], st["ledAt"], st["ledFullAt"], st["ledAltM"], st["ledGuid"] = k.id, nowS(), nowS(), ls["altM"], ls["guid"]
 	save()
+	connForceDone(company) // E: the connect's full read is done; ledSame rules again
 	noteLedgersRead(company)
 	return true, nil
 }
@@ -942,7 +943,7 @@ func (k *keepRun) ledSame(company, dir string, st M, bf string) bool {
 	m := companyAlterM(company)
 	_, given := companyAlterKnown(company) // false: this check gave no numbers, the one held may be stale
 	at, ok := parseTime(str(st["ledFullAt"]))
-	if days <= 0 || k.kind == "ledgers" || !given || m <= 0 || m != toI64(st["ledAltM"]) || !ok ||
+	if days <= 0 || k.kind == "ledgers" || connForced(company) || !given || m <= 0 || m != toI64(st["ledAltM"]) || !ok ||
 		str(st["guid"]) == "" || str(st["guid"]) != str(st["ledGuid"]) ||
 		nowFn().Sub(at) > time.Duration(days)*24*time.Hour || str(st["ledOpeningsAt"]) != bf ||
 		nextPoison(st, 0) > 0 || st["mastersFail"] != nil || exists(ledResendFile(dir)) {

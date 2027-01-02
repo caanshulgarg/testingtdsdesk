@@ -229,6 +229,7 @@ func trayStatus() M {
 	missed := cloud && !bFail.IsZero()
 	online := cloud && !bOK.IsZero() && (!missed || time.Since(bFail) < time.Duration(3*beatEvery()+30)*time.Second)
 	reconnecting := missed && online
+	noteFlip("cloud", online, map[bool]string{true: "Tray: FinCom's cloud reachable again", false: "Tray: FinCom's cloud not reachable (internet or FinCom offline); the icon is red until it answers"}[online]) // G4
 	tstate, tsince := tallyOverall(openCompaniesCached())
 	return M{"ok": true, "version": BridgeVersion, "runMode": runMode, "testMode": testMode(), "readOnly": readOnlyWhy(), "paused": paused(), "tallyOpen": tallyOpen, "companies": cos,
 		"nightlyAt": keepDailyAt(), "lastRead": lastReadAt(), "notAnsweringSince": notAnsweringSince(), "tallyRequests": tallySent.Load(), "tallyLastRequest": unixText(tallySentAt.Load()),
