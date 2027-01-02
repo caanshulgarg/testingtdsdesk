@@ -1,7 +1,7 @@
 # FinCom bridge 2.5.48: security review (record)
 
-Range: 07068591d..c405d6ef3 (07068591d is 2.5.47's version commit; c405d6ef3 is the merge of staging-next into the
-2.5.48 branch, next-bridge-2548).
+Range: 07068591d..096212b61 (07068591d is 2.5.47's version commit; 096212b61 is the latest merge of staging-next into
+the 2.5.48 branch, next-bridge-2548).
 
 Reviewer: independent review agent (the same per-branch reviews as docs/reviews/bridge-2.5.48-code-review.md, which
 covered correctness and safety together). Reviews done on 02-Jan-2027.
