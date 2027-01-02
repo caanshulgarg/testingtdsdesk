@@ -57,3 +57,12 @@ export function followAskable(r, follow) {
   if (mid && mid.length <= 18 && /[1-9]/.test(mid)) return true;
   return String(r.vch_type || "").trim() !== "" && String(r.vch_no || "").trim() !== "";
 }
+
+// next-fix-company-check: a bridge's copy state (kind "state") is taken only from a bridge serving the book now
+// (tally_read_serving: the company open in its own Tally under the link's GUID, fresh) when any bridge serves it. A bridge
+// that has not the company open would otherwise overwrite tally_books.state with an old copy of its own, hiding the
+// serving bridge's trouble. Nobody serving (Tally closed everywhere, a cloud without 146, an error): taken, as before
+export function stateTaken(serving, devId, bridgeId) {
+  const list = Array.isArray(serving) ? serving.filter((s) => s && s.device && s.bridge) : [];
+  return !list.length || list.some((s) => String(s.device) === String(devId) && String(s.bridge) === String(bridgeId));
+}

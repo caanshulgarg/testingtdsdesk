@@ -18,12 +18,12 @@ import (
 func fcCollection(id, company, statics, typ, fetch, filter string) string {
 	sv := "<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>"
 	if company != "" {
-		sv += "<SVCURRENTCOMPANY>" + esc(tallyCo(company)) + "</SVCURRENTCOMPANY>"
+		sv += "<SVCURRENTCOMPANY>" + coXML(company) + "</SVCURRENTCOMPANY>"
 	}
 	flt, sys := "", ""
 	if filter != "" {
 		flt = "<FILTERS>" + id + "Only</FILTERS>"
-		sys = `<SYSTEM TYPE="Formulae" NAME="` + id + `Only">` + esc(filter) + "</SYSTEM>"
+		sys = `<SYSTEM TYPE="Formulae" NAME="` + id + `Only">` + ctlRefs(esc(filter)) + "</SYSTEM>" // a company's name in it: as coXML
 	}
 	return "<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>" + id + "</ID></HEADER>" +
 		"<BODY><DESC><STATICVARIABLES>" + sv + statics + "</STATICVARIABLES><TDL><TDLMESSAGE>" +
