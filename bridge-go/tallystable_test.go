@@ -25,6 +25,19 @@ func tsBridge(t *testing.T) *standTally {
 	return f
 }
 
+// a company kept in step here (its keep.json), as after its first read
+func tsKept(t *testing.T, company string) {
+	t.Helper()
+	dir := syncFolder(company)
+	_ = os.MkdirAll(dir, 0o755)
+	if keepStateOf(company) == nil {
+		saveKeepState(dir, M{"company": company, "from": "20260401", "next": "20260401", "phase": "live"})
+	}
+	if keepStateOf(company) == nil {
+		t.Fatalf("no keep state for %s", company)
+	}
+}
+
 // the port test's last result made older (its 5 s cache over), and the first failed test with it
 func tsAgePort(port int, by time.Duration) {
 	openMu.Lock()
@@ -425,12 +438,13 @@ func TestTallyStableConnectMasters(t *testing.T) {
 	defer func() { connStart = old }()
 	connReset()
 	cloudLinksMu.Lock()
-	cloudLinksHeld = map[string]bool{"ZZ TEST": true}
+	cloudLinksHeld = map[string]bool{"ZZ TEST": true, "NEW CO": true}
 	cloudLinksMu.Unlock()
+	tsKept(t, "ZZ TEST") // kept here (a company never read is left to its first read: below)
 	open := []M{{"port": 9000, "ok": true, "companies": []any{M{"name": "ZZ TEST"}}}}
 	closed := []M{{"port": 9000, "ok": false, "companies": []any{}}}
 	connNote(open, false)
-	if len(got) != 1 || got[0].kind != "now" || !got[0].short || len(got[0].only) != 1 || got[0].only[0] != "ZZ TEST" || !connForced("ZZ TEST") {
+	if len(got) != 1 || got[0].kind != "ledgers" || !got[0].short || len(got[0].only) != 1 || got[0].only[0] != "ZZ TEST" || !connForced("ZZ TEST") {
 		t.Fatalf("connect: %+v forced %v", got, connForced("ZZ TEST"))
 	}
 	connNote(open, false) // still open: nothing more
@@ -460,6 +474,10 @@ func TestTallyStableConnectMasters(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("after the posting, over an hour on: %d runs", len(got))
 	}
+	// a linked company never read on this computer: not this run (its first read stays wakeLedgers' "now" run)
+	if mastersConnect("NEW CO", "linked in FinCom") || len(got) != 2 {
+		t.Fatal("a never-read company queued a masters-only run")
+	}
 	// linked in FinCom: the same rule (within the hour now: not again)
 	if mastersConnect("ZZ TEST", "linked in FinCom") {
 		t.Fatal("linked again within the hour: forced again")
@@ -477,6 +495,8 @@ func TestTallyStableConnectGuardFileKept(t *testing.T) {
 	cloudLinksMu.Lock()
 	cloudLinksHeld = map[string]bool{"ZZ TEST": true, "CO B": true}
 	cloudLinksMu.Unlock()
+	tsKept(t, "ZZ TEST")
+	tsKept(t, "CO B")
 	f := "2006-01-02T15:04:05"
 	_ = saveFile(sp("connect-masters.json"), jsonText(M{companyKey("ZZ TEST"): time.Now().Add(-2 * time.Hour).Format(f), companyKey("CO B"): time.Now().Add(-10 * time.Minute).Format(f)}))
 	connMu.Lock() // a restart: nothing in memory
@@ -518,5 +538,31 @@ func TestTallyStableConnectBypassesLedSame(t *testing.T) {
 	fullRound(t, f.port, "now", "r3")
 	if f.n(ledListID) != n {
 		t.Fatal("after the forced round, ledSame rules again")
+	}
+}
+
+// next-fix-connect-masters-only: a connect's run reads the masters in full and never the day book
+func TestConnectMastersOnlyNoDayBook(t *testing.T) {
+	f := ledgerTally(t, 30, `,"LedgerChunk":8,"LedgerSameDays":7`)
+	setCfg("ReadDays", true)
+	connReset()
+	old := connStart
+	connStart = func(r runReq) bool { return startKeepRun(r) }
+	defer func() { connStart = old }()
+	tsKept(t, zz)
+	if !mastersConnect(zz, "Tally connected to the company") {
+		t.Fatal("not queued")
+	}
+	for i := 0; i < 100 && f.n(ledListID) == 0; i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
+	waitIdle(t)
+	if f.n(ledListID) == 0 || f.n(grpListID) == 0 {
+		t.Fatalf("the masters not read: %v", f.ids())
+	}
+	for _, id := range []string{"Day Book", "TDSDeskVchHeads", dayHeadsID, vchBatchID, "TDSDeskKeepList", sliceID, vchObjectID} {
+		if f.n(id) != 0 {
+			t.Fatalf("a connect's run read the day book (%s): %v", id, f.ids())
+		}
 	}
 }
