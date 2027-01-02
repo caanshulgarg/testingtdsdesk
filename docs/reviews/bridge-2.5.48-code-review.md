@@ -1,6 +1,6 @@
 # FinCom bridge 2.5.48: code review (record)
 
-Range: 07068591d..096212b61 (07068591d is 2.5.47's version commit; 096212b61 is the latest merge of staging-next into
+Range: 07068591d..12a7684d5 (07068591d is 2.5.47's version commit; 12a7684d5 is the latest merge of staging-next into
 the 2.5.48 branch, next-bridge-2548).
 
 Reviewer: independent review agent (a separate session per branch), one review and one targeted re-check of the fixes
@@ -18,6 +18,11 @@ commit:
 - next-fix-wait-words (e2504205e; merge e3c3d0ffd, brought in by 096212b61): the posting wait line names what Tally
   is busy with in plain words (text only). Independent review: SHIP (no behaviour change; map keys are real request
   ids; nothing parses the text; note: the time now shows in brackets).
+- next-fix-company-check (1b14583ae; merge fda6e7385, brought in by 12a7684d5): company names holding control
+  characters (e.g. a trailing CR LF) are sent as character references so Tally matches them; clean names byte-identical;
+  beat says notOpen when the check does not list the company; state is pushed only when this Tally listed the company
+  open, and the cloud keeps only the serving bridge's state. Independent review: SHIP (no site missed, no double
+  escaping, allow-list unchanged; note: confirm once on a live Tally that &#13;&#10; is accepted).
 - f4310ea7f and 2be6a4271: 2.5.47's independent review fixes and its full go test's two findings; recorded in
   docs/reviews/bridge-2.5.47-review.md (checked by the build session, not re-reviewed independently).
 - 4bf9381c5: the version string, version tests, notes, test sheet, allow-list lines pending the owner's decision;
