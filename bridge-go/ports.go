@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -743,6 +744,7 @@ func openCompaniesAsk(tc *TC, fresh bool) ([]M, bool) {
 				if ownT(pp) {
 					noteBooksFrom(name, nt(c, "BOOKSFROM")) // 2.5.0: the ledger reads' period, from this user's own Tally only (booksfrom.go)
 					ownOpen[liveOwnKey(nt(c, "GUID"), name)], ownOpen[liveOwnKey("", name)] = name, name
+					stateSeenOpen(name) // next-fix-company-check: its copy's state may go to FinCom (cloud.go pushCloudState)
 				}
 				list = append(list, M{"name": name, "from": nt(c, "STARTINGFROM"), "to": nt(c, "ENDINGAT"), "guid": nt(c, "GUID"), "gstin": str(inf["gstin"]), "pan": str(inf["pan"]),
 					"booksFrom": normDate(nt(c, "BOOKSFROM"))})
@@ -864,6 +866,27 @@ func tallyCo(company string) string {
 		}
 	}
 	return or(name, company)
+}
+
+// next-fix-company-check: a company's name in a request's XML: Tally's own spelling (tallyCo), escaped, and a control
+// character in it (a line break or tab Tally holds at a name's end) as a numeric reference, as Tally's export writes it.
+// Sent raw, an XML reader turns CR LF into LF and Tally looks for another name (the company check came back empty). A
+// name with no control character is byte for byte as before
+func coXML(company string) string { return ctlRefs(esc(tallyCo(company))) }
+
+func ctlRefs(s string) string {
+	if strings.IndexFunc(s, func(r rune) bool { return r < 0x20 }) < 0 {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		if r < 0x20 {
+			b.WriteString("&#" + strconv.Itoa(int(r)) + ";")
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 func sessCompanies(s M) []M {
@@ -1265,7 +1288,7 @@ func companiesRequest() string {
 
 // one company's GSTIN and PAN (the company's own master fields)
 func coInfoRequest(name string) string {
-	extra := `<FILTERS>TDSDeskThisCo</FILTERS></COLLECTION><SYSTEM TYPE="Formulae" NAME="TDSDeskThisCo">$Name = "` + esc(strings.ReplaceAll(tallyCo(name), `"`, "")) + `"</SYSTEM><COLLECTION NAME="TDSDeskUnused" ISMODIFY="No"><TYPE>Company</TYPE>`
+	extra := `<FILTERS>TDSDeskThisCo</FILTERS></COLLECTION><SYSTEM TYPE="Formulae" NAME="TDSDeskThisCo">$Name = "` + ctlRefs(esc(strings.ReplaceAll(tallyCo(name), `"`, ""))) + `"</SYSTEM><COLLECTION NAME="TDSDeskUnused" ISMODIFY="No"><TYPE>Company</TYPE>`
 	return collectionRequest("TDSDeskCompanyInfo", "Company", "NAME,GSTREGISTRATIONNUMBER,INCOMETAXNUMBER,GSTREGISTRATIONDETAILS.LIST,GUID", name, extra)
 }
 

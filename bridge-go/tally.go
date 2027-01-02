@@ -254,7 +254,7 @@ func nameOf(n *Node) string {
 func collectionRequest(id, typ, fetch, company, extra string) string {
 	sv := "<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>"
 	if company != "" {
-		sv += "<SVCURRENTCOMPANY>" + esc(tallyCo(company)) + "</SVCURRENTCOMPANY>"
+		sv += "<SVCURRENTCOMPANY>" + coXML(company) + "</SVCURRENTCOMPANY>"
 	}
 	return "<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>" + id + "</ID></HEADER>" +
 		"<BODY><DESC><STATICVARIABLES>" + sv + "</STATICVARIABLES><TDL><TDLMESSAGE>" +
@@ -1616,7 +1616,7 @@ func companyCheckRequest(company string) string {
 const cnReportID = "FinComCompanyNumbers"
 
 func companyNumbersRequest(company string) string {
-	co := esc(tallyCo(company))
+	co := coXML(company)
 	return "<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Data</TYPE><ID>" + cnReportID + "</ID></HEADER>" +
 		"<BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT><SVCURRENTCOMPANY>" + co + "</SVCURRENTCOMPANY></STATICVARIABLES><TDL><TDLMESSAGE>" +
 		`<REPORT NAME="` + cnReportID + `" ISMODIFY="No"><FORMS>FinComCNForm</FORMS></REPORT>` +
@@ -1628,7 +1628,7 @@ func companyNumbersRequest(company string) string {
 		`<FIELD NAME="FinComCNVch" ISMODIFY="No"><SET>$AltVchId</SET><XMLTAG>ALTVCHID</XMLTAG></FIELD>` +
 		`<FIELD NAME="FinComCNMst" ISMODIFY="No"><SET>$AltMstId</SET><XMLTAG>ALTMSTID</XMLTAG></FIELD>` +
 		`<COLLECTION NAME="FinComCNCos" ISMODIFY="No"><TYPE>Company</TYPE><FILTERS>FinComCNOnly</FILTERS></COLLECTION>` +
-		`<SYSTEM TYPE="Formulae" NAME="FinComCNOnly">` + esc(`$Name = "`+strings.ReplaceAll(tallyCo(company), `"`, "")+`"`) + `</SYSTEM>` +
+		`<SYSTEM TYPE="Formulae" NAME="FinComCNOnly">` + ctlRefs(esc(`$Name = "`+strings.ReplaceAll(tallyCo(company), `"`, "")+`"`)) + `</SYSTEM>` +
 		"</TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>"
 }
 

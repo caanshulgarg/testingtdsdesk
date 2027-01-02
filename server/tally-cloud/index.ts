@@ -270,7 +270,7 @@ import { parkedPart } from "../_shared/parkedlist.js";   // FinCom Bridge 2.5.39
 import { renameRefused } from "./renamerefusal.js";   // FINCOM-CLOUD-STAGING-7: a rename the guard refuses is an answer, not a fault (left out of Sentry)
 import { storeFailReport } from "./recorderfail.js";   // migration 225: a recorder line the database could not store goes to Sentry (codes only)
 import { cleanFastMeasure, fastMeasurePass } from "./fastmeasure.js";   // next-fast-measure (migration 148): the fast-read measurement
-import { servingGate, beatOnly, lineFollows, followAskable } from "./readfollow.js";   // next-link-follow (migration 146): every bridge with the company open serves it
+import { servingGate, beatOnly, lineFollows, followAskable, stateTaken } from "./readfollow.js";   // next-link-follow (migration 146): every bridge with the company open serves it
 import { startDecision, earliestKnown, booksFromDay, memoAnswers, movedWords, istDay, uuidOfHex, dayOf } from "./bookstart.js";   // next-book-start: a book's start (bookStartFromState)
 import { corsFor } from "../_shared/cors.ts";   // the one list of headers for every function (server/_shared/cors.ts)
 import { cloudReporter } from "../_shared/sentry.ts";
@@ -7570,6 +7570,12 @@ Deno.serve(sentry.wrap(async (req) => {
         if (!book) return reply(409, { ok: false, notLinked: true, error: "This Tally company is not linked to a FinCom client yet." });
         { const elsewhere = await otherPlace(firm, book, dev, body); if (elsewhere) return reply(409, elsewhere); }
         const st = cleanState(body.state && typeof body.state === "object" ? body.state : {});
+        // next-fix-company-check: a bridge not serving the book while another does (its old copy would hide the serving
+        // bridge's state and trouble): answered ok, nothing kept. Without 146 or on an error: kept, as before
+        {
+          const { data: serving, error: se } = await db.rpc("tally_read_serving", { p_firm: firm, p_book: book });
+          if (!se && !stateTaken(serving, dev.id, bridgeOf(dev, body, false).id)) return reply(200, { ok: true, kept: false, why: "another FinCom Bridge has this company open in its Tally; its state is kept" });
+        }
         // next-book-start: the book's start when it has none or an earlier one is known; a wanted earlier day kept with the
         // state (fincomWant) for booksFromFor
         const want = await bookStartFromState(book, { stateFrom: st.from });

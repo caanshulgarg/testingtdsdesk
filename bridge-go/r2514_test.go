@@ -535,16 +535,17 @@ func TestR2514CompanyNameRawToTallyCleanToCloud(t *testing.T) {
 	tallyNames.Store(nil)
 	before := build(clean)
 	// Tally's list names the company with edge characters: asked with them, byte for byte, whichever spelling asks
+	// (next-fix-company-check: a control character as the numeric reference Tally's export writes, &#4;)
 	noteTallyNames([]M{{"ok": true, "companies": []any{M{"name": raw}}}})
 	for _, co := range []string{raw, clean, "made up & co"} {
 		for id, x := range build(co) {
-			if pinCo(x) != raw || !strings.Contains(x, "<SVCURRENTCOMPANY>"+esc(raw)+"</SVCURRENTCOMPANY>") {
+			if pinCo(x) != raw || !strings.Contains(x, "<SVCURRENTCOMPANY>"+ctlRefs(esc(raw))+"</SVCURRENTCOMPANY>") {
 				t.Errorf("%s asked as %q: the company sent %q", id, co, pinCo(x))
 			}
 		}
 	}
 	for _, id := range []string{"FinComCompany", "FinComCompanyNumbers", "TDSDeskCompanyInfo"} {
-		if x := build(clean)[id]; !strings.Contains(x, esc(`$Name = "`+raw+`"`)) && !strings.Contains(x, `$Name = "`+esc(raw)+`"`) {
+		if x := build(clean)[id]; !strings.Contains(x, ctlRefs(esc(`$Name = "`+raw+`"`))) && !strings.Contains(x, `$Name = "`+ctlRefs(esc(raw))+`"`) {
 			t.Errorf("%s: its own name filter is not Tally's spelling: %s", id, x)
 		}
 	}
