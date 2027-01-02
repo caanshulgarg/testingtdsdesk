@@ -243,7 +243,26 @@ func TestTallyStableG1WaitWords(t *testing.T) {
 	earlierMu.Lock()
 	earlier[9000] = &abandonSlot{id: "FinComDayHeads", at: at}
 	earlierMu.Unlock()
-	if w := earlierWaitLine(); w != "Waiting for Tally to finish FinComDayHeads since 14:05" {
+	if w := earlierWaitLine(); w != "Waiting for Tally to finish reading entries (since 14:05)" {
+		t.Fatalf("words: %q", w)
+	}
+	// next-fix-wait-words: plain words for staff, never the request's id
+	for id, want := range map[string]string{
+		ledListID: "reading the ledger list", "TDSDeskLedgers": "reading the ledger list", ledChangesID: "reading the ledger list",
+		"Day Book": "reading entries", "TDSDeskVchHeads": "reading entries", vchBatchID: "reading entries", vchObjectID: "reading entries",
+		grpListID: "reading masters", natListID: "reading masters", vchTypesID: "reading masters", billOpenID: "reading masters",
+		"TDSDeskCompanies": "checking the company", "FinComCompany": "checking the company", cnReportID: "checking the company",
+		"Import": "an earlier posting", payrollImportID: "an earlier posting",
+		"SomethingNew": "an earlier request", "": "an earlier request",
+	} {
+		if got := waitWhat(id); got != want {
+			t.Errorf("%q: %q (want %q)", id, got, want)
+		}
+	}
+	earlierMu.Lock()
+	earlier[9000] = &abandonSlot{id: "Import", at: at}
+	earlierMu.Unlock()
+	if w := earlierWaitLine(); w != "Waiting for Tally to finish an earlier posting (since 14:05)" {
 		t.Fatalf("words: %q", w)
 	}
 	if strings.Contains(giveWayWords, "stopped at once") {
