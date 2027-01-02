@@ -114,6 +114,22 @@ func TestTallyStableG3ReopenClearsProbe(t *testing.T) {
 	coMu.Unlock()
 	setProbeAfterTimeout(f.port)
 	setTallyStuck(f.port)
+	// the same Tally program closed -> open (only its port test failed): the owed check and the mark stay (review 3)
+	_ = openCompaniesCached()
+	if !needProbe(f.port) || readObjFile(stuckFile()) == nil {
+		t.Fatal("a same-process closed -> open cleared the owed small check or the mark")
+	}
+	// the Tally program really gone in between: cleared
+	_ = saveFile(shared, jsonText(held))
+	coMu.Lock()
+	coCache = nil
+	coMu.Unlock()
+	tallyStandInClosed = true
+	forgetTallyOpen()
+	_ = tallyState(f.port)
+	tallyStandInClosed = false
+	forgetTallyOpen()
+	askAfreshAt.Store(0)
 	n0 := f.n("TDSDeskCompanies")
 	_ = openCompaniesCached()
 	if needProbe(f.port) || readObjFile(stuckFile()) != nil {
@@ -152,7 +168,8 @@ func TestTallyStableG4FlipLogged(t *testing.T) {
 	}
 }
 
-// G5: at a wake the open/closed cache and the small check owed go
+// G5: at a wake the open/closed cache goes; a small check owed from before the sleep (a Tally stuck on a message box
+// overnight) stays owed (review of 39578c499, 1)
 func TestTallyStableG5WakeClears(t *testing.T) {
 	f := tsBridge(t)
 	_ = tallyPortOpen(f.port)
@@ -161,8 +178,8 @@ func TestTallyStableG5WakeClears(t *testing.T) {
 	openMu.Lock()
 	n := len(portSeen)
 	openMu.Unlock()
-	if n != 0 || needProbe(f.port) {
-		t.Fatalf("after a wake: port results %d, small check owed %v", n, needProbe(f.port))
+	if n != 0 || !needProbe(f.port) {
+		t.Fatalf("after a wake: port results %d (want 0), small check owed %v (want kept)", n, needProbe(f.port))
 	}
 }
 
@@ -243,7 +260,7 @@ func TestTallyStableG6ReplyCap(t *testing.T) {
 	}
 }
 
-// G8: a posting in flight is not "busy" after 8 s while within its own time; a read is, as before
+// G8: a posting in flight reads "busy" after 60 s (not 8 s, not its whole 120-300 s; review 4); a read after 8 s, as before
 func TestTallyStableG8PostingNotBusy(t *testing.T) {
 	tsBridge(t)
 	const port = 4343
@@ -253,13 +270,13 @@ func TestTallyStableG8PostingNotBusy(t *testing.T) {
 	busyMu.Unlock()
 	defer setInflight(port, false)
 	if b, _ := tallyBusy(port); b {
-		t.Fatal("a posting 30 s into its 120 s: not busy")
+		t.Fatal("a posting 30 s in flight: not busy")
 	}
 	busyMu.Lock()
-	inflight[port] = time.Now().Add(-130 * time.Second)
+	inflight[port] = time.Now().Add(-70 * time.Second)
 	busyMu.Unlock()
 	if b, _ := tallyBusy(port); !b {
-		t.Fatal("a posting past its own time: busy")
+		t.Fatal("a posting 70 s in flight (a message box?): busy")
 	}
 	setInflight(port, false)
 	busyMu.Lock()
@@ -423,7 +440,7 @@ func TestTallyStableConnectMasters(t *testing.T) {
 		t.Fatalf("a second connect within 60 min: %d runs", len(got))
 	}
 	connMu.Lock() // the bridge started again (its memory gone, the file kept): not forced again within the hour
-	connAt, connOpen = map[string]time.Time{}, map[string]bool{}
+	connAt, connOpen, connLoaded = map[string]time.Time{}, map[string]bool{}, false
 	connMu.Unlock()
 	connNote(open, false)
 	if len(got) != 1 {
@@ -446,6 +463,33 @@ func TestTallyStableConnectMasters(t *testing.T) {
 	// linked in FinCom: the same rule (within the hour now: not again)
 	if mastersConnect("ZZ TEST", "linked in FinCom") {
 		t.Fatal("linked again within the hour: forced again")
+	}
+}
+
+// E: the guard read back from connect-masters.json after a restart keeps every company's entry (review 2)
+func TestTallyStableConnectGuardFileKept(t *testing.T) {
+	tsBridge(t)
+	var got []runReq
+	old := connStart
+	connStart = func(r runReq) bool { got = append(got, r); return true }
+	defer func() { connStart = old }()
+	connReset()
+	cloudLinksMu.Lock()
+	cloudLinksHeld = map[string]bool{"ZZ TEST": true, "CO B": true}
+	cloudLinksMu.Unlock()
+	f := "2006-01-02T15:04:05"
+	_ = saveFile(sp("connect-masters.json"), jsonText(M{companyKey("ZZ TEST"): time.Now().Add(-2 * time.Hour).Format(f), companyKey("CO B"): time.Now().Add(-10 * time.Minute).Format(f)}))
+	connMu.Lock() // a restart: nothing in memory
+	connAt, connOpen, connLoaded = map[string]time.Time{}, map[string]bool{}, false
+	connMu.Unlock()
+	if !mastersConnect("ZZ TEST", "Tally connected to the company") {
+		t.Fatal("over an hour since the last: forced")
+	}
+	if str(readObjFile(sp("connect-masters.json"))[companyKey("CO B")]) == "" {
+		t.Fatal("the other company's guard lost from the file")
+	}
+	if mastersConnect("CO B", "Tally connected to the company") || len(got) != 1 {
+		t.Fatal("the other company forced again within its hour")
 	}
 }
 

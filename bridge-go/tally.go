@@ -1104,6 +1104,7 @@ func tallyBusy(port int) (bool, time.Time) {
 // one of open / busy / closed, for the heartbeat, FinCom's status and the tray
 func tallyState(port int) string {
 	if !tallyRunning() {
+		noteTallyGone(port)
 		noteTallyFlip(port, false, "the Tally program is not running")
 		return "closed"
 	}

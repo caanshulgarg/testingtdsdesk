@@ -34,6 +34,7 @@ var portFailAt = map[int]time.Time{} // G2: port -> the first failed port test o
 var (
 	flipMu   sync.Mutex
 	flipSeen = map[string]bool{}
+	procGone = map[int]bool{} // G3: port -> the Tally program was seen not running since the port last opened
 )
 
 // the first look only notes the state; a change after it is one log line
@@ -47,13 +48,28 @@ func noteFlip(key string, open bool, line string) {
 	}
 }
 
+func noteTallyGone(port int) {
+	flipMu.Lock()
+	procGone[port] = true
+	flipMu.Unlock()
+}
+
 func noteTallyFlip(port int, open bool, why string) {
 	to := map[bool]string{true: "closed -> open", false: "open -> closed"}[open]
 	noteFlip(fmt.Sprintf("tally:%d", port), open, fmt.Sprintf("Tally %d: %s (%s)", port, to, why))
 }
 
 // --- G3
-func reopenedPort(port int) {
+// only a new Tally process (another PID on the port, or the Tally program not running in between: procGone); the same
+// process whose port test failed and came back may still be on the old request
+func reopenedPort(port int, newProc bool) {
+	flipMu.Lock()
+	gone := procGone[port]
+	delete(procGone, port)
+	flipMu.Unlock()
+	if !newProc && !gone {
+		return
+	}
 	if needProbe(port) || readObjFile(stuckFile()) != nil {
 		writeLog(fmt.Sprintf("Tally %d opened again (or another Tally program holds its port): no small check owed, no 'not answering' mark kept", port))
 	}
@@ -62,11 +78,10 @@ func reopenedPort(port int) {
 }
 
 // --- G5
+// (a small check owed from before the sleep stays owed: that Tally may be stuck on a message box; a timeout across the
+// sleep owes none: sleptSince)
 func tallyAfterWake(to time.Time) {
 	forgetTallyOpen()
-	probeMu.Lock()
-	probes = map[int]*probeState{}
-	probeMu.Unlock()
 }
 
 // whether the computer slept while a request sent at t0 waited, by the heartbeat's own signs (beatWait): the wall clock
@@ -132,13 +147,14 @@ func earlierLive(port int) bool {
 	return s != nil && s.until.IsZero()
 }
 
-// how long a request may be at Tally before it reads "busy": TallyBusySec (8), a posting its own time
+// how long a request may be at Tally before it reads "busy": TallyBusySec (8); a posting 60 s (TallyPostBusySec: a
+// normal 50-line posting answers well within it, one stuck on a message box shows busy after it)
 func busyAfter(port int) time.Duration {
 	d := time.Duration(keepNum("TallyBusySec", 8)) * time.Second
 	busyMu.Lock()
-	p := inflightPost[port]
+	_, post := inflightPost[port]
 	busyMu.Unlock()
-	if pd := time.Duration(p) * time.Second; pd > d {
+	if pd := time.Duration(keepNum("TallyPostBusySec", 60)) * time.Second; post && pd > d {
 		return pd
 	}
 	return d
@@ -149,10 +165,11 @@ const notRespondingWords = "Tally not responding — check the Tally window for 
 
 // --- E: masters read in full when Tally connects to a company
 var (
-	connMu    sync.Mutex
-	connAt    = map[string]time.Time{} // companyKey -> when a connect last forced the read
-	connForce = map[string]bool{}      // companyKey -> ledSame bypassed until the full read is done
-	connOpen  = map[string]bool{}      // companyKey -> open at the last company list
+	connMu     sync.Mutex
+	connAt     = map[string]time.Time{} // companyKey -> when a connect last forced the read
+	connForce  = map[string]bool{}      // companyKey -> ledSame bypassed until the full read is done
+	connOpen   = map[string]bool{}      // companyKey -> open at the last company list
+	connLoaded bool                     // connect-masters.json read into connAt (once a run)
 	// the run's start (tests set it); nil: startKeepRun, and under go test nothing (as askAfreshBg: no run a test did
 	// not ask for)
 	connStart func(runReq) bool
@@ -164,12 +181,13 @@ func init() { connRun = startKeepRun } // (set here: startKeepRun reaches the co
 
 func connReset() {
 	connMu.Lock()
-	connAt, connForce, connOpen = map[string]time.Time{}, map[string]bool{}, map[string]bool{}
+	connAt, connForce, connOpen, connLoaded = map[string]time.Time{}, map[string]bool{}, map[string]bool{}, false
 	connMu.Unlock()
 	if syncDir() != "" {
 		_ = os.Remove(sp("connect-masters.json"))
 	}
 }
+
 // (under connMu)
 func connSave() {
 	if syncDir() == "" {
@@ -235,10 +253,17 @@ func mastersConnect(company, why string) bool {
 	}
 	k := companyKey(company)
 	connMu.Lock()
-	at, ok := connAt[k]
-	if !ok && syncDir() != "" { // the last one across a restart too (connect-masters.json): a restart loop is no storm
-		at, ok = parseTime(str(readObjFile(sp("connect-masters.json"))[k]))
+	if !connLoaded && syncDir() != "" { // the last ones across a restart too (connect-masters.json): a restart loop is no storm
+		connLoaded = true
+		for fk, v := range readObjFile(sp("connect-masters.json")) {
+			if t, ok := parseTime(str(v)); ok {
+				if _, had := connAt[fk]; !had {
+					connAt[fk] = t
+				}
+			}
+		}
 	}
+	at, ok := connAt[k]
 	if ok && nowFn().Sub(at) < connEvery() {
 		connMu.Unlock()
 		return false

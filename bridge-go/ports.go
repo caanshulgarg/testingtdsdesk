@@ -1006,14 +1006,14 @@ func openCompaniesCachedOnce(mayAsk bool) []M {
 		// uses), or a port another Tally program holds now than the one that answered last: asked at once
 		if open && heldState == "closed" {
 			reopen = true
-			reopenedPort(toInt(e["port"]))
+			reopenedPort(toInt(e["port"]), false)
 		}
 		if open && e["gaveWay"] == true {
 			gave = true // an ask that gave way: asked again under the minute's wait (round-2 review, low 2)
 		}
 		if n, had := askNoteOf(toInt(e["port"])); open && had && n.pid != 0 && pidOf[toInt(e["port"])] != 0 && n.pid != pidOf[toInt(e["port"])] {
 			reopen = true
-			reopenedPort(toInt(e["port"]))
+			reopenedPort(toInt(e["port"]), true)
 		}
 		e["ok"] = open
 		e["tallyState"], e["busy"] = st, st == "busy"
