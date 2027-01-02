@@ -731,9 +731,29 @@ func shadowNote(r cloudResp) string {
 	return ""
 }
 
-// the copy's state for FinCom, once a minute at most
+// next-fix-company-check: the companies this user's own Tally named open since their state last went to FinCom. A
+// bridge whose Tally has not the company open never sends its copy's state: an old copy (another login's on a shared
+// computer) overwrote the state, and the trouble, of the bridge that reads the company
+var (
+	stateOpenMu sync.Mutex
+	stateOpen   = map[string]bool{}
+)
+
+func stateSeenOpen(company string) {
+	stateOpenMu.Lock()
+	stateOpen[companyKey(company)] = true
+	stateOpenMu.Unlock()
+}
+
+// the copy's state for FinCom, once a minute at most, only when this user's Tally named the company open since the last
 func pushCloudState(company, dir string) {
 	if t, ok := cloudStateAt[company]; ok && time.Since(t).Seconds() < float64(keepNum("CloudStateSec", 60)) {
+		return
+	}
+	stateOpenMu.Lock()
+	seen := stateOpen[companyKey(company)]
+	stateOpenMu.Unlock()
+	if !seen {
 		return
 	}
 	m := readObjFileBak(filepath.Join(dir, "manifest.json"))
@@ -744,6 +764,9 @@ func pushCloudState(company, dir string) {
 		"queue": len(cloudQueue(dir)), "computer": computerName()}
 	if r := invokeCloud(M{"kind": "state", "company": company, "state": st}, 30); r.code == 200 {
 		cloudStateAt[company] = time.Now()
+		stateOpenMu.Lock()
+		delete(stateOpen, companyKey(company))
+		stateOpenMu.Unlock()
 	}
 }
 

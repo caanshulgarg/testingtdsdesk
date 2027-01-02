@@ -54,6 +54,9 @@ type tellName struct {
 type tellLight struct {
 	code string // tellLightFailed, tellOver2s; "" after a check that gave numbers
 	at   time.Time
+	// next-fix-company-check: Tally answered the check without the company (keep.go's "not open in this Tally"): the
+	// beat's skip says notOpen, so FinCom shows that reason, not only "no numbers"
+	notListed bool
 }
 
 // the beat answer's booksFrom {company: yyyymmdd | ""}: a company with a day is a linked book FinCom named (kept);
@@ -100,7 +103,7 @@ func noteTellLight(company string, err error, gave bool) {
 		code = tellLightFailed
 	}
 	tellSt.Lock()
-	tellSt.light[k] = tellLight{code: code, at: nowFn()}
+	tellSt.light[k] = tellLight{code: code, at: nowFn(), notListed: err == nil && !gave && !coCheckListed(company)}
 	tellSt.Unlock()
 }
 
@@ -270,11 +273,15 @@ func tellBeat() (M, M) {
 	skip, nums := M{}, M{}
 	for _, k := range keys {
 		t := tellSeenOf(sessions, k)
-		if c := tellSkipOf(t, picks[k], slow[k]); c != "" && len(skip) < tellMax {
+		l, known := light[k]
+		c := tellSkipOf(t, picks[k], slow[k])
+		if c == "" && t.own == 1 && known && l.notListed {
+			c = tellNotOpen
+		}
+		if c != "" && len(skip) < tellMax {
 			skip[named[k]] = c
 		}
 		cur, _ := latestNumbers(k)
-		l, known := light[k]
 		if c := tellNumbersWhyOf(t, cur != nil, l, known); c != "" && len(nums) < tellMax {
 			nums[named[k]] = c
 		}

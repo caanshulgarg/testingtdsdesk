@@ -27,7 +27,9 @@ F.T["tally_post_jobs"].append({"id": "p-1", "firm_id": FIRM, "device_id": "d-1",
                                "payload": {"vouchers": [VCH], "masters": [], "ledger": ""}, "created_at": "2026-10-10T10:00:00Z"})
 # tally_ingest_state (server/tally-cloud/migration.sql, Build 199) is not in the stand-in: it keeps the state on the book
 _rpc = F.rpc
+SERVING = [None]   # next-fix-company-check: tally_read_serving's answer (None: as the stand-in answers, not known)
 def rpc(fn, a):
+    if fn == "tally_read_serving" and SERVING[0] is not None: return SERVING[0]
     if fn == "tally_ingest_state":
         b = next((x for x in F.T["tally_books"] if x["book_id"] == a["p_book"]), None)
         if b is not None: b["state"], b["state_at"] = a["p_state"], time.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -66,6 +68,14 @@ try:
     ok(c == 200 and [str(x) for x in r.get("done", [])] == ["20261009"] and not r.get("bad"), "days (gz): 200, done lists the day, nothing bad (%s %s)" % (c, r))
     c, r = call({"kind": "state", "company": "ZZ CO", "state": {"phase": "in step", "at": "2026-10-10T10:00:00Z"}})
     ok(c == 200 and (F.T["tally_books"][0].get("state") or {}).get("phase") == "in step", "state: 200, kept on the book (%s %s)" % (c, r))
+    # next-fix-company-check: another bridge has the company open (serves the book): this one's old copy is not kept
+    SERVING[0] = [{"device": "d-2", "bridge": "go-aaaaaa01"}]
+    c, r = call({"kind": "state", "company": "ZZ CO", "state": {"phase": "old copy", "at": "2026-10-01T10:00:00Z"}})
+    ok(c == 200 and r.get("kept") is False and (F.T["tally_books"][0].get("state") or {}).get("phase") == "in step", "state from a bridge not serving while another serves: 200, not kept (%s %s)" % (c, r))
+    SERVING[0] = []
+    c, r = call({"kind": "state", "company": "ZZ CO", "state": {"phase": "live", "at": "2026-10-10T10:01:00Z"}})
+    ok(c == 200 and r.get("kept") is None and (F.T["tally_books"][0].get("state") or {}).get("phase") == "live", "nobody serving: kept as before (%s %s)" % (c, r))
+    SERVING[0] = None
     print("== the heartbeat and the posting queue")
     c, r = call({"kind": "beat", "tally": True, "open": ["ZZ CO"], "companies": [{"name": "ZZ CO", "open": True, "at": "2026-10-10T10:00:00Z", "phase": "in step", "waiting": 0}],
                  "updating": False, "dailyAt": "19:00", "lastRun": "2026-10-09T19:00:00Z"})

@@ -52,3 +52,14 @@ assert.equal(followAskable(ln({ company_guid: "other-guid" }), gg.follow), false
 assert.equal(followAskable(ln({ book_id: "b5" }), gg.follow), false);                       // the link's GUID not known
 assert.equal(followAskable(ln({}), new Map()), false);
 console.log("readfollow_test: all passed");
+
+// next-fix-company-check: the copy state only from a bridge serving the book, when any serves it
+{
+  const { stateTaken } = await import("./readfollow.js");
+  assert.equal(stateTaken([sA], A, BA), true, "the serving bridge's state is taken");
+  assert.equal(stateTaken([sA], B, BB), false, "a bridge without the company open does not overwrite it");
+  assert.equal(stateTaken([sA], A, "go-other1"), false, "another bridge of the serving key does not either");
+  assert.equal(stateTaken([], B, BB), true, "nobody serving: taken as before");
+  assert.equal(stateTaken(null, B, BB), true, "not known (no 146, an error): taken as before");
+  assert.equal(stateTaken([sA, sB], B, BB), true, "two serving: each one's taken");
+}
