@@ -67,7 +67,7 @@ func hiddenCoTally(t *testing.T, exact string) (*standTally, *[]string) {
 				return true
 			}
 		}
-		if !ok && companyKey(co) == companyKey(exact) { // (a request for another company, left by an earlier test: not this one's)
+		if !ok {
 			mu.Lock()
 			*missed = append(*missed, id)
 			mu.Unlock()
@@ -80,6 +80,7 @@ func hiddenCoTally(t *testing.T, exact string) (*standTally, *[]string) {
 func TestCoCheckHiddenLineBreakName(t *testing.T) {
 	old := tallyNames.Load()
 	t.Cleanup(func() { tallyNames.Store(old) })
+	tallyNames.Store(nil) // an earlier test's list ("ZZ TEST" as it is) would map the exact name back to it (tallyCo)
 	f, missed := hiddenCoTally(t, zz+"\r\n")
 	noteCompanyGUID(zz, f.guid)
 	openCompanies(true) // the list: Tally's own spelling kept for the requests (tallyCo)
